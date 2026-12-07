@@ -1,0 +1,9 @@
+# 2024-12-29 Daily｜日期与取舍
+
+检查北京时间 2024-12-28 的原件。只在[报告 §2](../../29/README.md#2-来源覆盖)所列主题/入口工作，不扫描每周组，不用 Catchup 或旧 Weekly。
+
+- [当年官方 arXiv 规则](https://raw.githubusercontent.com/arXiv/arxiv-docs/20e652c581c6248077c25b80bcc54fadbb30c09b/source/help/availability.md)：周五 ET 不公告。北京时间 12-28 周六没有该日应恢复的普通批次；[最后的节前原榜](https://web.archive.org/web/20241225023302id_/https://arxiv.org/list/cs/new)和[当年假日安排](https://blog.arxiv.org/2024/11/21/attention-authors-temporary-changes-to-announcement-schedule-due-to-end-of-year-holidays/)共同界定批次，不把 12-28 的提交时间解释成公开时间。
+- [V3 主分支时间切片](https://github.com/deepseek-ai/DeepSeek-V3/commits/main/?since=2024-12-27&until=2024-12-29)网页嵌入 JSON 的 commit `710c8b8…` 时间为 `2024-12-29T00:43:11+09:00`（北京 12-28 23:43:11）。原 patch 全为 README 字样替换；无 weights、链接目标、转换或运行路径差额，即便保守不拿 commit clock 当开放秒点也不影响排除。作者权重主分支的邻项为 12-27 02:33:38Z 与 12-30 03:05:56Z，不能拿此证明所有分支无动静。
+- [Anthropic 前](https://web.archive.org/web/20241227050711id_/https://www.anthropic.com/research)与[后](https://web.archive.org/web/20241229124040id_/https://www.anthropic.com/research)原重放均可读（HTTP 200），Alignment Faking 与 Building effective agents 等仍为旧技术稿，未见当日增量；重放时间只证快照可见，不定页面首发。OpenAI 官方 RSS 跨窗上一版为 Fri 27 Dec 00:00 GMT 的组织说明；Qwen QVQ 有 +0800 明确日；百度 12-26 到 12-30 带日期的平台档保留为夹窗。
+- [CogAgent 主分支公开活动](https://github.com/zai-org/CogAgent/activity?time_period=all&activity_type=direct_push)嵌入 JSON 的 `refs/heads/main` 两次 direct push 分别是 `2349941… 2024-12-28T12:48:53Z` 与 `2e7237b… 2024-12-28T12:50:42Z`（均北京 12-28）；[公开用户 issue #10](https://github.com/zai-org/CogAgent/issues/10)在两次推送之间关闭，前日已有作者公开回复。用这条同期公开链与精确 patch 证明本次脚本兼容事件，不用 Git author 时间代替当时可见，也不倒推权重首发。下一次只改说明的推送归北京 12-29，和 12-30 机构技术文分别处理。
+- Seed 论文原链接要使用官网 `x-tt-locale: US`，才返回 `sub_article_list`；首条 `1734537600000` 为北京 12-19，博客首条 12-12。智谱完整历史研究目录与 MiniMax 目录仍恢复不足，限定在报告 §5；不访问暂停腾讯混元及 OpenReview 单项、不用替代路线。

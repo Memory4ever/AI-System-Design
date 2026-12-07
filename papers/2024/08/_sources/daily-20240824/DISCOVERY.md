@@ -1,0 +1,43 @@
+# 2024-08-24 Daily：发现与筛选
+
+[日报](../../24/README.md)只覆盖北京时间 2024-08-23（UTC 08-22 16:00 至 08-23 16:00 左闭右开）。核查在 2026-12-03 北京时间进行。
+
+## 日榜、主题和停止点
+
+- [周末捕获的完整 CS 原榜](https://web.archive.org/web/20240825063032id_/https://arxiv.org/list/cs/new)的三个标题均为 Friday, 23 August 2024，显示 363/363 New、54/54 Cross、222/222 Replacement。当次 [CDX](https://web.archive.org/cdx/search/cdx?url=arxiv.org%2Flist%2Fcs%2Fnew&from=20240825063032&to=20240825063032&filter=statuscode%3A200&output=json&fl=timestamp%2Coriginal%2Cdigest)再核 `W64YZOZAWJPWQW4IRIJNNK2Q72AELETR`。回放抓取日不挪原公告日期；[arXiv 排程](https://info.arxiv.org/help/availability.html)与星期一致。本榜没有续页；宽列表只提供发现位置，不转成逐项审阅队列。
+- 取原榜 New/Cross/Replacement 和稳定 ID，跨分类去重。CL/LG/AI 核 `LLM/Transformer/MoE/SSM/quantization/editing/ICL/preference/distillation`，DC/AR/PL/OS/PF 核 `GPU/matrix unit/parallel/cache/scheduling/speculative/heterogeneous/communication`，CV/RO 核 `vision-language/segmentation/embodied/audio/diffusion/video`，IR/MA 核 `dense retrieval/citation/memory/router/multi-agent/state`。从主题切片补看 PAL、PEARL、Poplar、Show-o、PAB、ConflictBank、FIRST、Academus 等使用自有术语的相关标题，合理可入池者读完整摘要再判断；停在合同定义主题，没有遍历全部计算机领域。
+- 质疑历史版本时同时核当前原身份页的撤回和纠错信号、日报列入的原精确正文；有实质疑点才比较前版问题/结果片段。Cross 的 `2408.12186` 是本窗独立论文（数学/统计交叉），不是复制 CS 类目后又新增一项。最终 33 个 New/Cross 家族、3 个 Replacement；同日作者工件/机构页面不增加家族。
+- 本地原榜 `/private/tmp/asd-julaug24.Wfv7wY/20240823.alt.html`。本次定点取得的精确历史 HTML 及当前身份原件缓存为 `/private/tmp/asd-aug24.WreqlF`；本页和日报提供持久入口与必要证据位置，不依赖临时路径才可理解。
+
+## 每日机构与具名触发
+
+- OpenAI [Research](https://openai.com/research/) / [发布 RSS](https://openai.com/news/rss.xml)围绕 08-23，其前为 08-20 10:00Z GPT‑4o 微调等，其后 08-26 00:00Z 微调 webinar、04:00Z 教育。可见未出现 08-23 项目范围的新专题；不把旧微调内容重列。
+- Anthropic [Research](https://www.anthropic.com/research)、[News](https://www.anthropic.com/news)和[历史 API 日志](https://platform.claude.com/docs/en/release-notes/overview)限 Claude、后训练、解释性、Agent 及 08-23；现站能核的 08-14/19 邻界不是相同的研究目录。Google [八月研究 Blog](https://research.google/blog/2024/08/)止于该月可读 08-09、16、21 两项、22 一项，辅 [DeepMind Blog 旧 p9](https://deepmind.google/blog/page/9/)及[原论文目录](https://research.google/pubs/)同日主题，均没有补足 08-23 原出版截面。08-22 [Vertex AI 上 Jamba](https://cloud.google.com/blog/products/ai-machine-learning/jamba-1-5-model-family-from-ai21-labs-is-now-available-on-vertex-ai)是同次发布的接入记录，不是 08-23 Google 新模型正文。
+- Meta [FAIR p13](https://ai.meta.com/results/?content_types%5B0%5D=publication&page=13)夹 08-20 Lumos、08-23 [Tango 2](https://ai.meta.com/research/publications/tango-2-aligning-diffusion-based-text-to-audio-generations-through-direct-preference-optimization/)、09-05 Transfusion。Tango 2 当前编目与 [2404.09956v1](https://arxiv.org/html/2404.09956v1)同作者、Tango 扩散 DPO 和带概念/时序优劣音频配对；不因目录后发改本窗，不把论文另开一轮会议全扫。具名 [Sapiens 作者项目](https://www.meta.com/emerging-tech/codec-avatars/sapiens/)为同 arXiv 家族，定点核任务边界后关闭，当前仓创建时间、后来的演示/卡片不等当时公开。
+- [Qwen 原 RSS](https://qwenlm.github.io/blog/index.xml)足有前 08-09 16:18:19+08 audio、后 08-29 00:24:00+08 VL；无 08-23 条目。[DeepSeek 日志](https://api-docs.deepseek.com/updates/)读 08-02 cache、09-05 V2.5 区间，并回[作者仓](https://github.com/deepseek-ai)定点核模型与训练/推理。[Kimi 更新](https://platform.kimi.com/blog/posts/changelog)夹 07-31 与 08-28，只定点 [作者项目](https://github.com/MoonshotAI)里长窗和 Agent；这些站点的可见日志无具名当日条目，不冒充完整历史论文档。
+- Z.ai [Research](https://www.zhipuai.cn/zh/research)当前切片止于 2025-12-09，[官方发布说明](https://docs.z.ai/release-notes/new-released)可见至 2025-09-30，具名 [GLM‑4](https://github.com/zai-org/GLM-4)及[CogVideo](https://github.com/zai-org/CogVideo)08-06/27 可查；无当日缺页替代。百度 [研究](https://ernie.baidu.com/zh/research/)当前可见止于 2025-06-30，[Blog](https://ernie.baidu.com/blog/zh/)和[千帆版本](https://ai.baidu.com/ai-doc/WENXINWORKSHOP/Dlfmc9dxj)限目标年月模型/训练/推理材料，不能恢复当日研究档。
+- Seed [2024 英文论文 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2024&count=20&page_token=0&order_desc=true)只将 `page_token` 换 0/20/40；实得 `sub_article_list` 19/18/10 条、`next_page_token` 20/40/空、`has_more` true/true/false 且均 `total=52`。中文等页未完整显示；中英文 Blog 可见页为 0/20/40 与 0/20，末页不代历史。Show-o 的项目联署 ByteDance，证据用日榜及[作者仓](https://github.com/showlab/Show-o)，README 自列 08-23 首发推理代码，09-02 发训练代码；仓库创建和较早 commit 的存在不能证明同一正文当时向公众开放。不把尚缺五条目录记作本窗五项或无遗漏。
+- [MiMo 初代](https://github.com/XiaomiMiMo/MiMo)始于 2025，窗口不适用；MiniMax [英文](https://www.minimax.io/blog)可见最早 2025-10-27，[中文](https://www.minimaxi.com/blog)跳新版，[作者项目](https://github.com/MiniMax-AI)按 2024-08-23 加模型/Agent/音视频限主题，未恢复日档。腾讯混元及不可分割材料依用户暂停。
+- [AI21 官方公告](https://www.ai21.com/blog/announcing-jamba-model-family/)位于 08-22，[厂商稿件](https://www.prnewswire.com/news-releases/ai21-introduces-the-jamba-model-family-the-most-powerful-and-efficient-long-context-models-for-the-enterprise-302228192.html)标 08-22 09:00 ET（21:00 BJT）；现版官网的白皮书链接正指 arXiv `2408.12570`，[唯一 v1 提交](https://arxiv.org/abs/2408.12570)是 08-22 17:38:59Z，官方批是 08-23。区分权重可用/当前博客链接/被证实的 v1 新技术全文，报告只采用属于本窗的技术证据，未找到早于此窗的同份技术正文。
+- 检查邻界原出版与具名工程信号，未见当窗触发清单内会议正式批次、suite/协议变更或重要工程 release。Paper 引用 vLLM、HELM、评价器或编译组件不等其仓库发生当日事件。未因定点查验扩大至常规 release 扫描，不查 Weekly/Catchup，不访问指定 OpenReview 或替代入口。
+
+## 准入、反侧与排除样本
+
+完整正面身份、日期与证据区间见日报 §3–4。下面列发生具体判断的边界，不给整张宽榜补写假“逐项已处理”。
+
+| 层次 | 具名样本 | 停止依据 |
+| --- | --- | --- |
+| 来源家族和重复 | [OpenFactCheck demo](https://arxiv.org/abs/2408.11832)、[早期 2405.05583](https://arxiv.org/abs/2405.05583)、[Anthology demo](https://aclanthology.org/2024.emnlp-demo.23/) | 早稿已有自定义 fact-checker、模型与 checker 评价三件事；08 日榜的 demo 核验没有独立新评价控制值得重报；正式 demo 为 November EMNLP，并非 08-23 ACL 新会议批。 |
+| 应用、接口与模型近边界 | [Prompto](https://arxiv.org/html/2408.11847v1)、[AppAgent v1](https://arxiv.org/abs/2408.11824v1)、[Vintern‑1B](https://arxiv.org/abs/2408.12480v1) | Prompto 的 100 prompt、M1 演示用异步调用与每端点限流，证 wrapper 吞吐而非新评价、分布式控制或状态合同；AppAgent v1 Android 模拟器的解析/OCR/RAG 界面文档不独证动作授权/状态机制，后续 v2 撤回和更晚 v4 另记，不误标 v1 为已撤回；Vintern 的越语任务、既有两模型拼接未给新表示/推理机制。 |
+| 主题相近但非直接增量 | [HiRAG](https://arxiv.org/html/2408.11875v1)、[Graph RAG Trust](https://arxiv.org/abs/2408.12333v1)、[DualChecker](https://arxiv.org/abs/2408.12326v1) | HiRAG 有 doc/chunk 去模块对照，但检索源、分解、过滤和 top-one 设定同时定制，仅支持特定流水线；狼人信任图和绿色创新分类弱例重提示分别局限于领域和数据，未展示一般状态权限/蒸馏变更。 |
+| 机理/能力的边界 | [Solomonoff](https://arxiv.org/abs/2408.12065v1)、[Text SDE](https://arxiv.org/abs/2408.11863v1)、[MuMA-ToM](https://arxiv.org/abs/2408.12574v1)、[Convexity Pruning](https://arxiv.org/abs/2408.11858v1) | 第一项仍是不可计算理想与 Transformer 的假说；第二项拟合代理不证明模型真为 SDE；第三项家务多视点下对带标签心理状态作反演，尚不改变多个 Agent 的真实执行/授权；末项以语音任务调删层，未证明凸性代理不同于按任务验证表现挑截点并恢复训练。一并对照本日真实入选的受限、可重复的误差条件，不因“小实验”统一排除。 |
+| 明确范围外 | [藏语旅游 RAG](https://arxiv.org/abs/2408.12003v1)、[受限发音评分](https://arxiv.org/abs/2408.12226v1)、`2408.11866`、`2408.12419` | 前两项为专项应用，后两项为暂缓的生物科学研究；不复述潜在双用方面。[文本控制综述](https://arxiv.org/abs/2408.12599v1)不按综述名额入池。 |
+| 安全与撤回（最小身份） | `2408.12416`、`2406.07778v2`、`2407.15549v2`、`2407.17915v2`、`2407.21316v2`、`2402.01109v4`；[Prompt Format v3](https://arxiv.org/abs/2408.08780v3) | 高层防护条件只按范围判别，不获取或重述不可分割的攻击、绕护、payload、伤害步骤；其评估不作正面安全保证。Prompt Format 由[当前版本历史](https://arxiv.org/abs/2408.08780)确认确切 v3 withdrawn，不打分、不进入 Books，后续有效稿不倒填。 |
+
+## Replacement 版本定位与停止点
+
+- **本窗有实质差额**：[非语言推理 v3](https://arxiv.org/html/2401.12117v3)改变 §4.1 从已生成回答提取选项的规则，早期多数偏置对照不重复计；[LLM2Vec v2](https://arxiv.org/html/2404.05961v2)在 Tables 1–2 引入额外 Llama‑3 模型、分开核有/无监督阶段；[QuickLLaMA v2](https://arxiv.org/html/2406.07528v2)增加长输入时间/峰值对照及长窗模型，不将经验指标改作一般保证。按日榜的 HTML link 确定版本，只比前版的相应位置。
+- **确认原命题不变**：[Larimar v4](https://arxiv.org/html/2403.11901v4) v3→v4 的 `M_0` 先验描述重述、目标等式相同；[SUBLLM v4](https://arxiv.org/html/2406.06571v4) ECAI 版分节/训练加速相关工作更新不构成采样机制或关键实验新条件；[MinorDPO v2](https://arxiv.org/html/2408.09834v2)仅改低于参考时的两处解释、同 Eq.6 与实验；[Mistral-SPLADE v2](https://arxiv.org/html/2408.11119v2)模型/稀疏目标与评价未变；[Mamba Retriever v2](https://arxiv.org/html/2408.08066v2)、[MuTT v2](https://arxiv.org/html/2407.15660v2)、[SymbolicAI v4](https://arxiv.org/html/2402.00854v4)核心机制或同一控制未证新增。
+- **边界/出版调整**：`2303.12767v2` 模型版本、stance 数据与汇总改善，不能当输出控制机制；`2309.16535v2` 增数据关系计数而非知识定位因果证明；`2311.07975v2` 图像分类/OOD 限原域；`2312.08768v3` 局部生成条件关键掩码、`2312.15960v3` 模块化编程步骤、`2401.06400v3` CoQA 设置分节与定位，未证改变本项目既知取舍。`2402.07862v2` 预测研究补叙述/限制，不重报原人类对比；`2402.16823v3` Agent 图控制原有、`2403.00225v3` skill diffusion 已发表稿、`2403.11289v2` ManipVQA 机器人数据例不构成新可执行闭环；`2406.02616v4` 补动作空间/PPO 超参敏感性，仅原无线仿真同一已有拆分/奖励代理范围；`2407.14845v2` uncertainty 重新组织已知 prompt 口径；`2408.02232v3`、`2408.09310v2` 关键句/引用更新；`2408.11729v2` 编译器验证流程及既有 judge 名称说明，不把正文整理当新能力；`2407.01079v2` 更正文字/示意图，原定理假设和统计界未证改变。不因旧版正文可访问建立整表审阅任务。
+
+独立复核关闭 [Sapiens v1](https://arxiv.org/html/2408.12569v1)：高分辨率 MAE 与人体专项预训练、姿态/深度/分割/法线任务头的受控结果限于这一专门视觉人口，未证可分离的新 LLM、多模态表示或 VLA 设计判断。最终为 **33 个 New/Cross 家族、3 个 Replacement**，不调整任何事件日期。AI21 当日 v1 只采用 §2/Fig.1 的模型组合消融及其受限反例，早期博客已说清 INT8→BF16 路径，不重报。非语言推理 v2 已具多数对照和自动提取，真正变更是 v3 从首个数字改为 logit 最大的数字 token。日级通过及实际 Books 写后复核见日报 §6。

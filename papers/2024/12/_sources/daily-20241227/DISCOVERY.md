@@ -1,0 +1,11 @@
+# 2024-12-27 Daily｜来源与窗口证据
+
+窗口为北京时间 2024-12-26；固定每日来源与停止点见[日报 §2](../../27/README.md#2-来源覆盖)，未扫每周组或回用旧 Weekly。动态机构目录只作本日语言、多模态、训练、推理和 Agent 的日期切片；Seed 的 2024 论文/博客接口使用官网请求头 `x-tt-locale: US`。第 0 页 `ArticleMeta.PublishDate` 首项为 UTC 12-18 16:00 / 12-11 16:00（北京时间次日），已早于目标日，未跨年扩页。无该请求头时论文接口仅见总数、不给列表，不能当零命中。
+
+| 事项 | 实际来源、身份和停止位置 |
+| --- | --- |
+| DeepSeek-V3 发布与首稿 | [官方发布](https://deepseek.com/news/deepseek-v3/)与[初期 API 说明](https://api-docs.deepseek.com/zh-cn/news/news1226/)均写 2024-12-26，链接 GitHub PDF。[精确 PDF 文件历史](https://github.com/deepseek-ai/DeepSeek-V3/commits/main/DeepSeek_V3.pdf)显示 12-26 19:01:57 +08:00 的发布提交和后来的删除；[固定当日文件](https://raw.githubusercontent.com/deepseek-ai/DeepSeek-V3/4c2fdb8f55e049553b9f4f1a3241f86d739c8cf8/DeepSeek_V3.pdf)实取到 53 页，SHA-256 `1392807ef6297deefc421cea6633af0b819e15a0b7a4a6b0adba4bccdf0ab273`。用作者公告、同日 [模型卡提交](https://huggingface.co/deepseek-ai/DeepSeek-V3/commit/dd31960ee457249502f7c6a652a30ff78e9fc792)和固定可读正文共同定日；PDF 制作字段或 commit 时刻不单独当公开。只审 §2.1.2–2.2、§3.2–3.3、§4.5–5.4.3 与完整证据边界。 |
+| 同家族的 arXiv 日期 | [v1 PDF](https://arxiv.org/pdf/2412.19437v1)现有文件 SHA-256 `a67e18a4ca6e2c81abc030239a3ee53705f656b79efab8ce1d6b5ac25630c2a5` 与首发文件不逐字节同一；同标题、团队、技术主线已见原始作者发布。v1 `Submitted=2024-12-27T04:03:16Z`，对应 [DataCite](https://api.datacite.org/dois/10.48550/arXiv.2412.19437) `arxiv.content/findable` `registered=2024-12-30T03:31:27Z`；假日日程给该 arXiv v1 最早为北京 12-30 09:00，登记上界同日。只将后载体归 12-30 北京，不把本窗报告改日。 |
+| arXiv 与假日 | [原公告](https://blog.arxiv.org/2024/11/21/attention-authors-temporary-changes-to-announcement-schedule-due-to-end-of-year-holidays/)明确 ET 12-25、12-26 不公告，相当于北京 12-26、12-27 无常规批次。前一实际 [12-25 北京原榜](https://web.archive.org/web/20241225023302id_/https://arxiv.org/list/cs/new)标题为 Wednesday, 25 December；假日期订阅及提交不等本日新稿。 |
+| 百度与 Google 代表性排除 | [千帆 2024 更新档](https://ai.baidu.com/ai-doc/WENXINWORKSHOP/Dlfmc9dxj)12-26：SFT 接受 ERNIE-Code3-128K、Speed-128K 开放批推理评估，另有导出/参数和首页更新；未给架构、长序列准确性或 normalized 批行为，不判模型机制。Google [DeepMind 原条目](https://deepmind.google/research/publications/126226/)的 `A theory of appropriateness with applications to generative artificial intelligence` 以社会规范适切性为主，未定位可改变本项目模型/基础设施的证据，目录日期也不足以单立首发。 |
+| 未恢复的边界 | 我们仅使用现今智谱／MiniMax 的可见历史切片，官网未返回可复查的原始 12-26 数据。CogAgent 的发布日期不能由提交/仓名称预填。混元与指定 OpenReview 不接触；下一阶段未开展主题不补检。 |

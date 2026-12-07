@@ -1,0 +1,33 @@
+# 2024-09-04 来源记录
+
+检查窗口为北京时间 2024-09-03。按登记日源限定模型、训练、推理、系统和 Agent 主题。涉及用户停止的腾讯混元全源、同身份材料及已停 OpenReview 身份没有请求。没有以 Catchup、旧 Weekly、现代列表首屏或提交日期替代当窗公开日期。正文列出实际覆盖和未恢复的入口。本页保留追加核验依据。
+
+## arXiv 公告与实际交叉核验
+
+[2024-08-29 arXiv 原节日通知](https://blog.arxiv.org/2024/08/29/attention-authors-temporary-changes-to-announcement-schedule-due-to-labor-day-holiday/)（作者 Kat Boboris）明确当地 09-02 无公告；Aug30 14:00 至 Sep03 14:00 ET 收件并被接受的稿件并至 09-03 20:00 ET，也就是北京时间 09-04 08:00。通知同时说明服务器和既有论文继续可用，所以这一事实只关闭公告队列。2024-09-03 BJT 用 UTC 半开区间 `[2024-09-02T16:00Z, 2024-09-03T16:00Z)` 表示。不要使用 ID 月界行代替节日日程的直接说明。
+
+- [正常日程和发号](https://github.com/arXiv/arxiv-docs/blob/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md)分别明确对公告前无最终 ID、美国东部晚间公告的规则。按已知假期调整，配置的 `cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA` 公告渠道没有本日批次，未制造分主题逐篇队列。分类 `/list/{分类}/new` 的 09-03/04 09:00 UTC 两组归档定位请求返回 `Tunnel connection failed: 503 Service Unavailable`；同类提交接口请求返回 403，均停止。提交查询仅尝试作纳入候选的辅助发现，目标并非日期证成。公开 [cs.CL 2024-09](https://arxiv.org/list/cs.CL/2024-09?skip=0&show=100) 第一页显示 1–100 / 1532，只有月级身份。抽核其 `2409.00061` 的唯一 v1 提交原字段 08-22 14:27:47 UTC、v1 Updated 09-04 00:02:16Z、注册 09-04 04:02:36Z，说明月目录和早提交均不能误称目标日新公告。后到 v2–v4 也不移动 v1 归属。[精确原页](https://arxiv.org/abs/2409.00061v1) · [DataCite](https://api.datacite.org/dois/10.48550/arXiv.2409.00061)
+- DataCite [该窗 DOI 注册查询](https://api.datacite.org/dois?query=doi%3A10.48550%2Farxiv.2409.%2A+AND+registered%3A%5B2024-09-02T16%3A00%3A00Z+TO+2024-09-03T15%3A59%3A59Z%5D&page%5Bsize%5D=20)返回 0。[首 99 条过滤校准](https://api.datacite.org/dois?query=doi%3A10.48550%2Farxiv.2409.000%2A+AND+registered%3A%5B2024-09-04T00%3A00%3A00Z+TO+2024-09-04T15%3A59%3A59Z%5D&page%5Bsize%5D=100)返回 99，使用相同前缀在目标 UTC 09-03 00:00 至 15:59:59 返回 0。精确 v1 DOI 样本 `.00001`、`.00002`、`.00003`、`.00100`、`.00484`、`.00500`、`.01256`、`.01960` 全为 arXiv 登记方，注册在 09-04 04:01:09 至 04:48:57Z。这些字段只是相邻实际登记的对照，不能作为撤回、修订无遗漏或全网首公开证据。
+
+## 机构来源核查细目
+
+| 来源 | 实际检查和边界 |
+| --- | --- |
+| OpenAI | [Research](https://openai.com/research/) 返回现期精选；[API changelog](https://developers.openai.com/api/docs/changelog) 连续段 08-29 Assistants 检索结果与排名配置→09-12 o1（08-29 API 事件精确 SDK UTC 发布时间换算 08-30 BJT），没有本日公告。09-04 原 News 回放 HTTP 429，未重试。GitHub API 该轮子源返回 `403 rate limit exceeded`，未重试。 |
+| Anthropic | [Research](https://www.anthropic.com/research) 活页仅精选；[官网 09-03 Salesforce](https://www.anthropic.com/news/salesforce-partnership) 完整原文 §§Integration Details / Screenshots 明确原入驻时段为 Summer ’24，BYO 已有 AWS Bedrock 环境和 Prompt Builder 中选型支持，同样披露此前 Trust Layer 的常规动态 grounding/内容检测。原文没有可信机制或新评价，具名排除。[09-04 Enterprise](https://www.anthropic.com/news/claude-for-enterprise) 是后续另一事件。历史新闻回放 HTTP 429，未重试。 |
+| Google | [DeepMind Publications p4](https://deepmind.google/research/publications/page/4/) 直接跨过 08-21 Vizier→09-07 Causal Multibaker，均是选编日期；[Research 2024 年筛](https://research.google/pubs/?category=2024) 实际 730 条/49 页，所见只是年份与引用，无法划出日级发布边界。[Gemini API Aug30](https://aistudio.google.com/docs/changelog#08-30-24) 与 [Vertex 09-03](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/release-notes) 分开。[Google 官方 Sept3](https://developers.googleblog.com/en/mastering-controlled-generation-with-gemini-15-schema-adherence/) `datePublished=2024-09-03`，给 Vertex 配置代码及示例。随文引用 Koo 等 [2407.08103v1](https://arxiv.org/abs/2407.08103v1) 是 7 月已出现的底层约束解码研究（v3 已于 08-05 提交），不藉 09-03 博客重置论文首公开日期，也不将论文所有语法支持归给 Vertex 产品。 |
+| Meta / FAIR | [Research](https://ai.meta.com/research/) 仅精选。[AI at Meta Blog p10](https://ai.meta.com/blog/?page=10) 界为 08-28 Infosys、08-29 下载量→09-18 Together LlamaCoder，其间无官方 Blog 日期条。没有将精选当完整 FAIR 日历。 |
+| Qwen | [博客 p6](https://qwenlm.github.io/page/6/) 实际跨 08-29 Qwen2-VL→09-19 Qwen2.5 系列；Qwen2-VL 原时间 08-29 00:24+08，技术报告是不同后到证据角色。 |
+| DeepSeek | [官网](https://www.deepseek.com/) 与 [API 更新](https://api-docs.deepseek.com/updates/) 的连续历史段为 08-02 磁盘 context caching→09-05 [V2.5](https://api-docs.deepseek.com/news/news0905/)。模型聊天和代码 API 路由合并为 09-05 的官方事件，不挪到 09-03。 |
+| Moonshot | [平台 Blog](https://platform.kimi.com/blog) 历史段 08-07 缓存降价→09-02 Unreal5 整合→2025-02-17 Kimi Latest；[官方组织](https://github.com/MoonshotAI) 看研究入口，不拿现代首页作历史索引。[2024 年 9 月](https://platform.moonshot.cn/docs/changelog) 归档明确列 File 前端管理、上线联网搜索，但汇总无精确公开日。[指向的当年作者公众号发布](https://mp.weixin.qq.com/s/BWVAAvqnGum3iIg93pJhuA) 首次普通访问跳转环境验证提示，已停；[旧使用指南](https://platform.moonshot.cn/docs/guide/use-web-search) 现跳转后到独立搜索文档，不能作当期版本。09-13 的二方当期报道将厂商短信指向 09-12，仅作恢复线索。File 前端管理仅是界面功能，官方描述没给新的文件抽取机制或 API 语义，故关闭。 |
+| 智谱 | [Research](https://www.zhipuai.cn/zh/research) 实际抽出的 15 个日期字段，最早 2025-12-09；[发布说明](https://docs.z.ai/release-notes/new-released) 最早可见 2025-09-30；[Z.ai 组织](https://github.com/zai-org) 现代首页仅定位。另 [官方 News p3](https://www.zhipuai.cn/zh/news?page=3) 显示 08-19 和鲸合作→09-10 同批补登→09-12 后续，无 09-03 条目；富含历史内容并不等于日级研究原始目录。 |
+| Seed | [Research](https://seed.bytedance.com/en/research)、[论文 UI](https://seed.bytedance.com/en/public_papers) 和 [组织](https://github.com/ByteDance-Seed) 各读。UI 的 [2024 年接口](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2024&page_token=0&count=20&order_desc=true) 正常英文 `x-tt-locale: US`，偏移 0/20/40 各 19/18/10 行，`total=52`；日期两端 07-29 和 09-13，唯目录内 09-03 为 [`2409.01960v1`](https://arxiv.org/abs/2409.01960v1)，遥远活动星系核的 X 光测量，题目已明确范围外。其注册 09-04 04:48:57 UTC 也不支持目标日公告。[Blog 2024](https://seed.bytedance.com/api/get_article_list_v2?article_type=2&publish_year=2024&page_token=0&count=20&order_desc=true) 仅见 10-11、12-12 后页为空。保留数组缺行，不称全目录覆盖。 |
+| ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/) 仅 2026 年条目，[GitHub Releases](https://github.com/PaddlePaddle/ERNIE/releases) 无 release，[Sitemap](https://ernie.baidu.com/sitemap-0.xml) 两语共 44 URL 亦非 2024 历史目录。[09-03 10:42:46 交通千帆案例](https://cloud.baidu.com/news/news_e146a61a-a4f0-4436-9949-f32c007fabf3) 是 08-30 行业研讨会的报道，训练名词和综合行业指标不可拆出平台机制。[09-03 17:49:24 H5](https://cloud.baidu.com/news/news_4d6fe35d-2389-4a25-9d1f-056ebbf0d221) 是现有活体识别设备认证，范围外。 |
+| MiMo | [官方项目](https://mimo.xiaomi.com/)、[研究组织](https://github.com/XiaomiMiMo) 与 [首代论文仓库](https://github.com/XiaomiMiMo/MiMo) 相互定位至 2025 MiMo-7B，链接正式论文 `2505.07608`，窗口早于该注册来源首代公开研究。 |
+| MiniMax | [英文 Blog](https://www.minimax.io/blog) 列表底部 2025-10-27，[中文 Blog](https://www.minimaxi.com/blog) 跳官网可见最早 2025-01-15，[GitHub](https://github.com/MiniMax-AI) 和 [Agent 原技术博客](https://agent.minimax.io/docs/techblog) 当前可见 Agent 最近一段，不能当 2024 官方连续目录。[Video-01 一方公告](https://www.minimax.io/news/video-01) 日期是 08-31；09-03 外部体验文章沿前一产品工件，无作者新版本证据。2024 技术目录受限，不能从当前页面证明完整覆盖。 |
+
+## 窗外材料交接
+
+[Luma Dream Machine 1.6 Camera Motion 作者公告](https://x.com/LumaLabsAI/status/1831027696870269188) HTML `article:published_time=2024-09-03T17:53:16.000Z` 对应北京时间 09-04 01:53:16。只证明文生/图生视频的自然语言相机运动入口，未核后端训练方式。若后续日报采用，按该日期独立选审。
+
+关键原始字节和访问回执保存在 [原始响应包](PRIMARY_RESPONSES.json.gz)。数据保留仅用于实际日期、渠道、筛选边界和人工复核。

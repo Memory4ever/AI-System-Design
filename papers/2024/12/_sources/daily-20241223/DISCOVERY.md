@@ -1,0 +1,7 @@
+# 2024-12-23 Daily｜来源与窗口证据
+
+唯一窗口为北京时间 2024-12-22。固定每日分组逐源入口见[正文 §2](../../23/README.md#2-来源覆盖)；只做当日主题与相邻日期的定位，没有每周/全站扫描。
+
+- **arXiv 周日边界。** [目标年份的公告规则](https://raw.githubusercontent.com/arXiv/arxiv-docs/20e652c581c6248077c25b80bcc54fadbb30c09b/source/help/availability.md)列周日到周四美东 20:00 发布；EST 周日 20:00 是北京下一个自然日 09:00，不是本窗。[前侧 12-20 原榜](https://web.archive.org/web/20241220030524id_/https://arxiv.org/list/cs/new)与[后侧 12-23 原榜](https://web.archive.org/web/20241223030844id_/https://arxiv.org/list/cs/new)的题头符合，停止于过窗两端，不筛前后宽榜。没有把周末提交当成该日首公开，也没有将作者自发渠道一并排除。
+- **可复查日期排除。** [官方 Day 12 回放](https://www.youtube.com/watch?v=SKBG1sqdyIU)的 `startTimestamp=2024-12-20T17:50:11Z` 与视频发表字段均属北京 12-21，非 12-22；本窗具名社区讨论没有原始模型验证或发版信号。[Anthropic 建立 Agents](https://web.archive.org/web/20241219183148/https://www.anthropic.com/research/building-effective-agents)的源页内嵌日期字段是 `2024-12-19T21:14:00.000Z`，同回放日期均在北京 12-20，字段不是本站打开时间。[DeepMind 出版目录](https://deepmind.google/research/publications/page/3/)最近具名 Deliberation in Latent Space 条目标 12-23，未发现本窗发布迹象；不把目录呈现当作论文首公开证据。Google 12-20 技术解读所链接的[五月 v1](https://arxiv.org/abs/2405.18512v1)已包含图问题的计算深度分类和关键对照。
+- **覆盖边界。** Seed 只需查看 `x-tt-locale: US` 的 2024 `article_type=1/2&page_token=0` 降序页首，两栏已全部早于本窗；与百度、Qwen、DeepSeek、Moonshot 公开档的具名夹窗一样，只核实可见内容。智谱、MiniMax 只作当日 LLM/生成/Agent 技术的官方定点；CogAgent 仓库的 12-20 测试与 12-24 `publish` 提交不确证本窗可见性；两机构没有可建立历史覆盖的原始日期切片。用户暂停和源未存在的判断独立于本窗零候选，不经替代入口查询。

@@ -1,0 +1,40 @@
+# 2024-09-16 Daily 原始筛选记录
+
+源窗北京时间 2024-09-15，对应 UTC [2024-09-14T16:00:00Z, 2024-09-15T16:00:00Z)。[Daily 正本](../../16/README.md)
+
+## arXiv 公告边界
+
+[当时公告规则](https://github.com/arXiv/arxiv-docs/blob/20e652c581c6248077c25b80bcc54fadbb30c09b/source/help/availability.md)在该窗所对的 EDT 周六 12:00 至周日 12:00 没有常规公告。周日 20:00 EDT 下一轮已进北京时间周一。日期字段来自内页三栏，材料 ID 取各 itemN 标记的首个摘要链接。
+
+| 原站回放 UTC | 内页公告 | New / Cross / Replacement | 实读字节及 SHA-256 |
+| --- | --- | --- | --- |
+| [09-14 15:59:58](https://web.archive.org/web/20240914155958id_/https://arxiv.org/list/cs/new) | Friday, 13 September，窗前两秒 | 332 / 65 / 222 | 1,802,493；23e2be673d13f0d79612728ea80d6c949b4b08307770731d2ff50a09e63f7dc6 |
+| [09-15 00:01:03](https://web.archive.org/web/20240915000103id_/https://arxiv.org/list/cs/new) | Friday, 13 September，本窗 | 332 / 65 / 222 | 与窗前逐字节相同 |
+| [09-15 15:02:26](https://web.archive.org/web/20240915150226id_/https://arxiv.org/list/cs/new) | Friday, 13 September，本窗 | 332 / 65 / 222 | 与窗前逐字节相同 |
+| [09-16 04:08:47](https://web.archive.org/web/20240916040847id_/https://arxiv.org/list/cs/new) | Monday, 16 September，下一轮 | 314 / 70 / 227 | 1,756,632；8bde4529063d2498a284d41ebabc686266a60fc31c2b423021d7557f7b121c21 |
+
+三份 Friday 原榜有 619 个唯一摘要 ID。按「顺序槽 空格 ID」逐行拼接，末尾无换行，SHA-256 为 8be68c03cfa7d9f561306174bdacef3e1d3c56f0c8a7df12ed1a64a31e337259。后继 611 槽，SHA-256 为 85f20bce3fbe8b57c9ff27f17f8042e89ecf10181107407e2258539cae016327。上一公告不在周末重新初筛。项目窗口按[源清单主题](../../../../../docs/RESEARCH_SOURCES.md#arxiv-查哪些分类)检查训练、推理、表示、生成及 RAG/Agent，时间和榜面均无窗口内新常规记录。
+
+[DataCite 目标窗](https://api.datacite.org/dois?client-id=arxiv.content&query=registered%3A%5B2024-09-14T16%3A00%3A00Z+TO+2024-09-15T16%3A00%3A00Z%7D&page%5Bsize%5D=100)用 client-id=arxiv.content、registered 半开查询实得 HTTP 200，234 B，total=0、totalPages=0、data=[]，SHA-256 6a8b4c634081caacf96aa4b65d6f7865d3a9c945525b275a83625ac863d11bbb。[后邻正控](https://api.datacite.org/dois?client-id=arxiv.content&query=registered%3A%5B2024-09-15T16%3A00%3A00Z+TO+2024-09-16T16%3A00%3A00Z%7D&page%5Bsize%5D=8)实得第 1 页 8 条，项目总 752、94 页。后窗不算作本日筛选，注册用于交叉检查异常，并非公告时刻。
+
+## CogVideo 开发分支的公开工件
+
+- [GH Archive 09-15 UTC 08 时完整对象](https://data.gharchive.org/2024-09-15-8.json.gz)实得 56,692,625 B，SHA-256 34cdd9cb3257d1b488304e3a68340cc839bf6dc9a0bb78c3b4da2b5a72446ee7，完整解压为 155,170 事件。按项目 numeric ID 497512032 及目标 SHA 筛出事件 41938707871，public=true、type=PushEvent、repo=THUDM/CogVideo、created_at=2024-09-15T08:39:20Z、ref=refs/heads/CogVideoX_dev，head 及 payload.commits[0].sha 都是 098640337dcff92bd26cff55d5b14a1a6bb547bf。提交的 authored/committedDate 是北京时间 16:39:13，取公开 PushEvent 的 16:39:20 为本窗证据。另一个同 repo 小时事件是 WatchEvent。
+- [#288 官方时间线](https://github.com/zai-org/CogVideo/pull/288#event-14259659084)合并于 2024-09-14T16:02:45Z，即北京时间 09-15 00:02:45。[完整补丁](https://github.com/zai-org/CogVideo/pull/288.patch) SHA-256 9ecba92b8bec75c4b7f423fa035b7ea0bcac6ceccc86d12920c205b0615b4ea5，只有 SAT LoRA 的 b2b772a 和 RIFE 的 5f7f2e4，原 [#268](https://github.com/zai-org/CogVideo/pull/268) 与 [#286](https://github.com/zai-org/CogVideo/pull/286) 已公开。[日界 GH Archive 对象](https://data.gharchive.org/2024-09-14-16.json.gz)完整 63,016,142 B、172,048 行、SHA-256 ac072e290c5692107318d1f66e4b7d5054470e7f67d5deedcb2dc8c63be8eca9。本项目三项为 #288 opened/closed 和开发分支 push。后两事件 16:02:46Z 含同一合并 SHA 70ff60c925231883eb1a1dae4ddb3f5cebc318be。没有第二次评分。
+- [确切子补丁](https://github.com/zai-org/CogVideo/commit/098640337dcff92bd26cff55d5b14a1a6bb547bf.patch) 14,876 B，SHA-256 16b8d86976fcae32aade6dccd21604f3523daa4b7c8d849a9afdf4bd6137bc38，读六个文件。[父版本 RIFE](https://raw.githubusercontent.com/zai-org/CogVideo/70ff60c925231883eb1a1dae4ddb3f5cebc318be/inference/gradio_composite_demo/rife_model.py)为 6,130 B / c3e75a947df5f7db242b78579b60eb7d399a54ff4e50ccc7116b6be279759994。子[插帧实现 L17–77](https://github.com/zai-org/CogVideo/blob/098640337dcff92bd26cff55d5b14a1a6bb547bf/inference/gradio_composite_demo/rife_model.py#L17-L77)和[模型入口 L53–56](https://github.com/zai-org/CogVideo/blob/098640337dcff92bd26cff55d5b14a1a6bb547bf/inference/gradio_composite_demo/rife/RIFE_HDv3.py#L53-L56)分别为 4,399 B / b3e71d1ef6d5e5aa5dc320e082aad9c4e0452da8e1416ae047a77e58a4b72d42、2,885 B / 4363d2bb415fc684a5cacb36cee0d66a904f828d726f222b5a475f0f21f9a800。
+- 当分支需要实际插帧，例如非近重复、非切换场景且 exp=1，make_inference 将不等高图像传入 torch.cat((img0, img1),1)。以高 32、宽 54 输入为例，旧 tuple 是 (0,10,0,0)，子 tuple 是 (0,0,10,0)，并且原图 I0 未 pad。该拼接要求非通道轴相等。未跑模型、穷尽各分支或检查生产数据；exp=0 去掉提前访问只证明该单一路径的失效方式被移除。
+- 在六文件补丁里，CLI 主要修改排版及版本注释。[依赖清单](https://github.com/zai-org/CogVideo/blob/098640337dcff92bd26cff55d5b14a1a6bb547bf/requirements.txt)把 Diffusers >=0.30.1 抬至 >=0.30.3，并锁 torch 2.4.0 和 torchvision 0.19.0。[PyPI 0.30.3](https://pypi.org/pypi/diffusers/0.30.3/json)的 wheel 最早上传于 2024-09-17T05:40:41.845185Z，故声明不能证明同期 PyPI 安装可用。SAT 启动样例把可扩展段变量写入命令并改训练配置入口；Gradio 演示增加显式 CUDA placement。没有实际运行、显存或性能试验。
+- [后到 PR #295](https://github.com/zai-org/CogVideo/pull/295)是主干渠道，创建 2024-09-18T06:47:03Z、合并 2024-09-18T16:06:31Z，[关联 API](https://api.github.com/repos/zai-org/CogVideo/commits/098640337dcff92bd26cff55d5b14a1a6bb547bf/pulls)回该映射。[I2V 作者工件](https://huggingface.co/THUDM/CogVideoX-5b-I2V/commits/main)最早是 2024-09-16T02:57:53Z 的 initial commit，随后 init 等记录同在下一窗，[项目说明](https://github.com/zai-org/CogVideo#project-updates)正式发布写 09-19。分别只证明开发分支、工件提交和后到正式发布，不从 Git 历史推当窗权重可用。
+
+## 日期边界与代表性排除
+
+- [OpenAI 当日新闻回放](https://web.archive.org/web/20240915125408id_/https://openai.com/news/)实收 200、834,632 B，SHA-256 c9c516aabde69193aadab765d331ec356122f4354a12774d8c106fe3f2ca4b20。可见 [o1 首发](https://openai.com/index/introducing-openai-o1-preview/)属北京时间 09-13，09-17 限额单独标更新。Python 1.45.0/1.45.1 的 [PyPI 首文件](https://pypi.org/project/openai/#history)分别为 09-12T17:08:17.056111Z、09-16T13:46:36.301154Z。
+- [Anthropic News 当日回放](https://web.archive.org/web/20240915065440id_/https://www.anthropic.com/news)实收 200、301,593 B，SHA-256 ba5b653cfeb3ef4ea7e9d158b7b616a0855b463736cef80d01fc00d66ba2b1a7。可见 [Workspaces](https://www.anthropic.com/news/workspaces)页面 09-10 标记，及更早 Enterprise，均在回放截面当日之前或可定位到其他日。SDK 在 09-09 至 09-20 的 UTC 发布切片没有条目。
+- [Qwen2.5-14B 作者模型 API](https://huggingface.co/api/models/Qwen/Qwen2.5-14B)的 createdAt 为 2024-09-15T12:18:18Z，但[初始树](https://huggingface.co/api/models/Qwen/Qwen2.5-14B/tree/5ff9380f95fe) 102 B，仅有 .gitattributes。[首权重树](https://huggingface.co/api/models/Qwen/Qwen2.5-14B/tree/05567cc8ac47) 3,387 B，含 8 个 safetensors 分片和索引，对应 09-15T16:56:59Z，即北京时间 09-16 00:56:59。Git 时间不单独证明历史公开状态。Qwen2-VL-72B 作者库首记录 09-17，[官方 Qwen2.5 公告](https://qwenlm.github.io/blog/qwen2.5/)是 09-19。
+- Google DeepMind 查 Publications p3/p4 与 Blog p9 窗口邻档。DataGemma 实际原稿与早时点由 [09-13 Daily](../../13/README.md#datagemma-的统计数值插入和查表问答)核。Google Research 年筛 730 项，未给可靠日级字段。FAIR [原站 09-17 UTC 归档](https://web.archive.org/web/20240917181045id_/https://ai.meta.com/research/) 48,630 B，可读精选；没有可枚举的同期旧研究目录。Meta Engineering 09 月档实见 09-04、09-10。
+- DeepSeek 官方日志邻接 09-05、09-26，Kimi 相邻的可见带日期平台发布是 08-28、09-30。DeepSeek V2、GLM-4、Qwen2-VL、ERNIE 和 Mooncake 各主干范围查公开 HTML 的 commitsRefRoute.commitGroups 均为空。该结果不等于所有分支无变化。
+- Seed [2024 论文原接口](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2024&page_token=0&count=20&order_desc=true)按 UI 的 US 地区、20 条请求步长翻 0/20/40，实得 19/18/10，末页 has_more=false、total=52。[博客接口](https://seed.bytedance.com/api/get_article_list_v2?article_type=2&publish_year=2024&page_token=0&count=20&order_desc=true)页 0 可见 10-11 和 12-12，20、40 为空，声明 total=31。LightningDrag 的 PublishDate 为 UTC 09-15 16:00，正落本窗排除端，[同名原预印本](https://arxiv.org/abs/2405.13722v1)在 05 月。Seed-Music 较早现页目录标签不用于回填本窗。
+- MiniMax 双语新闻第 9 页各 5 条，第 10 页空。英文可见下界为 2025-02-09 UTC，中文为 2024-10-23 UTC。[08-31 Video-01](https://www.minimax.io/news/video-01)与[现行 API](https://www.minimax.io/news/video-generation-api)对应产品和接入两种角色，后者缺本窗同期公开接口佐证。
+- [Groq 旧日志](https://console.groq.com/docs/legacy-changelog)见 09-03 到 09-24 的邻接，[Mistral 新闻](https://mistral.ai/news) 09-17 有新条目，mistral-common 1.4.0 至 1.4.1 [发行](https://pypi.org/project/mistral-common/#history)分别起于 09-10T22:20Z、09-17T08:40Z。仅为具名发布日期辨别，未作当期额外来源组扫描。
+
+历史机构目录按[正本 §5](../../16/README.md#5-缺口与下一步)保留。未追加腾讯混元整源与已明确停止的 OpenReview 查询。

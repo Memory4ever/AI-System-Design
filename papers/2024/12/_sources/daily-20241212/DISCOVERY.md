@@ -1,0 +1,51 @@
+# 2024-12-12 Daily：来源、日期与筛选记录
+
+执行于 2026-12-02 北京时间晚间。范围为北京时间 2024-12-11 单日，即 `2024-12-10T16:00:00Z` 至 `2024-12-11T16:00:00Z` 前。只跑日源与实际触发的必要原件，不从 Weekly 反推、不用 Catchup、腾讯混元整源及不可分材料和用户暂停的 OpenReview 记录未查；AI for Science 暂缓。
+
+## 日源顺序与停止点
+
+1. **OpenAI**：[Research](https://openai.com/research/)与[官方 RSS](https://openai.com/news/rss.xml)的 `item.pubDate` 从 12-13 回退至 12-09，未见 12-10/11 研究稿；[12 Days](https://openai.com/12-days/)定点核第 4、5 天。OpenAI 官方视频 HTML 的 `liveBroadcastDetails.startTimestamp` 分别为 [Canvas](https://www.youtube.com/watch?v=qZ0ImE41pVs) `2024-12-10T17:50:21+00:00`、[Apple Intelligence](https://www.youtube.com/watch?v=mBhkD0iFf4w) `2024-12-11T17:51:01+00:00`，均与 `uploadDate` 位于各自同一北京时间自然日。前者是 12-11，读[发布说明 Dec 10](https://help.openai.com/en/articles/6825453-chatgpt-release-notes)并对照[原 Canvas](https://openai.com/index/introducing-canvas/)：面向所有用户开放、GPTs 入口和 Python 执行是新增产品契约，但未公开新的模型编辑训练、执行/隔离机制或可比评价；本窗不入选。后者归北京时间 12-12，不按美国日期收录。
+2. **Anthropic**：[Research](https://www.anthropic.com/research)与 [12-11 22:22Z 新闻回放](https://web.archive.org/web/20241211222232id_/https://www.anthropic.com/news)的 `publishedOn` 相邻边界是 12-03 Trainium2/蒸馏（北京 12-04）及窗后 [Clio](https://www.anthropic.com/research/clio)（官方 `datePublished=2024-12-12T00:00:00.000Z`）。历史新闻沿用该回放边界；新旧正文身份不由现行导航次序判断。
+3. **Google AI**：[Research 2024 档](https://research.google/blog/2024/)截至 12-10 相邻段；[DeepMind Publications p3](https://deepmind.google/research/publications/page/3/)窗边从 12-23 回退到两条 12-10 目录卡并止于 12-06。以 `site:research.google`、`site:deepmind.google` 的 `after:2024-12-10 before:2024-12-13` 加模型、多模态词定点。命中 [Gemini 主稿](https://blog.google/innovation-and-ai/models-and-research/google-deepmind/google-gemini-ai-update-december-2024/) JSON-LD `datePublished=2024-12-11T15:30:00+00:00`（北京 23:30），[同场开发者简报](https://blog.google/feed/gemini-jules-colab-updates/)为 `15:35:00+00:00`；[开发者规范说明](https://developers.googleblog.com/the-next-chapter-of-the-gemini-era-for-developers/)仅日期字段，用于同场内容、非独立日期证据。主稿的 Flash experimental/Live API 为同一发布家族，Astra 是原型更新，Mariner/Jules 是受限原型/测试，不能当作独立技术报告或通用产品成熟度证明；没有把早先 Genie 2 世界模型混入。
+4. **Meta / FAIR**：[Research](https://ai.meta.com/research/)与[官方搜索第 11 页](https://ai.meta.com/global_search/?page=11)从 `Dec 12` 至 `Nov 20`，12-11 有五张相关目录卡，不能直接把栏目日期当带时区的首公开日期。Croissant 的协议发布[在 2024-03](https://mlcommons.org/2024/03/croissant_metadata_announce/)，[论文 v1](https://arxiv.org/abs/2403.19546v1)同样在 3 月；Meta CLIP 1.2 即 Altogether，[作者代码](https://github.com/facebookresearch/metaclip#news)明确 10-09 的接收和代码事件。其余三项见下。
+5. **Qwen**：[RSS](https://qwenlm.github.io/blog/index.xml)从 `Wed, 25 Dec 2024 00:00:03 +0800` QVQ 到 `Thu, 28 Nov 2024 00:00:03 +0800` QwQ Preview，二者之间没有条目。
+6. **DeepSeek**：[API 日志](https://api-docs.deepseek.com/updates/)从 12-26 V3 到 12-10 V2.5 和前邻 09-05；[12-10 权重说明](https://www.deepseek.com/news/v2-5-final/)定点检查，按官方日期保留为既有事件，未见本窗独立修订。API 日志不代替非 API 技术史。
+7. **Moonshot / Kimi**：[平台变更历史](https://platform.kimi.com/blog/posts/changelog)从 2025-01-13 回到 2024-12-02、11-04；[组织研究项目](https://github.com/MoonshotAI)和官方域内 `after:2024-12-10 before:2024-12-13 Kimi moonshot model research long context` 定点，未定位本窗技术材料；不外推为完整历史档案。
+8. **腾讯混元**：按用户指示暂停整源及不可分材料，不访问、不恢复。
+9. **智谱**：[官方 Research](https://www.zhipuai.cn/zh/research)的历史可见端约 2025-12；[技术公告档](https://www.zhipuai.cn/en/news?tab=2)目标月两侧 12-30 与 11-29/28。[发布说明](https://docs.z.ai/release-notes/new-released)与[组织](https://github.com/zai-org)定位 `site:zhipuai.cn OR site:docs.z.ai after:2024-12-10 before:2024-12-13 GLM`，未恢复到该窗可界定的 2024 研究档。空命中不作零证据。
+10. **Seed**：[论文 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2024&count=20&page_token=0&order_desc=true)，`x-tt-locale: US` 首屏 19 个实列，`total=52,next_page_token=20`；本窗前后最近目录卡为 12-19（274、241）→ 12-08（231）→ 12-03（149），首屏止 10-03、日期已越窗，不需要展开更旧分页。[博客 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=2&publish_year=2024&count=20&page_token=0&order_desc=true)同语区首屏只有 12-12（2450）和 10-11（2456）两个机构公告，`page_token=20` 为空、`has_more=false`；不把总数 31 算成实列。结论限官方窗口目录和[组织](https://github.com/ByteDance-Seed)定点，不用空响应证明另一语区完整。
+11. **百度 ERNIE**：[技术博客](https://ernie.baidu.com/blog/zh/)、[组织项目](https://github.com/PaddlePaddle/ERNIE)和[千帆变更日志](https://ai.baidu.com/ai-doc/WENXINWORKSHOP/Dlfmc9dxj)的 2024 年 12 月到 11 月段，窗口相邻是 12-12 与 12-10；历史旧技术博客未在这些现行页面得到完整恢复，日志边界不证明独立旧研究页齐全。
+12. **小米 MiMo**：[现行研究](https://mimo.xiaomi.com/)与[官方中期报告第 11 页](https://ir.mi.com/static-files/29a59068-f19f-4199-9114-4450211c9461#page=11)记首个开源 MiMo 语言模型在 2025-04；本历史窗口尚无注册的 MiMo 源，不代表小米其它研究不存在。
+13. **MiniMax**：[EN](https://www.minimax.io/blog)、[CN](https://www.minimaxi.com/blog)、[组织](https://github.com/MiniMax-AI)、[Agent Tech](https://agent.minimax.io/docs/techblog)及域内 `site:minimaxi.com OR site:minimax.io OR site:hailuoai.com after:2024-12-10 before:2024-12-13 model paper release MiniMax Hailuo`；未恢复可界定 2024-12-11 的当时技术索引，结果仅为检索限制。
+14. **arXiv**：查看[当日官方 CS 回放](https://web.archive.org/web/20241211031831id_/https://arxiv.org/list/cs/new)的实际标题 `Showing new listings for Wednesday, 11 December 2024`，档案时刻 `2024-12-11T03:18:31Z`。页首 `Total of 784 entries`、`Showing up to 2000 entries per page`，New #1–439（止 `2412.07776`）、Cross #440–494（止 `2412.07763`）、Replacement #495–784（止 `2412.06636`），三节全在一页；按[适用的 2024 规则](https://raw.githubusercontent.com/arXiv/arxiv-docs/20e652c581c6248077c25b80bcc54fadbb30c09b/source/help/availability.md)与[假日公告](https://blog.arxiv.org/2024/11/21/attention-authors-temporary-changes-to-announcement-schedule-due-to-end-of-year-holidays/)，这批对应 12-10 20:00 EST（北京 12-11 09:00），不是论文提交日期；假日表不改此批。784 是 CS 页全类原始条目，不是当天候选或本项目全文队列。
+
+## arXiv 主题切片与代表排除
+
+从综合页的分类字段筛 `cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA`，以标题中的常见术语及词形发现在三节内的相关条目，再以相关标题浏览补漏。查询主题：模型架构（Transformer/MoE/attention/representation、tokenization、scaling、long context）；训练（pre/post-training、PEFT、优化、并行/通信/regularization）；推理（quantization/sparsity、采样、GPU/kernel/accelerator、runtime/scheduling）；Agent/RAG（tool/function call、workflow、reasoning、retrieval、evaluation）；多模态（vision-language、diffusion/flow、视频/世界模型与 VLA）。初选跨主/次分类按 canonical ID 去重；每条可能影响主线选择的材料再读公告完整题摘，不以命中词判准入。传统分类、预测领域、通用分布式、无关触发不进逐项队列。版本与修订结论另见下文。
+
+- 范围样例：`2412.06828` 将多 Agent/RAG 用于放射学印象生成，结果没有分离出通用调度或验证机制；`2412.06958` 降尺度天气建模、`2412.07236` EEG、`2412.07763` 抗体优化不属本窗研究，明确范围排除，不深查。明显攻击/越权用途条目（如 `2412.07192`）不跟进正文、攻击实现或复现。
+- 贡献样例：`2412.06975` 让 CoT 代写问题分解，两个 QA 得分未隔离新推理机制或编排边界；`2412.07030` 对 Wikipedia 源、生成与筛选组成任务流水线，局部 EM 差异没有区分可复用机制；`2412.07112` 部分多语言 MLM 的数据/权重发布提升覆盖，但题摘没有新的对齐或受控语言混合证据；`2412.07375` 的“world model”读完整摘要后是角色/知识控制叙事合成，不证明动作条件状态演进；`2412.07689` 面向驾驶的数据/任务统一，按论文题摘主要是适配既有多模态框架和下游指标，不把驾驶性能替代通用 VLA 规律。
+- 相关但较早：`2412.07268` PTSBench v1 的 §3/§5 对稀疏分配、重建粒度和检测/生成差异确有设计价值；但该 v1 明确绑定 [ACM MM ’24 DOI](https://doi.org/10.1145/3664647.3680982)，[出版登记](https://api.crossref.org/works/10.1145/3664647.3680982) `published-online=2024-10-28`，正文首版扉页同一 DOI，未见 12 月独立新机制，因此不计本日首发。
+
+## 版本定点检查
+
+版本来自实际 Replacement 段和各 arXiv 条目的 `Submission history`；下列精确版正文和时间是两类证据。原提交时刻只用来对应存档列出的版本，不替代公开日。
+
+| 公告位置 | 处理版本 / 原提交字段 (UTC) | 新增与处置 |
+| --- | --- | --- |
+| #575 | [2404.01367v2](https://arxiv.org/abs/2404.01367v2) 12-10 15:10:41 | 保留：相对 [v1](https://arxiv.org/pdf/2404.01367v1)，§3.3.1 与 Fig. 7–9 追加 CFG 栅格，影响规模与质量控制口径 |
+| #581 | [2404.16767v4](https://arxiv.org/abs/2404.16767v4) 12-10 03:17:30 | 排除：公告称 new General Chat；[v3](https://arxiv.org/pdf/2404.16767v3) 已有同 §5.2、Tab. 2 和 batch/data 消融，逐版定点没有本次新的可归因对照 |
+| #613 | [2406.18495v3](https://arxiv.org/abs/2406.18495v3) 12-09 20:21:56 | 排除：camera-ready v3 §6–7 另成章节，早稿 [v2 App. A/B](https://arxiv.org/pdf/2406.18495v2)已有合成数据、taxonomy 与误判限制；未采用新风险输出或发现生产限制变化 |
+| #643 | [2409.00588v3](https://arxiv.org/abs/2409.00588v3) 12-09 21:30:07 | 保留：与 [v2](https://arxiv.org/pdf/2409.00588v2)相比主条链不变，新增 App. B 明确 denoise 内步的实现与边界，不重评分 |
+| #658 | [2409.14485v4](https://arxiv.org/abs/2409.14485v4) 12-10 12:45:31 | 保留：相对 [v3](https://arxiv.org/pdf/2409.14485v3) 的视觉摘要，新增动态区间及训练/测试拆分消融 |
+| #669 | [2410.10733v3](https://arxiv.org/abs/2410.10733v3) 12-10 16:39:23 | 保留：相对 [v2](https://arxiv.org/pdf/2410.10733v2)，新增 Fig. 9 缩放及受限质量反侧 |
+| #677 | [2410.17413v2](https://arxiv.org/abs/2410.17413v2) 12-10 17:59:38 | 保留：相对 [v1](https://arxiv.org/pdf/2410.17413v1)，增加模板变体与标注反证，不改核心近似溯源的原归属 |
+| #678 | [2410.17520v2](https://arxiv.org/abs/2410.17520v2) 12-10 11:56:09 | 保留：相对 [v1](https://arxiv.org/pdf/2410.17520v1)，新增 §5.4 / T3 文本/视觉 QA 与行动防害分离，仅记录防御性评价结论 |
+| #701 | [2411.16594v2](https://arxiv.org/abs/2411.16594v2) | 排除：修订说明为增加漏引；未见当窗新评估协议、机制或实证 |
+| #729 / #733 / #742 / #743 | [BrowserGym v2](https://arxiv.org/abs/2412.05467v2)、[MoHD v2](https://arxiv.org/abs/2412.05644v2)、[S²FT v2](https://arxiv.org/abs/2412.06289v2)、[NFs v2](https://arxiv.org/abs/2412.06329v2) | 排除：BrowserGym 主要署名/机构，MoHD 方法/对照主张未变；S²FT/NFs 的 v1/v2 归一化正文实质相同，不把 Replacement 变成首发 |
+| #748 | [ProcessBench v2](https://arxiv.org/abs/2412.06559v2) 12-10 08:10:32 | 排除：与 v1 对照，§3 的样本数、最终正确但过程可错和 §4 主评价定义已存在；此版把表的人口和比例写明、引文更新，未变样本或评价结论，不复算家族 |
+
+## 定点按需与时间保留
+
+- [NeurIPS 2024](https://neurips.cc/Conferences/2024/Dates) 实际在会期；只定点核有相关源线索的[单模型 Déjà vu 记忆估计](https://proceedings.neurips.cc/paper_files/paper/2024/hash/3501bea1ac61fedbaaff2f88e5fa9447-Abstract-Conference.html)与[正式稿](https://proceedings.neurips.cc/paper_files/paper/2024/file/3501bea1ac61fedbaaff2f88e5fa9447-Paper-Conference.pdf)。作者解决重训两模型不可行的问题，但期刊式卷信息、日程和 Meta 无时区卡片都不等正文的公开日期；[arXiv v1](https://arxiv.org/abs/2504.05651v1)为 2025 年后稿。未暂停的[这一单条 OpenReview](https://openreview.net/forum?id=v8RRFNbJ43)要求浏览器验证，两个官方 notes API 均 HTTP 403。只核此单条，不扩散到全会或用户暂停记录。
+- [Large Concept Models](https://ai.meta.com/research/publications/large-concept-models-language-modeling-in-a-sentence-representation-space/)与 [Video Seal](https://ai.meta.com/research/publications/video-seal-open-and-efficient-video-watermarking/) 当前 Meta 详情都有 PDF 链接，12-11 仅栏目日期，无可核时区/历史文件上线时间；[Meta FAIR 总发布](https://ai.meta.com/blog/meta-fair-updates-agents-robustness-safety-architecture/)标 12-12，[LCM v1](https://arxiv.org/abs/2412.08821v1)、[Video Seal v1](https://arxiv.org/abs/2412.09492v1)的提交分别在窗口之后。当前详情的三份 CDN PDF `/CreationDate` 与 `/ModDate` 各自一致：LCM `D:20241213004812Z`、Video Seal `D:20241206201418Z`、Déjà vu `D:20241030044002Z`；文档生成元数据不是服务器公开时间，尤其 LCM 当前文件晚于栏目日，不可倒推 12-11 同文件已经公开。需要带时区的官方原发布或能把同版本正文公开约束在同一北京时间日的历史证据才重开。没有顺带扫描更晚 Meta 研究。

@@ -1,0 +1,26 @@
+# 2024-10-31 原始来源与当窗定位
+
+北京时间 2024-10-30。UTC `[2024-10-29T16:00:00Z,2024-10-30T16:00:00Z)`。本次不扩到 10-31 北京时间。
+
+## arXiv 和发现辅助
+
+- [同窗 02:22:45Z](https://web.archive.org/web/20241030022245id_/https://arxiv.org/list/cs/new)、[09:50:22Z](https://web.archive.org/web/20241030095022id_/https://arxiv.org/list/cs/new)、[结束前 15:53:24Z](https://web.archive.org/web/20241030155324id_/https://arxiv.org/list/cs/new) 三个原回放都返回 Wednesday, 30 October 2024，460 New／68 Cross／377 Replacement、905 个去重 ID。三份原 HTML 2,682,889 bytes，SHA-256 `76eb44e8a29bef4e81c998f1c81174ee141c310404bda9c446d6e139247a413d`，逐字相同。
+- [目录](https://web.archive.org/cdx/search/cdx?url=arxiv.org/list/cs/new&from=20241029&to=20241031&output=json&filter=statuscode:200)在目标窗内有 96 条，其中上期 41 条从 10-29T16:12:53Z 至 10-30T02:02:59Z，指纹 `O36FZBVNDKHOTLJWU6YCMY7K3IHHJNY3`；当期 55 条从 10-30T02:22:45Z 至 15:53:24Z，指纹 `G2COD4QTK5KXXSH52SRODQUS56VUVZDF`。次窗取到的一份 Wednesday 原页不替代本窗直接回放。
+- [官方 OAI 当前 cs](https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&from=2024-10-30&until=2024-10-30&set=cs)实际 786 条，无 token；DataCite 以 arxiv.content、上述 UTC `registered` 上下界取小页，给 total 1,058、首 10 条，不读剩余页作完整发现。来源和注册日期不同，不拿它们重建 Wednesday 的出件角色。按 ROADMAP 的模型、训练、生成、推理、评测主题在原 New/Cross/Replacement 三段分层缩小；大列表分母不等逐读范围。
+
+## 机构具体正向、限制及跨日角色
+
+- DeepMind [原文](https://deepmind.google/blog/pushing-the-frontiers-of-audio-generation/)日期栏 10-30、结构化 `datePublished=2024-10-30T00:00:00+00:00`。从此前 SoundStorm 的试验段区分本次可读机制。作者举例台词与轮次条件下 2 分钟、单 v5e 少于 3 秒，层级编码和输出 token 数有说明，论文、试听、模型服务和受测配置不能由页面相互背书。当前原文章路由同期 CDX 空，正文首日期采用作者声明。
+- Qwen 的原 `meta` 字段不是首次公开唯一证据。小时原事件 [02h](https://data.gharchive.org/2024-10-30-2.json.gz) `43334656564` closed/merged → `abc9c9c32fb45a0db8571f0895ba34c98b1e7655`，随后 02:44:33Z `43334656787` 公开 Push；[10h](https://data.gharchive.org/2024-10-30-10.json.gz) `43346294746` closed/merged → `0f0ecfba609c08a3cdbb3a589bf74e36255ebd75`，随后 10:35:14Z `43346295502` 公开 Push。GitHub 官方 API 两具名 PR 请求 403 rate limit，未重试，主线 commit 及 patch 来自同时原已成功请求，窗口按独立公开事件确定。具体对照在正本 §4；模型首次发行仍用原 Qwen2.5 家族的事件。
+- [Recraft 作者发布](https://www.recraft.ai/blog/recraft-introduces-a-revolutionary-ai-model-that-thinks-in-design-language)给官方 10-30 日期。匿名 leaderboard 比赛早已有 red_panda 同模型，但不含正式界面/格式说明。第一原回放显示 10-31T00:11:01Z，作者 CEO 的[具名发布帖](https://www.linkedin.com/posts/anna-veronika-dorogush-08739637_hello-i-am-anna-veronika-founder-ceo-activity-7257509245258977280-2Mxg)移动平台活动 ID 给出 10-30 21:50:42Z，均属于翌日 BJT，只能说明当时看到对应作者内容。正式日期只用于产品接口记载；本日不授下载、API 接通、三方实测和原帖小时。后来的 11-08 商业 API 说明是独立通道角色。
+- Anthropic [原文旧地址](https://www.anthropic.com/research/swe-bench-sonnet)初版 CDX `20241030190919`（原版标 Oct 30），本地原档此前已实收。后改为[现行工程页](https://www.anthropic.com/engineering/swe-bench-sonnet)，署 2025-01-06。不同日期口径与北京时间边界未复原，旧架子只留正本保留项。旧 49% 发表独立于二者，见 10-22 模型披露；没有本窗首发新结果。
+- OpenAI RSS/Research/API 日期日志可读 10-30 五个 voice 选项（现行 endpoints），无新原模型方法，哪项语音何时可用只对原 API 文档负责。Python PyPI 和 Anthropic Python、Meta Llama Models 与 Stack 定点查询本窗各无首次上传。Meta 10 月研究、工程与依赖主线可读目录不扩作整个历史零命中。Qwen 早期 VL 权重与此次 2.5 基准不是同一事件。
+- DeepSeek 接口更新日期段 09-05→12-10，旧模型仓指定 UTC 区间返回空；Kimi Changelog 09-30→11-04、作者组织和平台目录仅覆盖该段。Z.ai 原研究页和 News p3、API 与 GLM-/Cog 的精确 Git 主线样本均查，GLM-4-Voice CLI 已见的 Git 作者时钟在前窗，无 10-30 新可用性证据。
+- Seed 的作者目录及 `x-tt-locale: US` 的 type1（19/18/10，声明52）／type2（2/0，声明31）在末页 `has_more=false` 后停止，当前原站没有回传某些旧条目。ERNIE 现有旧服务发布说明、开源仓库版本及当日 branch/API 分开，历史正证有限。MiniMax 当前双语技页及双语新闻页没有提供本日档内容，早期 Video-01 和后发具体接口不当本窗。MiMo 官方 2025 项目源时间在目标日后。腾讯混元整源停止已执行。
+- GitHub Copilot [原 10-29 公告](https://github.blog/news-insights/product-news/bringing-developer-choice-to-copilot/)正文 102,781 bytes SHA-256 `2990e18e9b30d828e91e95dc339b432b9fc438ff9bfd75ce6ec682adaf4db36c`，三处机器字段 UTC 10-29 16:08:30Z，原回放线索 17:30:13Z。早期 [o1 等候预览](https://github.blog/news-insights/product-news/try-out-openai-o1-in-github-copilot-and-models/)已在 9 月展示 VS Code 切换，本次的多模型和组织可用性公告另分。[GitHub Models preview](https://github.blog/changelog/2024-10-29-github-models-is-now-available-in-public-preview/)在 10-29T14:00:47Z，早窗，IDE 编辑文章 14:00:05Z 同理。本日保 Copilot Chat 用户选择、组织开关及分期，不从一处公告推所有表面已交付。具名 embedding 技术文实为 2025-09-24，未回填。
+
+- Apple [M4 Pro／Max 10-30 原发布](https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/)字面 `datePublished=2024-10-30Z` 只有日标。统一内存容量与理论带宽是规格，不是测得的模型推理速度。
+- Seed AutoKaggle 的[原项目](https://autokaggle.github.io/)链接[作者公开公告](https://x.com/GeZhang86038849/status/1851472327860687300)，帖子时间戳换算为 10-30T03:52:56.311Z。项目页面所列分阶段写作/单测、典型任务和评价均能在[前窗技术稿](../../30/README.md)的 arXiv v1 核对，不重复记技术家族。仓库作者日期不能证明更早实际公开或本日首次可用。
+
+- N184 临界批量的[10-17 UTC 23h 公共记录](https://data.gharchive.org/2024-10-17-23.json.gz)读完 178,038 条，`42963527891/906` 是 23:15:47Z 公开 repo/main 创建。[最早固定补丁](https://github.com/hlzhang109/critical-batch-size/commit/46b42de1fce6a81e80411f3102ccf73e1df93fa2.patch)仅加一行仓名，当前源码的 init 是 11-24。当天论文与早占名工件的证据角色独立。
+- N40 的[固定作者 README](https://raw.githubusercontent.com/PKU-ML/Monosemanticity-Robustness/094d4e55dc0a30ef3f76a57770e23765bed076bc/README.md)在 Git 记录上属 10-16；当日 [03h](https://data.gharchive.org/2024-10-16-3.json.gz)／[04h](https://data.gharchive.org/2024-10-16-4.json.gz) 读完分别 197,178／180,512 全部事件，未见该确切仓名。不能由该两小时断言更早未公开，也不能把对象时间自动改成早公开；10-30 原榜可证正文。N139 具名同题[论坛](https://openreview.net/forum?id=wpCiNhn2sC)需要互动验证，已停止，更早论坛角色只作未定边界。

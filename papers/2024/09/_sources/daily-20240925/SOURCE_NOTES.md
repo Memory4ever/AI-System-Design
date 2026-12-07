@@ -1,0 +1,28 @@
+# 2024-09-25 Daily 来源记录
+
+本次仅查北京时间 2024-09-24。API 时间为 UTC 时转换至北京时间，官方日期仅标日的保留原精度。以下是窗口入口和本次实际停点，可执行变化进入 [日报](../../25/README.md)。临时原页、HTTP 回执、提取正文和 arXiv 解析存于 `/tmp/d240924-org`。
+
+## 当日正式榜
+
+- [03:34 UTC 原榜](https://web.archive.org/web/20240924033445id_/https://arxiv.org/list/cs/new) 与 [15:32 UTC 回放](https://web.archive.org/web/20240924153225id_/https://arxiv.org/list/cs/new) 均为 HTTP 200。两份 3,937,359 字节、SHA256 `df8b300e50bdd95c1d2784b3fff9c7bbeb2cb292212b5339f73ff3c05bcf4cfa`，内部头为 Tuesday, 24 September 2024。计 810 New、89 Cross、449 Replacement。临近子日早件头仍是前一期，未混入。按完整源身份与 scope 复查，见[论文差分](./PAPER_NOTES.md)。
+- [DataCite 补证](https://api.datacite.org/dois?client-id=arxiv.content&query=registered%3A%5B2024-09-23T16%3A00%3A00Z+TO+2024-09-24T16%3A00%3A00Z%7D&page%5Bsize%5D=100&fields%5Bdois%5D=doi%2Ctitles%2Cregistered%2Csubjects) 用 UTC 09-23T16:00Z（含）到 09-24T16:00Z（不含）的查询，返回 total 1588，首 100 条可见。两次更大页超时。本日公告已有完整原榜，DOI 仅交叉身份和登记角色，止于首批；没有逐条审阅 1588 个 DOI，也不据此扩大主题或确认全球首次公开。
+
+## 固定机构与按需入口
+
+| 来源 | 实际范围与停点 |
+| --- | --- |
+| SRC-OPENAI | [Research](https://openai.com/research/)回 200，只提供现行精选。查 [API](https://developers.openai.com/api/docs/changelog)具名 09-12 o1 与 09-26 Advanced Voice／Realtime 附近条目，该日志可见范围无当日独立证据。旧 Research 目录待精确原档，不作零命中证明。 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)、[News](https://www.anthropic.com/news)与 [API](https://docs.anthropic.com/en/release-notes/api)现行技术或精确日段。Contextual Retrieval 正式文章的 09-19 日字段及 [Cookbook #92](https://github.com/anthropics/claude-cookbooks/pull/92)首开 09-19T14:52:10Z、合入 09-19T18:42:43Z 对应 09-19/20 北京日，非本窗新机制。现目录不可替代 09-24 旧切片。 |
+| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/)、[论文 p4](https://deepmind.google/research/publications/page/4/)、[Blog](https://deepmind.google/blog/)、[Research 2024](https://research.google/pubs/?category=2024)。与 [Gemini API](https://ai.google.dev/gemini-api/docs/changelog)、[Vertex 历史](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/release-notes)、[开发者正文](https://developers.googleblog.com/en/updated-gemini-models-reduced-15-pro-pricing-increased-rate-limits-and-more/)、[Gemini at Work](https://blog.google/innovation-and-ai/infrastructure-and-cloud/google-cloud/gemini-at-work-ai-agents/)有限日期段对读。已定生产版本和端点，同窗 BigQuery ML remote multimodalembedding 的 text/image/video 同空间，以及 PCA／autoencoder／matrix factorization 的同函数接入只确认接口范围，原 [09-24 release note](https://docs.cloud.google.com/bigquery/docs/release-notes-archive)未说明表示或效能机制差异，关闭。旧日研究目录未恢复，保持原有已停 OpenReview。 |
+| SRC-META-AI | [FAIR](https://ai.meta.com/research/)、[AI Blog p9](https://ai.meta.com/blog/?page=9)、[工程 2024-09](https://engineering.fb.com/2024/09/)均可读。现场新闻或工程发布和完整 FAIR 论文日志不同；仅取相邻条目，无当日可核研究事件，日档待原件。 |
+| SRC-QWEN | [Blog p6](https://qwenlm.github.io/page/6/)与 [72B AWQ main 版本 API](https://huggingface.co/api/models/Qwen/Qwen2-VL-72B-Instruct-AWQ/commits/main)，区分 09-19 前案和精确 09-24 工件。作者 [688e28d](https://huggingface.co/Qwen/Qwen2-VL-72B-Instruct-AWQ/commit/688e28d5b7b74ee3124892519a44f20512017d61)包含 config、LFS 和 index，次日 712d5a5 独立。没有下载大权重或构建执行。 |
+| SRC-DEEPSEEK | [Research](https://www.deepseek.com/)精选和 [API 历史](https://api-docs.deepseek.com/updates/)有 09-05 V2.5 至 12-10 切片；当日无具名新 API 事件，未以官网精选外推学术档。 |
+| SRC-MOONSHOT | [Blog](https://platform.kimi.com/blog)、[组织](https://github.com/MoonshotAI)、[平台日志](https://platform.moonshot.cn/docs/changelog)相邻旧片。联网搜索公开时间只有 2024-09 月粒度，缺可锁本日的正式原件与可用条件。停到收到准确发布/版本记录。 |
+| SRC-TENCENT-HUNYUAN | 用户停止整个来源和已知同身份。本轮没有发该源请求或深审该身份。 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research)、[News p3](https://www.zhipuai.cn/zh/news?page=3)具名 09-12 至 10-28、[组织](https://github.com/zai-org)与 [发布档](https://docs.z.ai/release-notes/new-released)。[CogVideo #336](https://github.com/zai-org/CogVideo/pull/336)首开 09-23T08:45:20Z；merge 09-24T10:28:05Z，最终 [head](https://github.com/zai-org/CogVideo/commit/51162346b697fc4de3689aa91f62d8a484c3690e) 仍为原 V2V 兼容修复。适用 [Diffusers v0.30.3](https://github.com/huggingface/diffusers/blob/v0.30.3/src/diffusers/pipelines/cogvideo/pipeline_cogvideox_video2video.py#L550)，静态接口没有 `num_frames`，`prepare_latents` 从视频/已有 latents 得帧维。同家族合并进主线，仅留当日渠道角色，未另评分。旧 Research 日切片不具备。 |
+| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)、[论文](https://seed.bytedance.com/en/public_papers)、[组织](https://github.com/ByteDance-Seed)。官方 [1 类](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2024&page_token=0&count=20&order_desc=true) 与 [2 类](https://seed.bytedance.com/api/get_article_list_v2?article_type=2&publish_year=2024&page_token=0&count=20&order_desc=true)，随回包 token 0、20、40 到 `has_more=false`。total 分别 52/43，实带条目 0/0/0 与 2/0/0，不能保证完整。需要对应 2024 原始目录或实际可见含发布日期条目，停在两个类型。 |
+| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/)、[GitHub Releases](https://github.com/PaddlePaddle/ERNIE/releases)、[sitemap](https://ernie.baidu.com/sitemap-0.xml)可读；目录无 2024-09-24 旧技术条目。只按可见正式发布和索引取证，待旧研究日志。 |
+| SRC-XIAOMI-MIMO | [MiMo](https://mimo.xiaomi.com/)和[首期正文](https://arxiv.org/abs/2505.07608)确认现登记技术系列属 2025 年。历史窗不适用。 |
+| SRC-MINIMAX | [英文 Blog](https://www.minimax.io/blog)、[中文](https://www.minimaxi.com/blog)、[Agent 技术 Blog](https://agent.minimax.io/docs/techblog)及[组织](https://github.com/MiniMax-AI)，英中 News p9/10 仍是现有分页，未找到本窗研究原档。 |
+| SRC-OPENREVIEW | 本次使用可核的当日 arXiv 精确源码来支持明示版本及其边界。之前已暂停的 OpenReview 入口/身份没有请求。 |
+| 表外 NVIDIA | [51B 作者技术正文](https://developer.nvidia.com/blog/advancing-the-accuracy-efficiency-frontier-with-llama-3-1-nemotron-51b/)与 [HF 版本列表](https://huggingface.co/nvidia/Llama-3_1-Nemotron-51B-Instruct/commits/main)。正文 JSON-LD 09-23T16:41:34Z 是北京时间 09-24；原站所示美东日不替代转换。HF 预置 createdAt 不证明访问，当前最早可见版本 b5dfaf40 的 09-24T17:20:54Z 已属次日北京。只收技术/服务原件，权重首次公开留待公开工件历史。 |
