@@ -1,0 +1,641 @@
+S2Edit: Text-Guided Image Editing with Precise Semantic and Spatial Control
+
+Xudong Liu
+
+Affiliation: Department of Computer Science, University of Toronto
+
+Affiliation: ModiFace Inc.
+
+Correspondence to: liuxd1215@gmail.com
+
+Zikun Chen
+
+Affiliation: ModiFace Inc.
+
+Ruowei Jiang
+
+Affiliation: ModiFace Inc.
+
+Ziyi Wu
+
+Affiliation: Department of Computer Science, University of Toronto
+
+Kejia Yin
+
+Affiliation: Department of Computer Science, University of Toronto
+
+Affiliation: ModiFace Inc.
+
+Han Zhao
+
+Affiliation: Department of Computer Science, University of Illinois Urbana-Champaign
+
+Parham Aarabi
+
+Affiliation: Department of Computer Science, University of Toronto
+
+Affiliation: ModiFace Inc.
+
+Igor Gilitschenski
+
+Affiliation: Department of Computer Science, University of Toronto
+
+Correspondence to: gilitschenski@cs.toronto.edu
+
+Abstract
+
+Recent advances in diffusion models have enabled high-quality generation and manipulation of images guided by texts, as well as concept learning from images. However, naive applications of existing methods to editing tasks that require fine-grained control, e.g., face editing, often lead to suboptimal solutions with identity information and high-frequency details lost during the editing process, or irrelevant image regions altered due to entangled concepts. In this work, we propose S2Edit, a novel method based on a pre-trained text-to-image diffusion model that enables personalized editing with precise semantic and spatial control. We first fine-tune our model to embed the identity information into a learnable text token. During fine-tuning, we disentangle the learned identity token from attributes to be edited by enforcing an orthogonality constraint in the textual feature space. To ensure that the identity token only affects regions of interest, we apply object masks to guide the cross-attention maps. At inference time, our method performs localized editing while faithfully preserving the original identity with semantically disentangled and spatially focused identity token learned. Extensive experiments demonstrate the superiority of S2Edit over state-of-the-art methods both quantitatively and qualitatively. Additionally, we showcase several compositional image editing applications of S2Edit such as makeup transfer.
+
+Keywords: Image Editing, Diffusion Models
+
+1 Introduction
+
+Recent years have witnessed remarkable progress in the field of generative models, with techniques such as Generative Adversarial Networks (GANs) (Goodfellow et al., 2014; Karras et al., 2019; Karras et al., 2020; Karras et al., 2021) and Diffusion Models (Sohl-Dickstein et al., 2015; Saharia et al., 2022; Ramesh et al., 2022; Rombach et al., 2022) capable of synthesizing realistic images. These advancements have fueled significant interest in the realm of image editing, a highly practical and versatile domain. Among its various settings, text-guided editing stands out for its user-friendly interface, as it accepts natural language as the input.
+
+Early methods in this field often train GANs from scratch on paired image-text data (Dong et al., 2017; Li et al., 2020; Nam et al., 2018), requiring expensive annotations. Later approaches explore the latent space of pre-trained models like CLIP (Radford et al., 2021), which align text and image features. However, GANs are still trained on relatively small datasets, resulting in a latent space with limited capacity. They sometimes struggle to represent real-world objects at the tails of distributions faithfully, and fail to generalize to unseen text prompts. Recent advances in large-scale pre-trained text-to-image diffusion models (Saharia et al., 2022; Rombach et al., 2022) offer alternative solutions to this task. Thanks to the large scale pre-trained data, these methods exhibit a significantly stronger capacity in representing diverse objects from different domains, and are generally more robust to text prompt variations. Nevertheless, demonstrations of these editing methods’ performance typically involve marked changes in art styles, object shapes, motions, and precise editing of real-world images such as faces remains under-explored. When guided by detailed prompts, these methods frequently introduce severe artifacts or unrealistic styles. Moreover, they sometimes fail to edit the image utterly, with object identity information changed or the target attribute indicated in the prompt missing in the output. Essentially, current methods struggle to balance between identity information preservation and target prompt alignment (Zhang et al., 2023; Kawar et al., 2023; Brooks et al., 2023), and significant challenges still remain in editing real-world images both accurately and faithfully.
+
+In response to these challenges, we propose S2Edit, a two-stage text-guided image editing method. The first stage involves fine-tuning a pre-trained diffusion model to reconstruct the input image conditioned on a text prompt, which helps capture the object identity. To apply target edits while keeping the original identity information intact, we insert a learnable identity token into the prompt to capture nuanced identity features. However, plain fine-tuning lacks the control of the semantic meaning or spatial emphasis of the identity token, which is critical for precise image editing. We observe that the learned identity token often contains information on attributes targeted for modification, which impedes the later editing process. To disentangle the identity token from target attributes, we apply semantic control by enforcing an orthogonality constraint between the identity token and the prompt in the textual feature space during fine-tuning. Moreover, the identity token may learn to represent identity-irrelevant image regions, undermining the preservation of identity information. Therefore, we apply spatial control during fine-tuning by manipulating the cross-attention maps of the identity token with an object mask. In the second stage of S2Edit, we augment the cross-attention injection strategy from Prompt-to-Prompt (Hertz et al., 2022) with spatial control, and employ it for editing with our identity token. With its high-quality editing results, S2Edit outperforms state-of-the-art methods both quantitatively and qualitatively in evaluations, and garners at least 45% more preference from the participants in a user study.
+
+In summary, we make the following main contributions:
+
+1.
+
+We present S2Edit, a novel text-guided image editing method that excels at obtaining fine-grained controls over local details.
+
+2.
+
+To balance identity preservation and prompt alignment in image editing, we enhance the personalized fine-tuning approach to control semantic meaning and spatial focus of the learnable identity token.
+
+3.
+
+S2Edit achieves superior editing results over previous methods on multiple datasets. Moreover, we apply it to compositional image editing tasks like makeup transfer.
+
+2 Related Work
+
+Diffusion-based Image Editing. First introduced by Sohl-Dickstein et al. (Sohl-Dickstein et al., 2015), diffusion models have recently achieved state-of-the-art image synthesis quality (Ho et al., 2020; Dhariwal & Nichol, 2021; Nichol & Dhariwal, 2021; Saharia et al., 2022; Rombach et al., 2022). Based on these models, image editing works perform tasks like inpainting (Song et al., 2020; Yang et al., 2023), stroke-based editing (Meng et al., 2021; Avrahami et al., 2022; Avrahami et al., 2023), and text-guided editing (Hertz et al., 2022; Tumanyan et al., 2023; Parmar et al., 2023). In particular, text-guided editing garners considerable interest due to its friendly interface and substantial control capabilities. Studies in this domain enable rich text guidance by manipulating attention maps (Hertz et al., 2022; Tumanyan et al., 2023; Parmar et al., 2023), text prompts (Nichol et al., 2022; Mokady et al., 2023; Brooks et al., 2023; Kawar et al., 2023; Pan et al., 2023; Dong et al., 2023), and feature space (Kim et al., 2022; Bansal et al., 2023). Prompt-to-Prompt (Hertz et al., 2022) investigates the relation between prompt tokens and spatial layout of images, and edits images by manipulating the cross-attention layers. InstructPix2Pix (Brooks et al., 2023) fine-tunes a pre-trained model on synthesized paired images and editing instructions. Despite impressive results, Prompt-to-Prompt sometimes fails to balance identity preservation and desired editing effects, and its performance often depends on the quality of the given prompt. InstructPix2Pix partially addresses the second issue with more straightforward instruction guidance, yet the first issue remains as it does not provide identity-related control.
+
+Personalized Image Synthesis and Manipulation. To preserve the fidelity of the original image, recent works in the image diffusion domain propose to insert learnable tokens and fine-tune pre-trained text-to-image models such that identity information can be learned and re-combined with new contexts (Gal et al., 2022; Kumari et al., 2023; Ruiz et al., 2023; Shi et al., 2023). DreamBooth (Ruiz et al., 2023) learns to encode object identity in a unique token by fine-tuning diffusion models on several images containing the same object. SINE (Zhang et al., 2023) investigates the overfitting problem when fine-tuning involves only one image, and proposes to distill the knowledge of the fine-tuned model into the original model. Instead of fine-tuning the entire model, Custom Diffusion (Kumari et al., 2023) only optimizes the Key and Value projection layers in cross-attention, and is able to compose multiple concepts via joint training on images with various objects. Although personalized fine-tuning helps preserve object identity, we observe a lack of semantic and spatial control over the learned identity token in existing methods, leading to failure modes such as entangled concepts when applied to detailed editing tasks.
+
+GAN-based Image Editing. One line of work on GAN attempts to discover meaningful feature space directions (Härkönen et al., 2020; Shen et al., 2020; Chen et al., 2022; Wu et al., 2021) that correspond to different semantic changes of images. Some other methods invert images to the latent space of pre-trained GANs (Richardson et al., 2021; Tov et al., 2021; Wang et al., 2022; Lyu et al., 2023; Wang et al., 2023) and leverage the aforementioned semantic directions for editing. This direction is further spurred by the development of large vision-language models such as CLIP (Radford et al., 2021). DeltaEdit (Lyu et al., 2023) proposes a CLIP delta space where visual and textual features from CLIP are better aligned, and trains a mapping network that connects the delta space to StyleGAN’s (Karras et al., 2020) latent space to enable text-guided editing. However, compared to state-of-the-art diffusion models, GANs, which are trained on smaller datasets, have a more limited expressibility in their latent space.
+
+3 Method
+
+S2Edit builds upon state-of-the-art text-to-image diffusion models and comprises two stages: The identity fine-tuning stage and the inference stage. During fine-tuning, we learn a special identity token to preserve the subtle information in the original image, and propose novel semantic and spatial controls to enable accurate and faithful editing. In the inference stage, we insert the learned special token during fine-tuning into any target prompt. In addition, we extend S2Edit to the task of compositional image editing. For preliminaries of text-guided image editing, please refer to the Appendix A.1.
+
+Figure 1: Impact of prompts on editing results. The results are guided by the prompts listed above.
+
+Figure 2: S2Edit overview. Left: Given a source image and a text prompt, we insert a learnable token [I] into the text prompt and fine-tune a pre-trained text-to-image diffusion model to learn the identity information. To obtain a disentangled identity token, we apply an orthogonality constraint in the text embedding space via a semantic loss Ls​e​m​a​n​t​i​cL_{semantic} and force [I] to only represent the object of interest with masked cross-attention. Right: With [I] learned, we freeze the fine-tuned model and perform Null-text Inversion (Mokady et al., 2023) to get an initial noise map, then denoise it conditioned on the target prompt to generate the editing result.
+
+3.1 Identity Fine-tuning
+
+Although plain image editing following procedures as described above can edit images according to the prompt, in our preliminary experiments, it often fails to preserve subtle details like identity-related details for face editing. Fig. 1 shows that this may originate from unclear guidance of the prompts.
+
+Instead of optimizing the prompt in the text space, we adapt the special token introduced in DreamBooth (Ruiz et al., 2023) to our method by constructing enhanced prompts 𝒫~\widetilde{\mathcal{P}} and 𝒫∗~\widetilde{\mathcal{P}^{\ast}} with a unique identity token [I] (e.g. “a [I] man with beard”), which encodes rich identity information and provides clear guidance to the generation process. Different from DreamBooth, which aims to extract appearance of a subject from multiple images for recontextualization tasks, we learn the identity information from one image to ensure that subtle details can be flawlessly preserved. We fine-tune the diffusion model and its text encoder with ℐ\mathcal{I} and the enhanced prompt 𝒫~\widetilde{\mathcal{P}} to learn the identity information, which is encoded into both the embedding of [I] and the model weights.
+
+3.2 Precise Semantic and Spatial Control
+
+Plain fine-tuning facilitates the generation of high-fidelity images with the original identity preserved, yet it lacks control over information encoded in the identity token [I], resulting in prompt alignment failures like concept entanglement or omission of target attributes. In this section, we propose semantic and spatial control to balance between identity preservation and prompt alignment.
+
+Semantic control of the identity token. One issue of plain identity fine-tuning is that the identity token [I] may learn to represent attributes targeted for modification from the source image ℐ\mathcal{I}. This is problematic as we can hardly manipulate information encoded in [I] after fine-tuning, since the learned information is implicitly stored in both text embeddings and the model weights. To address this issue, we build upon the insight that users always specify the attributes they want to edit in the source prompt 𝒫\mathcal{P}. Therefore, we can disentangle the textual semantic spaces of [I] and 𝒫\mathcal{P} by adding a semantic loss during fine-tuning:
+
+ℒs​e​m​a​n​t​i​c=‖Proje𝒫​(e[I])‖=‖cos⁡(e𝒫,e[I])‖,\mathcal{L}_{semantic}=\|\mathrm{Proj}_{e_{\mathcal{P}}}(e_{[\text{I}]})\|=\|\cos(e_{\mathcal{P}},e_{[\text{I}]})\|,
+
+(1)
+
+where e[I]e_{[\text{I}]} is the text embedding of [I], e𝒫e_{\mathcal{P}} is the text embedding of the [CLS] token from 𝒫\mathcal{P}, which represents the overall semantic meaning of the entire prompt, and cos⁡(e𝒫,e[I])\cos(e_{\mathcal{P}},e_{[\text{I}]}) is the cosine similarity score. ℒs​e​m​a​n​t​i​c\mathcal{L}_{semantic} forces e[I]e_{[\text{I}]} to be orthogonal to e𝒫e_{\mathcal{P}}, thus reducing their overlaps in the semantic space. The final objective of identity fine-tuning now becomes:
+
+ℒ=ℒr​e​c​o​n​s+λ⋅ℒs​e​m​a​n​t​i​c.\mathcal{L}=\mathcal{L}_{recons}+\lambda\cdot\mathcal{L}_{semantic}.
+
+(2)
+
+With a proper loss weight λ\lambda, the learned identity token shares little information with the source prompt 𝒫\mathcal{P}, allowing disentangled and flexible edits guided by the target prompt.
+
+Figure 3: Qualitative comparison of text-guided image editing in the face domain. The target prompts are listed under each row. S2Edit outperforms state-of-the-art methods significantly with accurate and faithful edits that align well with the editing prompts while preserving identity information. Prompt details are provided in Appendix A.3
+
+Spatial control of the identity token. Another issue with identity fine-tuning is that the identity token [I] may prioritize less significant image regions, undermining the preservation of the crucial identity information for faithful editing. To constrain the effective region of [I], we manipulate the cross-attention maps of [I] with an object mask in the denoising U-Net during both fine-tuning and inference stages. Specifically, we force [I] to only attend to the object the user wants to edit via:
+
+𝒜[I]∗=𝒜[I]⊙Mo​b​j,\mathcal{A}^{\ast}_{\text{[I]}}=\mathcal{A}_{\text{[I]}}\odot M_{obj},
+
+(3)
+
+where 𝒜[I]\mathcal{A}_{\text{[I]}} is the original query-key cross-attention map of [I], 𝒜[I]∗\mathcal{A}^{\ast}_{\text{[I]}} is its masked version, Mo​b​jM_{obj} is the binary mask of the object of interest, and ⊙\odot is element-wise product. To obtain Mo​b​jM_{obj}, we take the cross-attention map of the word that describes the object of interest (e.g., “lady”, “cat”) and binarize it, thus requiring no mask annotation. Compared to other text-guided image editing techniques, such as DeltaEdit, Imagic, SINE, and Prompt Tuning Inversion (Lyu et al., 2023; Kawar et al., 2023; Zhang et al., 2023; Dong et al., 2023), our approach imposes no additional demands on users, apart from specifying the object within the source prompt.
+
+Overall, with semantic and spatial control, the identity token [I] is disentangled from attributes to be edited and irrelevant image regions. Thus, it can preserve fidelity to the source image without hindering the editing process.
+
+3.3 Compositional Image Editing
+
+We extend our method to compose attributes across multiple images, i.e., copying attributes from a reference image to a source image. The inputs of this task are a source image ℐs​r​c\mathcal{I}_{src} and a reference image ℐr​e​f\mathcal{I}_{ref}, along with their corresponding prompts 𝒫s​r​c\mathcal{P}_{src} and 𝒫r​e​f\mathcal{P}_{ref}, where 𝒫r​e​f\mathcal{P}_{ref} contains the attribute we want to copy. To preserve the identity information of ℐs​r​c\mathcal{I}_{src}, we insert an identity token [I] into 𝒫s​r​c\mathcal{P}_{src} to create 𝒫s​r​c∗\mathcal{P}^{\ast}_{src}, e.g., “a [I] lady”. To extract the desired attribute from the reference image, we insert an attribute token [A] to 𝒫r​e​f\mathcal{P}_{ref} and form 𝒫r​e​f∗\mathcal{P}^{\ast}_{ref}, e.g., “a model with [A] makeup”. Next, we fine-tune a diffusion model and its text encoder using two image-prompt pairs, (ℐs​r​c\mathcal{I}_{src}, 𝒫s​r​c∗\mathcal{P}^{\ast}_{src}) and (ℐr​e​f\mathcal{I}_{ref}, 𝒫r​e​f∗\mathcal{P}^{\ast}_{ref}), with semantic and spatial control. After fine-tuning, the identity and attribute information are encoded into tokens [I] and [A], respectively. We then combine [I] and [A] into one prompt 𝒫m​i​x\mathcal{P}_{mix}, e.g., “A [I] lady with [A] makeup”, and use 𝒫m​i​x\mathcal{P}_{mix} to generate the composed image ℐm​i​x\mathcal{I}_{mix} with the inversed noise map of ℐs​r​c\mathcal{I}_{src}. S2Edit achieves flexible and precise attribute transfers.
+
+Figure 4: Fine-grained editing results of S2Edit on the same image for various attributes. Full prompts used are provided in Appendix A.3.
+
+4 Experiments
+
+In this section, we evaluate our method on text-guided real image editing. We first introduce our setup in Sec. 4.1. In Sec. 4.2 and Sec. 4.3 we present qualitative and quantitative comparisons with four state-of-the-art methods on several datasets. Finally, we conduct ablation studies on the components and hyper-parameter of S2Edit in Sec. 4.4.
+
+4.1 Experimental Setup
+
+Identity Fine-tuning and Inference. We fine-tune a diffusion model and its text encoder with ℐ\mathcal{I} and 𝒫~\widetilde{\mathcal{P}} with only one image to learn the identity information, as parameter-efficient fine-tuning results in suboptimal editing performance (see Appendix B). For detailed cross-attention injection schemes during the inference phase, please refer to Appendix A.2.
+
+Implementation Details. While S2Edit can be applied to any text-to-image diffusion model, we implement it based on Stable Diffusion v1-4 (Rombach et al., 2022) due to its public availability and importance in the literature. During identity fine-tuning, we use the AdamW (Loshchilov & Hutter, 2017) optimizer with a base learning rate of 2×10−62\times 10^{-6}. The semantic loss weight λ\lambda is set to 0.10.1. We fine-tune the model for 200 steps to avoid overfitting. For the DDIM scheduler, the number of diffusion steps TT is set to 50, and the other hyperparameters are the same as Stable Diffusion (Rombach et al., 2022). All experiments are conducted on one NVIDIA A100 GPU, where fine-tuning takes around 95 seconds, Null-text inversion process takes 113 seconds, and the inference time is 9 seconds. For the same source prompt and input image, our method requires fine-tuning and inversion to be run once, then only needs 9 seconds to generate edited results with different target prompts.
+
+Datasets. To verify the editing performance and generalization ability of our proposed method, we conduct extensive experiments on images of diverse objects. Given the higher sensitivity of humans to detailed alterations and unnatural features in human faces, face editing serves as an ideal experiment for editing performance evaluation. Hence, we categorize source images into face and non-face domains, showcasing more results in face editing following (Lyu et al., 2023). For the human face domain, we use images from FFHQ (Karras et al., 2019) and CelebA (Liu et al., 2015). For non-face domains, we provide results on AFHQ (Choi et al., 2020), LSUN (Yu et al., 2015) cat and church images.
+
+Comparisons. We compare S2Edit with several state-of-the-art diffusion-based text-guided image editing methods: Null-text Inversion (Mokady et al., 2023) combined with Prompt-to-Prompt (Hertz et al., 2022), InstructPix2Pix (Brooks et al., 2023), and SINE (Zhang et al., 2023). InstructPix2Pix accepts editing instructions as its prompt inputs, such as “Make her smile”. In addition, we compare with a state-of-the-art GAN-based method DeltaEdit (Lyu et al., 2023), which takes prompts inputs containing the word “face”, e.g., “Face with smile”.
+
+Figure 5: Editing results of S2Edit on cat (left) and church images (right).
+
+4.2 Qualitative Evaluation
+
+Fig. 3 shows the qualitative comparison between our method and four state-of-the-art methods on face editing. Our method faithfully preserves the original identities while accurately performing the desired edits. DeltaEdit (Lyu et al., 2023) follows the editing prompts well, but fails to preserve the identity of source images due to the limited capacity of GANs’ latent space. For example, the hairstyle is changed in the top row, and the expression drifts in the fourth row. InsturctPix2Pix (Brooks et al., 2023) makes the edits but fails to locate the desired editing area, e.g., removing only part of the glasses in the third row, and colorizing the glasses which are undesired in the last two rows. Except for the eyeglass removal failure, Null-text Inversion (Mokady et al., 2023) struggles to balance identity preservation and prompt alignment. For instance, the glasses are not removed in the third row, and identity drifts in the bottom row. SINE (Zhang et al., 2023) mostly produces unrealistic results with severe artifacts. In Fig. 4, we experiment with different edits for the same human, showing versatile editing capability of S2Edit. Only the specified attribute of interest is manipulated, while irrelevant features are unaltered, which proves that S2Edit learns disentangled identity tokens. Overall, S2Edit achieves the most accurate editing results on human faces which requires precise control of localized details.
+
+We further present manipulated results of non-face images such as cats and churches in Fig. 5, with editing targets ranging from global appearance to localized details. S2Edit generates accurate and faithful editing results, indicating the generalizability of our approach to various domains.
+
+Figure 6: Compositional image editing results using S2Edit. We show facial attribute transfer applications from a reference (Ref.) image to a source image.
+
+The results of compositional image editing are shown in Fig. 6, where we transfer an attribute from the reference image to the source image. We compare S2Edit with a baseline method that only adopts plain identity fine-tuning. Our method can extract the target attribute accurately and mix it with other facial features naturally, while keeping the person’s identity intact. In contrast, the baseline method fails to balance identity preservation and attribute mixing, leading to changes in skin tones and distorted facial attributes.
+
+See Appendix C for more qualitative results of S2Edit.
+
+4.3 Quantitative Evaluation
+
+Method FID (↓\downarrow) LPIPS (↓\downarrow) PSNR (↑\uparrow)
+
+Null-text Inversion 67.61 0.18 30.29
+
+InstructPix2Pix 56.98 0.15 30.48
+
+SINE 107.56 0.38 28.56
+
+DeltaEdit 86.41 0.30 29.01
+
+Ours 52.31 0.13 30.75
+
+Table 1: Quantitative results of image editing quality on FFHQ samples. S2Edit outperforms other methods across all metrics.
+
+Figure 7: Trade-off between prompt alignment (CLIP score, higher means better alignment) and identity preservation (LPIPS, lower is better preservation) on FFHQ. For each method, we fix the prompts and vary the editing strength. S2Edit balances between the two properties the best.
+
+We report common metrics of all methods including FID (Heusel et al., 2017), LPIPS (Zhang et al., 2018), and PSNR in Tab. 1. LPIPS and PSNR measure identity preservation, and FID reflects the image quality. Following previous work (Lyu et al., 2023; Kawar et al., 2023), the results are averaged over 150 samples, each with 10 editing prompts. S2Edit achieves the best results in all metrics, showing its superiority in editing quality.
+
+In Fig. 7, we investigate the trade-off between prompt alignment and identity preservation measured by LPIPS, i.e., feature similarity between ℐ\mathcal{I} and ℐ∗\mathcal{I}^{\ast}, and CLIP score (Hessel et al., 2021), i.e., feature similarity between 𝒫∗\mathcal{P}^{\ast} and ℐ∗\mathcal{I}^{\ast}. LPIPS and CLIP score are competing metrics, since increasing the degree to which the edited images aligned with target prompts will reduce their similarity with the source images. Still, Fig. 7 shows that for a broad range of LPIPS values, our method has better prompt alignment for the same amount of image changes compared to other methods.
+
+Method ID. Preservation Prompt Alignment
+
+Null-text Inversion 27.75% 26.00%
+
+InstructPix2Pix 33.13% 35.00%
+
+SINE 0.50% 10.75%
+
+DeltaEdit 30.00% 49.75%
+
+Ours 71.38% 72.38%
+
+Table 2: User study on the identity (ID.) preservation and prompt alignment quality of editing results. We report preference rates of the two properties over S2Edit and other methods.
+
+Figure 8: Analysis of each component of S2Edit. Top row: Edited images with different component(s) from S2Edit. Bottom row: Cross-attention maps of the word describing the person (“lady” or [I]). IFT: Identity Fine-tuning, SeC: Semantic Control, SpC: Spatial Control. IFT + SeC + SpC is S2Edit.
+
+Figure 9: Analysis of classifier-free guidance scale ww. Images are edited with various ww and target prompt “An angry lady”.
+
+Finally, we conduct a user study on the identity preservation and prompt alignment of all methods. Over 40 questions involving 40 participants, we assessed the performance of different methods. Participants evaluated randomly chosen pairs of original and edited images from S2Edit and four state-of-the-art methods, choosing those that best preserved identity and aligned with prompts (users can select more than one entry for each question). The results, detailed in Tab. 2, reveal that S2Edit outperforms others in both properties.
+
+4.4 Ablation Analysis
+
+Effect of Each Component. In Fig. 8, we analyze the effect of all three components within S2Edit: Identity Fine-tuning (IFT), Semantic Control (SeC), and Spatial Control (SpC). Without them, our method falls back to the Null-text Inversion (Mokady et al., 2023) baseline, where the person’s identity information is completely lost in the edited image. Although this issue can be resolved by naively applying Identity Fine-tuning to learn an identity token [I], which fundamentally aligns with DreamBooth (Ruiz et al., 2023) that preserves the person’s appearance, the target attribute included in the prompt (“bangs”) is missing in the edited image. The attention map of [I] reveals that this is caused by excessive information being encoded in [I], which limits the editability of the person’s hair. Adding Semantic Control helps alleviate this problem by disentangling [I] from information contained in the original prompt. However, the lack of spatial constraints on the attention map causes [I]’s attention to drift towards irrelevant regions such as the background, while focusing less on the person’s face. The generated image under Identity Fine-tuning and Semantic Control aligns with the target prompt well, yet it distorts subtle details like the person’s skin tone. Finally, by adding Spatial Control that exclusively directs [I]’s attention to the region of interest, the edited image from our full method not only accurately follows the target prompt to add bangs, but also keeps the person’s identity intact.
+
+Impact of Guidance Scale. In Fig. 9, we analyze the impact of guidance scale ww on the edited image. Prompt alignment and identity preservation are two competing goals in image editing. A higher guidance scale ww will induce more pronounced alterations in the direction guided by the editing prompt, albeit at the expense of losing identity information. Empirically, ww within the range of [3.5,5.5][3.5,5.5] leads to balanced results.
+
+5 Conclusion
+
+We propose S2Edit, a novel text-guided image editing method. Our method executes precise edits while preserving the original identity intact. This is achieved by fine-tuning a pre-trained text-to-image diffusion model with semantic and spatial controls. To apply accurate and faithful edits, we insert a learnable token and constrain its textual feature space and spatial focus during fine-tuning. Extensive evaluations show S2Edit’s superiority over state-of-the-art methods qualitatively and quantitatively. Moreover, S2Edit’s adaptability to compositional image editing illustrates its flexibility.
+
+Limitations. A text prompt describing the source image is required for editing, which is a common constraint in methods building on pre-trained text-to-image diffusion models (Hertz et al., 2022; Zhang et al., 2023). A future direction is thus to enable editing without source prompts, which may be achieved by inverting prompts from images (Dong et al., 2023) or captioning models (Li et al., 2022).
+
+Impact Statement
+
+S2Edit makes powerful image editing accessible for positive use cases such as creative production and education, but the same capability can also be misused to create deceptive or non-consensual content. Responsible deployment therefore requires provenance tools (e.g., watermarking), clear usage policies, and continued auditing for bias and misuse.
+
+References
+
+Avrahami et al. (2022)
+
+Avrahami, O., Lischinski, D., and Fried, O.
+
+Blended diffusion for text-driven editing of natural images.
+
+In CVPR, 2022.
+
+Avrahami et al. (2023)
+
+Avrahami, O., Fried, O., and Lischinski, D.
+
+Blended latent diffusion.
+
+TOG, 2023.
+
+Bansal et al. (2023)
+
+Bansal, A., Chu, H.-M., Schwarzschild, A., Sengupta, S., Goldblum, M., Geiping, J., and Goldstein, T.
+
+Universal guidance for diffusion models.
+
+In CVPR, 2023.
+
+Brooks et al. (2023)
+
+Brooks, T., Holynski, A., and Efros, A. A.
+
+InstructPix2Pix: Learning to follow image editing instructions.
+
+In CVPR, 2023.
+
+Chen et al. (2022)
+
+Chen, Z., Jiang, R., Duke, B., Zhao, H., and Aarabi, P.
+
+Exploring gradient-based multi-directional controls in GANs.
+
+In ECCV, 2022.
+
+Choi et al. (2020)
+
+Choi, Y., Uh, Y., Yoo, J., and Ha, J.-W.
+
+StarGAN v2: Diverse image synthesis for multiple domains.
+
+In CVPR, 2020.
+
+Dhariwal & Nichol (2021)
+
+Dhariwal, P. and Nichol, A.
+
+Diffusion models beat GANs on image synthesis.
+
+In NeurIPS, 2021.
+
+Dong et al. (2017)
+
+Dong, H., Yu, S., Wu, C., and Guo, Y.
+
+Semantic image synthesis via adversarial learning.
+
+In ICCV, 2017.
+
+Dong et al. (2023)
+
+Dong, W., Xue, S., Duan, X., and Han, S.
+
+Prompt tuning inversion for text-driven image editing using diffusion models.
+
+In ICCV, 2023.
+
+Gal et al. (2022)
+
+Gal, R., Alaluf, Y., Atzmon, Y., Patashnik, O., Bermano, A. H., Chechik, G., and Cohen-or, D.
+
+An image is worth one word: Personalizing text-to-image generation using textual inversion.
+
+In ICLR, 2022.
+
+Goodfellow et al. (2014)
+
+Goodfellow, I., Pouget-Abadie, J., Mirza, M., Xu, B., Warde-Farley, D., Ozair, S., Courville, A., and Bengio, Y.
+
+Generative adversarial nets.
+
+In NeurIPS, 2014.
+
+Härkönen et al. (2020)
+
+Härkönen, E., Hertzmann, A., Lehtinen, J., and Paris, S.
+
+GANSpace: Discovering interpretable GAN controls.
+
+In NeurIPS, 2020.
+
+Hertz et al. (2022)
+
+Hertz, A., Mokady, R., Tenenbaum, J., Aberman, K., Pritch, Y., and Cohen-or, D.
+
+Prompt-to-prompt image editing with cross-attention control.
+
+In ICLR, 2022.
+
+Hessel et al. (2021)
+
+Hessel, J., Holtzman, A., Forbes, M., Bras, R. L., and Choi, Y.
+
+CLIPScore: A reference-free evaluation metric for image captioning.
+
+arXiv preprint arXiv:2104.08718, 2021.
+
+Heusel et al. (2017)
+
+Heusel, M., Ramsauer, H., Unterthiner, T., Nessler, B., and Hochreiter, S.
+
+GANs trained by a two time-scale update rule converge to a local nash equilibrium.
+
+In NeurIPS, 2017.
+
+Ho et al. (2020)
+
+Ho, J., Jain, A., and Abbeel, P.
+
+Denoising diffusion probabilistic models.
+
+In NeurIPS, 2020.
+
+Karras et al. (2019)
+
+Karras, T., Laine, S., and Aila, T.
+
+A style-based generator architecture for generative adversarial networks.
+
+In CVPR, 2019.
+
+Karras et al. (2020)
+
+Karras, T., Laine, S., Aittala, M., Hellsten, J., Lehtinen, J., and Aila, T.
+
+Analyzing and improving the image quality of StyleGAN.
+
+In CVPR, 2020.
+
+Karras et al. (2021)
+
+Karras, T., Aittala, M., Laine, S., Härkönen, E., Hellsten, J., Lehtinen, J., and Aila, T.
+
+Alias-free generative adversarial networks.
+
+In NeurIPS, 2021.
+
+Kawar et al. (2023)
+
+Kawar, B., Zada, S., Lang, O., Tov, O., Chang, H., Dekel, T., Mosseri, I., and Irani, M.
+
+Imagic: Text-based real image editing with diffusion models.
+
+In CVPR, 2023.
+
+Kim et al. (2022)
+
+Kim, G., Kwon, T., and Ye, J. C.
+
+DiffusionCLIP: Text-guided diffusion models for robust image manipulation.
+
+In CVPR, 2022.
+
+Kumari et al. (2023)
+
+Kumari, N., Zhang, B., Zhang, R., Shechtman, E., and Zhu, J.-Y.
+
+Multi-concept customization of text-to-image diffusion.
+
+In CVPR, 2023.
+
+Li et al. (2020)
+
+Li, B., Qi, X., Lukasiewicz, T., and Torr, P. H.
+
+ManiGAN: Text-guided image manipulation.
+
+In CVPR, 2020.
+
+Li et al. (2022)
+
+Li, J., Li, D., Xiong, C., and Hoi, S.
+
+BLIP: Bootstrapping language-image pre-training for unified vision-language understanding and generation.
+
+In ICML, 2022.
+
+Liu et al. (2015)
+
+Liu, Z., Luo, P., Wang, X., and Tang, X.
+
+Deep learning face attributes in the wild.
+
+In ICCV, 2015.
+
+Loshchilov & Hutter (2017)
+
+Loshchilov, I. and Hutter, F.
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101, 2017.
+
+Lyu et al. (2023)
+
+Lyu, Y., Lin, T., Li, F., He, D., Dong, J., and Tan, T.
+
+DeltaEdit: Exploring text-free training for text-driven image manipulation.
+
+In CVPR, 2023.
+
+Meng et al. (2021)
+
+Meng, C., He, Y., Song, Y., Song, J., Wu, J., Zhu, J.-Y., and Ermon, S.
+
+SDEdit: Guided image synthesis and editing with stochastic differential equations.
+
+In ICLR, 2021.
+
+Mokady et al. (2023)
+
+Mokady, R., Hertz, A., Aberman, K., Pritch, Y., and Cohen-Or, D.
+
+Null-text inversion for editing real images using guided diffusion models.
+
+In CVPR, 2023.
+
+Nam et al. (2018)
+
+Nam, S., Kim, Y., and Kim, S. J.
+
+Text-adaptive generative adversarial networks: manipulating images with natural language.
+
+In NeurIPS, 2018.
+
+Nichol & Dhariwal (2021)
+
+Nichol, A. Q. and Dhariwal, P.
+
+Improved denoising diffusion probabilistic models.
+
+In ICML, 2021.
+
+Nichol et al. (2022)
+
+Nichol, A. Q., Dhariwal, P., Ramesh, A., Shyam, P., Mishkin, P., Mcgrew, B., Sutskever, I., and Chen, M.
+
+GLIDE: Towards photorealistic image generation and editing with text-guided diffusion models.
+
+In ICML, 2022.
+
+Pan et al. (2023)
+
+Pan, Z., Gherardi, R., Xie, X., and Huang, S.
+
+Effective real image editing with accelerated iterative diffusion inversion.
+
+In ICCV, 2023.
+
+Parmar et al. (2023)
+
+Parmar, G., Kumar Singh, K., Zhang, R., Li, Y., Lu, J., and Zhu, J.-Y.
+
+Zero-shot image-to-image translation.
+
+In SIGGRAPH, 2023.
+
+Radford et al. (2021)
+
+Radford, A., Kim, J. W., Hallacy, C., Ramesh, A., Goh, G., Agarwal, S., Sastry, G., Askell, A., Mishkin, P., Clark, J., et al.
+
+Learning transferable visual models from natural language supervision.
+
+In ICML, 2021.
+
+Ramesh et al. (2022)
+
+Ramesh, A., Dhariwal, P., Nichol, A., Chu, C., and Chen, M.
+
+Hierarchical text-conditional image generation with CLIP latents.
+
+arXiv preprint arXiv:2204.06125, 2022.
+
+Richardson et al. (2021)
+
+Richardson, E., Alaluf, Y., Patashnik, O., Nitzan, Y., Azar, Y., Shapiro, S., and Cohen-Or, D.
+
+Encoding in style: a StyleGAN encoder for image-to-image translation.
+
+In CVPR, 2021.
+
+Rombach et al. (2022)
+
+Rombach, R., Blattmann, A., Lorenz, D., Esser, P., and Ommer, B.
+
+High-resolution image synthesis with latent diffusion models.
+
+In CVPR, 2022.
+
+Ruiz et al. (2023)
+
+Ruiz, N., Li, Y., Jampani, V., Pritch, Y., Rubinstein, M., and Aberman, K.
+
+DreamBooth: Fine tuning text-to-image diffusion models for subject-driven generation.
+
+In CVPR, 2023.
+
+Saharia et al. (2022)
+
+Saharia, C., Chan, W., Saxena, S., Li, L., Whang, J., Denton, E. L., Ghasemipour, K., Gontijo Lopes, R., Karagol Ayan, B., Salimans, T., et al.
+
+Photorealistic text-to-image diffusion models with deep language understanding.
+
+In NeurIPS, 2022.
+
+Shen et al. (2020)
+
+Shen, Y., Yang, C., Tang, X., and Zhou, B.
+
+InterFaceGAN: Interpreting the disentangled face representation learned by GANs.
+
+PAMI, 2020.
+
+Shi et al. (2023)
+
+Shi, J., Xiong, W., Lin, Z., and Jung, H. J.
+
+InstantBooth: Personalized text-to-image generation without test-time finetuning.
+
+arXiv preprint arXiv:2304.03411, 2023.
+
+Sohl-Dickstein et al. (2015)
+
+Sohl-Dickstein, J., Weiss, E., Maheswaranathan, N., and Ganguli, S.
+
+Deep unsupervised learning using nonequilibrium thermodynamics.
+
+In ICML, 2015.
+
+Song et al. (2020)
+
+Song, Y., Sohl-Dickstein, J., Kingma, D. P., Kumar, A., Ermon, S., and Poole, B.
+
+Score-based generative modeling through stochastic differential equations.
+
+In ICLR, 2020.
+
+Tov et al. (2021)
+
+Tov, O., Alaluf, Y., Nitzan, Y., Patashnik, O., and Cohen-Or, D.
+
+Designing an encoder for StyleGAN image manipulation.
+
+TOG, 2021.
+
+Tumanyan et al. (2023)
+
+Tumanyan, N., Geyer, M., Bagon, S., and Dekel, T.
+
+Plug-and-play diffusion features for text-driven image-to-image translation.
+
+In CVPR, 2023.
+
+Wang et al. (2023)
+
+Wang, L., Yang, S., Liu, S., and Chen, Y.-c.
+
+Not all steps are created equal: Selective diffusion distillation for image manipulation.
+
+In ICCV, 2023.
+
+Wang et al. (2022)
+
+Wang, T., Zhang, Y., Fan, Y., Wang, J., and Chen, Q.
+
+High-fidelity GAN inversion for image attribute editing.
+
+In CVPR, 2022.
+
+Wu et al. (2021)
+
+Wu, Z., Lischinski, D., and Shechtman, E.
+
+Stylespace Analysis: Disentangled controls for StyleGAN image generation.
+
+In CVPR, 2021.
+
+Yang et al. (2023)
+
+Yang, B., Gu, S., Zhang, B., Zhang, T., Chen, X., Sun, X., Chen, D., and Wen, F.
+
+Paint by example: Exemplar-based image editing with diffusion models.
+
+In CVPR, 2023.
+
+Yu et al. (2015)
+
+Yu, F., Seff, A., Zhang, Y., Song, S., Funkhouser, T., and Xiao, J.
+
+LSUN: Construction of a large-scale image dataset using deep learning with humans in the loop.
+
+arXiv preprint arXiv:1506.03365, 2015.
+
+Zhang et al. (2018)
+
+Zhang, R., Isola, P., Efros, A. A., Shechtman, E., and Wang, O.
+
+The unreasonable effectiveness of deep features as a perceptual metric.
+
+In CVPR, 2018.
+
+Zhang et al. (2023)
+
+Zhang, Z., Han, L., Ghosh, A., Metaxas, D. N., and Ren, J.
+
+SINE: Single image editing with text-to-image diffusion models.
+
+In CVPR, 2023.

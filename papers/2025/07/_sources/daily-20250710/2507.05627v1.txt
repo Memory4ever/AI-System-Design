@@ -1,0 +1,769 @@
+DreamGrasp:Zero-Shot 3D Multi-Object Reconstruction from Partial-View Images for Robotic Manipulation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 INTRODUCTION
+2 Preliminaries: Distilling Image Generative Models for 3D Reconstruction
+3 DreamGrasp
+3.1 Coarse Scene Reconstruction Stage
+3.2 Instance-wise Refining Stage
+4 Object Manipulation with DreamGrasp
+5 Experiments
+5.1 Recognition Performance
+5.2 Object Manipulation Performance
+5.2.1 Sequential Declutter
+5.2.2 Target Retrieval
+6 Conclusion
+7 Limitations and Future Work
+References
+A Related Works
+A.1 3D Recognition for Robotic Object Manipulation
+A.2 3D Model Generation Guided by 2D Diffusion Models
+B Details on Coarse Scene Reconstruction Stage
+B.1 Detailed Preliminaries on Diffusion Models and Score Distillation Sampling
+B.2 Zero123 Leveraging Multi-View Input Images
+B.3 Contrastive Learning Loss
+B.4 Training
+C Details on Instance-wise Refining Stage
+C.1 Solving Mask Correspondence
+C.2 Instance-wise Score Distillation Sampling with Text-based Diffusion Model
+C.3 Details on Outlier Removal
+C.4 Training
+D Details on Object Manipulation with DreamGrasp
+D.1 Details on Grasp Pose Generation
+D.2 Details on Collision Detection
+D.3 Details on Sequential Declutter
+D.4 Details on Target Retrieval
+E Details on Experiments and Additional Results
+E.1 Details on Experimental Settings
+E.2 Exteneded and Additional Recognition Experiments Results
+E.3 Domain Adaptation from Real-World to Zero123
+E.4 Additional Real-World Manipulation Experiments Results
+License: CC BY 4.0
+arXiv:2507.05627v1 [cs.RO] 08 Jul 2025
+DreamGrasp:
+Zero-Shot 3D Multi-Object Reconstruction from Partial-View Images for Robotic Manipulation
+Young Hun Kim Seungyeon Kim Yonghyeon Lee Frank Chongwoo Park
+Affiliation: Seoul National University
+Affiliation: Massachusetts Institute of Technology{yhun, ksy}@robotics.snu.ac.kr, yhl@mit.edu, fcp@snu.ac.kr
+Abstract
+Partial-view 3D recognition – reconstructing 3D geometry and identifying object instances from a few sparse RGB images – is an exceptionally challenging yet practically essential task, particularly in cluttered, occluded real-world settings where full-view or reliable depth data are often unavailable.
+Existing methods, whether based on strong symmetry priors or supervised learning on curated datasets, fail to generalize to such scenarios.
+In this work, we introduce DreamGrasp, a framework that leverages the imagination capability of large-scale pre-trained image generative models to infer the unobserved parts of a scene.
+By combining coarse 3D reconstruction, instance segmentation via contrastive learning, and text-guided instance-wise refinement, DreamGrasp circumvents limitations of prior methods and enables robust 3D reconstruction in complex, multi-object environments. Our experiments show that DreamGrasp not only recovers accurate object geometry but also supports downstream tasks like sequential decluttering and target retrieval with high success rates.
+Keywords: Shape recognition, Score Distillation Sampling, Object manipulation
+1 INTRODUCTION
+Robot tasks such as target-driven manipulation and 3D spatial reasoning – like collision avoidance and path planning – require the ability to reconstruct the 3D geometry of objects and identify object instances from visual observations.
+While many existing methods rely on accurate depth [1, 2] or all-around-view RGB images [3, 4, 5], we address a more practical setting: reconstruction from only sparse, partial-view RGB images (e.g., as few as two).
+This direction is crucial for real-world deployment, where depth sensing often fails for transparent or reflective objects, and full 360° scene coverage is rarely available due to occlusions in cluttered environments or the limited workspace of a robot.
+Recent approaches address this challenge by employing supervised learning on datasets of partial observations paired with complete scenes [6, 7]. However, the performance of these supervised learning approaches is inherently constrained by the diversity of the datasets.
+This highlights the need for alternative approaches that can generalize more robustly beyond the constraints of curated 3D training data.
+We draw inspiration from recent findings that large-scale image generative models – when suitably fine-tuned with datasets of paired camera poses and images – can produce reasonable predictions of unseen parts of a scene (e.g., the backs of objects) given a partial-view image as input [8, 9, 10, 11, 12, 13, 14].
+However, prior works demonstrate strong performance only on clean, front-view images of single, unoccluded objects, and often struggle in multi-object scenarios where objects heavily occlude one another – which are prevalent in robotic object manipulation tasks.
+Our key idea is to first reconstruct a coarse 3D geometry from partial-view images, and then segment multiple objects into individual instances – where we adopt the recent contrastive lifting algorithm [15], augmented with a novel surface regularization term – followed by object-wise 3D geometry refinement.
+Specifically, during the geometry refinement stage, we iteratively fit our model to the given images using an instance-wise RGB rendering loss, while simultaneously performing outlier removal. Most importantly, we incorporate additional biases into each object’s geometry using text descriptions automatically generated by a Multimodal Large Language Model (MLLM) from the segmented images, guiding the reconstructed geometry to better align with the texts.
+We refer to our framework as DreamGrasp – a zero-shot 3D reconstruction and instance identification method from sparse, partial-view images, leveraging large-scale generative models without fine-tuning.
+Through experiments, we demonstrate that DreamGrasp achieves reliable 3D shape recognition performance. Furthermore, by applying DreamGrasp to object manipulation tasks that require instance-wise geometric understanding of multiple objects in a scene – such as sequential decluttering and target retrieval – we show that the resulting 3D representations provide sufficiently accurate geometry for the robot to perform grasping and collision avoidance.
+Figure 1: Overall pipeline of DreamGrasp.
+(Observation) Our method uses only two partial-view RGB images as input.
+(Input process) Instance masks and text prompts are extracted from the RGB images using SAM [16] and ChatGPT [17], respectively.
+(Coarse stage) These inputs are used for initial scene-level geometry reconstruction, leveraging RGB and instance mask images with novel-view supervision guided by Zero123.
+(Refinement stage) The coarse scene is segmented using learned features, and each object is refined through instance-wise RGB input and novel-view supervision guided by a text-conditioned diffusion model.
+2 Preliminaries: Distilling Image Generative Models for 3D Reconstruction
+This section provides a brief overview of score distillation in our context – a framework that transfers the knowledge of pre-trained 2D image diffusion models to the task of 3D model generation or reconstruction – laying the foundation for our method.
+We begin by describing how to fit a 3D model using all-around multi-view RGB images [18, 19], then explain how score distillation enables this process with only sparse views [8, 9, 10, 11, 12, 13, 14], and finally discuss its current limitations.
+Let ϕ\phi denote a 3D scene representation, such as an implicit field model that outputs color and occupancy at a query point – e.g., Neural Radiance Fields (NeRF) [18] – or an explicit parametrization like a Gaussian mixture, as used in Gaussian Splatting [19]. We assume that ϕ\phi can be rendered in a differentiable manner from a given camera pose XX to produce an image II, denoted by πX​(ϕ)=I\pi_{X}(\phi)=I, where πX\pi_{X} is differentiable.
+Given a set of images equipped with camera poses {(Ii,Xi)}i=1N\{(I_{i},X_{i})\}_{i=1}^{N}, the model ϕ\phi can be optimized by minimizing the average reconstruction loss:
+1N​∑i=1N‖πXi​(ϕ)−Ii‖2.\frac{1}{N}\sum_{i=1}^{N}\left\|\pi_{X_{i}}(\phi)-I_{i}\right\|^{2}.
+(1)
+With sufficient multi-view coverage, high-quality ϕ\phi can be recovered. However, with only sparse views, the optimization in Equation (1) often fails to recover the true scene unless a strong prior is imposed on ϕ\phi, which is rarely practical due to the model’s flexibility and tendency to overfit limited observations.
+To address this, Zero123 [8] leverages image-conditioned diffusion models, demonstrating the ability to generate plausible 3D models even from a single front-view image.
+In diffusion-based generative models, the image distribution is modeled via a score function ∇log⁡p​(t,It)\nabla\log p(t,I_{t}), where t∈{1,…,T}t\in\{1,\ldots,T\} and ItI_{t} is the image at step tt. Generation begins with a noisy sample ITI_{T} and iteratively refines it toward I1I_{1} by following the score direction with added noise. The score function provides local guidance for transforming the image to better match the underlying data distribution of a large image dataset.
+Zero123 fine-tunes a large-scale generative model, Stable Diffusion [20], to learn a conditional score function ∇logp(t,ItX∣Ifront,X)\nabla\log p(t,I_{t}^{X}\mid I_{\mathrm{front}},X), where IfrontI_{\mathrm{front}} is a front-view image, XX is the relative camera pose, and ItXI_{t}^{X} is the image at diffusion step tt from viewpoint XX. Using paired training data of images and poses, the model learns to guide noisy samples ItXI_{t}^{X} toward realistic views consistent with IfrontI_{\mathrm{front}}. This enables updating the 3D model ϕ\phi not only to minimize the reconstruction loss in Equation (1), but also to follow the gradient of the conditional log-likelihood:
+∇ϕlogp(t,πXi(ϕ)t∣Ifront,Xi),\nabla_{\phi}\log p(t,\pi_{X_{i}}(\phi)_{t}\mid I_{\mathrm{front}},X_{i}),
+(2)
+where πXi​(ϕ)t\pi_{X_{i}}(\phi)_{t} denotes the rendering of ϕ\phi from pose XiX_{i} at diffusion step tt (more precisely, with some approximation for computational efficiency; see [21] for details on score distillation).
+However, the performance of Zero123 and its follow-up works [9, 11, 13, 22] remains limited to single-object settings with clean input images, and often degrades in complex, multi-object scenes. This limitation stems from their reliance on fine-tuning datasets that are predominantly composed of single-object scenarios. Simply increasing dataset diversity for fine-tuning is challenging, as the diversity grows exponentially with the number of objects, making data collection prohibitively costly. This motivates us to introduce novel techniques to address this limitation while still leveraging the fine-tuned Zero123 model.
+3 DreamGrasp
+In this section, we present our DreamGrasp framework. We begin by outlining the problem setting and key assumptions, followed by a detailed description of the overall pipeline and its components. The objective of DreamGrasp is to recover the 3D geometries of objects in a workspace and identify individual object instances from sparse, partial-view RGB images. We assume that the intrinsic and extrinsic parameters of the cameras are known.
+Figure 1 illustrates the overall DreamGrasp pipeline, which consists of (i) a coarse scene reconstruction stage and (ii) an instance-wise geometry refinement stage.
+In the first stage, we adopt Zero123 to fit a coarse 3D scene geometry from a few sparse RGB images. Leveraging instance masks obtained from segmentation models such as SAM [16], we train an instance feature to enable 3D clustering of individual objects [15]. As shown in the top-right of the figure, the resulting reconstruction is often noisy and geometrically inaccurate.
+In the refinement stage, we crop object regions based on the instance feature and refine each object’s geometry independently. Each geometry is optimized using an instance-wise RGB rendering loss, along with score distillation from Zero123 and additional guidance from a Multimodal Large Language Model (MLLM) – which generates text descriptions (upper left) – via score distillation from a text-conditioned image generation model.
+In the following sections, we detail each stage of the pipeline, including our novel Surface-Invariant Feature Regularizer and the instance-wise RGB reconstruction loss.
+3.1 Coarse Scene Reconstruction Stage
+We adopt Gaussian Splatting [19] to represent the 3D scene, augmented with an additional normalized DfD_{f}-dimensional feature channel to encode instance-aware features. We denote the set of 3D Gaussians as {𝒢i}i=1N𝒢\{\mathcal{G}_{i}\}_{i=1}^{N_{\mathcal{G}}}, where each Gaussian 𝒢i=(μi,Σi,σi,ci,fi)\mathcal{G}_{i}=(\mu_{i},\Sigma_{i},\sigma_{i},c_{i},f_{i}) consists of a mean μi\mu_{i}, covariance matrix Σi\Sigma_{i}, opacity σi\sigma_{i}, color cic_{i}, and feature vector fif_{i}. For simplicity, we refer to the entire set as 𝒢\mathcal{G}.
+This representation is particularly advantageous for our purposes, as it enables effective 3D clustering via the learned feature vectors, allows a closed-form expression for our proposed regularizer, and facilitates instance-wise RGB rendering loss in the refinement stage.
+In addition to the RGB rendering loss on the sparse input images, we leverage score distillation from Zero123 [8] to improve shape estimates of unseen regions, and apply contrastive learning [15] using 2D instance masks to learn the 3D instance-aware features. In particular, the contrastive loss encourages Gaussians within the same mask to share similar feature values, while pushing apart those from different masks. This enforces feature consistency within each object instance and separability across objects. Further details are provided in Appendix B.
+However, we find that the contrastive loss computed from sparse, partial-view images is insufficient to learn a smooth and accurate instance feature field, often leading to overfitting to the limited viewpoints. As a result, in some cases, feature vectors within the same instance become more dissimilar than those of spatially distant, unrelated objects, leading to incorrect 3D clustering results. To this end, we propose a novel regularization term, Surface-Invariant Feature Regularizer (SIFR), that encourages the Gaussian feature values to be as constant as possible along the object’s surface.
+Specifically, we define the normalized feature field ℱ:ℝ3→SDf−1\mathcal{F}:\mathbb{R}^{3}\rightarrow S^{D_{f}-1} as
+ℱ⁡(x)=ℱ∗​(x)∥ℱ∗​(x)∥whereℱ∗​(x)=∑i=1N𝒢exp⁡(12​(x−μi)T​Σi−1​(x−μi))​σi​fi.\mathcal{F}(x)=\frac{\mathcal{F}^{*}(x)}{\lVert\mathcal{F}^{*}(x)\rVert}\quad{\mathrm{where}}\quad\mathcal{F}^{*}(x)=\sum_{i=1}^{N_{\mathcal{G}}}\exp\left(\frac{1}{2}(x-\mu_{i})^{T}\Sigma_{i}^{-1}(x-\mu_{i})\right)\sigma_{i}f_{i}.
+(3)
+We then define SIFR as follows:
+ℒSIFR=∑i=1N𝒢Tr​(∂ℱ∂x​(μi)T​∂ℱ∂x​(μi)​G−1​(μi)),\mathcal{L}_{\text{SIFR}}=\sum_{i=1}^{N_{\mathcal{G}}}\text{Tr}\left(\frac{\partial\mathcal{F}}{\partial x}(\mu_{i})^{T}\,\frac{\partial\mathcal{F}}{\partial x}(\mu_{i})\>G^{-1}(\mu_{i})\right),
+(4)
+which measures the local smoothness of ℱ\mathcal{F} weighted by the input-space metric G⁡(x)∈ℝ3×3G(x)\in\mathbb{R}^{3\times 3}, a positive-definite matrix. SIFR is more sensitive to variations in ℱ\mathcal{F} along directions associated with smaller eigenvalues of G⁡(x)G(x).
+We construct the metric G⁡(x)G(x) as G⁡(x)=R⁡(x)​Λ​R​(x)TG(x)=R(x)\Lambda R(x)^{T}, where Λ=diag​(d,1,1)\Lambda=\text{diag}(d,1,1) with d≫1d\gg 1 (e.g., d=100d=100), and R⁡(x)∈ℝ3×3R(x)\in\mathbb{R}^{3\times 3} is a local rotation matrix. To encourage ℱ⁡(x)\mathcal{F}(x) to remain invariant along the surface tangent directions, we set the first column of R⁡(x)R(x) to be the surface normal direction at xx.
+The surface normal can be estimated as ∇xρ/∥∇xρ∥\nabla_{x}\rho/\lVert\nabla_{x}\rho\rVert where ρ⁡(𝐱)=∑i=1N𝒢exp⁡(12​(x−μi)T​Σi−1​(x−μi))​σi\rho(\mathbf{x})=\sum_{i=1}^{N_{\mathcal{G}}}\exp\left(\frac{1}{2}(x-\mu_{i})^{T}\Sigma_{i}^{-1}(x-\mu_{i})\right)\sigma_{i} is a density field.
+The remaining two columns of R⁡(x)R(x) are any orthonormal vectors perpendicular to the surface normal. All terms admit closed-form expressions and can be efficiently computed.
+3.2 Instance-wise Refining Stage
+Figure 2: Left : Segmentation results after the coarse stage, Right : Results of refinement stage.
+In the first stage, we have obtained the set of Gaussians {𝒢i=(μi,Σi,σi,ci,fi)}\{\mathcal{G}_{i}=(\mu_{i},\Sigma_{i},\sigma_{i},c_{i},f_{i})\}, and now proceed to the instance-wise refinement stage.
+We first perform 3D instance segmentation by clustering the Gaussians based on their learned feature vectors fif_{i}. Specifically, we select a representative mask image at a given camera pose and render the Gaussian features to this view. For each kk-th object, we compute the normalized mean feature vector f¯k\overline{f}_{k} by averaging the features over the pixels corresponding to that object and then normalizing it.
+We then define the Gaussians associated with the kk-th object as those whose feature vectors exhibit high cosine similarity with f¯k\overline{f}_{k}: 𝒢k={𝒢i∈𝒢|fi⋅f¯k≥δ},\mathcal{G}^{k}=\left\{\mathcal{G}_{i}\in\mathcal{G}\;\middle|\;f_{i}\cdot\overline{f}_{k}\geq\delta\right\}, where we use δ=0.9\delta=0.9 in our experiments. However, as shown on the left of Figure 2, the segmented Gaussians from the coarse stage are often noisy due to occlusions between objects. While our SIFR helps mitigate this issue to some extent, it remains insufficient, motivating the instance-wise refinement stage to further improve both segmentation and geometry quality.
+We propose three components in the refinement stage.
+First, we introduce an instance-wise RGB reconstruction loss that aligns each object’s rendering with the observed RGB image under the corresponding mask. To enable this, we resolve instance correspondences across views by solving a bipartite matching problem based on mean rendered features, ensuring consistent object indexing across images (details in Appendix C). The loss is defined as:
+ℒinstance_render=∑j=1NI∑k=1Ns‖πXj​(𝒢k)∘Mjk−Ij∘Mjk‖2,\mathcal{L}_{\text{instance\_render}}=\sum_{j=1}^{N_{I}}\sum_{k=1}^{N_{s}}\left\|\pi_{X_{j}}(\mathcal{G}^{k})\circ M_{j}^{k}-I_{j}\circ M_{j}^{k}\right\|^{2},
+(5)
+where NIN_{I} is the number of observed images, NsN_{s} is the number of object instances, and ∘\circ denotes elementwise multiplication between two images. Here, Mjk∈{0,1}H×WM_{j}^{k}\in\{0,1\}^{H\times W} is the kk-th channel of the instance mask MjM_{j}, where a value of 11 indicates that the kk-th object occupies the pixel, and 00 otherwise.
+Second, based on our observation that applying Zero123 to each masked object image is insufficient when the mask is incomplete due to heavy occlusions by other objects, we introduce an additional score distillation strategy that provides a geometric bias to guide the refinement toward more complete and accurate object shapes.
+Specifically, we generate text descriptions for each object using a Multimodal Large Language Model (MLLM), and then apply score distillation using a text-conditioned diffusion model [21], aligning each instance’s rendered appearance with its corresponding text prompt.
+Lastly, we find that while score distillation naturally suppresses irrelevant Gaussians that misalign with the text and helps enhance incomplete geometry, some noisy Gaussians collapse into small, low-impact clusters that contribute little to the rendered image and are not effectively removed by distillation alone. To eliminate such outliers, we periodically apply a pointcloud-based outlier removal algorithm to the Gaussian centers for each instance. These refinement components are used in conjunction with novel view supervision from Zero123, which remains part of the optimization throughout the refinement stage.
+4 Object Manipulation with DreamGrasp
+In this section, to further highlight the strength of DreamGrasp in recovering instance-wise geometry from partial views, we showcase two object manipulation tasks in a shelf environment: sequential decluttering and target retrieval.
+We first present a method for sampling collision-free grasp poses from the instance-wise Gaussians 𝒢k\mathcal{G}^{k} reconstructed by DreamGrasp, and then demonstrate how this grasp sampler and geometric information can be effectively used in downstream manipulation tasks.
+Since we can render depth images of 𝒢k\mathcal{G}^{k} from all-around views, we can apply TSDF fusion [23] with these depth images, resulting in various 3D representations, such as meshes, occupancy voxels, and point clouds. This compatibility enables the use of existing grasp planners [24, 25, 26] developed for different types of 3D data to generate grasp poses for each object instance. In this work, we render depth images of 𝒢k\mathcal{G}^{k} from all-around views and feed them into the pretrained depth-based grasp planner FC-GQ-CNN [27] to generate diverse grasp poses. Among the sampled grasp poses, we retain only those that are collision-free throughout the approach trajectory, verified by checking for potential collisions with non-target objects. Further details on grasp pose sampling and collision checking are provided in Appendix D.
+Sequential Declutter is the task of sequentially removing all objects in a scene through grasping.
+For reconstruction methods that do not provide instance-wise segmentation, it is often necessary to re-run the reconstruction process after each grasp, requiring reconstruction to be performed as many times as there are objects in the scene.
+In contrast, thanks to the instance-wise geometry provided by DreamGrasp, a single reconstruction suffices. This enables the entire decluttering sequence to be planned upfront from a single initial recognition step.
+Target Retrieval involves extracting a specific target object that is initially ungraspable due to occlusions by surrounding objects. This requires rearranging obstacles within the workspace to make the target graspable. Prior works [28, 6] have proposed solving this task using instance-wise 3D recognition, which requires an instance-wise grasp pose sampler, a grasp pose collision detector, and a model of rearrangement dynamics (i.e., predicting how the scene changes after rearrangement). The first two components are provided by DreamGrasp. For rearrangement, we adopt a simple pick-and-place formulation, where dynamics are approximated by moving the selected object from its current pose to a predefined placement pose. Such rearrangement dynamics would not be accessible without instance-level identification of objects.
+5 Experiments
+This experimental section serves two main purposes. First, we assess the 3D geometry estimation performance of DreamGrasp through both quantitative and qualitative evaluations in a controlled recognition setup. Second, we validate the effectiveness of DreamGrasp’s recognition results for real-world object manipulation. All experiments are conducted using only two partial-view RGB images as input for both DreamGrasp and the baselines.
+Baselines.
+We evaluate DreamGrasp against two baseline configurations, Contrastive Gaussian Clustering (CGC) [15] and Zero123*, each corresponding to a subset of DreamGrasp’s components. As such, this experiment functions as an ablation study to analyze the contribution of each component. CGC proposes a method for jointly fitting a 3D scene with Gaussian Splatting and learning mask-based features through contrastive learning, given all-around-view RGB images and corresponding instance masks. We adapt CGC to the partial-view setting by providing only two front-view RGB images and corresponding instance masks, allowing us to evaluate the performance of vanilla Gaussian Splatting and contrastive learning under sparse observations. Also,
+we implement a baseline that combines Zero123-based 3D shape optimization from two partial views with the contrastive learning method from CGC. We denote this baseline as Zero123* for convenience. For all baselines, 3D instance segmentation is performed using the same strategy as DreamGrasp, based on features learned through contrastive learning.
+Figure 3: Recognition results from two partial RGB images from transparent TablewareNet objects. Upper: Mesh from TSDF fusion with rendered depth images. Lower: Ground truth depth image and depth error contours.
+5.1 Recognition Performance
+Datasets.
+To evaluate instance-wise recognition in cluttered scenes containing both opaque and transparent objects, we use object meshes from the YCB dataset [29] and the TablewareNet dataset [6]. We simulate cluttered scenes by randomly placing 2 to 5 objects within a fixed-size workspace in the PyBullet simulator [30] and allowing them to settle. We then render two RGB images from front-view camera poses using Blender [31]. We generate 20 scenes for each object count (2 to 5 objects), resulting in a total of 80 scenes.
+Instance Masks and Text Prompts.
+Since the experiments use synthetic data, we directly use simulation-derived ground-truth masks as input. Text prompts are assigned using mesh filenames for YCB and class labels for TablewareNet objects (e.g., “cup”, “wineglass”, “bottle”).
+Metrics.
+We evaluate the following three metrics:
+Scene Depth Accuracy measures the accuracy of depth predictions from all-around novel views of the reconstructed scene. Here, depth accuracy is defined as the proportion of pixels where the predicted depth falls within a certain error threshold of the ground-truth depth. Accuracy is computed only on pixels where either the ground-truth or predicted object occupies space, excluding empty background pixels that dominate the image.
+Instance-wise Depth Accuracy measures depth accuracy for each predicted instance over a scene where only that instance is present.
+Mask IoU measures the IoU between the rendered mask from the predicted 3D scene and the ground-truth instance mask in the novel views.
+Table 1: Depth accuracy on scene-level and instance-level and 2D mask IoUs in cluttered scenes.
+Depth Acc. (Scene)
+Depth Acc. (Instance)
+METHOD
+δ0.05\delta_{0.05}
+δ0.10\delta_{0.10}
+δ0.20\delta_{0.20}
+δ0.05\delta_{0.05}
+δ0.10\delta_{0.10}
+δ0.20\delta_{0.20}
+Mask IOU
+CGC
+0.527
+0.575
+0.586
+0.467
+0.493
+0.495
+0.482
+Zero123*
+0.747
+0.789
+0.793
+0.666
+0.694
+0.695
+0.705
+DreamGrasp
+0.780
+0.827
+0.831
+0.749
+0.780
+0.781
+0.759
+Results.
+Table 1 presents the quantitative recognition results, and Figure 3 provides a visual comparison of the outputs from each baseline. DreamGrasp consistently outperforms all baselines across varying object counts. While CGC struggles with geometry prediction under partial views, Zero123* performs competitively at the scene level. However, its performance drops significantly in instance-wise geometry prediction, emphasizing the importance of the refinement stage. Additional experimental details and extended results are provided in Appendix E.
+Figure 4: Example of real-world sequential decluttering on a shelf using single-shot recognition.
+5.2 Object Manipulation Performance
+Figure 5: Objects used in the real-world experiments.
+In this section, we demonstrate that DreamGrasp provides sufficiently accurate recognition results for downstream use by executing two manipulation tasks in a cluttered shelf environment. We place various real-world objects including non-symmetric objects and transparent objects shown in Figure 5 on a shelf and perform object recognition.
+Instance Masks and Text Prompts.
+We use the state-of-the-art segmentation model SAM [16] to obtain instance masks from real-world images. For text prompts, we generate object descriptions using ChatGPT [17] by querying the identity of each segmented object based on the raw image.
+Grasp Planning for Baselines.
+We evaluate CGC and Zero123* baselines using the same grasp planner as DreamGrasp. Note that DreamGrasp performs collision checking between surrounding objects and the grasped object along the retrieval trajectory. However, since baselines do not include a refinement stage, they often produce noisy instance predictions (as shown on the left of Figure 2), leading to frequent false-positive collisions between the target and non-target objects. Therefore, we omit collision checking between the target and non-target objects in the baseline grasp planning.
+5.2.1 Sequential Declutter
+Scenarios.
+We conduct five trials for scenes containing two and four objects, respectively. A trial is considered successful if all objects in the scene are successfully grasped and removed without any collision; failure is recorded otherwise.
+Table 2: Real-world single-shot recognition collsion-free declutter success rates on a shelf.
+Object #
+METHOD
+2
+4
+CGC
+1/5
+0/5
+Zero123*
+4/5
+0/5
+DreamGrasp
+5/5
+5/5
+Results.
+Table 2 presents the experimental results. When only partial views are provided, CGC fails to reconstruct accurate geometry, resulting in low success rates. Zero123* successfully predicts reliable scene geometry and often succeeds in grasping. However, it cannot detect collisions with surrounding objects during retrieval. While this limitation has little effect in simpler two-object scenarios, it leads to frequent failures in four-object scenes due to collisions with nearby objects. In contrast, DreamGrasp achieves high success rates across all scenarios by enabling accurate instance-wise geometry estimation and effective collision-aware planning. A successful example of decluttering is shown in Figure 4.
+5.2.2 Target Retrieval
+Scenarios.
+We define success in the target retrieval task as successfully rearranging the obstacles and retrieving a designated target object without collisions from a shelf containing four objects; failure is recorded otherwise. Since prior baselines do not reliably detect collisions between the target and surrounding obstacles, we report results only for manipulations performed using DreamGrasp.
+Results.
+We achieved an 80% success rate over five trials. Figure 6 illustrates a successful retrieval trajectory. In this scenario, three obstacles are placed in front of a stuffed toy located at the back of the shelf. DreamGrasp accurately estimated the 3D shape and position of both the target object and surrounding obstacles, enabling a successful rearrangement and collision-free retrieval of the target.
+Figure 6: Example of real-world target retrieval on a shelf using DreamGrasp.
+6 Conclusion
+We presented DreamGrasp, a zero-shot 3D reconstruction and instance recognition framework that operates from a few partial-view RGB images without requiring depth input or 3D training datasets. By combining the generative prior of large-scale 2D diffusion models with the structured 3D representation of Gaussian Splatting, DreamGrasp reconstructs accurate instance-wise geometry in cluttered, occluded scenes. The framework integrates coarse reconstruction via view-conditioned score distillation, instance segmentation through contrastive learning with a surface-invariant feature regularizer (SIFR), and instance-wise refinement guided by text prompts. Extensive experiments show that DreamGrasp not only achieves reliable 3D reconstruction at both scene and instance levels, but also enables effective robotic manipulation—demonstrating high success rates in real-world decluttering and target retrieval tasks using only a single recognition step.
+7 Limitations and Future Work
+While DreamGrasp demonstrates strong performance in instance-wise 3D reconstruction and downstream manipulation tasks, several limitations remain that suggest directions for future work.
+One observed limitation is DreamGrasp’s difficulty in accurately reconstructing deeply concave regions, such as the interior of bowls or cups. As shown in Figure 3, the top region of a cup often appears overfilled in the reconstructed mesh, resulting in inaccurate depth values inside the cavity. This arises from the fact that DreamGrasp relies solely on RGB information; since the reconstruction is guided by rendering outputs that appear plausible to a diffusion model, the system may produce geometry that merely looks correct from the input views – even if the actual 3D surface is incorrect. To address this, future work could incorporate estimated normal maps from novel views [13] or integrate depth priors using fine-tuned depth foundation models [32] to better constrain concave geometry.
+Secondly, in the instance-wise refinement stage, DreamGrasp uses text – conditioned score distillation to align each object’s rendered appearance with a given text prompt. However, when the guidance scale is too high, the model tends to overfit to the text condition and may generate an object that no longer resembles the original input scene. Careful hyperparameter tuning is required to balance fidelity to the input with faithfulness to the text. To alleviate this, future work could draw on techniques such as RealFusion [33], where a conditioning text is optimized to match the observed input image, potentially enabling more robust and scene-consistent refinement.
+Lastly, we envision expanding DreamGrasp by distilling additional features – beyond instance segmentation – into the 3D Gaussians. These may include CLIP [34], DINO [35], or other vision-language embeddings, enabling applications such as language-conditioned target grasping and object search. By integrating DreamGrasp with other large pre-trained models, we aim to further enhance its generalization and task – level capabilities in open-world robotic settings.
+Acknowledgments
+This work was supported in part by IITP-MSIT grant RS-2021-II212068 (SNU AI Innovation Hub), RS-2022-II220480 (Training and Inference Methods for Goal Oriented AI Agents), RS-2024-00436680 (Collaborative Research Projects with Microsoft Research), KIAT grant P0020536 (HRD Program for Industrial Innovation), SRRC NRF grant RS-2023-00208052,
+SNU-AIIS, SNU-IPAI, SNU-IAMD, SNU BK21+ Program in Mechanical Engineering, SNU Institute for Engineering Research, and a KIAS Individual Grant (AP092701) via the Center for AI and Natural Sciences at Korea Institute for Advanced Study.
+References
+[1]
+S. Kim, T. Ahn, Y. Lee, J. Kim, M. Y. Wang, and F. C. Park.
+Dsqnet: A deformable model-based supervised learning algorithm for
+grasping unknown occluded objects.
+IEEE Transactions on Automation Science and Engineering,
+20(3):1721–1734, 2022.
+[2]
+S. Sajjan, M. Moore, M. Pan, G. Nagaraja, J. Lee, A. Zeng, and S. Song.
+Clear grasp: 3d shape estimation of transparent objects for
+manipulation.
+In 2020 IEEE international conference on robotics and
+automation (ICRA), pages 3634–3642. IEEE, 2020.
+[3]
+J. Ichnowski, Y. Avigal, J. Kerr, and K. Goldberg.
+Dex-nerf: Using a neural radiance field to grasp transparent objects.
+arXiv preprint arXiv:2110.14217, 2021.
+[4]
+J. Kerr, L. Fu, H. Huang, Y. Avigal, M. Tancik, J. Ichnowski, A. Kanazawa, and
+K. Goldberg.
+Evo-nerf: Evolving nerf for sequential robot grasping of transparent
+objects.
+In 6th annual conference on robot learning, 2022.
+[5]
+J. Lee, S. M. Kim, Y. Lee, and Y. M. Kim.
+Nfl: Normal field learning for 6-dof grasping of transparent objects.
+IEEE Robotics and Automation Letters, 9(1):819–826, 2023.
+[6]
+Y. H. Kim, S. Kim, Y. Lee, and F. C. Park.
+T2sqnet: A recognition model for manipulating partially observed
+transparent tableware objects.
+In 8th Annual Conference on Robot Learning.
+[7]
+Q. Dai, Y. Zhu, Y. Geng, C. Ruan, J. Zhang, and H. Wang.
+Graspnerf: Multiview-based 6-dof grasp detection for transparent and
+specular objects using generalizable nerf.
+In 2023 IEEE International Conference on Robotics and
+Automation (ICRA), pages 1757–1763. IEEE, 2023.
+[8]
+R. Liu, R. Wu, B. Van Hoorick, P. Tokmakov, S. Zakharov, and C. Vondrick.
+Zero-1-to-3: Zero-shot one image to 3d object.
+In Proceedings of the IEEE/CVF international conference on
+computer vision, pages 9298–9309, 2023.
+[9]
+G. Qian, J. Mai, A. Hamdi, J. Ren, A. Siarohin, B. Li, H.-Y. Lee,
+I. Skorokhodov, P. Wonka, S. Tulyakov, et al.
+Magic123: One image to high-quality 3d object generation using both
+2d and 3d diffusion priors.
+arXiv preprint arXiv:2306.17843, 2023.
+[10]
+J. Tang, J. Ren, H. Zhou, Z. Liu, and G. Zeng.
+Dreamgaussian: Generative gaussian splatting for efficient 3d content
+creation.
+arXiv preprint arXiv:2309.16653, 2023.
+[11]
+M. Liu, C. Xu, H. Jin, L. Chen, M. Varma T, Z. Xu, and H. Su.
+One-2-3-45: Any single image to 3d mesh in 45 seconds without
+per-shape optimization.
+Advances in Neural Information Processing Systems,
+36:22226–22246, 2023a.
+[12]
+Y. Liu, C. Lin, Z. Zeng, X. Long, L. Liu, T. Komura, and W. Wang.
+Syncdreamer: Generating multiview-consistent images from a
+single-view image.
+arXiv preprint arXiv:2309.03453, 2023b.
+[13]
+X. Long, Y.-C. Guo, C. Lin, Y. Liu, Z. Dou, L. Liu, Y. Ma, S.-H. Zhang,
+M. Habermann, C. Theobalt, et al.
+Wonder3d: Single image to 3d using cross-domain diffusion.
+In Proceedings of the IEEE/CVF conference on computer vision
+and pattern recognition, pages 9970–9980, 2024.
+[14]
+S. Tang, J. Chen, D. Wang, C. Tang, F. Zhang, Y. Fan, V. Chandra, Y. Furukawa,
+and R. Ranjan.
+Mvdiffusion++: A dense high-resolution multi-view diffusion model for
+single or sparse-view 3d object reconstruction.
+In European Conference on Computer Vision, pages 175–191.
+Springer, 2024.
+[15]
+M. C. Silva, M. Dahaghin, M. Toso, and A. Del Bue.
+Contrastive gaussian clustering: Weakly supervised 3d scene
+segmentation.
+arXiv preprint arXiv:2404.12784, 2024.
+[16]
+A. Kirillov, E. Mintun, N. Ravi, H. Mao, C. Rolland, L. Gustafson, T. Xiao,
+S. Whitehead, A. C. Berg, W.-Y. Lo, P. Dollár, and R. Girshick.
+Segment anything.
+arXiv:2304.02643, 2023.
+[17]
+OpenAI.
+Gpt-4o: Introducing our new flagship model.
+https://openai.com/index/gpt-4o, 2024.
+Accessed: 2025-04-08.
+[18]
+B. Mildenhall, P. P. Srinivasan, M. Tancik, J. T. Barron, R. Ramamoorthi, and
+R. Ng.
+Nerf: Representing scenes as neural radiance fields for view
+synthesis.
+Communications of the ACM, 65(1):99–106,
+2021.
+[19]
+B. Kerbl, G. Kopanas, T. Leimkühler, and G. Drettakis.
+3d gaussian splatting for real-time radiance field rendering.
+ACM Trans. Graph., 42(4):139–1, 2023.
+[20]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer.
+High-resolution image synthesis with latent diffusion models, 2021.
+[21]
+B. Poole, A. Jain, J. T. Barron, and B. Mildenhall.
+Dreamfusion: Text-to-3d using 2d diffusion.
+arXiv preprint arXiv:2209.14988, 2022.
+[22]
+R. Shi, H. Chen, Z. Zhang, M. Liu, C. Xu, X. Wei, L. Chen, C. Zeng, and H. Su.
+Zero123++: a single image to consistent multi-view diffusion base
+model.
+arXiv preprint arXiv:2310.15110, 2023.
+[23]
+A. Zeng, S. Song, M. Nießner, M. Fisher, J. Xiao, and T. Funkhouser.
+3dmatch: Learning local geometric descriptors from rgb-d
+reconstructions.
+In CVPR, 2017.
+[24]
+J. Mahler, J. Liang, S. Niyaz, M. Laskey, R. Doan, X. Liu, J. A. Ojea, and
+K. Goldberg.
+Dex-net 2.0: Deep learning to plan robust grasps with synthetic point
+clouds and analytic grasp metrics.
+arXiv preprint arXiv:1703.09312, 2017.
+[25]
+M. Breyer, J. J. Chung, L. Ott, R. Siegwart, and J. Nieto.
+Volumetric grasping network: Real-time 6 dof grasp detection in
+clutter.
+In Conference on Robot Learning, pages 1602–1611. PMLR, 2021.
+[26]
+B. Lim, J. Kim, J. Kim, Y. Lee, and F. C. Park.
+Equigraspflow: Se (3)-equivariant 6-dof grasp pose generative flows.
+In 8th Annual Conference on Robot Learning, 2024.
+[27]
+V. Satish, J. Mahler, and K. Goldberg.
+On-policy dataset synthesis for learning robot grasping policies
+using fully convolutional deep networks.
+IEEE Robotics and Automation Letters, 4(2):1357–1364, 2019.
+[28]
+S. Kim, Y. H. Kim, Y. Lee, and F. C. Park.
+Leveraging 3d reconstruction for mechanical search on cluttered
+shelves.
+In 7th Annual Conference on Robot Learning, 2023.
+[29]
+B. Calli, A. Walsman, A. Singh, S. Srinivasa, P. Abbeel, and A. M. Dollar.
+Benchmarking in manipulation research: Using the yale-cmu-berkeley
+object and model set.
+IEEE Robotics & Automation Magazine, 22(3):36–52, 2015.
+[30]
+E. Coumans and Y. Bai.
+Pybullet, a python module for physics simulation for games, robotics
+and machine learning.
+2016.
+[31]
+B. O. Community.
+Blender - a 3D modelling and rendering package.
+Blender Foundation, Stichting Blender Foundation, Amsterdam, 2018.
+URL http://www.blender.org.
+[32]
+L. Yang, B. Kang, Z. Huang, X. Xu, J. Feng, and H. Zhao.
+Depth anything: Unleashing the power of large-scale unlabeled data.
+In CVPR, 2024.
+[33]
+L. Melas-Kyriazi, I. Laina, C. Rupprecht, and A. Vedaldi.
+Realfusion: 360deg reconstruction of any object from a single image.
+In Proceedings of the IEEE/CVF conference on computer vision
+and pattern recognition, pages 8446–8455, 2023.
+[34]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry,
+A. Askell, P. Mishkin, J. Clark, et al.
+Learning transferable visual models from natural language
+supervision.
+In International conference on machine learning, pages
+8748–8763. PmLR, 2021.
+[35]
+M. Caron, H. Touvron, I. Misra, H. Jégou, J. Mairal, P. Bojanowski, and
+A. Joulin.
+Emerging properties in self-supervised vision transformers.
+In Proceedings of the IEEE/CVF international conference on
+computer vision, pages 9650–9660, 2021.
+[36]
+D. J. Tan, N. Navab, and F. Tombari.
+6d object pose estimation with depth images: A seamless approach for
+robotic interaction and augmented reality.
+arXiv preprint arXiv:1709.01459, 2017.
+[37]
+D. Cai, J. Heikkilä, and E. Rahtu.
+Ove6d: Object viewpoint encoding for depth-based 6d object pose
+estimation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, pages 6803–6813, 2022.
+[38]
+T. Cao, F. Luo, Y. Fu, W. Zhang, S. Zheng, and C. Xiao.
+Dgecn: A depth-guided edge convolutional network for end-to-end 6d
+pose estimation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, pages 3783–3792, 2022.
+[39]
+Y. Tang, J. Chen, Z. Yang, Z. Lin, Q. Li, and W. Liu.
+Depthgrasp: Depth completion of transparent objects using
+self-attentive adversarial network with spectral residual for grasping.
+In 2021 IEEE/RSJ International Conference on Intelligent Robots
+and Systems (IROS), pages 5710–5716. IEEE, 2021.
+[40]
+H. Fang, H.-S. Fang, S. Xu, and C. Lu.
+Transcg: A large-scale real-world dataset for transparent object
+depth completion and a grasping baseline.
+IEEE Robotics and Automation Letters, 7(3):7383–7390, 2022.
+[41]
+A. Rashid, S. Sharma, C. M. Kim, J. Kerr, L. Y. Chen, A. Kanazawa, and
+K. Goldberg.
+Language embedded radiance fields for zero-shot task-oriented
+grasping.
+In 7th Annual Conference on Robot Learning, 2023.
+[42]
+P. Wang, L. Liu, Y. Liu, C. Theobalt, T. Komura, and W. Wang.
+Neus: Learning neural implicit surfaces by volume rendering for
+multi-view reconstruction.
+arXiv preprint arXiv:2106.10689, 2021.
+[43]
+H. Wang, X. Du, J. Li, R. A. Yeh, and G. Shakhnarovich.
+Score jacobian chaining: Lifting pretrained 2d diffusion models for
+3d generation.
+In Proceedings of the IEEE/CVF conference on computer vision
+and pattern recognition, pages 12619–12629, 2023.
+[44]
+A. Liu, C. Lin, Y. Liu, X. Long, Z. Dou, H.-X. Guo, P. Luo, and W. Wang.
+Part123: part-aware 3d reconstruction from a single-view image.
+In ACM SIGGRAPH 2024 Conference Papers, pages 1–12, 2024.
+[45]
+J. Sohl-Dickstein, E. Weiss, N. Maheswaranathan, and S. Ganguli.
+Deep unsupervised learning using nonequilibrium thermodynamics.
+In International conference on machine learning, pages
+2256–2265. pmlr, 2015.
+[46]
+J. Ho, A. Jain, and P. Abbeel.
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems,
+33:6840–6851, 2020.
+[47]
+J. Ho and T. Salimans.
+Classifier-free diffusion guidance.
+arXiv preprint arXiv:2207.12598, 2022.
+[48]
+Y. Huang, J. Wang, Y. Shi, B. Tang, X. Qi, and L. Zhang.
+Dreamtime: An improved optimization strategy for diffusion-guided 3d
+generation.
+arXiv preprint arXiv:2306.12422, 2023.
+[49]
+M. Ester, H.-P. Kriegel, J. Sander, X. Xu, et al.
+A density-based algorithm for discovering clusters in large spatial
+databases with noise.
+In kdd, volume 96, pages 226–231, 1996.
+Appendix
+Appendix A Related Works
+A.1 3D Recognition for Robotic Object Manipulation
+Previous studies on 3D instance shape recognition have primarily relied on depth images obtained from stereo RGB images. Depth information provides partial point clouds of object surfaces, which are commonly used to fit the pose of known objects [36] or to predict the shapes of unknown objects using neural networks [1, 37]. However, depth-based shape recognition suffers from real-world depth sensor noise, and reliable depth images cannot be obtained for transparent objects with non-Lambertian surfaces, such as glass.
+To overcome these issues, some studies have attempted to recognize object shapes using only RGB images. Certain approaches train neural networks via supervised learning to predict depth images or complete imperfect depth images from RGB inputs [38, 2, 39, 40], while others directly predict object shapes [6, 7]. These methods show strong performance in environments similar to their training settings. However, their performance is not guaranteed in out-of-distribution conditions—for example, with unseen camera poses or novel objects. While improving generalization requires diverse data, building large-scale 3D datasets is far more expensive than collecting 2D images, making it difficult to match the data scale of 2D tasks.
+Another line of work for predicting 3D shape from RGB images without relying on 3D training data leverages differentiable 3D representation and rendering techniques, such as Neural Radiance Fields (NeRF) [18]. These methods recognize the 3D shape of objects by optimizing 3D representations based on RGB images captured from all-around views of the scene, and then use these representations for grasping [3, 4, 41, 5]. Since they do not require separate training datasets, they are free from dataset construction costs. However, these methods require all-around views of the scene, and thus cannot guarantee reliable performance in environments with occlusions—such as shelves—where only partial observations are possible.
+In contrast, our proposed method, DreamGrasp, is free from the limitations described above. DreamGrasp does not require 3D training data and benefits from the generalizability of diffusion models pretrained on large-scale 2D image datasets. Furthermore, it requires only a front partial view, making it suitable for scenarios with restricted visibility, such as shelf environments.
+A.2 3D Model Generation Guided by 2D Diffusion Models
+One approach to leveraging the rich knowledge of large-scale pretrained 2D diffusion models for 3D reconstruction is to optimize differentiable 3D representations(e.g., NeRF [18], NeuS [42], Gaussian Splatting [19]) such that their rendered images appear plausible to the diffusion model. Initial works [21, 43] have adopted this idea to generate 3D shapes from text prompts using text-conditioned diffusion models. Subsequent studies have extended this approach to front-view image inputs by training diffusion models to produce novel views, enabling single-image-based 3D generation [8, 9, 10, 11, 12, 13, 14].
+These methods mainly focus on generating high-fidelity 3D models of single, centered objects. Improvements have included estimating normal maps [13] or enforcing view consistency across multiple novel views [14]. However, most of these works target generative quality rather than recognition, and thus do not generalize well to multi-object scenes.
+Meanwhile, a prior work, Part123 [44], performs 3D reconstruction using an image-conditioned diffusion model and contrastive learning with mask images, similar to DreamGrasp. It combines single-object generation with part-level segmentation by using contrastive learning and masks generated by large models like SAM [16] from rendered novel views. This approach is feasible because single-object generation is already sufficiently reliable. In contrast, DreamGrasp handles multi-object scenes, where novel-view renderings may be incomplete or inaccurate, making mask generation from rendered images unreliable. Therefore, instead of relying on SAM for novel-view mask generation, we propose a new regularizer that directly addresses the lack of mask information without relying on rendering quality.
+Appendix B Details on Coarse Scene Reconstruction Stage
+B.1 Detailed Preliminaries on Diffusion Models and Score Distillation Sampling
+Diffusion Models.
+Diffusion models [45, 46] are a class of generative models that learn to model complex data distributions through a denoising process. The forward process, also called the diffusion process, gradually adds Gaussian noise to a clean data sample I0I_{0} over a sequence of TT timesteps, resulting in a noised sample ItI_{t} at each step. This process is typically defined as It=αt​I0+1−αt​ϵI_{t}=\sqrt{\alpha_{t}}I_{0}+\sqrt{1-\alpha_{t}}\epsilon, where ϵ∼𝒩⁡(0,I)\epsilon\sim\mathcal{N}(0,\textbf{I}) is standard Gaussian noise and {αt}t=1T\{\alpha_{t}\}_{t=1}^{T} is a predefined noise schedule controlling the amount of noise added at each timestep.
+A denoising neural network ϵθ​(t,It)\epsilon_{\theta}(t,I_{t}) is trained to predict the noise ϵ\epsilon given the noisy input ItI_{t} and the timestep tt. The model is trained to minimize the following denoising objective,
+ℒDM=𝔼t∼Unif​{1,…,T},ϵ∼𝒩⁡(0,I)​[w⁡(t)​‖ϵθ​(t,It)−ϵ‖2],\mathcal{L}_{\text{DM}}=\mathbb{E}_{t\sim\text{Unif}\{1,\dots,T\},\epsilon\sim\mathcal{N}(0,\textbf{I})}\left[w(t)||\epsilon_{\theta}(t,I_{t})-\epsilon||^{2}\right],
+(6)
+where w⁡(t)w(t) is a time-dependent weighting function.
+Recent extensions incorporate conditioning information yy (e.g., a text prompt or image feature) into the model, allowing for conditional generation by training ϵθ​(t,It,y)\epsilon_{\theta}(t,I_{t},y). These works have widely used classifier-free guidance [47] to improve conditional generation, which interpolates between the conditional and unconditional predictions to amplify the influence of the condition. Specifically, the guided prediction is ϵ^θ​(t,It,y)=(1+s)​ϵθ​(t,It,y)−s​ϵθ​(t,It)\hat{\epsilon}_{\theta}(t,I_{t},y)=(1+s)\epsilon_{\theta}(t,I_{t},y)-s\epsilon_{\theta}(t,I_{t}), where ss is a guidance scale parameter that controls the strength of the condition. Larger values of ss lead to samples that more strongly reflect the condition yy, at the potential cost of reduced diversity.
+Score Distillation Sampling.
+Score Distillation Sampling (SDS) [21] is a technique that enables optimization of 3D representation like NeRF or Gaussian splatting by leveraging the gradients of a pretrained diffusion model. Given the parameters of the 3D representation ϕ\phi, a differentiable renderer πX\pi_{X} at camera pose XX, a rendered image πX​(ϕ)\pi_{X}(\phi) and a target condition yy (such as a text prompt [21] or an image [8]), SDS computes gradients from ϵ^θ\hat{\epsilon}_{\theta} to guide ϕ\phi toward satisfying the condition yy. Specifically, the gradient is defined as:
+∇ϕℒSDS=𝔼t∼Unif​{1,…,T},ϵ∼𝒩⁡(0,I),X∼𝒳​[w⁡(t)​(ϵ^θ​(t,πX​(ϕ)t,y)−ϵ)​∇ϕπX​(ϕ)],\nabla_{\phi}\mathcal{L}_{\text{SDS}}=\mathbb{E}_{t\sim\text{Unif}\{1,\dots,T\},\epsilon\sim\mathcal{N}(0,\textbf{I}),X\sim\mathcal{X}}\left[w(t)(\hat{\epsilon}_{\theta}(t,\pi_{X}(\mathcal{\phi})_{t},y)-\epsilon)\nabla_{\phi}\pi_{X}(\mathcal{\phi})\right],
+(7)
+where πX​(ϕ)t=αt​πX​(ϕ)+1−αt​ϵ\pi_{X}(\mathcal{\phi})_{t}=\sqrt{\alpha_{t}}\pi_{X}(\mathcal{\phi})+\sqrt{1-\alpha_{t}}\epsilon is a noised version of the input πX​(ϕ)\pi_{X}(\phi). The random camera pose XX is sampled from 𝒳\mathcal{X}, which is a uniform distribution of camera poses located on a hemisphere centered at the workspace center, each oriented to look toward the center of the workspace. Minimizing this loss allows the rendered image πX​(ϕ)\pi_{X}(\phi) to align with the distribution learned by the diffusion model, effectively guiding the 3D structure using the knowledge embedded in the 2D model. To effectively guide 3D model generation, prior works have shown that using the classifier-free guided prediction ϵ^θ​(t,It,y)\hat{\epsilon}_{\theta}(t,I_{t},y) with high guidance scale ss, instead of the raw denoiser output ϵθ​(t,It,y)\epsilon_{\theta}(t,I_{t},y) leads to improved performance.
+B.2 Zero123 Leveraging Multi-View Input Images
+While the training strategy of Zero123 generates a high-quality 3D model consistent with a single front-view image, it is not sufficient from a recognition standpoint due to the inherent scale ambiguity – that is, it cannot distinguish between a large object far from the camera and a small object close to it – in single-image 3D reconstruction. To address this limitation, we leverage at least two partial-view RGB images {Ij}j=1NI\{I_{j}\}_{j=1}^{N_{I}} with camera poses {Xj}j=1NI\{X_{j}\}_{j=1}^{N_{I}} as input and train 𝒢\mathcal{G}, where NIN_{I} is the number of the observed partial-view images.
+Let’s denote the denoiser of novel-view diffusion model ϵz​(t,ItX,Ifront,X)\epsilon_{\text{z}}(t,I^{X}_{t},I_{\text{front}},X) where ItXI_{t}^{X} is the image at diffusion step tt from viewpoint XX, IfrontI_{\text{front}} is a front view image and XX is a relative camera pose. Additionally, note that since there are now multiple reference camera poses {Xj}j=1NI\{X_{j}\}_{j=1}^{N_{I}}, we define the notation as follows for clarity: XX denotes a randomly sampled novel view camera pose and Δ​Xj\Delta X_{j} refers to the relative pose of XX with respect to a reference camera pose XjX_{j}. Then,
+ℒrender=∑j=1NI∥πXj​(𝒢)−Ij∥2,\displaystyle\mathcal{L}_{\text{render}}=\sum_{j=1}^{N_{I}}\lVert\pi_{X_{j}}(\mathcal{G})-I_{j}\rVert^{2},
+(8)
+∇ℒZero123=∑j=1NI𝔼ϵ∼𝒩⁡(0,I),X∼𝒳[w(t)(ϵ^z(t,πX(𝒢)t,Ij,ΔXj)−ϵ)∇πX(𝒢)],\displaystyle\nabla\mathcal{L}_{\text{Zero123}}=\sum_{j=1}^{N_{I}}\mathbb{E}_{\epsilon\sim\mathcal{N}(0,\textbf{I}),X\sim\mathcal{X}}\big[w(t)(\hat{\epsilon}_{\text{z}}(t,\pi_{X}(\mathcal{G})_{t},I_{j},\Delta X_{j})-\epsilon)\nabla\pi_{X}(\mathcal{G})\big],
+(9)
+where πX​(𝒢)t\pi_{X}(\mathcal{G})_{t} is a noised image of πX​(𝒢)\pi_{X}(\mathcal{G}) with time step tt and ϵ^z\hat{\epsilon}_{\text{z}} is corresponding classifier-free guidance of ϵz\epsilon_{\text{z}}. We use guidance scale of s=3s=3 for classifier-free guidance.
+To further improve the reconstruction quality, instead of randomly sampling
+tt from a uniform distribution, we adopt a predefined scheduling strategy [48] where tt deterministically varies with training epochs.
+B.3 Contrastive Learning Loss
+The feature of a pixel f can be rendered by α\alpha-blending, f=∑i∈𝒩fi​αi​∏j=1i−1(1−αj)\textbf{f}=\sum_{i\in\mathcal{N}}f_{i}\alpha_{i}\prod_{j=1}^{i-1}(1-\alpha_{j}). We also L2L_{2}-normalize f so that f∈SDf−1\textbf{f}\in S^{D_{f}-1} after rendering. With each mask MjM_{j} corresponding to the camera pose XjX_{j}, we first render feature image from XjX_{j} and extract the set of rendered feature vectors corresponding to the pixels belonging to the kk-th object instance, denoted as fj,k\textbf{f}_{j,k}. Also, let f¯j,k\overline{\textbf{f}}_{j,k} be the mean of the features in fj,k\textbf{f}_{j,k}. Then the contrastive learning loss is given as
+ℒCC=∑j=1NI∑k=1Ns∑f∈fj,k−logexp⁡(f⋅f¯j,k/ψk)∑l=1Nsexp⁡(f⋅f¯j,l/ψl),\displaystyle\mathcal{L}_{\text{CC}}=\sum_{j=1}^{N_{I}}\sum_{k=1}^{N_{s}}\sum_{\textbf{f}\in\textbf{f}_{j,k}}-\log\frac{\exp(\textbf{f}\cdot\overline{\textbf{f}}_{j,k}/\psi^{k})}{\sum_{l=1}^{N_{s}}\exp(\textbf{f}\cdot\overline{\textbf{f}}_{j,l}/\psi^{l})},
+(10)
+where NsN_{s} is the number of instances and ψk\psi^{k} is a temperature of the kk-th object mask introduced in [15].
+B.4 Training
+The resulting training loss is given as
+ℒcoarse=λrender​ℒrender+λZero123​ℒZero123+λCC​ℒCC+λSIFR​ℒSIFR,\mathcal{L}_{\text{coarse}}=\lambda_{\text{render}}\mathcal{L}_{\text{render}}+\lambda_{\text{Zero123}}\mathcal{L}_{\text{Zero123}}+\lambda_{\text{CC}}\mathcal{L}_{\text{CC}}+\lambda_{\text{SIFR}}\mathcal{L}_{\text{SIFR}},
+(11)
+where ℒreg\mathcal{L}_{\text{reg}} is other additive loss terms used in 3D asset generation frameworks and λrender\lambda_{\text{render}}, λZero123\lambda_{\text{Zero123}}, λCC\lambda_{\text{CC}}, λSIFR\lambda_{\text{SIFR}} are weights for each loss.
+We train the coarse stage for 1000 iterations using the loss functions described above. The rendering loss weight λrender\lambda_{\text{render}} is set to 500 for the first 100 iterations, linearly increased to 1000 by iteration 400, and then kept fixed at 1000 thereafter. The Zero123 supervision weight λZero123\lambda_{\text{Zero123}} is fixed at 0.1 throughout training. ℒCC\mathcal{L}_{\text{CC}} and ℒSIFR\mathcal{L}_{\text{SIFR}} are not applied during the first 500 iterations, allowing the object shapes to reach a reasonable initial geometry before learning instance features. After 500 iterations, λCC\lambda_{\text{CC}} is set to 0.001 and λSIFR\lambda_{\text{SIFR}} to 0.0001. Note that to ensure the instance features influence only segmentation and not geometry, the gradients of ℒCC\mathcal{L}_{\text{CC}} and ℒSIFR\mathcal{L}_{\text{SIFR}} are restricted to flow only through the Gaussian features fif_{i}.
+Appendix C Details on Instance-wise Refining Stage
+C.1 Solving Mask Correspondence
+Note that now we can resolve the correspondence problem across masks by comparing each mean rendered feature f¯j,l\overline{\textbf{f}}_{j,l} of ll-th object at other masks MjM_{j} with the representative feature f¯k\overline{f}_{k}. Specifically, we solve bipartite matching problem s^j=argmins∈𝒮Ns​∑k=1Ns∥f¯k−f¯j,s⁡(k)∥2\hat{s}_{j}=\text{argmin}_{s\in\mathcal{S}_{N_{s}}}\sum_{k=1}^{N_{s}}\lVert\overline{f}_{k}-\overline{\textbf{f}}_{j,s(k)}\rVert_{2}, where 𝒮Ns\mathcal{S}_{N_{s}} denotes the set of all permutations over NsN_{s} elements. By applying the optimal alignment s^j\hat{s}_{j} to each mask image MjM_{j}, we ensure that the kk-th object in every mask image corresponds to the kk-th object in the representative mask image.
+C.2 Instance-wise Score Distillation Sampling with Text-based Diffusion Model
+We obtain text prompts for each instance from a single representative instance mask, and use these text prompts to refine the corresponding instances.
+Let tk\textbf{t}^{k} denote the text description corresponding to the kk-th object. The rendered image πXk​(𝒢k)\pi_{X^{k}}(\mathcal{G}^{k}), obtained from the Gaussians 𝒢k\mathcal{G}^{k} of the kk-th object from the camera pose XkX^{k}, should be consistent with the text prompt tk\textbf{t}^{k}. Therefore, we utilize a text-conditioned diffusion model ϵs​(t,It,t)\epsilon_{\text{s}}(t,I_{t},\textbf{t}) to obtain instance-wise SDS gradients as follows;
+∇ℒinstance_SDS=∑k=1Ns𝔼ϵ∼𝒩⁡(0,I),Xk∼𝒳k[w(t)(ϵ^s(t,πXk(𝒢k)t,tk)−ϵ)∇πXk(𝒢k)],\nabla\mathcal{L}_{\text{instance\_SDS}}=\sum_{k=1}^{N_{s}}\mathbb{E}_{\epsilon\sim\mathcal{N}(0,\textbf{I}),X^{k}\sim\mathcal{X}^{k}}\left[w(t)(\hat{\epsilon}_{\text{s}}(t,\pi_{X^{k}}(\mathcal{G}^{k})_{t},\textbf{t}^{k})-\epsilon)\nabla\pi_{X^{k}}(\mathcal{G}^{k})\right],
+(12)
+where πXk​(𝒢k)t\pi_{X^{k}}(\mathcal{G}^{k})_{t} is a noised rendered image of πXk​(𝒢k)\pi_{X^{k}}(\mathcal{G}^{k}) with time step tt and ϵ^s\hat{\epsilon}_{\text{s}} is corresponding classifier-free guidance of ϵs\epsilon_{\text{s}}. The instance-wise camera pose XkX^{k} is sampled from 𝒳k\mathcal{X}^{k}, which is a uniform distribution of camera poses placed on a hemisphere centered at the center of the bounding box of each instance 𝒢k\mathcal{G}^{k}, with a radius large enough to ensure the entire bounding box fits within the image. Additionally, as in the Zero123 training in the coarse stage, we adopt a predefined schedule for tt instead of sampling it randomly. In practice, we use Stable Diffusion [20] as the text-conditioned denoiser ϵs\epsilon_{\text{s}}.
+We use a guidance scale of s=10s=10 for classifier-free guidance. Note that this value is significantly lower than the original setting of 100100 proposed in DreamFusion [21]. We observed that using the default guidance scale often causes the model to generate objects that align with the text prompt while ignoring the input RGB scene, thus breaking consistency. To balance the influence of the RGB rendering loss and Zero123 supervision, we empirically reduce the guidance scale to 1010.
+C.3 Details on Outlier Removal
+Let μk\mu^{k} denote the set of mean values of 𝒢k\mathcal{G}^{k}. We apply the DBSCAN algorithm [49] with an epsilon value of 0.040.04 to cluster μk\mu^{k}, and remove all clusters except the largest one. We perform this removal every 500 iterations after the refinement stage begins. Note that since this outlier removal step is performed periodically during training, even if valid geometry is mistakenly removed instead of noise, it can be recovered through continued optimization.
+C.4 Training
+We combine the proposed instance-wise refining loss with the Zero123 loss and the scene-level RGB reconstruction loss to form the final refinement objective;
+ℒrefine=λrender​ℒrender+λZero123​ℒZero123+λinstance_render​ℒinstance_render+λinstance_SDS​ℒinstance_SDS,\mathcal{L}_{\text{refine}}=\lambda_{\text{render}}\mathcal{L}_{\text{render}}+\lambda_{\text{Zero123}}\mathcal{L}_{\text{Zero123}}+\lambda_{\text{instance\_render}}\mathcal{L}_{\text{instance\_render}}+\lambda_{\text{instance\_SDS}}\mathcal{L}_{\text{instance\_SDS}},
+(13)
+where λrender\lambda_{\text{render}}, λZero123\lambda_{\text{Zero123}}, λinstance_render\lambda_{\text{instance\_render}}, λinstance_SDS\lambda_{\text{{instance\_SDS}}} are weights for each loss. The refining stage is run for 2000 iterations using the specified losses. We use the same weights as in the coarse stage for λrender\lambda_{\text{render}} and λZero123\lambda_{\text{Zero123}}, set to 1000 and 0.1, respectively. The weight for λinstance_render\lambda_{\text{instance\_render}} is set to 1000. For λinstance_SDS\lambda_{\text{instance\_SDS}}, we observed that assigning a large weight early in training helps effectively suppress surrounding noise. However, maintaining a high weight throughout training disrupts the balance with other loss terms and leads to generations that match the text prompt but are inconsistent with the input RGB image. Therefore, we set λinstance_SDS\lambda_{\text{instance\_SDS}} to 0.1 for the first 100 iterations, and reduce it to 0.01 thereafter.
+Appendix D Details on Object Manipulation with DreamGrasp
+D.1 Details on Grasp Pose Generation
+To generate collision-free grasp poses for each instance, a sufficient number of valid candidates must remain after collision checking. Therefore, we generate a diverse set of grasp poses per object. To this end, we first sample all-around camera poses from a hemisphere centered on the workspace, render depth images from each pose, and use FC-GQ-CNN [27]—a depth-based grasp pose predictor—to generate candidate grasps.
+Note that FC-GQ-CNN was originally designed to predict top-down grasps for tabletop objects. To minimize domain shift, we adapt each instance’s depth image to resemble the tabletop scenes used during FC-GQ-CNN training. Specifically, we first reconstruct a mesh from instance 𝒢k\mathcal{G}^{k} using TSDF fusion. Then, during depth rendering, we reposition the camera—while preserving its orientation—such that the farthest vertex of the mesh lies at a distance dfard_{\text{far}}, which corresponds to the camera-to-table distance used in FC-GQ-CNN’s training dataset. All background pixels (i.e., those not occupied by the object) are then filled with depth dfard_{\text{far}}. As a result, the rendered depth image resembles a scene in which the object is placed on a tabletop at distance dfard_{\text{far}}, enabling FC-GQ-CNN to generate reliable grasp poses.
+FC-GQ-CNN outputs a grasp quality score between 00 and 11 for each generated grasp pose. We retain only those poses with a score greater than or equal to 0.90.9 for further use.
+D.2 Details on Collision Detection
+For each candidate grasp pose, we verify whether the gripper collides with any non-target objects or the shelf during both the approach and the retrieval phases. We consider only a straight-line trajectory when the gripper approaches the object. Similarly, the retrieval phase is defined as a reversal of this approach trajectory, executed after the object has been grasped. We assume that the geometry of the shelf on which the objects are placed is known in advance, and the mesh model of the shelf is provided.
+To efficiently check for collisions between the gripper and other objects, we pre-process the gripper mesh using convex decomposition. All other objects are first reconstructed into meshes via TSDF fusion and then approximated by their convex hulls. For each discretized via-pose along the approach trajectory, we spawn the convex-decomposed gripper mesh and check for intersections with the shelf mesh and the convex hulls of all non-target objects. This allows us to detect collisions during both the approach and post-grasp holding phases.
+During the retrieval phase, we treat the gripper and the grasped target object as a single rigid body. Specifically, we attach the convex hull of the target object to the gripper mesh at the grasp pose. For each via-pose along the reversed approach trajectory, we spawn this composite mesh and check for collisions with the convex hulls of surrounding non-target objects.
+D.3 Details on Sequential Declutter
+We leverage the instance-wise geometry provided by DreamGrasp to plan the entire decluttering sequence in a single step using only the initial recognition result. The procedure is as follows. First, we generate grasp poses for all recognized instances. Using the current scene configuration, we perform collision checking and retain only those grasp poses with collision-free approach trajectories. For each of the remaining candidates, we solve inverse kinematics, and randomly select one from the set of feasible grasp trajectories. Since each selected grasp pose is associated with a specific instance, we update the scene geometry by removing the corresponding object. We then repeat collision checking for the remaining grasp poses. This process is iteratively repeated until grasp trajectories have been planned for all objects in the scene.
+D.4 Details on Target Retrieval
+Let 𝒫\mathcal{P} denote the set of sampled grasping trajectories for a target object, which can be obtained using the grasp pose sampling and trajectory generation procedures described in Section D.1 and D.2, and for which a valid inverse kinematics solution exists. We assume that the target object is initially ungraspable in the scene; that is, every trajectory P∈𝒫P\in\mathcal{P} results in a collision with the obstacles or the shelf. Additionally, we assume that when all obstacles are removed, there exists at least one trajectory P∈𝒫P\in\mathcal{P} that does not collide with the shelf and admits a valid inverse kinematics solution, enabling successful retrieval.
+We define a collision number function 𝒞⁡(P)\mathcal{C}(P) as the number of obstacles and shelf regions that collide with a given trajectory PP. Then, the graspability of the target object is defined as maxP∈𝒫−𝒞⁡(P)\max_{P\in\mathcal{P}}-\mathcal{C}(P). The goal of object rearrangement is to maximize the target object’s graspability via an appropriate sequence of pick-and-place actions {A1,…,An}\{A_{1},\dots,A_{n}\};
+max{A1,…​An}⁡maxP∈𝒫−𝒞⁡(P).\max_{\{A_{1},\dots A_{n}\}}\max_{P\in\mathcal{P}}-\mathcal{C}(P).
+(14)
+To solve this optimization problem, we adopt a sampling-based model predictive control (MPC) approach similar to [28]. Since we can accurately predict the dynamics of obstacle pick-and-place actions, no learning-based components are used. Sampling of pick-and-place trajectories is performed only for those that are collision-free throughout the motion and admit valid inverse kinematics solutions, using the trajectory generation and collision-checking strategies described earlier.
+Appendix E Details on Experiments and Additional Results
+Figure 7: Extended Recognition results from two partial RGB images.
+E.1 Details on Experimental Settings
+For the recognition experiments, we sampled objects only from those in the YCB dataset that provide textured mesh files. From the TablewareNet dataset, we sampled objects from the following classes: wineglass, nottle, beerbottle, handlesscup, and mug. We excluded classes such as bowl and dish due to their large size, which often left insufficient space to place additional objects in the scene.
+To evaluate depth accuracy and mask IoU, we rendered novel views from 80 camera poses uniformly sampled on a sphere of radius 1.5m centered at the workspace. Specifically, the camera positions were sampled by dividing the elevation angle from 0° to 60° into 4 steps and the azimuth angle from 0° to 360° into 20 steps, resulting in a total of 80 camera poses.
+We used a 7-DOF Franka Emika Panda with a gripper and a RealSense D435 camera for the real-world experiments.
+E.2 Exteneded and Additional Recognition Experiments Results
+Table 3 provides a detailed breakdown of recognition performance by the number of objects, including results for an additional baseline. Figure 7 shows detailed visualization of recognition results.
+Zero123* + SIFR.
+CGC includes a spatial-similarity regularizer that enforces similar features among spatially close Gaussians and dissimilarity across distant ones. In contrast, DreamGrasp introduces the Surface-Invariant Feature Regularizer (SIFR), which encourages feature consistency specifically along the object surface. To isolate the impact of the regularizer, we replace CGC’s spatial-similarity regularizer in Zero123* with SIFR and compare the results.
+Table 3: Extened Recognition Performance Table.
+Depth Acc. (Scene)
+Depth Acc. (Instance)
+METHOD
+Object #
+δ0.05\delta_{0.05}
+δ0.10\delta_{0.10}
+δ0.20\delta_{0.20}
+δ0.05\delta_{0.05}
+δ0.10\delta_{0.10}
+δ0.20\delta_{0.20}
+Mask IOU
+CGC
+2
+0.574
+0.613
+0.618
+0.543
+0.569
+0.570
+0.563
+3
+0.519
+0.564
+0.573
+0.471
+0.497
+0.499
+0.487
+4
+0.507
+0.558
+0.572
+0.437
+0.463
+0.466
+0.449
+5
+0.509
+0.565
+0.580
+0.416
+0.442
+0.445
+0.427
+Zero123*
+2
+0.788
+0.822
+0.824
+0.750
+0.775
+0.775
+0.782
+3
+0.761
+0.801
+0.804
+0.688
+0.716
+0.717
+0.725
+4
+0.733
+0.777
+0.783
+0.642
+0.671
+0.672
+0.683
+5
+0.707
+0.755
+0.762
+0.584
+0.612
+0.614
+0.628
+Zero123*+SIFR
+2
+0.762
+0.798
+0.800
+0.716
+0.742
+0.743
+0.748
+3
+0.750
+0.792
+0.796
+0.681
+0.710
+0.711
+0.711
+4
+0.729
+0.774
+0.780
+0.649
+0.678
+0.679
+0.675
+5
+0.707
+0.755
+0.763
+0.607
+0.635
+0.636
+0.631
+DreamGrasp
+2
+0.812
+0.850
+0.852
+0.802
+0.831
+0.832
+0.821
+3
+0.791
+0.838
+0.840
+0.758
+0.788
+0.788
+0.771
+4
+0.770
+0.820
+0.824
+0.734
+0.767
+0.768
+0.742
+5
+0.747
+0.800
+0.806
+0.703
+0.735
+0.736
+0.701
+Figure 8: qualitative comparison of two regularizer: spatial-similiarity and SIFR.
+Experimental results show that, in terms of instance-wise depth accuracy, Zero123* with the spatial-similarity regularizer outperforms the SIFR variant when the number of objects is small. However, as the number of objects increases, the performance of the SIFR variant surpasses that of the spatial-similarity regularizer. This trend can be explained as follows: spatial similarity regularization in Zero123* works well when objects are well separated but causes feature leakage between adjacent objects in cluttered scenes. In contrast, SIFR maintains feature consistency along object surfaces, making it more robust to densely packed scenes. Figure 8 illustrates this effect, where spatial similarity causes feature spillover from a pink wineglass into a neighboring yellow bottle – an issue largely avoided by SIFR.
+E.3 Domain Adaptation from Real-World to Zero123
+Note that Zero123 is trained to generate novel view images using a camera with fixed intrinsic parameters. For accurate geometry prediction, the camera parameters used in real-world settings must match those used during training of Zero123. However, real-world cameras often vary in their intrinsic parameters, and retraining Zero123 for each variation would be inefficient. Fortunately, the effect of changes in intrinsic parameters can be approximated by simple image cropping. Let the real-world camera’s intrinsic parameters be (fx,fy,cx,cy)(f_{x},f_{y},c_{x},c_{y}) and the Zero123 camera’s intrinsic parameters be (fx′,fy′,cx′,cy′)(f_{x}^{\prime},f_{y}^{\prime},c_{x}^{\prime},c_{y}^{\prime}). Given the real-world RGB image Ireal∈ℝH×W×3I_{\text{real}}\in\mathbb{R}^{H\times W\times 3}, the formula to transform it into the image Icropped∈ℝH′×W′×3I_{\text{cropped}}\in\mathbb{R}^{H^{\prime}\times W^{\prime}\times 3}, which is adjusted for Zero123, is as follows;
+Icropped​(i,j)=Ireal​((i−cy′)​fyfy′+cy,(j−cx′)​fxfx′+cx).I_{\text{cropped}}(i,j)=I_{\text{real}}\left((i-c_{y}^{\prime})\frac{f_{y}}{f_{y}^{\prime}}+c_{y},(j-c_{x}^{\prime})\frac{f_{x}}{f_{x}^{\prime}}+c_{x}\right).
+(15)
+This is only feasible when converting from a camera with a wider field of view to one with a narrower field of view. Fortunately, the virtual camera used in Zero123 has a relatively narrow field of view (20°) compared to most real-world cameras, allowing us to address this mismatch by simply cropping real-world images.
+E.4 Additional Real-World Manipulation Experiments Results
+We have uploaded videos of the real-world experiments at the following link for reference.
+https://youtu.be/BfCdhoNRJz0
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

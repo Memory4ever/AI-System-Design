@@ -1,0 +1,2470 @@
+Bringing RNNs Back to Efficient Open-Ended Video Understanding
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Long-form Video Understanding
+2.2 RNN-based Large Language Model
+2.3 Linear Attention Models for Visual Perception
+3 Method
+3.1 Preliminaries
+RWKV backbone.
+3.2 Method
+3.2.1 Network Architecture
+3.2.2 Sorted Visual Token Merge
+3.2.3 Prompting Strategy
+3.3 Training Recipe
+Pretraining stage.
+Vision stage.
+Language stage.
+4 Experiments
+4.1 Quantitative Evaluation
+4.1.1 Efficiency Analysis
+4.1.2 Short Video Understanding
+4.1.3 Long Video Understanding
+4.2 Ablation Study
+4.2.1 Token Merging Ratio
+4.2.2 Input Token Order
+4.2.3 Training Strategy
+5 Limitation
+6 Conclusion
+7 Acknowledgments
+References
+A Token Merging
+B Training Recipe
+C Evaluation Results
+D Ablation Studies
+E Case Study
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.02591v1 [cs.CV] 03 Jul 2025
+Bringing RNNs Back to Efficient Open-Ended Video Understanding
+Weili Xu *
+Affiliation: Zhejiang University
+Email: weili.23@intl.zju.edu.cn
+Enxin Song *
+Affiliation: Zhejiang University
+Email: enxin.23@intl.zju.edu.cn
+Wenhao Chai §
+Affiliation: University of Washington
+Email: wchai@uw.edu
+Xuexiang Wen
+Affiliation: Zhejiang University
+Email: xuexiangwen@zju.edu.cn
+Tian Ye
+Affiliation: HKUST (GZ)
+Email: tye610@connect.hkust-gz.edu.cn
+Gaoang Wang †
+Affiliation: Zhejiang University
+Email: gaoangwang@intl.zju.edu.cn
+Abstract
+The challenge of long video understanding lies in its high computational complexity and prohibitive memory cost, since the memory and computation required by transformer-based LLMs scale quadratically with input sequence length. We propose AuroraLong to address this challenge by replacing the LLM component in MLLMs with a linear RNN language model that handles input sequence of arbitrary length with constant-size hidden states. To further increase throughput and efficiency, we combine visual token merge with linear RNN models by reordering the visual tokens by their sizes in ascending order. Despite having only 2B parameters and being trained exclusively on public data, AuroraLong achieves performance comparable to Transformer-based models of similar size trained on private datasets across multiple video benchmarks. This demonstrates the potential of efficient, linear RNNs to democratize long video understanding by lowering its computational entry barrier. To our best knowledge, we are the first to use a linear RNN based LLM backbone in a LLaVA-like model for open-ended video understanding.
+††
+∗ Equal Contributions. § Project Lead. † Corresponding Author.
+1 Introduction
+Figure 1: GPU memory cost in gigabyte (GB) (y-axis) v.s. frame number (x-axis) comparison. We test the visual-only inference of all methods. While the previous method can only support around 100 frames of inference with A100 or H100, AuroraLong can handle videos with over 10 thousands frames on a 24GB GPU. AuroraLong has a 34\times advantage over other methods in terms of GPU memory cost when process 1,024 frames.
+By integrating Transformer-based large language models (LLMs) [1, 123, 140] and visual extractors, large multimodal models (LMMs) [165, 168, 128, 53, 6, 107, 12, 26] have demonstrated impressive abilities such as captioning and visual question answering. Video-based LMMs typically follow an architecture similar to LLaVA [81]. This approach has shown promising results and scalability but faces challenges when processing longer videos with complex temporal dynamics. To comprehend rich details and dynamics in long videos, LLaVA-NeXT [83] and subsequent studies demonstrate that increasing the number of sampled frames during training and inference substantially improves model performance. However, this improvement comes with considerable computational costs. As number of sampled frames increases, the computation in ViT scales linearly, as visual tokens in one frame only attend to tokens within the same frame during feature extraction, while the computation overhead in LLM scales quadratically with number of input frames due to causal self-attention mechanism, where each token attends to all previous tokens.
+Currently, linear RNN large language models [97, 98, 45, 29] utilize linear attention [57, 143], which replaces the softmax attention in Transformer-based models with non-linear activation functions that are more hardware-friendly, making the memory cost to train LLMs scales linearly with regard to input sequence length. Among many linear attention variants, [98] combines the parallelized training benefit of Transformers with the constant inference memory cost benefits of RNNs/LSTMs. However, [22] and [161] show that linear RNN LLMs [98, 45] exhibit abnormal behavior when the context length exceeds the training length, resulting in poor long-context performance.
+Reducing the number of visual tokens has been explored in various LMMs [113, 47, 90, 3, 119, 52]. Token Merging (ToMe) [10] is first introduced based on token similarity, which has proven effective in image and video classification tasks. FastV [18], [169] and [158] prune visual tokens based on attention ranks. Similarly, to incorporate more input frames within a limited 4k context length of the pretrained Linear RNN LLM, we apply a token merging method to each layer of the vision transformer, reducing visual tokens while preserving visual information. Interestingly, our experiments show that when trained on a low token preserving ratio, linear RNN-based video LMMs tend to perform better as more visual tokens are merged, likely due to overfitting on a high visual token merging ratio.
+In this paper, we present AuroraLong, combining the simple yet efficient token merging strategy with linear RNN models by reordering the merged visual tokens, which is empirically proven to be beneficial to various video understanding tasks.
+As shown in Figure 1, AuroraLong ’s GPU memory cost remains approximately constant as the number of input frames grows. Under the 24GB memory constraint, AuroraLong can process up to 16K frames while being 34X more memory efficient when processing 1,024 frames.
+Our main contributions are summarized as follows:
+•
+We are the first to use a fully recurrent LLM backbone in a LLaVA-like model architecture for open-ended video QA, presenting a novel hybrid architecture that can handle long video inputs with lower memory requirement.
+•
+We propose a training-free sorted visual token merge strategy to increase model throughput while retaining visual information for RNN-based large language models.
+•
+Despite only trained on public data, our model performs favorably against several state-of-the-art larger LMMs across various video understanding tasks, while reducing computational complexity and memory consumption.
+2 Related Work
+2.1 Long-form Video Understanding
+With the develop of LLMs and LMMs [91, 159, 75, 153, 114, 39, 89, 137, 66, 17], many recent works have broadened their application to video understanding tasks, especially for long video understanding [155, 168, 152, 151, 132, 117, 109, 138, 61, 149, 5]. For long videos, the computational complexity and memory costs associated with long-term temporal connections are significantly increased, posing additional challenges.
+LongVA [157] processes 2000 frames (200k visual tokens) by simply extrapolating the context length of the LLM backbone and training the LMM only on short videos.
+LongVILA [21] is trained on video inputs with 1024 frames using 256 H100 GPUs with multi-modal sequence parallelism to address the challenge of KV-cache management, which becomes a bottleneck with very long sequences.
+Long video understanding is evaluated using benchmarks [147, 85, 7, 35, 19, 4, 46, 136, 167, 130, 41, 92, 134] typically classified as open-ended or multiple-choice questions. For open-ended questions, benchmarks like MovieChat-1K [113] focus on 8-minute-long movie clips.
+MLVU [167] is a diverse dataset of 2593 evaluation questions on 1334 videos of varying lengths from 3 minutes to 2 hours. MVBench [67] is a comprehensive video QA benchmark that features 4000 multiple-choice questions that require multiple-frame input for video LMMs to answer the questions correctly.
+2.2 RNN-based Large Language Model
+Current advances in large language models (LLMs) [1, 123, 140] mostly focus on Transformer-based architectures, showcasing remarkable achievements across various natural language processing tasks which suffer from quadratic complexity issues in both computation and memory. Consequently, recent interest has arisen in RNN-based language models [103, 108, 70, 40, 99]. Compared to Transformer-based models, RNN-based language models inherently handle temporal sequential data, and their per-token inference cost does not increase with sequence length. However, classical RNN-based models [44, 33, 105] pose challenges in parallelization across time dimensions during training. Linear attention [57] replaces the softmax attention in Transformer-based models with kernel-based approximations to reduce computational cost, achieving an inference complexity of \mathcal{O}(N) . Some linear attention approaches [98, 97, 45, 29, 141, 142, 164, 32] have demonstrated notable capabilities in many language processing tasks.
+Among linear attention variants, [98] enjoys both the benefit of transformer and RNN/LSTM, which are parallelized training and constant inference memory cost respectively. However, [22] indicates that these language models may fail to extrapolate beyond pretrained context length.
+2.3 Linear Attention Models for Visual Perception
+Previous works like Vision Mamba, and VideoMamba [170, 36, 68, 87, 14, 71, 56, 96] propose light-weight image and video encoders utilizing linear attention with bi-directional scanning for traditional computer vision tasks such as image classification, action recognition, and object tracking.
+VL-Mamba [100] mark the first attempt to use Mamba respectively as the LLM backbone for image-based LMMs for image-based visual question answering. MiniMax-VL-01 [63] is a hybrid LMM with 456B parameters that explores the scalability of lightning attention [102, 101], a variant of linear attention. However, no previous works use a linear RNN-based LLM as the LLM backbone for video-language modeling tasks such as open-ended video QA.
+3 Method
+Figure 2: Visualization of the Sorted Token Merge (S-ToMe) algorithm used in AuroraLong, whose original version is in Appendix A.
+3.1 Preliminaries
+RWKV backbone.
+RWKV [98] combines the parallelizable training efficiency of Transformers with the sequential inference capabilities of RNNs. Its recurrent mechanism examines only the immediate previous token, enabling unbounded sequence lengths during inference without increasing memory requirements. RWKV-4’s core architecture computes a weighted sum of past values, modulated by a receptance vector, to efficiently facilitate information flow across time steps, which can be expressed as:
+\displaystyle\alpha_{i}=e^{-w}\alpha_{i-1}+e^{k_{i}}v_{i}
+\displaystyle\beta_{i}=e^{-w}\beta_{i-1}+e^{k_{i}}
+(1)
+\text{wkv}_{i}=\frac{e^{u+k_{i}}v_{i}+\alpha_{i-1}}{e^{u+k_{i}}+\beta_{i-1}}
+(2)
+where \alpha_{i} and \beta_{i} are recursive state variables; k_{i} and v_{i} are the key and value vectors at time step i ; w controls the decay rate; and u is an additional learned parameter. Building upon RWKV-4, RWKV-5 uses matrix state for better expressiveness and RWKV-6 introduces data-dependent token shift with linear interpolation between input tokens. The memory requirement to train RWKV LLMs stays O(L) with respect to training sample sequence length L .
+3.2 Method
+3.2.1 Network Architecture
+We inherit the architecture of LLaVA-1.5 [82] with different choices for the vision encoder and the language model. Specifically, we use SigLIP [150] (large-patch16-384) as the vision encoder to encode video frames and remove its final ViT layer following [129], with a simple two-layer MLP as the cross-modal connector. We do not consider linear-attention based visual extractors since the computation overhead and memory requirement in the ViT is already O(N) with respect to number of sampled frames N . We use RWKV-v6-Finch [98] as the LLM backbone for its ability to handle sequences of arbitrary length with constant memory cost. However, RNN models like RWKV lack context extension techniques like rotary position embeddings (RoPE) [115, 127], necessitating the introduction of visual token merge [10] to reduce the number of visual tokens.
+3.2.2 Sorted Visual Token Merge
+Algorithm 1 Sorted Visual Token Merge
+Input visual tokens per frame \mathcal{X}
+Vision Transformer \mathcal{V} with \mathcal{N} layers
+Token Merging threshold r
+for n in \mathcal{V}[:\mathcal{N}-1) do
+# \mathcal{X}\in[batch,tokens,channels]
+\mathcal{X}\leftarrow\text{Attention}_{n}(\mathcal{X})
+# Split CLS tokens and patch tokens
+CLS,\mathcal{X}\leftarrow\mathcal{X}[:,0,:],\mathcal{X}[:,1:,:]
+# Assign patch tokens to Set~\mathcal{A},Set~\mathcal{B}
+\mathcal{A},\mathcal{B}\leftarrow\mathcal{X}[:,::2,:],\mathcal{X}[:,1::2,:]
+Scores\leftarrow\text{similarity}(\mathcal{A},\mathcal{B})
+# Get merged tokens and unmerged tokens
+src,unm\leftarrow\text{top}(\mathcal{X},Scores,r)
+dst\leftarrow\text{merge}(src)
+# Update patch count s for each token
+\text{update}(dst.s)
+# Sort tokens by s
+\mathcal{X}\leftarrow\text{sort}(dst,unm)
+\mathcal{X}\leftarrow\text{concat}(CLS,\mathcal{X})
+\mathcal{X}\leftarrow\text{MLP}(CLS,\mathcal{X})
+end for
+Despite RWKV’s [98] efficiency in handling inputs of arbitrary length, [22] indicates that linear attention models tend to overfit to their pretrained context length. The scarcity of high-quality vision-language data compared to the vast amount of unidirectional language-only data for training RWKV makes it challenging to fine-tune the model to accommodate longer multimodal sequences. Given that RWKV [98] is pretrained with a context length of only 4,096 tokens, we introduce Token Merging [10] to merge similar visual tokens, narrowing the length gap between pretrained context and the long sequence of visual tokens. Unlike [133] which merges visual tokens within a video segment, we conduct token merge at a spatial level within each frame, given the consideration that when sampled at 1 FPS or lower, frame-to-frame similarity is already quite low except in static scenes, thereby obviating the need to combine visual tokens temporally.
+To model visual input sequence order, Transformers utilize explicit positional embedding[124, 59, 115, 123], while RNNs model sequence order implicitly due to their recurrent nature. Previous works [49, 87, 68] attempt to enhance the visual modeling capabilities of linear attention models like RWKV [97, 98] and Mamba [45, 29] by bidirectionally scanning visual tokens,
+leading to additional computation overhead. Therefore, we propose a simpler, training-free visual token reordering strategy to better utilize the pretrained unidirectional textual modeling capabilities while retaining as much spatial information as possible. Specifically, as illustrated in Algorithm 1, within each ViT layer, after merging similar visual tokens, we reorder the tokens by sorting them according to the number of visual patches they represent. We experiment with several sorting orders, and select the ascending order for its superior performance.
+3.2.3 Prompting Strategy
+Figure 3: AuroraLong prompting strategy overview. Following VisualRWKV [49], we adopt sandwich prompting strategy, which places image tokens in the middle of instruction tokens.
+Since RWKV [97] and other linear RNN language models have a constant hidden state and face limitations in instruction following without careful prompts, it is crucial to employ an appropriate prompting strategy to enhance AuroraLong’s instruction following ability. Following VisualRWKV [49], we utilize the sandwich prompting strategy, and insert the reordered merged visual tokens between the instruction tokens as illustrated in Figure 3.
+3.3 Training Recipe
+Following
+[13], we further adopt a three-stage training strategy, which can be noted as Pretraining stage, Vision stage and Language stage. All data we use to train AuroraLong are publicly available, making the experiment easy to replicate. The training data and hyperparameters used in each stage are shown in Appendix B.
+Pretraining stage.
+Similar to LLaVA [84], we first learn the alignment between visual features from the vision encoder and the word embedding space of RWKV [98]. To achieve this, we freeze the pretrained ViT and LLM, training solely the multimodal connector on image-caption pairs.
+Vision stage.
+To achieve better vision generalization, we next unfreeze the pretrained ViT while freezing the LLM during the vision stage. Note that the data we use for this stage are from various image-based computer vision tasks, which may involve labels consisting of only a few words or short phrases. Therefore, we freeze the LLM to avoid degradation in its performance as in [13] and [5].
+Language stage.
+Finally, we conduct end-to-end training using high-quality public data. To maintain context length similarity among samples and improve training efficiency, we distinguish the single-image data from the multiple-image samples (mainly from videos). Additionally, we set the visual token retention ratio to 0.1 so that we can feed as much input frames to AuroraLong as possible while further enhancing the training efficiency. We start by training with high-quality single-image data and then transit to video datasets with a lower learning rate. To improve video understanding performance, we train on video captioning samples and video question answering samples for two epochs.
+Figure 4: Compared to transformer models of similar size, AuroraLong requires less computation and provides lower latency.
+Table 1: Results on short video understanding benchmarks. The best result is highlighted in bold, and the second best is underlined. We find that despite its smaller size, AuroraLong outperforms existing models that have much larger parameters across various short video understanding tasks. Results with * are evaluated in-house, while others are sourced from official leaderboards.
+Models
+Size
+#Frame
+VDC [13]
+ANet [11]
+VATEX [131]
+Avg.
+Short
+Camera
+Background
+Main Object
+Detailed
+Acc.
+Score
+BLEU@1
+Gemini-1.5-Pro
+-
+1fps
+41.73
+35.71
+38.68
+43.84
+47.32
+43.11
+-
+-
+-
+BLIP-3-Video [139]
+4B
+16
+-
+-
+-
+-
+-
+-
+56.9
+3.6
+53.2*
+LLAMA-VID [76]
+7B
+1fps
+30.86
+29.92
+39.47
+28.01
+31.24
+25.67
+47.4
+3.3
+44.9*
+Video-ChatGPT [91]
+7B
+100
+31.12
+29.36
+37.46
+33.68
+30.47
+24.61
+35.2
+2.8
+56.9*
+LLaVA-NeXT [162]
+7B
+32
+35.46
+30.63
+39.73
+36.54
+36.54
+33.84
+53.5
+3.2
+54.8*
+LongVA [157]
+7B
+64
+34.50
+31.94
+35.32
+36.39
+40.95
+27.91
+-
+2.8
+65.2*
+ShareGPT4Video [17]
+8B
+16
+36.17
+39.08
+33.28
+35.77
+37.12
+35.62
+-
+-
+56.6*
+LLAVA-OneVision [65]
+7B
+32
+37.45
+32.58
+37.82
+37.43
+38.21
+41.20
+56.6
+-
+54.2*
+AuroraCap [13]
+7B
+16
+38.21
+32.07
+43.50
+35.92
+39.02
+41.30
+61.8
+3.8
+57.1
+InternVL-2 [23]
+8B
+16
+37.72
+33.02
+39.08
+37.47
+44.16
+34.89
+-
+-
+-
+AuroraLong (ours)
+2B
+1fps
+42.54
+38.89
+43.70
+40.26
+46.32
+43.54
+60.0
+4.2
+68.5
+4 Experiments
+In this section, we conduct both quantitative and qualitative evaluations comparing AuroraLong with previous methods on various video understanding tasks. We also conduct ablation studies to evaluate model performance.
+4.1 Quantitative Evaluation
+4.1.1 Efficiency Analysis
+As shown in Figure 1 and Figure 4, we compare the GPU memory consumption and inference speed directly with existing leading methods. While the memory consumption of other transformer-based models increases rapidly in a quadratic manner, AuroraLong consumes significantly less GPU memory, which grows linearly with respect to the number of input frames. Despite the fact that when processing videos exceeding 10,000 frames, AuroraLong requires slightly more GPU memory than MovieChat [113] which adopts a constant sliding window for short-term feature extraction, AuroraLong does not require additional memory mechanisms and consumes substantially less GPU memory when processing fewer frames. On the other hand, AuroraLong also achieves a significantly faster inference speed. In practice, when compared with InternVL-1.5 2B [25], AuroraLong has a 34X advantage in GPU memory consumption when processing videos with 1,024 sampled frames and achieves an 8X improvement in inference speed when processing one-minute long videos at 1fps.
+Note that for the purpose of a fair comparison, we do not adopt kernel-level optimization techniques such as FlashAttention [30, 28] when deploying InternVL-1.5 2B [25].
+4.1.2 Short Video Understanding
+We primarily conduct three tasks to assess the short video understanding capability of AuroraLong: video question answering, video captioning, and video detailed captioning.
+We conducted experiments to evaluate short video perception on multiple public datasets that provide various annotations with average video durations under 120 seconds. This includes open-ended question-answering, short captioning, and detailed captioning like VDC [13].
+For open-ended video question answering and dense captioning, we use LLM-assisted evaluation with default model choices and hyperparameter settings in LMMs-Eval [64, 154]. Following the standard practice in VideoLLM evaluation, we report a percentage accuracy and an average score on a scale from 0 to 5. For video sparse captioning, we assess AuroraLong using the CIDEr (C), BLEU-4 (B@4), BLEU-1 (B@1), METEOR (M), and ROUGE-L (R) metrics on VATEX, presenting BLEU-1 scores. Additional results are provided in Appendix C.
+Although the RWKV[98] LLM backbone is pretrained only on publicly available data, AuroraLong exceeds Gemini-1.5-Pro on average in VDC [13], a dense captioning benchmark for short videos.
+4.1.3 Long Video Understanding
+Table 2: Comparison with other methods on MLVU [167] and MovieChat-1k [113]. Both datasets have an average video length of about 12 minutes. Results with * are evaluated in-house, while others are sourced from official leaderboards. The best result is highlighted in bold, and the second best is underlined. CTX denotes LLM pretrained context length and maximum context length for proprietary models.
+Models
+Input
+CTX
+Size
+MLVU
+MovieChat-1K
+AVG
+AR
+ER
+AO
+AC
+TR
+NQA
+PQA
+Global
+Break
+GPT4-o
+0.5fps
+-
+-
+54.5
+68.8
+47.8
+46.2
+35.0
+83.7
+42.9
+57.1
+-
+-
+LLAMA-VID [76]
+1 fps
+4k
+7B
+18.1
+23.1
+11.3
+18.6
+15.0
+20.9
+21.7
+16.0
+51.7
+39.1
+mPLUG-Owl-V [145]
+16 frm
+4k
+7B
+16.7
+15.4
+13.2
+14.3
+20.0
+25.3
+6.7
+22.0
+62.9
+44.1
+Video-ChatGPT [91]
+16 frm
+2k
+7B
+21.2
+17.9
+32.1
+17.1
+13.3
+17.6
+28.3
+22.0
+47.6
+48.0
+MovieChat [113]
+2048 frm
+4k
+7B
+16.5
+10.3
+15.1
+17.1
+15.0
+18.7
+23.3
+16.0
+62.3
+48.3
+Video-LLAVA [91]
+8 frm
+4k
+7B
+30.1
+38.5
+26.4
+20.0
+21.7
+70.3
+13.3
+26.0
+55.2
+53.1
+LLaVA-NeXT [83]
+16 frm
+8k
+7B
+27.1
+17.9
+26.4
+21.4
+16.7
+63.7
+13.3
+30.0
+45.8
+55.2
+ShareGPT4Video [17]
+16 frm
+8k
+8B
+34.2
+25.6
+45.3
+17.1
+8.3
+73.6
+31.7
+38.0
+69.0
+60.9
+InternVL-1.5 [25]
+16 frm
+8k
+26B
+37.9
+51.3
+24.5
+14.3
+13.3
+80.2
+40.0
+42.0
+57.7
+61.1
+LongVA [157]
+256 frm
+224k
+7B
+42.1
+41.0
+39.6
+17.1
+23.3
+81.3
+46.7
+46.0
+55.9
+56.5
+VILA-1.5 [78]
+14 frm
+276k
+40B
+46.2
+56.4
+35.8
+34.3
+11.7
+84.7
+38.3
+62.0
+57.2
+60.1
+Video-XL [110]
+256 frm
+132k
+7B
+46.3
+28.2
+41.5
+48.6
+31.7
+78.0
+50.0
+46.0
+-
+-
+LLaVA-OneVision* [65]
+32 frm
+132k
+0.5B
+50.3
+58.5
+52.4
+28.6
+30.9
+67.0
+33.3
+42.8
+-
+-
+Qwen2-VL* [128]
+32 frm
+132k
+2B
+48.7
+54.7
+47.6
+30.9
+28.6
+73.8
+40.4
+60.5
+-
+-
+InternVL2* [24]
+32 frm
+200k
+2B
+48.2
+57.4
+57.1
+35.7
+33.4
+66.7
+28.5
+50.0
+-
+-
+AuroraLong (ours)
+48 frm
+4k
+2B
+52.7
+59.5
+57.1
+33.2
+42.9
+69.0
+45.2
+61.9
+84.0
+64.0
+Table 3: Results on MVBench [67] whose videos primarily range
+from 5s to 35s. Results with * are evaluated in-house, while others are sourced from official leaderboards. The best result is highlighted in bold, and the second best is underlined. We find that despite only being trained on public datasets, AuroraLong is competitive with models of similar size trained on large-scale high-quality proprietary data.
+Models
+Size
+MVBench
+Avg.
+UA
+AC
+MA
+OE
+ST
+AL
+AP
+AS
+CO
+CI
+EN
+FGA
+MC
+MD
+OI
+OS
+SC
+Video-LLAMA [153]
+7B
+34.1
+39.0
+34.0
+32.5
+48.0
+43.0
+22.5
+25.5
+27.5
+40.0
+37.0
+30.0
+29.0
+22.5
+22.5
+40.5
+38.0
+45.4
+mPLUG-Owl-V [145]
+7B
+29.4
+23.5
+34.5
+31.5
+36.0
+34.5
+24.0
+20.0
+25.0
+37.0
+37.0
+25.5
+27.0
+22.0
+23.0
+24.0
+34.0
+40.0
+Video-ChatGPT [91]
+7B
+32.7
+26.5
+30.5
+39.5
+54.0
+31.0
+20.0
+26.0
+23.5
+33.0
+35.5
+29.5
+22.5
+25.5
+23.0
+28.0
+40.0
+48.5
+MovieChat [113]
+7B
+33.7
+28.0
+42.5
+42.5
+39.5
+36.0
+26.5
+29.0
+33.0
+32.5
+32.5
+28.5
+31.0
+37.5
+27.5
+32.0
+35.5
+39.5
+LLAVA-NeXT [83]
+7B
+32.8
+35.0
+35.5
+42.5
+34.6
+58.0
+20.5
+31.0
+33.4
+34.5
+17.0
+31.5
+38.0
+26.5
+25.0
+42.0
+13.8
+38.5
+LLAMA-VID [76]
+7B
+42.0
+56.5
+44.5
+41.4
+55.6
+84.5
+26.5
+43.0
+42.0
+39.0
+34.5
+36.5
+35.5
+28.5
+19.0
+37.5
+34.0
+40.5
+VILA-1.5* [78]
+40B
+42.7
+60.0
+41.5
+34.5
+50.0
+69.5
+36.5
+39.5
+40.5
+44.0
+40.0
+27.0
+33.0
+37.0
+27.5
+59.5
+38.0
+47.5
+LLaVA-OneVision [65]
+0.5B
+45.5
+72.5
+43.5
+49.5
+50.0
+85.5
+12.5
+41.0
+54.0
+49.0
+35.5
+21.5
+42.0
+33.0
+17.5
+61.0
+32.5
+45.5
+ShareGPT4Video* [17]
+8B
+47.2
+56.5
+34.0
+74.5
+81.8
+84.5
+34.5
+48.0
+45.2
+46.0
+51.0
+25.0
+35.0
+60.5
+54.0
+56.5
+33.0
+50.0
+LongVA* [157]
+7B
+50.8
+68.5
+47.0
+56.5
+49.5
+89.0
+45.0
+58.0
+55.6
+61.5
+41.0
+39.0
+43.5
+28.0
+36.5
+65.5
+30.5
+49.0
+InternVL-1.5* [25]
+26B
+50.6
+73.5
+27.5
+62.5
+44.0
+89.5
+39.3
+61.0
+62.0
+64.0
+40.5
+34.5
+46.5
+33.0
+36.0
+65.5
+28.5
+53.0
+InternVL2* [24]
+2B
+52.9
+60.5
+30.5
+78.0
+79.0
+83.5
+31.0
+67.0
+72.0
+36.0
+55.0
+32.0
+38.0
+65.5
+32.0
+64.0
+30.0
+44.5
+Qwen2-VL* [128]
+2B
+53.5
+73.0
+43.5
+75.5
+82.0
+82.0
+12.5
+41.0
+54.0
+49.0
+35.5
+21.5
+48.0
+55.0
+45.0
+55.0
+29.5
+43.0
+AuroraLong (ours)
+2B
+53.2
+75.0
+52.0
+65.5
+62.5
+87.0
+48.0
+47.5
+49.5
+47.0
+52.0
+35.0
+46.5
+48.5
+44.0
+54.0
+37.5
+53.5
+(a) ANet [11]
+(b) VATEX [131]
+(c) MovieChat-1K [113]
+(d) VDC AVG. [13]
+(e) VDC Detailed [13]
+(f) VDC Main Object [13]
+(g) VDC Background [13]
+(h) VDC Camera [13]
+Figure 5: Ablation study of token merging in short video question answering on ANet [11], short video sparse captioning on VATEX [131], short video dense captioning on VDC [13], and long video question answering on MovieChat-1K [113]. We find that token merging significantly reduces the number of tokens while maintaining minimal performance drop, and even shows improvement in some tasks. We highlight the token merging ratio when achieving 90% and 80% performance with the dash line and filled area.
+Since the RWKV LLM consumes much less memory than its Transformer counterparts when processing long input sequences, we are able to train AuroraLong on up to 60 input frames, which significantly enhances performance on common tasks like action counting (AC), action localization (AL) and needle QA (NQA), as is also noted in [134].
+Since most long video question answering tasks require understanding of
+multiple frames, many prior models are trained on more visual frames and use much more tokens per frame than AuroraLong.
+We evaluate it on multiple long video question-answering benchmarks [113, 67, 167] to assess its zero-long video understanding capability.
+To provide a fair comparison, we follow the standard and default settings in each benchmark. To validate AuroraLong’s capability in long video understanding, we compare it with leading
+open weight models [113, 77, 156, 65] that are up to 20 times larger than AuroraLong in terms of model parameter size as well as other efficient small models trained on large-scale high-quality proprietary data such as InternVL2 [24] and Qwen2-VL [128].
+It is interesting that AuroraLong achieves comparable accuracy while consuming only about 60 tokens per frame, justifying our motivation of introducing token merge due to the spatial redundancy nature of long video understanding. Note that although AuroraLong was only trained on short videos within one minute and its RWKV [98] backbone was only trained on a context length of 4096, it still outperforms several long context Transformer-based video understanding models on long video tasks without any modifications such as adjusting r in RoPE [115] which is usually practiced on Transformer-based video understanding models.
+This generalizability aligns with the loss curve its LLM backbone shows when validated on extended textual context length that is up to 4X its pretrained context length.
+4.2 Ablation Study
+4.2.1 Token Merging Ratio
+As a core strategy of AuroraLong, token merging plays a significant role in reducing the number of visual tokens, bridging the gap between the large number of video tokens and the pretrained 4k context length of RWKV LLMs. In this section, we further study how video understanding capability is influenced by token merging ratio across multiple tasks. We report the performance percentage between the highest and lowest values on the entire performance curve and identify the minimum retention thresholds for achieving 90% and 80% of the peak performance. As shown in Figure 5, for most tasks, AuroraLong reaches performance peak even with a visual token kept ratio of only 0.1. We further gather the visualization of token merging ratio on all tested video understanding tasks in Appendix A.
+Interestingly, as illustrated in Figure 5, for most video captioning tasks such as VATEX and [131] VDC [13], AuroraLong ’s seem to perform better at lower token retention levels. This contrasts with most Transformer-based token-reduction methods as in [13] and [171], where performance generally declines when fewer visual tokens are retained per frame and reaches a peak performance when token kept ratio is higher than or equal to 0.5. Referring to [22], we attribute this phenomenon to overfitting as the the RWKV model’s recurrent state being overparameterized for the relatively short visual context length per frame in training, which is less than 60 tokens when token merge ratio is set to 0.1. Despite the overfitting tendency in spatial dimension, AuroraLong generalizes well in temporal dimension, handling well long videos up to 10 minutes long at zero-shot scenarios.
+More calculation details and the visualization results
+can be found in Appendix D.
+4.2.2 Input Token Order
+While most previous Linear Attention [57] based image-LMMs [49] and video encoders [68] attempt to enhance detailed visual modeling in linear attention models by bidirectional scanning of visual tokens at the cost of increased computational complexity, AuroraLong simply reorders the merged visual tokens by sorting them in ascending order based on the number of tokens they combine so as to better utilize the pretrained unidirectional textual data.
+The recurrent mechanism of RWKV [98] can be regarded as an implicit position encoding, which depends on sequential input token order, which is disrupted by the visual token merging process. However, the SigLIP vision encoder adds explicit positional embeddings before encoding, ensuring each token retains positional information. Thus, arranging tokens by size after merging in the vision encoder does not disrupt spatial relationships. Since we only merge visual tokens within the same frame, the temporal information is also retained.
+Additionally, we investigate how the order of merged tokens impacts performance in video understanding. In each merging operation, we merge the two most similar tokens and record the size of the merged token, i.e. total number of original tokens contained in each merged token. Before feeding the merged visual tokens into the RWKV LLM backbone, we consider three sorting strategies: no sorting (random order), sorting tokens in ascending order by size, and sorting tokens in descending order by size.
+We observe that ascending token merging performs best, as is indicated in Table 4, likely because larger patches contain critical information for tasks like visual question answering, making it easier for RWKV6 to utilize its data-dependent token shifting mechanism and memorize the most critical information of each frame.
+4.2.3 Training Strategy
+In this section, we explore the alternative training strategies for the language stage of AuroraLong. For a fair comparison, we use the same training datasets across all settings and maintain consistent hyper-parameters. The following training settings are explored:
+Table 4: Ablation on input order for merged visual tokens within a frame, where descending order suggests tokens merged by most original tokens comes first and ascending order suggests tokens that are never merged come first among tokens of the same frame. We found that sorting merged tokens in an ascending manner brings the best performance. The best result is highlighted in bold.
+Token Order
+ANet [146]
+VATEX [131]
+VDC [13]
+MovieChat-1K [113]
+Random
+53.1
+67.6
+40.9
+76.5
+Descending
+55.0
+67.0
+41.1
+76.0
+Ascending
+56.3
+68.5
+41.3
+78.5
+•
+Setting \mathbb{A} : To maintain a consistent number of visual tokens for the LLM, we selectively apply token merge. Specifically, for video and multi-image samples, we use a token keep ratio of 0.1. Single-image samples are left unmodified. This approach ensures a smooth transition to multi-frame training in the temporal dimension.
+•
+Setting \mathbb{B} : Inspired by Masked Autoencoders [48], we always apply token merge (ratio 0.1) to all samples. This improves training efficiency and forces the model to learn fine-grained details from sparse tokens in single images before generalizing to multi-frame inputs.
+We implement these two training strategies, track the training costs in A800 hours, and evaluate on various video understanding tasks. As shown in Figure 6, training with setting \mathbb{A} brings an extra 50% training time overhead and leads to performance degradation across benchmarks.
+Figure 6: Comparison between different training strategy in Language stage. We take Accuracy for Question-Answering tasks and CIDEr for captioning tasks as the evaluation metric and present the performance percentage and choose Setting \mathbb{B} as the final training strategy as shown with *.
+5 Limitation
+Although AuroraLong has demonstrated impressive abilities in video understanding, it is still an early stage
+prototype and has some limitations, including: 1) Limited multiple-choice question answering: AuroraLong’s performance is hindered by the small size of the pretrained RWKV [97, 98] model, which affects its understanding of complex multiple-choice questions. 2) Challenges in specific domains: Despite showing competitive performance on academic datasets, AuroraLong has limited capacity to address problems in certain areas. In the future, we will study how to utilize higher-quality training data to further improve the performance of AuroraLong.
+6 Conclusion
+In this paper, we introduce AuroraLong, an efficient video understanding model that leverages the linear RNN model RWKV [97] as the language component. By employing a token merging strategy, we significantly reduce computational overhead without compromising performance and overcome overfitting on the training context length in linear attention variant models. We conduct extensive experiments on both short and long video understanding benchmarks, achieving improved performance with more input frames compared to advanced large multimodal models (LMMs) with larger parameters. Additionally, we carry out ablation studies to evaluate the effectiveness of the token merging ratio and the token reordering strategy we propose. The results validate the effectiveness of our proposed model and demonstrate that there is still room for improvement in applying linear RNNs to VLMs. We hope this work can serve a strong baseline in hybrid architecture for video understanding and facilitate further research in the field of non-transformer long video LMMs.
+7 Acknowledgments
+This work is supported by the National Key R&D Program of China No. 2022ZD0162000.
+References
+[1]
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774, 2023.
+[2]
+Jacob Andreas, Marcus Rohrbach, Trevor Darrell, and Dan Klein.
+Neural module networks.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 39–48, 2016.
+[3]
+Kazi Hasan Ibn Arif, JinYi Yoon, Dimitrios S Nikolopoulos, Hans Vandierendonck, Deepu John, and Bo Ji.
+Hired: Attention-guided token dropping for efficient inference of high-resolution vision-language models in resource-constrained environments.
+arXiv preprint arXiv:2408.10945, 2024.
+[4]
+Kirolos Ataallah, Chenhui Gou, Eslam Abdelrahman, Khushbu Pahwa, Jian Ding, and Mohamed Elhoseiny.
+Infinibench: A comprehensive benchmark for large multimodal models in very long video understanding.
+arXiv preprint arXiv:2406.19875, 2024.
+[5]
+Shuai Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Sibo Song, Kai Dang, Peng Wang, Shijie Wang, Jun Tang, et al.
+Qwen2. 5-vl technical report.
+arXiv preprint arXiv:2502.13923, 2025.
+[6]
+Lucas Beyer, Andreas Steiner, André Susano Pinto, Alexander Kolesnikov, Xiao Wang, Daniel Salz, Maxim Neumann, Ibrahim Alabdulmohsin, Michael Tschannen, Emanuele Bugliarello, et al.
+Paligemma: A versatile 3b vlm for transfer.
+arXiv preprint arXiv:2407.07726, 2024.
+[7]
+Rohit Bharadwaj, Hanan Gani, Muzammal Naseer, Fahad Shahbaz Khan, and Salman Khan.
+Vane-bench: Video anomaly evaluation benchmark for conversational lmms.
+arXiv preprint arXiv:2406.10326, 2024.
+[8]
+Ali Furkan Biten, Ruben Tito, Andres Mafla, Lluis Gomez, Marçal Rusinol, Ernest Valveny, CV Jawahar, and Dimosthenis Karatzas.
+Scene text visual question answering.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 4291–4301, 2019.
+[9]
+Daniel Bolya, Cheng-Yang Fu, Xiaoliang Dai, Peizhao Zhang, Christoph Feichtenhofer, and Judy Hoffman.
+Token merging: Your ViT but faster.
+In The Eleventh International Conference on Learning Representations, 2022.
+[10]
+Daniel Bolya, Cheng-Yang Fu, Xiaoliang Dai, Peizhao Zhang, Christoph Feichtenhofer, and Judy Hoffman.
+Token merging: Your ViT but faster.
+In International Conference on Learning Representations, 2023.
+[11]
+Fabian Caba Heilbron, Victor Escorcia, Bernard Ghanem, and Juan Carlos Niebles.
+Activitynet: A large-scale video benchmark for human activity understanding.
+In Proceedings of the ieee conference on computer vision and pattern recognition, pages 961–970, 2015.
+[12]
+Mu Cai, Jianwei Yang, Jianfeng Gao, and Yong Jae Lee.
+Matryoshka multimodal models.
+arXiv preprint arXiv:2405.17430, 2024.
+[13]
+Wenhao Chai, Enxin Song, Yilun Du, Chenlin Meng, Vashisht Madhavan, Omer Bar-Tal, Jeng-Neng Hwang, Saining Xie, and Christopher D Manning.
+Auroracap: Efficient, performant video detailed captioning and a new benchmark.
+arXiv preprint arXiv:2410.03051, 2024.
+[14]
+Guo Chen, Yifei Huang, Jilan Xu, Baoqi Pei, Zhe Chen, Zhiqi Li, Jiahao Wang, Kunchang Li, Tong Lu, and Limin Wang.
+Video mamba suite: State space model as a versatile alternative for video understanding.
+arXiv preprint arXiv:2403.09626, 2024a.
+[15]
+Guiming Hardy Chen, Shunian Chen, Ruifei Zhang, Junying Chen, Xiangbo Wu, Zhiyi Zhang, Zhihong Chen, Jianquan Li, Xiang Wan, and Benyou Wang.
+Allava: Harnessing gpt4v-synthesized data for a lite vision-language model.
+arXiv preprint arXiv:2402.11684, 2024b.
+[16]
+Lin Chen, Jisong Li, Xiaoyi Dong, Pan Zhang, Conghui He, Jiaqi Wang, Feng Zhao, and Dahua Lin.
+Sharegpt4v: Improving large multi-modal models with better captions.
+arXiv preprint arXiv:2311.12793, 2023a.
+[17]
+Lin Chen, Xilin Wei, Jinsong Li, Xiaoyi Dong, Pan Zhang, Yuhang Zang, Zehui Chen, Haodong Duan, Bin Lin, Zhenyu Tang, et al.
+Sharegpt4video: Improving video understanding and generation with better captions.
+arXiv preprint arXiv:2406.04325, 2024c.
+[18]
+Liang Chen, Haozhe Zhao, Tianyu Liu, Shuai Bai, Junyang Lin, Chang Zhou, and Baobao Chang.
+An image is worth 1/2 tokens after layer 2: Plug-and-play inference acceleration for large vision-language models.
+arXiv preprint arXiv:2403.06764, 2024d.
+[19]
+Ling-Hao Chen, Shunlin Lu, Ailing Zeng, Hao Zhang, Benyou Wang, Ruimao Zhang, and Lei Zhang.
+Motionllm: Understanding human behaviors from human motions and videos.
+arXiv preprint arXiv:2405.20340, 2024e.
+[20]
+Xin Chen, Yu Zhu, Hua Zhou, Liang Diao, and Dongyan Wang.
+Chinesefoodnet: A large-scale image dataset for chinese food recognition.
+arXiv preprint arXiv:1705.02743, 2017.
+[21]
+Yukang Chen, Fuzhao Xue, Dacheng Li, Qinghao Hu, Ligeng Zhu, Xiuyu Li, Yunhao Fang, Haotian Tang, Shang Yang, Zhijian Liu, et al.
+Longvila: Scaling long-context visual language models for long videos.
+arXiv preprint arXiv:2408.10188, 2024f.
+[22]
+Yingfa Chen, Xinrong Zhang, Shengding Hu, Xu Han, Zhiyuan Liu, and Maosong Sun.
+Stuffed mamba: State collapse and state capacity of rnn-based long-context modeling.
+arXiv preprint arXiv:2410.07145, 2024g.
+[23]
+Zhe Chen, Jiannan Wu, Wenhai Wang, Weijie Su, Guo Chen, Sen Xing, Zhong Muyan, Qinglong Zhang, Xizhou Zhu, Lewei Lu, et al.
+InternVL: Scaling up vision foundation models and aligning for generic visual-linguistic tasks.
+arXiv preprint arXiv:2312.14238, 2023b.
+[24]
+Zhe Chen, Weiyun Wang, Yue Cao, Yangzhou Liu, Zhangwei Gao, Erfei Cui, Jinguo Zhu, Shenglong Ye, Hao Tian, Zhaoyang Liu, et al.
+Expanding performance boundaries of open-source multimodal models with model, data, and test-time scaling.
+arXiv preprint arXiv:2412.05271, 2024h.
+[25]
+Zhe Chen, Weiyun Wang, Hao Tian, Shenglong Ye, Zhangwei Gao, Erfei Cui, Wenwen Tong, Kongzhi Hu, Jiapeng Luo, Zheng Ma, et al.
+How far are we to gpt-4v? closing the gap to commercial multimodal models with open-source suites.
+arXiv preprint arXiv:2404.16821, 2024i.
+[26]
+Zesen Cheng, Sicong Leng, Hang Zhang, Yifei Xin, Xin Li, Guanzheng Chen, Yongxin Zhu, Wenqi Zhang, Ziyang Luo, Deli Zhao, et al.
+Videollama 2: Advancing spatial-temporal modeling and audio understanding in video-llms.
+arXiv preprint arXiv:2406.07476, 2024.
+[27]
+Dawei Dai, YuTang Li, YingGe Liu, Mingming Jia, Zhang YuanHui, and Guoyin Wang.
+15m multimodal facial image-text dataset, 2024.
+[28]
+Tri Dao.
+FlashAttention-2: Faster attention with better parallelism and work partitioning.
+In International Conference on Learning Representations (ICLR), 2024.
+[29]
+Tri Dao and Albert Gu.
+Transformers are ssms: Generalized models and efficient algorithms through structured state space duality.
+arXiv preprint arXiv:2405.21060, 2024.
+[30]
+Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, and Christopher Ré.
+FlashAttention: Fast and memory-efficient exact attention with IO-awareness.
+In Advances in Neural Information Processing Systems (NeurIPS), 2022.
+[31]
+Abhishek Das, Satwik Kottur, Khushi Gupta, Avi Singh, Deshraj Yadav, José MF Moura, Devi Parikh, and Dhruv Batra.
+Visual dialog.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 326–335, 2017.
+[32]
+Soham De, Samuel L Smith, Anushan Fernando, Aleksandar Botev, George Cristian-Muraru, Albert Gu, Ruba Haroun, Leonard Berrada, Yutian Chen, Srivatsan Srinivasan, et al.
+Griffin: Mixing gated linear recurrences with local attention for efficient language models.
+arXiv preprint arXiv:2402.19427, 2024.
+[33]
+Rahul Dey and Fathi M Salem.
+Gate-variants of gated recurrent unit (gru) neural networks.
+In 2017 IEEE 60th international midwest symposium on circuits and systems (MWSCAS), pages 1597–1600. IEEE, 2017.
+[34]
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, et al.
+An image is worth 16x16 words: Transformers for image recognition at scale.
+In International Conference on Learning Representations, 2020.
+[35]
+Yifan Du, Kun Zhou, Yuqi Huo, Yifan Li, Wayne Xin Zhao, Haoyu Lu, Zijia Zhao, Bingning Wang, Weipeng Chen, and Ji-Rong Wen.
+Towards event-oriented long video understanding.
+arXiv preprint arXiv:2406.14129, 2024.
+[36]
+Yuchen Duan, Weiyun Wang, Zhe Chen, Xizhou Zhu, Lewei Lu, Tong Lu, Yu Qiao, Hongsheng Li, Jifeng Dai, and Wenhai Wang.
+Vision-rwkv: Efficient and scalable visual perception with rwkv-like architectures.
+arXiv preprint arXiv:2403.02308, 2024.
+[37]
+Zhengfang Duanmu, Wentao Liu, Zhongling Wang, and Zhou Wang.
+Quantifying visual image quality: A bayesian view.
+Annual Review of Vision Science, 7:437–464, 2021.
+[38]
+Desmond Elliott, Stella Frank, Khalil Sima’an, and Lucia Specia.
+Multi30k: Multilingual english-german image descriptions.
+arXiv preprint arXiv:1605.00459, 2016.
+[39]
+Yue Fan, Xiaojian Ma, Rujie Wu, Yuntao Du, Jiaqi Li, Zhi Gao, and Qing Li.
+Videoagent: A memory-augmented multimodal agent for video understanding.
+In European Conference on Computer Vision, pages 75–92. Springer, 2025.
+[40]
+Leo Feng, Frederick Tung, Mohamed Osama Ahmed, Yoshua Bengio, and Hossein Hajimirsadegh.
+Were rnns all we needed?
+arXiv preprint arXiv:2410.01201, 2024.
+[41]
+Chaoyou Fu, Yuhan Dai, Yondong Luo, Lei Li, Shuhuai Ren, Renrui Zhang, Zihan Wang, Chenyu Zhou, Yunhang Shen, Mengdan Zhang, et al.
+Video-mme: The first-ever comprehensive evaluation benchmark of multi-modal llms in video analysis.
+arXiv preprint arXiv:2405.21075, 2024.
+[42]
+Haoyuan Gao, Junhua Mao, Jie Zhou, Zhiheng Huang, Lei Wang, and Wei Xu.
+Are you talking to a machine? dataset and methods for multilingual image question.
+Advances in neural information processing systems, 28, 2015.
+[43]
+Yash Goyal, Tejas Khot, Douglas Summers-Stay, Dhruv Batra, and Devi Parikh.
+Making the v in vqa matter: Elevating the role of image understanding in visual question answering.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 6904–6913, 2017.
+[44]
+Alex Graves and Alex Graves.
+Long short-term memory.
+Supervised sequence labelling with recurrent neural networks, pages 37–45, 2012.
+[45]
+Albert Gu and Tri Dao.
+Mamba: Linear-time sequence modeling with selective state spaces.
+arXiv preprint arXiv:2312.00752, 2023.
+[46]
+Mingfei Han, Linjie Yang, Xiaojun Chang, and Heng Wang.
+Shot2story20k: A new benchmark for comprehensive understanding of multi-shot videos.
+arXiv preprint arXiv:2312.10300, 2023.
+[47]
+Bo He, Hengduo Li, Young Kyun Jang, Menglin Jia, Xuefei Cao, Ashish Shah, Abhinav Shrivastava, and Ser-Nam Lim.
+Ma-lmm: Memory-augmented large multimodal model for long-term video understanding.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13504–13514, 2024.
+[48]
+Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Dollár, and Ross Girshick.
+Masked autoencoders are scalable vision learners.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 16000–16009, 2022.
+[49]
+Haowen Hou, Peigen Zeng, Fei Ma, and Fei Richard Yu.
+Visualrwkv: Exploring recurrent neural networks for visual language models.
+arXiv preprint arXiv:2406.13362, 2024.
+[50]
+Ting-Hao Huang, Francis Ferraro, Nasrin Mostafazadeh, Ishan Misra, Aishwarya Agrawal, Jacob Devlin, Ross Girshick, Xiaodong He, Pushmeet Kohli, Dhruv Batra, et al.
+Visual storytelling.
+In Proceedings of the 2016 conference of the North American chapter of the association for computational linguistics: Human language technologies, pages 1233–1239, 2016.
+[51]
+Jitesh Jain, Jianwei Yang, and Humphrey Shi.
+Vcoder: Versatile vision encoders for multimodal large language models.
+arXiv preprint arXiv:2312.14233, 2023.
+[52]
+Shibo Jie, Yehui Tang, Jianyuan Guo, Zhi-Hong Deng, Kai Han, and Yunhe Wang.
+Token compensator: Altering inference cost of vision transformer without re-tuning.
+In European Conference on Computer Vision, pages 76–94. Springer, 2025.
+[53]
+Peng Jin, Ryuichi Takanobu, Wancai Zhang, Xiaochun Cao, and Li Yuan.
+Chat-univi: Unified visual representation empowers large language models with image and video understanding.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13700–13710, 2024.
+[54]
+Justin Johnson, Bharath Hariharan, Laurens Van Der Maaten, Li Fei-Fei, C Lawrence Zitnick, and Ross Girshick.
+Clevr: A diagnostic dataset for compositional language and elementary visual reasoning.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 2901–2910, 2017.
+[55]
+Xuan Ju, Yiming Gao, Zhaoyang Zhang, Ziyang Yuan, Xintao Wang, Ailing Zeng, Yu Xiong, Qiang Xu, and Ying Shan.
+Miradata: A large-scale video dataset with long durations and structured captions.
+arXiv preprint arXiv:2407.06358, 2024.
+[56]
+Ben Kang, Xin Chen, Simiao Lai, Yang Liu, Yi Liu, and Dong Wang.
+Exploring enhanced contextual information for video-level object tracking.
+arXiv preprint arXiv:2412.11023, 2024.
+[57]
+Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pappas, and François Fleuret.
+Transformers are rnns: Fast autoregressive transformers with linear attention.
+In International conference on machine learning, pages 5156–5165. PMLR, 2020.
+[58]
+Maxime Kayser, Oana-Maria Camburu, Leonard Salewski, Cornelius Emde, Virginie Do, Zeynep Akata, and Thomas Lukasiewicz.
+e-vil: A dataset and benchmark for natural language explanations in vision-language tasks.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 1244–1254, 2021.
+[59]
+Guolin Ke, Di He, and Tie-Yan Liu.
+Rethinking positional encoding in language pre-training.
+arXiv preprint arXiv:2006.15595, 2020.
+[60]
+Jonathan Krause, Justin Johnson, Ranjay Krishna, and Li Fei-Fei.
+A hierarchical approach for generating descriptive image paragraphs.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 317–325, 2017.
+[61]
+Seon-Ho Lee, Jue Wang, Zhikang Zhang, David Fan, and Xinyu Li.
+Video token merging for long-form video understanding.
+arXiv preprint arXiv:2410.23782, 2024.
+[62]
+Paul Lerner, Olivier Ferret, Camille Guinaudeau, Hervé Le Borgne, Romaric Besançon, José G Moreno, and Jesús Lovón Melgarejo.
+Viquae, a dataset for knowledge-based visual question answering about named entities.
+In Proceedings of the 45th International ACM SIGIR Conference on Research and Development in Information Retrieval, pages 3108–3120, 2022.
+[63]
+Aonian Li, Bangwei Gong, Bo Yang, Boji Shan, Chang Liu, Cheng Zhu, Chunhao Zhang, Congchao Guo, Da Chen, Dong Li, et al.
+Minimax-01: Scaling foundation models with lightning attention.
+arXiv preprint arXiv:2501.08313, 2025a.
+[64]
+Bo Li, Peiyuan Zhang, Kaichen Zhang, Fanyi Pu, Xinrun Du, Yuhao Dong, Haotian Liu, Yuanhan Zhang, Ge Zhang, Chunyuan Li, and Ziwei Liu.
+Lmms-eval: Accelerating the development of large multimoal models, 2024a.
+[65]
+Bo Li, Yuanhan Zhang, Dong Guo, Renrui Zhang, Feng Li, Hao Zhang, Kaichen Zhang, Yanwei Li, Ziwei Liu, and Chunyuan Li.
+Llava-onevision: Easy visual task transfer.
+arXiv preprint arXiv:2408.03326, 2024b.
+[66]
+Dongxu Li, Yudong Liu, Haoning Wu, Yue Wang, Zhiqi Shen, Bowen Qu, Xinyao Niu, Guoyin Wang, Bei Chen, and Junnan Li.
+Aria: An open multimodal native mixture-of-experts model.
+arXiv preprint arXiv:2410.05993, 2024c.
+[67]
+Kunchang Li, Yali Wang, Yinan He, Yizhuo Li, Yi Wang, Yi Liu, Zun Wang, Jilan Xu, Guo Chen, Ping Luo, et al.
+Mvbench: A comprehensive multi-modal video understanding benchmark.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 22195–22206, 2024d.
+[68]
+Kunchang Li, Xinhao Li, Yi Wang, Yinan He, Yali Wang, Limin Wang, and Yu Qiao.
+Videomamba: State space model for efficient video understanding.
+In European Conference on Computer Vision, pages 237–255. Springer, 2025b.
+[69]
+Lei Li, Yuwei Yin, Shicheng Li, Liang Chen, Peiyi Wang, Shuhuai Ren, Mukai Li, Yazheng Yang, Jingjing Xu, Xu Sun, et al.
+M3it: A large-scale dataset towards multi-modal multilingual instruction tuning.
+arXiv preprint arXiv:2306.04387, 2023a.
+[70]
+Shuai Li, Wanqing Li, Chris Cook, Ce Zhu, and Yanbo Gao.
+Independently recurrent neural network (indrnn): Building a longer and deeper rnn.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 5457–5466, 2018.
+[71]
+Shufan Li, Harkanwar Singh, and Aditya Grover.
+Mamba-nd: Selective state space modeling for multi-dimensional data.
+In European Conference on Computer Vision, pages 75–92. Springer, 2024e.
+[72]
+Xirong Li, Weiyu Lan, Jianfeng Dong, and Hailong Liu.
+Adding chinese captions to images.
+In Proceedings of the 2016 ACM on international conference on multimedia retrieval, pages 271–275, 2016.
+[73]
+Xirong Li, Chaoxi Xu, Xiaoxu Wang, Weiyu Lan, Zhengxiong Jia, Gang Yang, and Jieping Xu.
+Coco-cn for cross-lingual image tagging, captioning, and retrieval.
+IEEE Transactions on Multimedia, 21(9):2347–2360, 2019.
+[74]
+Xiaotong Li, Fan Zhang, Haiwen Diao, Yueze Wang, Xinlong Wang, and Ling-Yu Duan.
+Densefusion-1m: Merging vision experts for comprehensive multimodal perception.
+arXiv preprint arXiv:2407.08303, 2024f.
+[75]
+Yanwei Li, Chengyao Wang, and Jiaya Jia.
+Llama-vid: An image is worth 2 tokens in large language models.
+arXiv preprint arXiv:2311.17043, 2023b.
+[76]
+Yanwei Li, Chengyao Wang, and Jiaya Jia.
+Llama-vid: An image is worth 2 tokens in large language models.
+In European Conference on Computer Vision, pages 323–340. Springer, 2025c.
+[77]
+Bin Lin, Bin Zhu, Yang Ye, Munan Ning, Peng Jin, and Li Yuan.
+Video-llava: Learning united visual representation by alignment before projection.
+arXiv preprint arXiv:2311.10122, 2023a.
+[78]
+Ji Lin, Hongxu Yin, Wei Ping, Yao Lu, Pavlo Molchanov, Andrew Tao, Huizi Mao, Jan Kautz, Mohammad Shoeybi, and Song Han.
+Vila: On pre-training for visual language models.
+arXiv preprint arXiv:2312.07533, 2023b.
+[79]
+Tsung-Yi Lin, Michael Maire, Serge Belongie, James Hays, Pietro Perona, Deva Ramanan, Piotr Dollár, and C Lawrence Zitnick.
+Microsoft coco: Common objects in context.
+In Computer Vision–ECCV 2014: 13th European Conference, Zurich, Switzerland, September 6-12, 2014, Proceedings, Part V 13, pages 740–755. Springer, 2014.
+[80]
+Haotian Liu, Chunyuan Li, Yuheng Li, and Yong Jae Lee.
+Improved baselines with visual instruction tuning.
+arXiv preprint arXiv:2310.03744, 2023a.
+[81]
+Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee.
+Visual instruction tuning.
+Advances in neural information processing systems, 36:34892–34916, 2023b.
+[82]
+Haotian Liu, Chunyuan Li, Yuheng Li, and Yong Jae Lee.
+Improved baselines with visual instruction tuning.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 26296–26306, 2024a.
+[83]
+Haotian Liu, Chunyuan Li, Yuheng Li, Bo Li, Yuanhan Zhang, Sheng Shen, and Yong Jae Lee.
+Llava-next: Improved reasoning, ocr, and world knowledge, 2024b.
+[84]
+Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee.
+Visual instruction tuning.
+Advances in neural information processing systems, 36, 2024c.
+[85]
+Ye Liu, Zongyang Ma, Zhongang Qi, Yang Wu, Ying Shan, and Chang Wen Chen.
+Et bench: Towards open-ended event-level video-language understanding.
+arXiv preprint arXiv:2409.18111, 2024d.
+[86]
+Ilya Loshchilov and Frank Hutter.
+Decoupled weight decay regularization.
+arXiv preprint arXiv:1711.05101, 2017.
+[87]
+Hui Lu, Albert Ali Salah, and Ronald Poppe.
+Videomambapro: A leap forward for mamba in video understanding.
+arXiv preprint arXiv:2406.19006, 2024.
+[88]
+Pan Lu, Swaroop Mishra, Tanglin Xia, Liang Qiu, Kai-Wei Chang, Song-Chun Zhu, Oyvind Tafjord, Peter Clark, and Ashwin Kalyan.
+Learn to explain: Multimodal reasoning via thought chains for science question answering.
+Advances in Neural Information Processing Systems, 35:2507–2521, 2022.
+[89]
+Fan Ma, Xiaojie Jin, Heng Wang, Yuchen Xian, Jiashi Feng, and Yi Yang.
+Vista-llama: Reliable video narrator via equal distance to visual tokens.
+arXiv preprint arXiv:2312.08870, 2023.
+[90]
+Yunsheng Ma, Amr Abdelraouf, Rohit Gupta, Ziran Wang, and Kyungtae Han.
+Video token sparsification for efficient multimodal llms in autonomous driving.
+arXiv preprint arXiv:2409.11182, 2024.
+[91]
+Muhammad Maaz, Hanoona Rasheed, Salman Khan, and Fahad Shahbaz Khan.
+Video-chatgpt: Towards detailed video understanding via large vision and language models.
+arXiv preprint arXiv:2306.05424, 2023.
+[92]
+Karttikeya Mangalam, Raiymbek Akshulakov, and Jitendra Malik.
+Egoschema: A diagnostic benchmark for very long-form video language understanding.
+Advances in Neural Information Processing Systems, 36:46212–46244, 2023.
+[93]
+Kenneth Marino, Mohammad Rastegari, Ali Farhadi, and Roozbeh Mottaghi.
+Ok-vqa: A visual question answering benchmark requiring external knowledge.
+In Proceedings of the IEEE/cvf conference on computer vision and pattern recognition, pages 3195–3204, 2019.
+[94]
+Minesh Mathew, Dimosthenis Karatzas, and CV Jawahar.
+Docvqa: A dataset for vqa on document images.
+In Proceedings of the IEEE/CVF winter conference on applications of computer vision, pages 2200–2209, 2021.
+[95]
+Anand Mishra, Shashank Shekhar, Ajeet Kumar Singh, and Anirban Chakraborty.
+Ocr-vqa: Visual question answering by reading text in images.
+In 2019 international conference on document analysis and recognition (ICDAR), pages 947–952. IEEE, 2019.
+[96]
+Jinyoung Park, Hee-Seon Kim, Kangwook Ko, Minbeom Kim, and Changick Kim.
+Videomamba: Spatio-temporal selective state space model.
+In European Conference on Computer Vision, pages 1–18. Springer, 2024.
+[97]
+Bo Peng, Eric Alcaide, Quentin Anthony, Alon Albalak, Samuel Arcadinho, Stella Biderman, Huanqi Cao, Xin Cheng, Michael Chung, Matteo Grella, et al.
+Rwkv: Reinventing rnns for the transformer era.
+arXiv preprint arXiv:2305.13048, 2023.
+[98]
+Bo Peng, Daniel Goldstein, Quentin Anthony, Alon Albalak, Eric Alcaide, Stella Biderman, Eugene Cheah, Xingjian Du, Teddy Ferdinan, Haowen Hou, et al.
+Eagle and finch: Rwkv with matrix-valued states and dynamic recurrence.
+arXiv preprint arXiv:2404.05892, 2024.
+[99]
+Bo Peng, Ruichong Zhang, Daniel Goldstein, Eric Alcaide, Xingjian Du, Haowen Hou, Jiaju Lin, Jiaxing Liu, Janna Lu, William Merrill, et al.
+Rwkv-7” goose” with expressive dynamic state evolution.
+arXiv preprint arXiv:2503.14456, 2025.
+[100]
+Yanyuan Qiao, Zheng Yu, Longteng Guo, Sihan Chen, Zijia Zhao, Mingzhen Sun, Qi Wu, and Jing Liu.
+Vl-mamba: Exploring state space models for multimodal learning.
+arXiv preprint arXiv:2403.13600, 2024.
+[101]
+Zhen Qin, Weigao Sun, Dong Li, Xuyang Shen, Weixuan Sun, and Yiran Zhong.
+Lightning attention-2: A free lunch for handling unlimited sequence lengths in large language models.
+arXiv preprint arXiv:2401.04658, 2024a.
+[102]
+Zhen Qin, Weigao Sun, Dong Li, Xuyang Shen, Weixuan Sun, and Yiran Zhong.
+Various lengths, constant speed: Efficient language modeling with lightning attention.
+arXiv preprint arXiv:2405.17381, 2024b.
+[103]
+Melissa Roemmele and Andrew S Gordon.
+Automated assistance for creative writing with an rnn language model.
+In Companion Proceedings of the 23rd International Conference on Intelligent User Interfaces, pages 1–2, 2018.
+[104]
+Olga Russakovsky, Jia Deng, Hao Su, Jonathan Krause, Sanjeev Satheesh, Sean Ma, Zhiheng Huang, Andrej Karpathy, Aditya Khosla, Michael Bernstein, et al.
+Imagenet large scale visual recognition challenge.
+International journal of computer vision, 115:211–252, 2015.
+[105]
+Mike Schuster and Kuldip K Paliwal.
+Bidirectional recurrent neural networks.
+IEEE transactions on Signal Processing, 45(11):2673–2681, 1997.
+[106]
+Dustin Schwenk, Apoorv Khandelwal, Christopher Clark, Kenneth Marino, and Roozbeh Mottaghi.
+A-okvqa: A benchmark for visual question answering using world knowledge.
+In European Conference on Computer Vision, pages 146–162. Springer, 2022.
+[107]
+Yuzhang Shang, Mu Cai, Bingxin Xu, Yong Jae Lee, and Yan Yan.
+Llava-prumerge: Adaptive token reduction for efficient large multimodal models.
+arXiv preprint arXiv:2403.15388, 2024.
+[108]
+Tao Shen, Tianyi Zhou, Guodong Long, Jing Jiang, Shirui Pan, and Chengqi Zhang.
+Disan: Directional self-attention network for rnn/cnn-free language understanding.
+In Proceedings of the AAAI conference on artificial intelligence, 2018.
+[109]
+Xiaoqian Shen, Yunyang Xiong, Changsheng Zhao, Lemeng Wu, Jun Chen, Chenchen Zhu, Zechun Liu, Fanyi Xiao, Balakrishnan Varadarajan, Florian Bordes, et al.
+Longvu: Spatiotemporal adaptive compression for long video-language understanding.
+arXiv preprint arXiv:2410.17434, 2024.
+[110]
+Yan Shu, Zheng Liu, Peitian Zhang, Minghao Qin, Junjie Zhou, Zhengyang Liang, Tiejun Huang, and Bo Zhao.
+Video-xl: Extra-long vision language model for hour-scale video understanding.
+arXiv preprint arXiv:2409.14485, 2024.
+[111]
+Oleksii Sidorov, Ronghang Hu, Marcus Rohrbach, and Amanpreet Singh.
+Textcaps: a dataset for image captioning with reading comprehension.
+In Computer Vision–ECCV 2020: 16th European Conference, Glasgow, UK, August 23–28, 2020, Proceedings, Part II 16, pages 742–758. Springer, 2020.
+[112]
+Amanpreet Singh, Vivek Natarajan, Meet Shah, Yu Jiang, Xinlei Chen, Dhruv Batra, Devi Parikh, and Marcus Rohrbach.
+Towards vqa models that can read.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 8317–8326, 2019.
+[113]
+Enxin Song, Wenhao Chai, Guanhong Wang, Yucheng Zhang, Haoyang Zhou, Feiyang Wu, Xun Guo, Tian Ye, Yan Lu, Jenq-Neng Hwang, et al.
+Moviechat: From dense token to sparse memory for long video understanding.
+arXiv preprint arXiv:2307.16449, 2023.
+[114]
+Enxin Song, Wenhao Chai, Tian Ye, Jenq-Neng Hwang, Xi Li, and Gaoang Wang.
+Moviechat+: Question-aware sparse memory for long video question answering.
+arXiv preprint arXiv:2404.17176, 2024.
+[115]
+Jianlin Su, Yu Lu, Shengfeng Pan, Bo Wen, and Yunfeng Liu.
+Roformer: Enhanced transformer with rotary position embedding, 2021.
+[116]
+Alane Suhr, Mike Lewis, James Yeh, and Yoav Artzi.
+A corpus of natural language for visual reasoning.
+In Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers), pages 217–223, 2017.
+[117]
+Reuben Tan, Ximeng Sun, Ping Hu, Jui-hsien Wang, Hanieh Deilamsalehy, Bryan A Plummer, Bryan Russell, and Kate Saenko.
+Koala: Key frame-conditioned long video-llm.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13581–13591, 2024.
+[118]
+Ryota Tanaka, Kyosuke Nishida, and Sen Yoshida.
+Visualmrc: Machine reading comprehension on document images.
+In Proceedings of the AAAI Conference on Artificial Intelligence, pages 13878–13888, 2021.
+[119]
+Keda Tao, Can Qin, Haoxuan You, Yang Sui, and Huan Wang.
+Dycoke: Dynamic compression of tokens for fast video large language models.
+arXiv preprint arXiv:2411.15024, 2024.
+[120]
+Tristan Thrush, Ryan Jiang, Max Bartolo, Amanpreet Singh, Adina Williams, Douwe Kiela, and Candace Ross.
+Winoground: Probing vision and language models for visio-linguistic compositionality.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5238–5248, 2022.
+[121]
+Yunjie Tian, Tianren Ma, Lingxi Xie, Jihao Qiu, Xi Tang, Yuan Zhang, Jianbin Jiao, Qi Tian, and Qixiang Ye.
+Chatterbox: Multi-round multimodal referring and grounding.
+arXiv preprint arXiv:2401.13307, 2024.
+[122]
+Shengbang Tong, Ellis Brown, Penghao Wu, Sanghyun Woo, Manoj Middepogu, Sai Charitha Akula, Jihan Yang, Shusheng Yang, Adithya Iyer, Xichen Pan, et al.
+Cambrian-1: A fully open, vision-centric exploration of multimodal llms.
+arXiv preprint arXiv:2406.16860, 2024.
+[123]
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, et al.
+Llama: Open and efficient foundation language models.
+arXiv preprint arXiv:2302.13971, 2023.
+[124]
+A Vaswani.
+Attention is all you need.
+Advances in Neural Information Processing Systems, 2017.
+[125]
+Andreas Veit, Tomas Matera, Lukas Neumann, Jiri Matas, and Serge Belongie.
+Coco-text: Dataset and benchmark for text detection and recognition in natural images.
+arXiv preprint arXiv:1601.07140, 2016.
+[126]
+Junke Wang, Lingchen Meng, Zejia Weng, Bo He, Zuxuan Wu, and Yu-Gang Jiang.
+To see is to believe: Prompting gpt-4v for better visual instruction tuning.
+arXiv preprint arXiv:2311.07574, 2023a.
+[127]
+Peng Wang, Shuai Bai, Sinan Tan, Shijie Wang, Zhihao Fan, Jinze Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Yang Fan, Kai Dang, Mengfei Du, Xuancheng Ren, Rui Men, Dayiheng Liu, Chang Zhou, Jingren Zhou, and Junyang Lin.
+Qwen2-vl: Enhancing vision-language model’s perception of the world at any resolution.
+arXiv preprint arXiv:2409.12191, 2024a.
+[128]
+Peng Wang, Shuai Bai, Sinan Tan, Shijie Wang, Zhihao Fan, Jinze Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, et al.
+Qwen2-vl: Enhancing vision-language model’s perception of the world at any resolution.
+arXiv preprint arXiv:2409.12191, 2024b.
+[129]
+Weihan Wang, Qingsong Lv, Wenmeng Yu, Wenyi Hong, Ji Qi, Yan Wang, Junhui Ji, Zhuoyi Yang, Lei Zhao, Xixuan Song, et al.
+Cogvlm: Visual expert for pretrained language models.
+arXiv preprint arXiv:2311.03079, 2023b.
+[130]
+Weihan Wang, Zehai He, Wenyi Hong, Yean Cheng, Xiaohan Zhang, Ji Qi, Shiyu Huang, Bin Xu, Yuxiao Dong, Ming Ding, et al.
+Lvbench: An extreme long video understanding benchmark.
+arXiv preprint arXiv:2406.08035, 2024c.
+[131]
+Xin Wang, Jiawei Wu, Junkun Chen, Lei Li, Yuan-Fang Wang, and William Yang Wang.
+Vatex: A large-scale, high-quality multilingual dataset for video-and-language research.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 4581–4591, 2019.
+[132]
+Xiaohan Wang, Yuhui Zhang, Orr Zohar, and Serena Yeung-Levy.
+Videoagent: Long-form video understanding with large language model as agent.
+arXiv preprint arXiv:2403.10517, 2024d.
+[133]
+Yuetian Weng, Mingfei Han, Haoyu He, Xiaojun Chang, and Bohan Zhuang.
+Longvlm: Efficient long video understanding via large language models.
+In European Conference on Computer Vision, pages 453–470. Springer, 2025.
+[134]
+Haoning Wu, Dongxu Li, Bei Chen, and Junnan Li.
+Longvideobench: A benchmark for long-context interleaved video-language understanding.
+arXiv preprint arXiv:2407.15754, 2024.
+[135]
+Penghao Wu and Saining Xie.
+V*: Guided visual search as a core mechanism in multimodal llms.
+arXiv preprint arXiv:2312.14135, 2023.
+[136]
+Liang Xu, Shaoyang Hua, Zili Lin, Yifan Liu, Feipeng Ma, Yichao Yan, Xin Jin, Xiaokang Yang, and Wenjun Zeng.
+Motionbank: A large-scale video motion benchmark with disentangled rule-based annotations.
+arXiv preprint arXiv:2410.13790, 2024a.
+[137]
+Lin Xu, Yilin Zhao, Daquan Zhou, Zhijie Lin, See Kiong Ng, and Jiashi Feng.
+Pllava : Parameter-free llava extension from images to videos for video dense captioning, 2024b.
+[138]
+Fuzhao Xue, Yukang Chen, Dacheng Li, Qinghao Hu, Ligeng Zhu, Xiuyu Li, Yunhao Fang, Haotian Tang, Shang Yang, Zhijian Liu, et al.
+Longvila: Scaling long-context visual language models for long videos.
+arXiv preprint arXiv:2408.10188, 2024a.
+[139]
+Le Xue, Manli Shu, Anas Awadalla, Jun Wang, An Yan, Senthil Purushwalkam, Honglu Zhou, Viraj Prabhu, Yutong Dai, Michael S Ryoo, et al.
+xgen-mm (blip-3): A family of open large multimodal models.
+arXiv preprint arXiv:2408.08872, 2024b.
+[140]
+An Yang, Baosong Yang, Binyuan Hui, Bo Zheng, Bowen Yu, Chang Zhou, Chengpeng Li, Chengyuan Li, Dayiheng Liu, Fei Huang, et al.
+Qwen2 technical report.
+arXiv preprint arXiv:2407.10671, 2024a.
+[141]
+Songlin Yang, Bailin Wang, Yikang Shen, Rameswar Panda, and Yoon Kim.
+Gated linear attention transformers with hardware-efficient training.
+arXiv preprint arXiv:2312.06635, 2023.
+[142]
+Songlin Yang, Jan Kautz, and Ali Hatamizadeh.
+Gated delta networks: Improving mamba2 with delta rule.
+arXiv preprint arXiv:2412.06464, 2024b.
+[143]
+Songlin Yang, Bailin Wang, Yu Zhang, Yikang Shen, and Yoon Kim.
+Parallelizing linear transformers with the delta rule over sequence length.
+Advances in Neural Information Processing Systems, 37:115491–115522, 2025.
+[144]
+Barry Menglong Yao, Aditya Shah, Lichao Sun, Jin-Hee Cho, and Lifu Huang.
+End-to-end multimodal fact-checking and explanation generation: A challenging dataset and models.
+In Proceedings of the 46th International ACM SIGIR Conference on Research and Development in Information Retrieval, pages 2733–2743, 2023.
+[145]
+Qinghao Ye, Haiyang Xu, Guohai Xu, Jiabo Ye, Ming Yan, Yiyang Zhou, Junyang Wang, Anwen Hu, Pengcheng Shi, Yaya Shi, et al.
+mplug-owl: Modularization empowers large language models with multimodality.
+arXiv preprint arXiv:2304.14178, 2023.
+[146]
+Zhou Yu, Dejing Xu, Jun Yu, Ting Yu, Zhou Zhao, Yueting Zhuang, and Dacheng Tao.
+Activitynet-qa: A dataset for understanding complex web videos via question answering.
+In Proceedings of the AAAI Conference on Artificial Intelligence, pages 9127–9134, 2019.
+[147]
+Zihao Yue, Yepeng Zhang, Ziheng Wang, and Qin Jin.
+Movie101v2: Improved movie narration benchmark.
+arXiv preprint arXiv:2404.13370, 2024.
+[148]
+Rowan Zellers, Yonatan Bisk, Ali Farhadi, and Yejin Choi.
+From recognition to cognition: Visual commonsense reasoning.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 6720–6731, 2019.
+[149]
+Xiangyu Zeng, Kunchang Li, Chenting Wang, Xinhao Li, Tianxiang Jiang, Ziang Yan, Songze Li, Yansong Shi, Zhengrong Yue, Yi Wang, et al.
+Timesuite: Improving mllms for long video understanding via grounded tuning.
+arXiv preprint arXiv:2410.19702, 2024.
+[150]
+Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, and Lucas Beyer.
+Sigmoid loss for language image pre-training.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 11975–11986, 2023.
+[151]
+Ce Zhang, Taixi Lu, Md Mohaiminul Islam, Ziyang Wang, Shoubin Yu, Mohit Bansal, and Gedas Bertasius.
+A simple llm framework for long-range video question-answering.
+arXiv preprint arXiv:2312.17235, 2023a.
+[152]
+Chaoyi Zhang, Kevin Lin, Zhengyuan Yang, Jianfeng Wang, Linjie Li, Chung-Ching Lin, Zicheng Liu, and Lijuan Wang.
+Mm-narrator: Narrating long-form videos with multimodal in-context learning.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13647–13657, 2024a.
+[153]
+Hang Zhang, Xin Li, and Lidong Bing.
+Video-llama: An instruction-tuned audio-visual language model for video understanding.
+arXiv preprint arXiv:2306.02858, 2023b.
+[154]
+Kaichen Zhang, Bo Li, Peiyuan Zhang, Fanyi Pu, Joshua Adrian Cahyono, Kairui Hu, Shuai Liu, Yuanhan Zhang, Jingkang Yang, Chunyuan Li, and Ziwei Liu.
+Lmms-eval: Reality check on the evaluation of large multimodal models, 2024b.
+[155]
+Pan Zhang, Xiaoyi Dong, Yuhang Zang, Yuhang Cao, Rui Qian, Lin Chen, Qipeng Guo, Haodong Duan, Bin Wang, Linke Ouyang, et al.
+Internlm-xcomposer-2.5: A versatile large vision language model supporting long-contextual input and output.
+arXiv preprint arXiv:2407.03320, 2024c.
+[156]
+Peiyuan Zhang, Kaichen Zhang, Bo Li, Guangtao Zeng, Jingkang Yang, Yuanhan Zhang, Ziyue Wang, Haoran Tan, Chunyuan Li, and Ziwei Liu.
+Long context transfer from language to vision.
+arXiv preprint arXiv:2406.16852, 2024d.
+[157]
+Peiyuan Zhang, Kaichen Zhang, Bo Li, Guangtao Zeng, Jingkang Yang, Yuanhan Zhang, Ziyue Wang, Haoran Tan, Chunyuan Li, and Ziwei Liu.
+Long context transfer from language to vision.
+arXiv preprint arXiv:2406.16852, 2024e.
+[158]
+Qizhe Zhang, Aosong Cheng, Ming Lu, Zhiyong Zhuo, Minqi Wang, Jiajun Cao, Shaobo Guo, Qi She, and Shanghang Zhang.
+[cls] attention is all you need for training-free visual token pruning: Make vlm inference faster.
+arXiv preprint arXiv:2412.01818, 2024f.
+[159]
+Renrui Zhang, Jiaming Han, Chris Liu, Peng Gao, Aojun Zhou, Xiangfei Hu, Shilin Yan, Pan Lu, Hongsheng Li, and Yu Qiao.
+Llama-adapter: Efficient fine-tuning of language models with zero-init attention.
+arXiv preprint arXiv:2303.16199, 2023c.
+[160]
+Ruohong Zhang, Liangke Gui, Zhiqing Sun, Yihao Feng, Keyang Xu, Yuanhan Zhang, Di Fu, Chunyuan Li, Alexander Hauptmann, Yonatan Bisk, et al.
+Direct preference optimization of video large multimodal models from language model reward.
+arXiv preprint arXiv:2404.01258, 2024g.
+[161]
+Xinrong Zhang, Yingfa Chen, Shengding Hu, Zihang Xu, Junhao Chen, Moo Khai Hao, Xu Han, Zhen Leng Thai, Shuo Wang, Zhiyuan Liu, et al.
+ınftybench: Extending long context evaluation beyond 100k tokens.
+In ACL (1), 2024h.
+[162]
+Yuanhan Zhang, Bo Li, haotian Liu, Yong jae Lee, Liangke Gui, Di Fu, Jiashi Feng, Ziwei Liu, and Chunyuan Li.
+Llava-next: A strong zero-shot video understanding model, 2024i.
+[163]
+Yuanhan Zhang, Jinming Wu, Wei Li, Bo Li, Zejun Ma, Ziwei Liu, and Chunyuan Li.
+Video instruction tuning with synthetic data, 2024j.
+[164]
+Yu Zhang, Songlin Yang, Ruijie Zhu, Yue Zhang, Leyang Cui, Yiqiao Wang, Bolun Wang, Freda Shi, Bailin Wang, Wei Bi, et al.
+Gated slot attention for efficient linear-time sequence modeling.
+arXiv preprint arXiv:2409.07146, 2024k.
+[165]
+Yue Zhao, Long Zhao, Xingyi Zhou, Jialin Wu, Chun-Te Chu, Hui Miao, Florian Schroff, Hartwig Adam, Ting Liu, Boqing Gong, et al.
+Distilling vision-language models on millions of videos.
+arXiv preprint arXiv:2401.06129, 2024.
+[166]
+Yinhe Zheng, Guanyi Chen, Xin Liu, and Jian Sun.
+Mmchat: Multi-modal chat dataset on social media.
+arXiv preprint arXiv:2108.07154, 2021.
+[167]
+Junjie Zhou, Yan Shu, Bo Zhao, Boya Wu, Shitao Xiao, Xi Yang, Yongping Xiong, Bo Zhang, Tiejun Huang, and Zheng Liu.
+Mlvu: A comprehensive benchmark for multi-task long video understanding.
+arXiv preprint arXiv:2406.04264, 2024a.
+[168]
+Xingyi Zhou, Anurag Arnab, Shyamal Buch, Shen Yan, Austin Myers, Xuehan Xiong, Arsha Nagrani, and Cordelia Schmid.
+Streaming dense video captioning.
+arXiv preprint arXiv:2404.01297, 2024b.
+[169]
+Yucheng Zhou, Zhi Rao, Jun Wan, and Jianbing Shen.
+Rethinking visual dependency in long-context reasoning for large vision-language models.
+arXiv preprint arXiv:2410.19732, 2024c.
+[170]
+Lianghui Zhu, Bencheng Liao, Qian Zhang, Xinlong Wang, Wenyu Liu, and Xinggang Wang.
+Vision mamba: Efficient visual representation learning with bidirectional state space model.
+In International Conference on Machine Learning, 2024.
+[171]
+Orr Zohar, Xiaohan Wang, Yann Dubois, Nikhil Mehta, Tong Xiao, Philippe Hansen-Estruch, Licheng Yu, Xiaofang Wang, Felix Juefei-Xu, Ning Zhang, et al.
+Apollo: An exploration of video understanding in large multimodal models.
+arXiv preprint arXiv:2412.10360, 2024.
+Supplementary Material
+The supplementary material is structured as follows:
+•
+The details and visualization examples of token merging in Section A.
+•
+The training data for AuroraLong in Section B.
+•
+The detailed evaluation of AuroraLong in Section C.
+•
+More ablation studies for AuroraLong in Section D.
+•
+Case studies among several long videos in Section E.
+A Token Merging
+Since the RWKV [98, 99] LLMs are trained on a context length of merely 4,096 tokens, we adopt Token Merge (ToMe) [9] to reduce the number of visual tokens passed to RWKV.
+By combining similar visual tokens in the Vision Transformer [34], ToMe increases the throughput of vision encoders and has been proven effective across various tasks. Token Merging is applied between the attention and MLP within each transformer block as:
+1.
+Alternatively partition the tokens into two sets \mathcal{A} and \mathcal{B} of roughly equal size.
+2.
+For each token in set \mathcal{A} , calculate the token similarity with each token in set \mathcal{B} based on cosine similarity of the Key features in attention block.
+3.
+Use bipartite soft matching and then select the most similar r pairs.
+4.
+Merge the tokens using weighted average, and record the token size.
+5.
+Concatenate the two sets \mathcal{A} and \mathcal{B} back together again.
+Once the tokens have been merged, they actually carry features of more than one input patch. Therefore, the proportional attention [10] is formulated by
+\bf A=\text{softmax}\left(\frac{{\bf Q}{\bf K}^{\top}}{\sqrt{d}}+\log s\right)
+(3)
+where \bf s represents the number of patches each token represents after token merging in previous layers.
+In AuroraLong we conduct frame-wise token merging.
+Figure A1: Visualization of token merging within a 24-layer Vision Transformer. From left to right, we show the preprocessed image, the merged image patches after the 6-th layer, the 12-th layer, the 18-th layer and the 24-th layer, which are represented by 576, 451, 325, 199, and 73 visual tokens respectively. From top to bottom, the image IDs are WIT:COCO-train2014-000000247906, LAION:2331508, COCO:sa-393200, KALE:71789111.
+The number of tokens r merged in each layer of the Vision Transformer is calculated by the following formula:
+r=(1-\textit{ratio})\cdot(W\cdot H/P^{2})/L
+(4)
+where W , H is the width and the height of the input image, P is the patch size, L is the number of layers in the transformer, ratio is the proportion of tokens to be kept. The merging is evenly distributed across all layers of the SigLIP Vision Transformer ††
+HuggingFace Model: google/siglip-large-patch16-384.
+We visualize the gradual token merging process within different Vision Transformer layers in Figure A1 using image samples from WIT ††
+HuggingFace Dataset: google/wit, LAION Art ††
+HuggingFace Dataset: laion/laion-art, MSCOCO ††
+5K test set split from: http://cs.stanford.edu/people/karpathy/deepimagesent/caption_datasets.zip, and BLIP3-KALE ††
+HuggingFace Dataset: Salesforce/blip3-kale respectively.
+# Token
+Please describe the image in detail. (Figure A1 Row 3)
+576
+The image depicts a man in the midst of a soccer game. He is dressed in a green shirt and black shorts, and he is wearing a pair of black socks. The man is holding a soccer ball in his right hand, which is positioned close to his body, suggesting he is either preparing to kick the ball or has just kicked it. He is also wearing a black wristband on his left wrist. The background shows a fence with a chain-link fence, and beyond the fence, there are trees and a clear sky. The man is standing on a grassy field, and there are other players visible in the background, indicating that this is a soccer practice or game. The image does not provide any specific context or background story.
+408
+The image depicts a man standing on a grassy field, focused on a soccer ball in his hands. He is dressed in a green shirt and black shorts, and his attire suggests he is a soccer player. The man is wearing a black wristband on his left wrist, and his right arm is extended, holding the ball. He is wearing black socks and black shoes, and his socks are visible. The background is a lush green field, and there are several other players in the distance, suggesting this is a soccer practice or training session. The sky is clear, indicating it might be a sunny day. There are no other people visible in the image, and the setting appears to be a private or semi-private field.
+288
+The image depicts a man in a green shirt and black shorts running on a grassy field. He is wearing a green soccer jersey with the number ”27” visible, and he is holding a soccer ball in his right hand. The man is also wearing black shorts and socks, and his shoes are black with white laces. He is wearing black knee pads and black socks. In the background, there are several other people, including a man in a green shirt and black shorts, and another man in a green shirt and black shorts, both of whom are running. The field is surrounded by a chain-link fence, and there are trees in the background. The sky is clear, suggesting it is a sunny day. The image captures a moment of leisure and physical activity.
+72
+The image depicts a man in a green jersey with the number 19 on it, standing on a grassy field. He is wearing a pair of green socks and is holding a soccer ball in his right hand. The background is a blurred field with a chain-link fence in the background, and there are several other players in the background, some of whom are wearing jerseys with numbers. The sky is clear, suggesting it might be a sunny day. The man is looking towards the camera with a focused expression.
+48
+The image depicts a young man in a green sports uniform, running on a grassy field. He is wearing a black headband, black shorts, and black socks. The man is holding a soccer ball in his right hand, and his left hand is raised in a gesture that suggests he is either preparing to catch the ball or is in the process of throwing it. The background is a blurred green field with a few trees and a fence in the distance. The sky is clear, indicating it might be a sunny day. There are no other people or objects in the immediate vicinity of the man, giving the impression of a solitary moment.
+# Token
+What is on the cover of the book? (Figure A1 Row 4)
+576
+The cover of the book features a cartoon-style illustration of a young boy sitting on the grass. He is dressed in a red shirt and a red and white striped sweater, and he is holding a green pencil in his right hand. The boy is smiling and appears to be in a relaxed and happy mood. The background of the cover is a light green color, and there is a white border around the image. The title of the book is prominently displayed in the upper left corner, and the subtitle ”Spring Math Review” is written below it in a smaller font. The overall design of the cover suggests a playful and educational theme, likely aimed at engaging young learners in the subject of mathematics.
+408
+The cover of the book features a cartoon-styled illustration of a young boy sitting on a green blanket. He is smiling and looking towards the camera, giving a cheerful and inviting impression. The boy is wearing a red shirt and has blonde hair. The background of the cover is a light blue color, which contrasts with the vibrant colors of the boy’s attire. The title of the book is prominently displayed in the upper left corner, and the subtitle ”Spring Math Number 1-20” is located at the bottom of the cover. The overall design of the cover suggests a playful and engaging approach to teaching basic number concepts to young learners.
+288
+The cover of the book features a cartoon-style illustration of a young boy sitting on a green blanket. He is smiling and appears to be in a relaxed and happy mood. The boy is wearing a red shirt and has a green backpack on his lap. The background of the cover is a light blue color, and there are some white dots scattered around the image. The overall impression is that of a cheerful and engaging educational activity for young learners.
+72
+The cover of the book features a cartoon character.
+48
+The cover of the book features a cartoon character.
+B Training Recipe
+Table B1: Training hyper-parameters for AuroraLong
+Hyper-parameters
+Pretrain
+Vision
+Language
+ViT
+\times
+\checkmark
+\checkmark
+MLP
+\checkmark
+\checkmark
+\checkmark
+LLM
+\times
+\times
+\checkmark
+epoch
+1
+1
+2
+peak learning rate
+1e-4
+4e-5
+1e-5 / 8e-6
+batch size
+128
+2,048
+512
+visual token kept ratio
+100%
+100%
+10%
+Table B2: Summary of datasets used for training AuroraLong in Pretraining stage.
+Task
+# Sample
+Dataset
+Image Captioning
+1.3M
+LAION-CC-SBU-595K [84], ShareGPT4V [16], ALLaVA-Caption-LAION-4V [15], ALLaVA-Caption-VFLAN-4V [15], DenseFusion [74]
+Table B3: Summary of datasets used for training AuroraLong in Vision stage. For classification, Reasoning, VQA, and Generation tasks, we adopt the dataset processed by M3IT [69] to fit the training objective of language models.
+Task
+# Sample
+Dataset
+Captioning
+1,925K
+ShareGPT4V-PT [16], TextCaps [111], Image-Paragraph-Captioning [60]
+Object-centric
+438K
+COST [51],
+ChatterBox [121], V* [135]
+Classification
+238K
+COCO-GOI [79], COCO-Text [125], ImageNet [104], COCO-ITM [79],
+e-SNLI-VE [58], Mocheg [144], IQA [37]
+Reasoning
+100K
+CLEVR [54], NLVR [116], VCR [148], VisualMRC [118], Winoground [120]
+VQA
+3,518K
+VQA v2 [43], Shapes VQA [2], DocVQA [94], OK-VQA [93],
+Text-VQA [112], OCR-VQA [95], A-OK-VQA [106], ScienceQA [88]
+ST-VQA [8], ViQuAE [62], LLaVA-OneVision [65]
+Generation
+145K
+Visual Storytelling [50], Visual Dialog [31], Multi30k [38]
+Chinese
+193K
+COCO-Caption CN [73], Flickr-8k-Caption CN [72], multimodal Chat [166], FM-IQA [42], ChineseFoodNet [20]
+Total
+6.6M
+For all datasets, we uniformly sample without duplication.
+Table B4: Summary of datasets used for training AuroraLong in Language stage.
+Task
+# Sample
+Dataset
+Image Captioning
+1,779K
+ShareGPT4V [16], ALLaVA-Caption-LAION-4V [15], ALLaVA-Caption-VFLAN-4V [15], DenseFusion [74], FaceCaption [27]
+Video Captionin
+1,659K
+MiraData [55], LLaVA-Hound [160], ShareGPT4Video [17]
+Image Instruction
+9,742K
+LVIS-Instruct4V [126], ALLaVA-Instruct-LAION-4V [15], ALLaVA-Instruct-VFLAN-4V [15], Cambrian [122], LLaVA-Mix-665K [80], M4-Instruct [83]
+Video Instruction
+446K
+LLaVA-Hound [160], ShareGPT4Video [17], LLaVA-Video-178k [163]
+Language-only
+143K
+Evol-Intruct-GPT4-Turbo-143K [15]
+Total
+15.4M
+We duplicate video captioning and instruction datasets in training.
+AuroraLong is trained on a diverse collection of datasets to enhance its performance in multimodal tasks, particularly in video captioning and question-answering.
+The utilized datasets during training is shown in Table B2, Table B3 and Table B4.
+During training, we only compute cross-entropy loss for auto-regressive text generation. For all training stages, we use the AdamW [86] optimizer with a cosine decay schedule, setting the optimizer hyperparameters \beta_{1} and \beta_{2} to 0.9 and 0.999 , respectively. Each stage employs a linear warmup schedule with a start factor of 1\text{e-}5 and a warmup ratio of 0.03.
+The differences in training hyperparameters across all stages are detailed in Table B1. For visual data preprocessing, we resize each visual input so that its short side is 384 pixels while maintaining the original aspect ratio. For token merging, we keep the number of visual tokens being merged the same among each Vision Transformer [34, 150] layer.
+Our model is trained on 8 NVIDIA A800 GPUs.
+Table B5: Comparison of AuroraLong with SOTA methods on MLVU [167] whose average video length is about 12 minutes. The best result is highlighted in bold, and the second best is underlined. We find that even with only 2B parameters, AuroraLong outperforms models up to 38X larger across various long video understanding tasks.
+Models
+Input
+CTX
+Size
+MLVU
+AVG
+AR
+ER
+AO
+AC
+TR
+NQA
+PQA
+Proprietary Models
+GPT4-o
+0.5fps
+128k
+-
+54.5
+68.8
+47.8
+46.2
+35.0
+83.7
+42.9
+57.1
+GPT4-Turbo
+16frm
+128k
+-
+43.8
+61.5
+41.5
+22.9
+6.7
+85.7
+40.0
+48.0
+Qwen-VL-Max
+10frm
+32k
+-
+34.4
+53.8
+26.4
+20.0
+11.7
+75.8
+15.0
+38.0
+Claude-3-Opus
+16frm
+128k
+-
+21.8
+30.8
+17.0
+10.0
+6.7
+53.8
+14.0
+20.0
+Open-Source Video LMMs
+LLAMA-VID [76]
+1 fps
+4k
+7B
+18.1
+23.1
+11.3
+18.6
+15.0
+20.9
+21.7
+16.0
+mPLUG-Owl-V [145]
+16 frm
+4k
+7B
+16.7
+15.4
+13.2
+14.3
+20.0
+25.3
+6.7
+22.0
+Video-ChatGPT [91]
+16 frm
+2k
+7B
+21.2
+17.9
+32.1
+17.1
+13.3
+17.6
+28.3
+22.0
+MovieChat [113]
+2048 frm
+4k
+7B
+16.5
+10.3
+15.1
+17.1
+15.0
+18.7
+23.3
+16.0
+Video-LLAVA [91]
+8 frm
+4k
+7B
+30.1
+38.5
+26.4
+20.0
+21.7
+70.3
+13.3
+26.0
+LLaVA-1.6 [83]
+16 frm
+8k
+7B
+27.1
+17.9
+26.4
+21.4
+16.7
+63.7
+13.3
+30.0
+LongVA [157]
+256 frm
+224k
+7B
+42.1
+41.0
+39.6
+17.1
+23.3
+81.3
+46.7
+46.0
+VideoChat2 [67]
+16 frm
+8k
+7B
+30.9
+30.8
+28.3
+17.1
+23.3
+72.5
+18.3
+26.0
+Video-XL
+256 frm
+131k
+7B
+46.3
+28.2
+41.5
+48.6
+31.7
+78.0
+50.0
+46.0
+ShareGPT4Video [17]
+16 frm
+8k
+8B
+34.2
+25.6
+45.3
+17.1
+8.3
+73.6
+31.7
+38.0
+Video-LLAMA-2 [26]
+16 frm
+131k
+13B
+18.8
+12.8
+17.0
+15.7
+8.3
+52.7
+13.3
+12.0
+InternVL-1.5 [23]
+16 frm
+4k
+26B
+37.9
+51.3
+24.5
+14.3
+13.3
+80.2
+40.0
+42.0
+VILA-1.5 [78]
+14 frm
+4k
+40B
+46.2
+56.4
+35.8
+34.3
+11.7
+84.7
+38.3
+62.0
+AuroraLong (ours)
+48 frm
+4k
+2B
+52.7
+59.5
+57.1
+33.2
+42.9
+69.0
+45.2
+61.9
+Table B6: Results on MVBench [67] whose videos primarily range
+from 5s to 35s. Results with * are evaluated in-house, while others are sourced from official leaderboards. The best result is highlighted in bold, and the second best is underlined. We find that despite only being trained on public datasets, AuroraLong is competitive with models of similar size trained on large-scale high-quality proprietary data.
+Models
+Size
+MVBench
+Avg.
+UA
+AC
+MA
+OE
+ST
+AL
+AP
+AS
+CO
+CI
+EN
+FGA
+MC
+MD
+OI
+OS
+SC
+Proprietary Models
+GPT4-V
+-
+43.7
+39.0
+40.5
+63.5
+55.5
+52.0
+11.0
+31.0
+46.5
+22.5
+12.0
+12.0
+18.5
+59.0
+29.5
+83.5
+45.0
+73.5
+Gemini Pro
+-
+37.7
+37.7
+40.0
+41.8
+35.4
+38.7
+33.7
+36.4
+36.2
+41.5
+18.0
+16.5
+43.5
+37.5
+39.8
+75.4
+42.3
+67.1
+Open Weight Models
+Video-LLAMA [153]
+7B
+34.1
+39.0
+34.0
+32.5
+48.0
+43.0
+22.5
+25.5
+27.5
+40.0
+37.0
+30.0
+29.0
+22.5
+22.5
+40.5
+38.0
+45.4
+mPLUG-Owl-V [145]
+7B
+29.4
+23.5
+34.5
+31.5
+36.0
+34.5
+24.0
+20.0
+25.0
+37.0
+37.0
+25.5
+27.0
+22.0
+23.0
+24.0
+34.0
+40.0
+Video-ChatGPT [91]
+7B
+32.7
+26.5
+30.5
+39.5
+54.0
+31.0
+20.0
+26.0
+23.5
+33.0
+35.5
+29.5
+22.5
+25.5
+23.0
+28.0
+40.0
+48.5
+MovieChat [113]
+7B
+33.7
+28.0
+42.5
+42.5
+39.5
+36.0
+26.5
+29.0
+33.0
+32.5
+32.5
+28.5
+31.0
+37.5
+27.5
+32.0
+35.5
+39.5
+LLAVA-NeXT [83]
+7B
+32.8
+35.0
+35.5
+42.5
+34.6
+58.0
+20.5
+31.0
+33.4
+34.5
+17.0
+31.5
+38.0
+26.5
+25.0
+42.0
+13.8
+38.5
+LLAMA-VID [76]
+7B
+42.0
+56.5
+44.5
+41.4
+55.6
+84.5
+26.5
+43.0
+42.0
+39.0
+34.5
+36.5
+35.5
+28.5
+19.0
+37.5
+34.0
+40.5
+VILA-1.5* [78]
+40B
+42.7
+60.0
+41.5
+34.5
+50.0
+69.5
+36.5
+39.5
+40.5
+44.0
+40.0
+27.0
+33.0
+37.0
+27.5
+59.5
+38.0
+47.5
+LLaVA-OneVision [65]
+0.5B
+45.5
+72.5
+43.5
+49.5
+50.0
+85.5
+12.5
+41.0
+54.0
+49.0
+35.5
+21.5
+42.0
+33.0
+17.5
+61.0
+32.5
+45.5
+ShareGPT4Video* [17]
+8B
+47.2
+56.5
+34.0
+74.5
+81.8
+84.5
+34.5
+48.0
+45.2
+46.0
+51.0
+25.0
+35.0
+60.5
+54.0
+56.5
+33.0
+50.0
+LongVA* [157]
+7B
+50.8
+68.5
+47.0
+56.5
+49.5
+89.0
+45.0
+58.0
+55.6
+61.5
+41.0
+39.0
+43.5
+28.0
+36.5
+65.5
+30.5
+49.0
+InternVL-1.5* [25]
+26B
+50.6
+73.5
+27.5
+62.5
+44.0
+89.5
+39.3
+61.0
+62.0
+64.0
+40.5
+34.5
+46.5
+33.0
+36.0
+65.5
+28.5
+53.0
+InternVL2* [24]
+2B
+52.9
+60.5
+30.5
+78.0
+79.0
+83.5
+31.0
+67.0
+72.0
+36.0
+55.0
+32.0
+38.0
+65.5
+32.0
+64.0
+30.0
+44.5
+Qwen2-VL* [128]
+2B
+53.5
+73.0
+43.5
+75.5
+82.0
+82.0
+12.5
+41.0
+54.0
+49.0
+35.5
+21.5
+48.0
+55.0
+45.0
+55.0
+29.5
+43.0
+AuroraLong (ours)
+2B
+53.2
+75.0
+52.0
+65.5
+62.5
+87.0
+48.0
+47.5
+49.5
+47.0
+52.0
+35.0
+46.5
+48.5
+44.0
+54.0
+37.5
+53.5
+C Evaluation Results
+In this section we report the detailed evaluation results of AuroraLong on MLVU [167] and MVBench [67] in Table B5 and Table B6. We find that although AuroraLong has only 2B parameters, it achieves comparable or even better performance when compared with industry leading proprietary models like GPT4-o and open-weight SOTA video LLMs like VILA-1.5 and InternVL-2. These results demonstrate AuroraLong’s strong capability in handling long video inputs. Note that we do not conduct LLM context extension as in [157]. Although only trained on videos less than 60 frames, AuroraLong generalizes well on long video tasks.
+D Ablation Studies
+Figure D2: Visualization of token merging ratio on various video understanding tasks. The solid points indicate the average performance and the bounding bars the performance variability across various tasks. All metrics considered here are of percentage scale.
+(a) ANet Accuracy [11]
+(b) Vatex B@1 [131]
+(c) Vatex Rouge-L [131]
+(d) VDC AVG. [13]
+(e) VDC Camera [13]
+(f) VDC Detailed [13]
+(g) VDC Background [13]
+(h) VDC Main Object [13]
+Figure D3: Ablation study of token merging with no sort in short video question answering on ANet [11], short video sparse captioning on VATEX [131], short video dense captioning on VDC [13], and long video question answering on MovieChat-1K [113]. We find that token merging significantly reduces the number of tokens while maintaining minimal performance drop, and even shows improvement in some tasks. We highlight the token merging ratio when achieving 90% and 80% performance with the dash line and filled area.
+(a) ANet Accuracy [11]
+(b) Vatex B@1 [131]
+(c) Vatex Rouge-L [113]
+(d) VDC AVG. [13]
+(e) VDC Background [13]
+(f) VDC Camera [13]
+(g) VDC Detailed [13]
+(h) VDC Main Object [13]
+Figure D4: Ablation study of token merging with descending order in short video question answering on ANet [11], short video sparse captioning on VATEX [131], short video dense captioning on VDC [13], and long video question answering on MovieChat-1K [113]. We find that token merging significantly reduces the number of tokens while maintaining minimal performance drop, and even shows improvement in some tasks. We highlight the token merging ratio when achieving 90% and 80% performance with the dash line and filled area.
+As a core strategy of AuroraLong, token merging plays a significant role in reducing the number of visual tokens. We conduct extensive ablation studies to explore the impact of the token kept ratio and the merged tokens order in terms of performance across multiple tasks including video captioning, and video question answering as shown in Figure D2, Figure D3 and Figure D4. We define the performance percentage as the proportion between the highest and lowest values on the entire performance curve. We identify the minimum retention thresholds for achieving 90% and 80% performance.
+Note that AuroraLong focuses on spatial visual token merging, while the temporal features introduce additional complexity to explore the token merging laws. Appendix A shows more calculation details and the visualization results of token merging.
+E Case Study
+We conduct extensive case studies of AuroraLong on a diverse set of videos to evaluate its performance in detailed video captioning and video question-answering tasks. We compare the captions and answers generated by AuroraLong with those produced by other leading models. As shown in the followings, AuroraLong is capable of providing excellent detailed captions that accurately capture the content of the videos, and answering questions with significantly fewer hallucinations compared to existing models. Green highlights
+the correct answer, red indicates that the model is wrong or hallucinating, and yellow represents the repeated parts.
+(a)
+(b)
+(c)
+(d)
+Figure E5: Video clips from Spider-Man, a superhero story, which tells the tale of a young man named Peter Parker who gains spider-like abilities and uses them to fight villains, protect his city, and navigate the challenges of responsibility and heroism.
+(a)
+(b)
+(c)
+(d)
+Figure E6: Video clips from Dune, a sci-fi epic, which tells the story of Paul Atreides, a young nobleman who must navigate political intrigue and warfare on the desert planet Arrakis while embracing his destiny to protect its precious resource and lead its people.
+(a)
+(b)
+(c)
+(d)
+Figure E7: Video clips from Green Book, a drama, which tells the story of an Italian-American bouncer named Tony who becomes the driver for an African-American pianist, Dr. Shirley, on a concert tour in the segregated South, leading to an unexpected bond and mutual understanding.
+(a)
+(b)
+(c)
+(d)
+Figure E8: Video clips from Spider-Man, a superhero story, which tells the tale of a young man named Peter Parker who gains spider-like abilities and uses them to fight villains, protect his city, and navigate the challenges of responsibility and heroism.
+Method
+Answer
+Figure E5
+[Question] In this video, how did the protagonist stop the train?
+VILA [78]
+The protagonist stops the train by shooting webs at it.
+InternVL2 [25]
+The protagonist in this video is Spider-Man, played by actor Andrew Garfield. He stopped the train by using his web-slinging abilities to create a web between the train cars and the tracks, effectively stopping the train from moving.
+LongVU [109]
+The protagonist in this video is Spider-Man. He stopped the train by using his web-slinging abilities to grab onto the train and prevent it from crashing into the station.
+AuroraLong
+The Spider-Man uses his web-shooters to swing onto the train and then onto the train’s roof, using his web-slinging abilities to stop the train from falling into the cliff.
+Method
+Answer
+Figure E6
+[Question] In this video, how did the man ride on the giant monster?
+VILA [78]
+The man in the video rode on the giant monster by using a rope to climb onto its back.
+InternVL2 [25]
+In the video, the man rode on the giant monster by using a rope to tie around its neck and then sliding down its back.
+LongVU [109]
+The man in the video rode on the giant monster by climbing up a hill.
+AuroraLong
+Before the giant monster appeared, the man was seen running and jumping in the desert hill. When riding the giant monster, the man controlled it with his long metal hook.
+Method
+Answer
+Figure E7
+[Question] Describe the events in the video shown by these frames in at least three sentences.
+VILA [78]
+The video shows two men sitting at a table outside, one of them is eating and the other is talking. The man who is eating is wearing a tan shirt and the other man is wearing a yellow jacket. They are both sitting at a picnic table and there is a car parked behind them.
+InternVL2 [25]
+In the video, two men are seated at a white picnic table outside a restaurant, engaged in a conversation. The man dressed in a mustard yellow turtleneck and plaid blazer is holding a piece of paper, while the other man, dressed in a beige sweater, is smoking a cigarette. The table is cluttered with various items, including cups, a bag of chips, and a blue napkin. The conversation appears to be serious in nature, with both men looking intently at each other.
+LongVU [109]
+Two men are sitting at a table in a fast-food restaurant. One man is smoking a cigarette and holding a yellow cup, while the other man is reading a letter. The man with the cigarette is smoking and looking at the camera. The man with the letter is reading it and then puts it down. The man with the cigarette is smoking and looking at the man with the letter. The man with the letter is reading a letter and then puts it down. The man with the cigarette is smoking and looking at the man with the letter.The man with the letter is reading a letter and then puts it down.
+AuroraLong
+The video depicts a man sitting at a table in a casual outdoor setting, engaging in a conversation with another individual. The man in the yellow jacket is holding a piece of paper and appears to be explaining or discussing something with the other individual. The setting is outdoors, with a clear view of a suburban street and a parked car, suggesting a casual, relaxed atmosphere. The man in the yellow jacket is seen holding a cup, possibly a beverage, and appears to be in a relaxed state, indicating a casual and informal conversation. The scene is set in a residential area with a suburban house visible in the background, and the weather is clear, suggesting a pleasant day. The video captures the interaction between the two men, focusing on their conversation and the man in the yellow jacket holding the paper, which seems to be a piece of paper with text on it.
+Method
+Answer
+Figure E8
+[Question] Describe the events in the video shown by these frames in at least three sentences.
+VILA [78]
+The video shows a man in a red and blue suit swinging through the city. He is seen fighting a bald man and a woman in a black dress. The man is also seen swinging through the city and fighting a man in a black suit.
+InternVL2 [25]
+The video captures Spider-Man engaging in a series of action-packed scenes. In the initial frame, he is seen flying above a city, with the iconic spider logo on his back. The subsequent images show him swinging between skyscrapers, battling a villain with mechanical tentacles, and rescuing a woman holding a baby amidst chaos. Throughout the video, Spider-Man displays his agility and heroism, navigating through intense action sequences that include explosions and high-stakes rescues, culminating in a dramatic leap from a building at night.
+LongVU [109]
+The video begins with a close-up of a person’s hand holding a smartphone, capturing a scene of a cityscape at night with a large, illuminated billboard and a vehicle with flashing red and blue lights. The scene then transitions to a first-person perspective of a character in a red and blue suit, running through a cityscape at night, with a focus on the character’s hands and the smartphone they’re holding. The perspective shifts to show the character’s feet as they leap off a building, with a view of the cityscape below and a large, illuminated billboard in the background.
+AuroraLong
+The video showcases a dynamic and visually striking scene set in a bustling cityscape, where a superhero, clad in a striking blue and red costume, is seen performing a series of acrobatic maneuvers against a backdrop of a city skyline. Initially, the superhero is seen in mid-air, executing a series of acrobatic flips and spins, with a large, fiery explosion occurring in the background, suggesting a dramatic or explosive moment. As the video progresses, the superhero continues to perform acrobatic stunts, including a dramatic leap and a flip, while the cityscape remains a constant backdrop, emphasizing the action. The scene is filled with a sense of urgency and drama, highlighted by the presence of a large, fiery explosion and the superhero’s intense focus on the task at hand. The video captures the essence of a superhero in action, with the cityscape serving as a backdrop that enhances the dramatic and action-packed nature of the scene.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

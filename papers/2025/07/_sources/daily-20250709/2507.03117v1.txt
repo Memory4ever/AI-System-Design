@@ -1,0 +1,1029 @@
+BLaST: High Performance Inference and Pretraining using BLock Sparse Transformers
+
+Patrik Okanovic1*, Sameer Deshmukh2*, Grzegorz Kwasniewski1*, Kentaro Katayama2, Takumi Honda2, Maciej Besta1, Torsten Hoefler1
+
+Affiliation: 1ETH Zurich, 2Fujitsu Pvt. Ltd., {pokanovic,gkwaniewski}@ethz.ch, deshmukh.sameer@fujitsu.com
+
+Abstract.
+
+The energy consumption of large-scale ML models is dominated by data movement - shuffling billions of parameters across memory hierarchies and data centers. Effective sparsification to prune redundant parameters is still challenging: existing methods incur significant accuracy degradation, performance overhead, or both. We introduce (Bl)ock (a)nd (S)parse (T)ransformers (BLaST), a general, robust, and reliable sparsification method applicable to linear layers in all settings. Our method iteratively sparsifies weight matrices into a block sparsity pattern suitable for efficient sparse matrix-matrix (SpMM) multiplication. BLaST achieves up to 95% sparsity in MLP weights with negligible accuracy loss. Our fused, highly optimized Sparse MLP kernel delivers up to 16.7x speedup over dense MLPs across 9 architectures and 8 datasets, resulting in up to 1.6x inference speedup, 1.11x pretraining speedup and up to 3.12x inference memory usage reduction. BLaST enables the next generation of large-scale AI systems by reducing energy use, memory footprint, and latency. 11footnotetext: Equal contribution
+
+1. Introduction
+
+Figure 1. BLaST can sparsify MLP weight matrices up to 95% with minimal accuracy loss. Our highly optimized SpMM kernel improves end-to-end inference runtime by up to 1.6x of Llama 3.2-1B. Sparsified matrices reduce the number of GPUs required to process Llama 3.2-405B model by up to 2.9x, leading to significant cost reductions.
+
+Figure 2. A high-level overview of the entire BLaST pipeline. Our method offers the flexibility to either leverage pretrained neural network weights for fine-tuning or initialize the model from scratch for pretraining. BLaST performs a forward and backward pass, updating the weights while leveraging a fused, highly optimized Sparse MLP kernel. Then, for MLP blocks BLaST sparsifies the weight matrices with the blocked prune and grow algorithm. First, weights are divided in blocks of size b×bb\times b. The blocks with the highest magnitudes, along with those that exhibit the largest gradient magnitudes, are retained. This procedure repeats until the desired sparsity is reached.
+
+Large Language Models (LLMs) based on the Transformer architecture have driven a dramatic expansion in the adoption of AI across everyday applications. State-of-the-art models (1, 2, 3, 4, 5, 6) rely on large-scale data centers for both pretraining on massive datasets, and subsequent deployment to serve millions of users. While recent algorithmic innovations have reduced model size and computational demands (7, 8), the trend toward ever-larger parameter counts continues unabated (9). Training such models to high accuracy and serving them with low latency requires substantial investment in hardware infrastructure, making cost reduction a central challenge in democratizing AI access.
+
+These hardware investments are overwhelmingly tailored to Transformer-based architectures (10). The associated costs scale with the size of the model’s weight matrices: larger models consume more memory, and require more GPUs for storage and computation. At runtime, the dominant energy expenditure stems from data movement—transferring weights within and between memory and compute units on chip and across systems. Revenue generation, in turn, is tightly coupled to throughput, i.e., the number of tokens produced per second. Model pruning (11, 12, 13, 14, 15, 16, 17, 18)—removing redundant parameters—is a principled strategy that simultaneously reduces memory footprint, minimizes data movement, and increases inference throughput. As such, it represents a compelling approach for improving efficiency across training, deployment, and serving of LLMs at scale.
+
+A large body of work has shown that dense neural networks contain significant parameter redundancy, and that selectively pruning these parameters can yield smaller models with negligible accuracy degradation (13, 19, 20, 21, 22, 23, 24, 16, 17, 25, 12, 26, 27, 28, 11, 29, 30, 31, 32, 33, 14, 18, 34, 35, 36, 37). For instance, Evci et al. (12) prune ResNet (38) convolution layers by leveraging weight magnitudes and first-order gradients, achieving up to 90% sparsity in pretraining. Sparse tensor operations also require fewer floating-point operations, reducing both compute and data movement.
+
+Despite active research, developing a general-purpose sparsification method that simultaneously delivers high sparsity, high performance, and minimal accuracy loss remains difficult. The primary challenge lies in hardware constraints: modern accelerators rely on dense, batched memory access patterns and computation. For example, Tensor Cores (39) are optimized for dense matrix fragments, and features like Tensor Memory Accelerators (TMAs) (40) require deep memory pipelines to fully utilize available bandwidth. While high sparsity has been demonstrated through unstructured pruning—removing parameters element-wise—such sparsity patterns are difficult to process efficiently on current hardware. Attempts to enforce structured sparsity (e.g., pruning blocks or entire channels) offer better hardware compatibility but typically fail to exceed 25% sparsity without incurring significant accuracy loss (18). The achievable speedup of N:M sparsity (11, 24, 23, 33) is limited due to the application of sparsity only in contiguous blocks of elements in spite of having hardware support for Nvidia GPUs(11).
+
+To address these challenges, we introduce BLaST, a block sparse neural network framework designed from the ground up with hardware efficiency in mind. The key idea is to jointly optimize for both algorithmic sparsity and hardware execution by integrating aggressive, accuracy-preserving weight pruning with custom high-performance sparse kernels. BLaST identifies optimal pruning strategies while leveraging a specialized SpMM (Sparse Matrix-Matrix Multiplication) kernel that outperforms even vendor optimized dense (41) and sparse (42, 43, 44) implementations, delivering significant gains. Our kernel accelerates matrix multiplication by up to 16.7x, enhances the MLP layers in Llama-405B by 8.8x, and boosts inference performance by 1.6x—thus enabling the development of trillion-parameter models. Figure 1 shows the key improvements by BLaST to the Llama3.2(2) family of models. The high level design of BLaST is presented in Figure 2.
+
+BLaST provides a unified solution for efficient machine learning across pretraining, fine tuning, and post-training compression. We integrate sparsity into the entire model lifecycle while aligning with hardware execution constraints. During pretraining, BLaST applies a custom, hardware-friendly prune-and-grow strategy that incrementally removes redundant weights, reaching up to 80% sparsity with minimal performance overhead—each pruning step simultaneously improves the efficiency of forward and backward passes. In the fine tuning stage, BLaST builds on the sparsified model, and integrates seamlessly with existing training pipelines11 1 https://huggingface.co/docs/transformers/training, achieving up to 95% sparsity while increasing inference throughput. For post-training model compression, BLaST employs knowledge distillation to generate a compact surrogate model from a dense pretrained one, preserving accuracy while reducing memory footprint, and improving forward pass latency the same as in the fine tuning stage.
+
+The custom SpMM kernel developed in BLaST is also available as a standalone sparse linear algebra primitive, designed for use beyond AI workloads. Here, we exploit block sparsity to unlock unprecedented efficiency across a broad range of scientific and industrial applications where sparse computation is increasingly critical. BLaST’s blocked SpMM (BSpMM) sets a new benchmark, outperforming all existing SpMM libraries—both open-source and commercial. Remarkably, for favorable input structures, BSpMM can even surpass CUTLASS in dense matrix-matrix multiplication performance. On average, as little as 50% sparsity is sufficient to outperform vendor-optimized GEMM libraries, and at 95% sparsity—commonly achieved by BLaST—BSpMM delivers up to 16.7x speedup over the best existing dense and sparse alternatives.
+
+In summary, this paper makes the following contributions:
+
+(1)
+
+We introduce BLaST, a block sparse neural network framework designed from the ground up for hardware efficiency. BLaST provides a unified, end-to-end solution for efficient machine learning, covering the full model lifecycle—including pretraining, fine tuning, and post-training compression—while maintaining high accuracy under extreme sparsity.
+
+(2)
+
+We develop a high-performance, scalable implementation of BLaST, including a custom block-sparse SpMM kernel optimized for modern GPU architectures that significantly outperforms both dense and existing sparse baselines.
+
+(3)
+
+We conduct an extensive empirical evaluation across 15 model architectures and 9 datasets, demonstrating that BLaST achieves up to 90–95% sparsity with no accuracy degradation. Our results show up to 16.7x speedup in kernel performance and up to 1.6x improvement in end-to-end training and inference throughput. BLaST achieves up to 3.12x reduction in inference memory footprint, resulting in 2.9x reduction in GPU setup and operating costs.
+
+2. Background
+
+We now review the key components of the Transformer-based models. We also analyze them from the scope of sparsification strategies and lay foundations for the BLaST approach.
+
+2.1. Transformer-based ML models
+
+The Transformer architecture (10) has emerged as the foundational building block of state-of-the-art large language models (2, 3, 1),vision models (45), models for science (46, 47), and multimodal models (48, 49). Each layer of the Transformer architecture comprises two main components: Attention and MLP, plus normalization layers (Figure 2).
+
+Attention. While there are many variants of the Attention module: multi-head attention (10), multi-query attention (50), grouped-query attention (51) and multi-latent attention (52), its underlying compute pattern is the multiplication of transient tensors QQ, KK, and VV that are computed based on the activation tensor XX and trainable weight matrices. The Attention layer captures the relations between tokens - the output state of the token after the attention module depends on the values of other tokens.
+
+The MLP layer, on the other hand, multiplies the activation tensor XX directly with weight matrices. Depending on the architecture, typically there are two (53) or three (2) weight matrices. Arguably, MoE (mixture-of-experts) (54) can be viewed as a functional equivariant of MLP: the essence being that each token is processed independently - the state of the token after MLP depends only on its previous state and the weight matrices, but does not depend on other tokens. For the Llama-family models, the MLP operator is defined as:
+
+(1)
+
+Y=MLP​(X)=(S​i​L​U​(X​W1)⊙(X​W2))​W3Y=\text{MLP}(X)=\left(SiLU\left(XW_{1}\right)\odot\left(XW_{2}\right)\right)W_{3}
+
+where S​i​L​USiLU represents the Sigmoid Linear Unit activation function, XX represents the input to the MLP layer, and W1W_{1}, W2W_{2}, and W3W_{3} are the weight matrices. The MLP layer accepts a tensor X,X∈ℝn×s×eX,X\in\mathbb{R}^{n\times s\times e} of size n×s×en\times s\times e, where n,s,en,s,e are batch size, sequence length, and embedding size, respectively. Then the model performs a series of expansions and contractions on this input XX to generate the output YY as shown in Equation 1.
+
+2.2. Model Sparsification
+
+Related works on sparsification in deep learning suggest that no single method is universally applicable across all scenarios (55). Various techniques have been explored—from unstructured weight pruning (26, 56, 57, 36, 58, 59), which eliminates redundant individual connections, to structured approaches that remove entire neurons (60, 61, 62, 63), filters (64, 65, 66, 67), or methods that sparsify attention (68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79). Recently, XAttention (69) has proposed block sparse attention with antidiagonal scoring, and NSA (80) introduces a natively trainable sparse attention mechanism – both for long-context Transformers.
+
+However, empirical studies indicate that either sparsifying MLP weights or adopting a Mixture-of-Experts (MoE) tends to be more robust, leading to substantial reductions in memory footprint and improvements in parallelization (54, 81, 82, 83). In contrast, approaches focused on sparsifying attention components mainly reduce the size of transient storage during computation without significantly lowering the overall parameter count. These observations underscore the need for flexible, multi-strategy sparsification approaches that balance efficiency gains with the preservation of network trainability and generalization.
+
+In this work, we propose a general solution that is applicable across the entire range of current and future Transformer architectures. Our proposed solution remains accurate as sparsity in the MLP layers increases, thereby ensuring scalable performance for the future of AI.
+
+3. BLaST - (BL)ock (S)parse (T)ransformers
+
+We now proceed to describe BLaST — a novel method designed to improve both inference and pretraining execution time, while also reducing the memory footprint. Section 3.2 introduces the algorithm to obtain the neural networks in the desired block sparse pattern. Section 3.3 introduces our optimized BSpMM kernel.
+
+3.1. Overview
+
+Figure 2 illustrates the high-level pipeline of BLaST for pretraining and finetuning. At the start of training, if pretrained weights are available, they are used to initialize the Transformer-based architecture. Next, BLaST performs a forward and backward pass using our optimized BSpMM kernel (Section 3.3), updating the parameters. Then, the blocked prune and grow algorithm (Section 3.2) is applied in the MLP blocks, adaptively pruning and regrowing weights. This process repeats until the desired sparsity level is reached.
+
+3.2. Blocked Prune and Grow
+
+The “early bird” lottery ticket hypothesis (35, 37) proposes that certain weights are more important than others, and that they can be selected during pretraining without significantly affecting the model’s accuracy. According to this hypothesis, winning weights are chosen by pruning the weights with the smallest magnitudes (26, 34, 35, 37). RigL (12, 84) demonstrated that the pruned model’s accuracy can be further improved by incorporating gradient flow information to select the winning weights. This improvement is achieved by applying the same pruning function, S⁡()S(), to both the weights and their corresponding gradients. In the final step, a weight is retained if it meets one of two conditions: it is either directly preserved by the function S⁡()S() or regrown based on gradient information.
+
+Using RigL on CNNs (12, 84) results in fine-grained unstructured sparsity of the weight matrices. Although this results in a reduced number of floating point operations during the forward and backward propagation, it does not translate into improved performance due to memory bandwidth limitations of modern GPUs(42, 85, 44). As a result, we propose to prune the weight matrices of the MLP layer of LLMs using block sparse matrices as shown in the bottom part of Figure 2.
+
+Our blocked prune and grow algorithm gradually reduces the number of parameters of the weight matrix WW until a sparsity sm​a​xs_{max} has been achieved over mm iterations. It can be implemented as a simple extension to a forward and backward training loop. Listing shows the blocked prune and grow procedure with a regular training loop as Python code. The training loop and optimizer are executed in forward_and_backward_step(). The masks are updated once every s​t​e​p​_​s​i​z​estep\_size iterations. The masks for each weight matrix are stored in boolean tensors and applied to the weight matrices in the prune_weights() step.
+
+⬇
+
+1 for iteration in range(train_iters):
+
+2 forward_and_backward_step()
+
+3 if iteration % step_size == 0:
+
+4 generate_masks()
+
+5 prune_weights()
+
+Listing 1: Training loop of our blocked prune and grow algorithm. The actual grow and prune procedure is implemented in the function generate_masks().
+
+Figure 2 illustrates the prune and grow procedure implemented by the function generate_masks() for a weight matrix WiW_{i} and its corresponding gradient GiG_{i} for a single iteration. First, the matrices are interpreted as blocks of size b×bb\times b, after which the pruning function S⁡()S() is applied to both WiW_{i} and GiG_{i}. The function S⁡()S() computes the Frobenius norm of each block and drops the blocks with the least norm in order to maintain a sparsity sis_{i} as given by Equation 2. The pruned blocks which will be zeroed are represented by the white blocks in Figure 2. The third difference step computes the set difference between the non-zero block indices in the S⁡(Wi)S(W_{i}) and S⁡(Gi)S(G_{i}) matrices, denoted by the red blocks in matrix DiD_{i}. These blocks are regrown back into the sparse weight matrix S⁡(Wi)S(W_{i}) in the fourth step, which results in the newly pruned weight matrix Wn​e​wW_{new}. The regrown blocks added to Wn​e​wW_{new} are initially set to zero and then updated during subsequent optimization steps in training. The initialization to zero is done so that the regrown weights do not contribute to the transformation applied by the matrix. Note that in our actual implementation we use boolean masks throughout the pruning and growing process to save time and memory. The Wn​e​wW_{new} matrix is ultimately generated in the prune_weights() function.
+
+The weight sparsity sis_{i} at iteration ii is determined by Equation 2 (86).
+
+(2)
+
+si=s⁡(i)=sm​a​x+(si​n​i​t−sm​a​x)​(1−im−d)3,s_{i}=s(i)=s_{max}+(s_{init}-s_{max})\left(1-\frac{i}{m-d}\right)^{3},
+
+where si​n​i​ts_{init} represents the initial sparsity, which determines the sparsity at the beginning of the training, mm is the maximum number of training iterations, and dd is a decay term that controls how fast the maximum sparsity sm​a​xs_{max} is reached.
+
+Unlike pruning algorithms that use straight-through estimators (24, 16, 87), our method prunes the weight matrices directly. Consequently, the same pruned weight matrix is applied during both forward and backward propagation. During training, the dense weight and gradient matrices are kept intact, while the pruned weight Wn​e​wW_{new} is stored in the blocked compressed sparse column (BCSC) format22 2 https://pytorch.org/docs/stable/sparse.html#sparse-bsc-tensor for forward and backward propagation. Although this leads to higher memory consumption during training (which gradually decreases as the sparsity sis_{i} increases), it ultimately yields improved speedup and reduced inference memory usage, as shown in Section 5.
+
+3.3. BSpMM Kernel
+
+We now introduce our custom BSpMM kernel - the elementary algebraic building block that secures maximal speedup over dense baselines. The BSpMM kernel, while being part of our BLaST framework, can also be used independently as a stand-alone SpMM kernel, paving the road for fast, sparse linear algebra kernels across various domains. We then further extend it to the MLP blocks inside Transformer architectures to capture the most common compute pattern in ML workloads.
+
+3.3.1. Kernel Outline
+
+Figure 3. Overview of BLaST BSpMM. Our kernel employs a blocked Compressed Sparse Column (CSC) format, obtained by sparsifying neural network weights. BLaST leverages block-level, bottom-up 2D parallelism—implemented in Triton–to maximize GPU hardware resource utilization.
+
+Different internal storage formats are preferred depending on whether the sparse matrix WW is multiplied from the left (Y=X​WY=XW) or from the right (Y=W​XY=WX). Since the PyTorch implementation of a torch.nn.Linear linear layer assumes multiplying from the left, for brevity, we explain only this variant. The Y=W​XY=WX kernel is symmetrical, so we omit it from this discussion.
+
+Figure 3 shows the high-level design of our BLaST BSpMM kernel based on the SMaT framework (88). SMaT is an SpMM library that exploits Tensor Cores (TCs) for the efficient multiplication of unstructured sparse matrices. The block-sparse implementation of SMaT relies on the low-level CUDA Matrix Multiply-Accumulate (MMA) API to extract maximum performance from GPUs. Its superior performance is attained by efficiently streaming thread-level blocks, overlapping computation with data transfers, and fully engaging all available TC units through bottom-up two-dimensional parallelism (89) .
+
+The main difference between BLaST BSpMM and SMaT BSpMM is that the sparsity structure is not imposed by the unstructured CSR input but rather arises from our custom sparsification strategy. As a result, we can bypass the key performance bottlenecks identified by Okanovic et al. (88)—namely, the excessive fill-in caused by imposing an explicit block structure on CSR, and the highly skewed load imbalance among warps. The design of BLaST’s BSpMM kernel is guided by a rigorous performance model (88).
+
+The carefully tuned rectangular block shape results from optimizing shared memory and register usage, while minimizing accuracy loss due to overly aggressive sparsification. The two block dimensions—blk_M, and blk_N—are optimized for compute performance, and model accuracy, respectively. Note that blk_N corresponds to block parameter bb introduced in Section 3.2.
+
+(1)
+
+blk_N determines the sparse block size. When the block is smaller, the sparsification strategy has more freedom to choose the best blocks to prune—resulting in a more fine-grained masking process. Conversely, larger blocks enable more efficient computation. We empirically select the largest block sizes that preserve high accuracy. This will be further explored in Section 5.4.1.
+
+(2)
+
+blk_M controls the number of rows from the dense matrix that participate in the threadblock-level reduction, thereby increasing the reuse of data loaded into shared memory from the sparse block. We use the COSMA analytical compute model (89) to derive the optimal block size, given hardware constraints such as the number of available registers, shared memory capacity, and warps per threadblock.
+
+3.3.2. Implementation
+
+To secure architecture-agnostic implementation and kernel portability, BSpMM is implemented in Triton (90). Triton is well-suited for block computations, using advanced heuristics to automatically generate efficient accelerated code for both NVIDIA and AMD GPUs. It seamlessly utilizes all modern features of the target hardware, such as asynchronous pipeline loads, Tensor Memory Accelerators (TMAs) (40), or Tensor Core (39) computations. Furthermore, Triton rearranges threads within a thread block (called program instance) to avoid bank conflicts, vectorize memory accesses, and align registers for Tensor Core’s fragments.
+
+The main challenge to implement a high-performance BCSC-based, batched SpMM kernel is to handle inherent data indirection efficiently. Compared to dense Y=X​WY=XW, all memory accesses are known at the compile time, and we can create a provably optimal static schedule with compile time tilings, data distribution, and memory pipelining (91). The sparse data structure prevents the static access pattern of the dense matrix XX, since, to achieve data movement optimality, only necessary blocks of XX can be loaded - and the sparsity structure of WW determines this. We implement this in Triton by determining the dynamic range of accesses to XX with pointer algebra on the blk_col_ptr pointer array. The main part of the kernel is presented in Listing . The Triton API can be found in its documentation (90).
+
+⬇
+
+1 for k in range(num_blocks):
+
+2 # load BCSC block
+
+3 W_block = tl.load(block_vals_ptrs + k * blk_stride)
+
+4 # calculate the block row of the current BCSC block
+
+5 row_idx = tl.load(blk_row_idx + k)
+
+6 # move X_ptrs to the correct block
+
+7 X_ptrs = X_ptrs_base + row_idx * blk_K * stride_xk
+
+8 # load dense batched matrix (activation tensor X)
+
+9 X_block = tl.load(X_ptrs)
+
+10 accumulator = tl.dot(X_block, W_block, accumulator)
+
+11 # Advance the ptrs to the next K block.
+
+12 blk_vals += blk_M * blk_stride
+
+Listing 2: Main compute loop of the BSpMM kernel
+
+3.3.3. Block Sparse MLP
+
+In the MLP block, the linear layer is followed by a nonlinear operator. In most of machine learning, nonlinear operators fall into two categories – element-wise nonlinearities, such as ReLU, GeLU, SiLU, and row-wise operators, that perform some type of reduction, usually over the embedding dimension. Examples of such nonlinear operators are LayerNorm (92) or RMSNorm (93).
+
+While tensor contractions are usually compute-bound (even in the sparse case), nonlinear operators are memory-bound. The arithmetic intensity — the ratio of arithmetic operations per loaded element — is a small constant, usually 1 or 2. Therefore, to prevent a memory bottleneck, nonlinear operators have to be fused with the compute-bound operations.
+
+Our optimized BSpMM kernel for MLPs fuses the nonlinearities that follow the SpMM operator into one kernel. Our implementation supports all common nonlinearities, further improving performance and reducing data movement.
+
+4. Evaluation
+
+We conduct a comprehensive set of experiments to evaluate the performance and accuracy of BLaST. Our experiments span 8 different datasets in both text and vision domain, across 9 different Transformer architectures.
+
+In Section 5, we train the models on a diverse set of benchmark datasets, including OpenWebText (94), CIFAR-10 (95), LAMBADA (96), and five tasks from the GLUE benchmark (97). Furthermore, we conduct experiments using the following Transformer architectures along with their respective parameter counts: Llama3.2 (98) (1.59B), GPT2-small (5) (124M), GPT2-medium (5) (355M), GPT2-large (5) (774M), GPT2-XL (5) (1.44B), ViT-B/16 (45) (86M), ViT-B/32 (45) (86M), ViT-L/16 (45) (307M), ViT-L/32 (45) (307M). In all our experiments, we adhere to the scientific benchmarking guidelines proposed by Hoefler et al. (99). That is, when reporting speedups we report the single parallel process as the base case.
+
+Hardware Infrastructure.
+
+We evaluate BLaST on a compute partition of the Alps supercomputer33 3 https://www.cscs.ch/computers/alps equipped with 2,688 compute nodes. Each node is equipped with four NVIDIA Grace Hopper GH200 superchips interconnected with HPE Cray Slinghot-11.
+
+Software Stack.
+
+All experiments were executed using Pytorch v2.7.0, CUDA v12.8, Megatron-core v0.10.0, Apex v0.1 and Transformers_engine v2.0.0.
+
+5. Results
+
+In Section 5.1, we present the speedups achieved by BLaST’s BSpMM compared to state-of-the-art sparse matrix-matrix multiplication algorithms, as well as the improvements observed within the MLP layers of LLMs scaled to 405B parameters. This section also showcases the end-to-end speedup achieved during LLM inference. Section 5.3 demonstrates the accuracies achieved during pretraining using BLaST’s Blocked and Prune algorithm. In Section 5.2, we show that BLaST can be used to recover the accuracy of previously pretrained models when inference speedup and memory reductions are of interest. Lastly, Section 5.4 presents an ablation study of BLaST, demonstrating its robustness to the choice of hyperparameters.
+
+5.1. BLaST BSpMM Speedup
+
+We begin by analyzing the speedup achieved by the BLaST BSpMM kernel relative to state-of-the-art matrix multiplication algorithms. Throughout this section, we report the speedup as the ratio
+
+min⁡(tC​U​T​L​A​S​S,tc​u​B​L​A​S)tB​L​a​S​T,\frac{\min\left(t_{CUTLASS},\,t_{cuBLAS}\right)}{t_{BLaST{}}},
+
+where tC​U​T​L​A​S​St_{CUTLASS} represents the execution time using the CUTLASS library, tc​u​B​L​A​St_{cuBLAS} denotes the time for cuBLAS, and tB​L​a​S​Tt_{BLaST{}} is the execution time for our method. In all experiments, we present the results for blk_M = blk_N ∈{32,64,128}\in\{32,64,128\} which coincides to the TC MMA input sizes (see Section 3.3) as the sparsity level increases.
+
+Figure 4 shows the speedup of the BSpMM kernel when multiplying individual matrices corresponding to typical embedding and context length sizes in LLMs. In a matrix multiplication routine characterized by the dimensions MM, NN, and KK, the E​m​bEmb dimension corresponds to KK, S​e​qSeq corresponds to MM, and NN is set to 4×E​m​b4\times Emb. This indicates that as both the E​m​bEmb and S​e​qSeq dimensions increase, the speedup also increases. BLaST BSpMM is faster by as much as 16.7x for E​m​b=32,768Emb=32,768, S​e​q=1,024Seq=1,024, and sparsity 95%. We observe that, in general, higher performance is achieved with a larger block size; this plot uses a 128×128 block size. Moreover, we observe that BLaST SpMM with a 128×128 block size can even outperform cuBLAS by 1.1x in the fully dense case (0% sparsity). Note that BLaST BSpMM supports all data types supported by Triton (90). Due to the space constraints, we include the results only for the most popular data type in ML workloads: BF16. Using lower precision, e.g. torch.float8_e5m2, we measured up to 23x speedup for E​m​bEmb = 32,768, S​e​qSeq = 1,024, and sparsity 95%.
+
+Lastly, we evaluate the speedup of BLaST BSpMM in the Llama model family, ranging from the Llama-3.2 1B to the Llama-3.1 405B. Figure 5 demonstrates the speedup in the MLP blocks. We observe that even 70% sparsity in the MLP blocks is sufficient to achieve a 2x speedup. As the models scale up to 405B parameters, we achieve up to an 8.8x speedup. In Figure 6, we show the end-to-end speedup in the inference of the Llama-3.2 1B model across different block sizes. One can achieve up to a 1.6x speedup even for a smaller model such as the Llama-3.2 1B using our proposed BSpMM. In conclusion, these experiments demonstrate that BLaST represents a promising step towards scaling models to the trillion-parameter era.
+
+Figure 4. Ablation study on the BSpMM kernel speedup for various block sizes and embedding sizes, showing scaling up results for LLMs.
+
+Figure 5. MLP layer speedups for the Llama family with BLaST 128x128, reaching 8.8× for Llama-3.1 405B
+
+Figure 6. Inference speedup for Llama-3.2 1B for various block sizes and sparsity levels. For 70% sparsity, BLaST yields 1.3x speedup, and for 95% sparsity, BLaST reaches up to 1.6x speedup.
+
+5.2. BLaST for Inference
+
+Pretraining neural networks from scratch demands substantial computational resources, especially for large dense models. Given the widespread availability of pretrained LLMs—which embody significant compute investments—there is a strong incentive to leverage these models rather than retrain a network from scratch. Our approach is capable of knowledge transfer by initializing the network with weights from an existing pretrained dense model. These pretrained weights may originate either from a dense network trained on the same dataset (the post-training compression setting) or from a network pretrained on a different dataset (the fine tuning setting). When training with pretrained dense weights, we have observed that, in cases involving large vocabulary sizes, utilizing a knowledge distillation loss improves the final accuracy (100, 101). That is, rather than using solely the cross-entropy loss LC​EL_{CE}, we backpropagate using a combined loss α​LC​E+β​LK​L\alpha L_{CE}+\beta L_{KL}, where LK​LL_{KL} represents the Kullback-Leibler divergence computed between the BLaST logits and those of the dense pretrained model, with weighting coefficients α,β∈ℝ\alpha,\beta\in\mathbb{R}. In our experiments, we do not conduct an ablation study on the effect of knowledge distillation, as it is beyond the scope of this paper; instead, we report the best performance achieved between using, and not using the knowledge distillation loss.
+
+In all experiments, we iteratively sparsify the model while simultaneously training it to recover the accuracy of the dense version (see Section 3). BLaST yields a model that maintains high accuracy while benefiting from faster inference and a reduced memory footprint. We demonstrate the capability of BLaST to recover the full accuracy of a pretrained dense network on downstream tasks.
+
+In Table 1 we compare the performance of sparsifying BLaST under different levels of sparsity, and various block sizes on a subset of the GLUE benchmark.
+
+BLaST CoLA SST-2 MRPC RTE WNLI Avg.
+
+sm​a​xs_{max} bb Matt. Corr ACC ACC / F1 ACC ACC Score
+
+70% 32 41.59 84.98 72.06/80.94 59.57 56.34 65.91
+
+80% 32 39.21 85.89 68.14/77.35 61.01 56.34 64.66
+
+90% 32 27.78 84.63 70.34/79.17 61.37 56.34 63.27
+
+95% 32 28.87 85.32 70.83/79.73 59.21 56.34 63.38
+
+70% 64 34.22 84.40 66.42/77.28 59.21 56.34 62.98
+
+80% 64 32.81 85.67 69.36/79.13 60.29 56.34 63.93
+
+90% 64 24.01 84.29 68.87/77.36 58.12 56.34 61.50
+
+95% 64 30.53 85.32 68.38/78.96 55.23 56.34 62.46
+
+70% 128 36.70 86.24 70.83/79.86 60.65 56.34 65.10
+
+80% 128 34.80 85.55 70.59/79.87 53.07 56.34 63.37
+
+90% 128 34.76 85.09 69.12/80.25 59.21 56.34 64.13
+
+95% 128 31.22 83.94 68.87/79.81 54.87 56.34 62.51
+
+Dense 36.44 87.04 73.28/81.22 62.45 56.34 66.13
+
+Table 1. Fine tuning Llama 3.2 1B with BLaST for GLUE benchmark. BLaST is robust to the choice of tile size, capable of lossless sparsification up to 95% for WNLI, and even outperforming Dense for CoLA.
+
+The GLUE benchmark assesses the general language understanding capabilities of models. Specifically, we evaluate on five tasks—Recognizing Textual Entailment (RTE), the Multi-Genre Natural Language Inference Corpus (MNLI), The Stanford Sentiment Treebank (SST-2), the Winograd Schema Challenge (WNLI), and the Corpus of Linguistic Acceptability (CoLA)—and report the average score calculated as the arithmetic mean of all other task specific metrics. We observe that BLaST is robust to variations in block size, achieving a similar average score across the five tasks regardless of the chosen block size. Furthermore, BLaST maintains an accuracy comparable to that of the dense baseline. For instance, on the WNLI dataset, BLaST achieves performance on par with the dense model across all settings, and on the CoLA dataset, the variants BLaST-70%/32x32, BLaST-80%/32x32, and BLaST-70%/128x128 outperform the dense baseline.
+
+Collectively, these results demonstrate the robustness of BLaST to varying sparsity levels, and block sizes for reconstructing accuracy, making BLaST a ready to use method for pretrained networks when speedup and memory reduction are of importance.
+
+5.2.1. Memory Footprint for Inference
+
+The pruning of the weights by up to 95% can have a large impact on the total number of parameters of the model, and with that affect model’s memory footprint. Figure 7 shows the number of NVIDIA GH200 GPUs that are necessary for storing the model weights, assuming 96GB HBM per GPU and FP32 weights. BLaST is capable of reducing the number of necessary GPUs to almost a third of the dense Llama 3.2 405B. This directly translates into reduced capital investments required for establishing inference data centers and lower energy consumption for their operation.
+
+Figure 7. Number of GH200 GPUs required for storing weights in FP32 of the given model assuming 96GB per GPU.
+
+5.3. BLaST for Pretraining
+
+(a) GPT2-XL pretraining with 4.9B tokens.
+
+(b) Llama 3.2 pretraining with 4.2B tokens.
+
+Figure 8. Time per iteration for GPT2-XL and Llama 3.2 with OpenWebText (102). Each line plot uses the hyper parameters from Table 2.
+
+5.3.1. Pretraining LLMs
+
+We pretrain GPT2 and Llama 3.2 on the OpenWebText (102) dataset. The dataset consists of 8,012,769 documents (9,035,582,198 tokens), out of which 4,007 documents are used for building the test dataset. All GPT2 models are trained on 4,915,200,000 tokens (4.9B) and Llama 3.2 is trained on 4,194,304,000 (4.2B) tokens. The test dataset is the same for all models. Section 5.3.2 shows the performance and accuracy for pretraining GPT2 and Llama 3.2 models. The parameters used for controlling the sparsity are found in the ablation studies in Section 5.4.
+
+5.3.2. Accuracy and Performance of Pretraining
+
+Table 2 shows the end-to-end time and perplexity for GPT2-XL and Llama 3.2 models with BLaST configurations. The GPT2-XL model pretraining shows a maximum speedup of 10.3% using 80% maximum sparsity (②) compared to the dense model (①).
+
+Model bb sm​a​xs_{max} s​t​e​p​_​s​i​z​estep\_size dd LL BLaST
+
+(h) BLaST
+
+PPL Dense
+
+(h) Dense
+
+PPL
+
+GPT2-XL 128 80% 100 9000 2 49.36 ② 5.19 54.45 ① 4.79
+
+128 75% 100 9000 2 49.86 ③ 5.14
+
+64 70% 100 0 2 53.00 ④ 5.11
+
+Llama3.2 128 80% 25 200 2 68.79 ⑥ 59.74 70.83 ⑤ 54.70
+
+128 55% 50 200 2 70.33 ⑦ 58.2
+
+Table 2. Pretraining results for BLaST with GPT2-XL and Llama 3.2 on OpenWebText. BLaST reduces end-to-end time of pretraining while preserving accuracy.
+
+Figure 8(a) shows the time per iteration over 4.9 billion tokens for the GPT2-XL model. The performance is compared for various sparsity configurations of BLaST against the dense case. The spikes observed for the sparse configurations are caused by mask generation, which occurs every 100 iterations. Dense matrix multiplication is used until the sparsity reaches 60%. At 60% sparsity, BSpMM routines (Section 3.3) become active, which explains the rapid decrease in per-iteration time as the sparsity increases. BLaST-80%/128x128 (plot ②) and BLaST-75%/128x128 (plot ③) configurations exhibit an earlier activation of SpMM routines due to higher values of dd. Figure 8(b) shows the pretraining performance of Llama 3.2 over 4.2 billion tokens.
+
+In Table 2, sm​a​xs_{max} represents the maximum permissible sparsity in a given linear layer (see Equation 2). The sparsity-controlling hyperparameters include bb (the block size - Section 5.4.1), s​t​e​p​_​s​i​z​estep\_size (Section 5.4.2), dd (the sparsity decay - Section 5.4.3), and LL (the number of dense layers - Section 5.4.4).
+
+5.3.3. Pretraining ViTs
+
+In addition, we demonstrate that BLaST can be applied not only to NLP tasks but also to the vision domain. We train a ViT (45) on CIFAR-10 (95). Table 3 shows a comparison of four different ViT architectures under increasing sparsity levels achieved by BLaST.
+
+Model Dense BLaST-70% BLaST-80% BLaST-90% BLaST-95%
+
+ViT-B/16 98.57% 93.45% 93.82% 94.56% 93.08%
+
+ViT-B/32 98.54% 92.91% 92.95% 92.70% 91.49%
+
+ViT-L/16 98.88% 95.82% 95.71% 95.48% 95.31%
+
+ViT-L/32 98.75% 92.13% 93.36% 93.59% 93.57%
+
+Table 3. Accuracy of training four ViT architectures with BLaST. ViT is pretrained on a large vision task (45), demonstrating BLaST’s knowledge transfer capability.
+
+These results demonstrate the robustness of BLaST in handling increased sparsity levels in the MLP blocks of the ViT architecture.
+
+Furthermore, in Figure 9 we illustrate how test accuracy evolves for both BLaST and the dense network as we iteratively train and sparsify the ViT architecture on CIFAR-10. We plot the test accuracy after every epoch (i.e., after each complete pass through the training data). We observe two key trends. First, as training progresses, BLaST requires fewer FLOP to process the entire training set. Second, BLaST achieves higher accuracy with fewer FLOP, resulting in a superior accuracy-to-FLOP ratio compared to the dense network.
+
+Figure 9. Training BLaST-90%/128x128 for ViT-B/16 on CIFAR-10. BLaST requires fewer PFLOP to process the entire training set as we sparsify the network. BLaST achieves higher accuracy with fewer FLOP, resulting in a better accuracy-to-FLOP ratio.
+
+The previous results demonstrate that BLaST can be used to speed up the pretraining of Transformer based architectures with negligible loss of accuracy.
+
+5.4. Ablation Studies
+
+5.4.1. Use of Block Sparsity
+
+Table 4 shows the perplexity of the GPT2 models for different block sizes b×bb\times b (see Section 3.2). Every measurement is performed by capping the maximum sparsity sm​a​xs_{max} of the dense matrices of the MLP layers at 70%. Increasing the value of sm​a​xs_{max} obscures the effect of varying block sizes due to a deterioration in accuracy (13). The sparsity mask is updated at every iteration (i.e. s​t​e​p​_​s​i​z​estep\_size from Listing is set to 1).
+
+Model Dense
+
+BLaST
+
+1x1
+
+BLaST
+
+16x16
+
+BLaST
+
+32x32
+
+BLaST
+
+64x64
+
+BLaST
+
+128x128
+
+GPT2-small 6.48 9.30 7.53 7.51 7.49 7.44
+
+GPT2-medium 5.54 7.26 6.04 6.02 6.00 6.04
+
+GPT2-large 5.02 6.43 5.47 5.42 5.49 5.45
+
+GPT2-XL 4.79 5.95 5.15 5.11 5.13 5.13
+
+Table 4. Pretraining perplexity of the test data set for various block sizes compared to dense with maximum sparsity sm​a​xs_{max} at 70% for all BLaST measurements.
+
+All models exhibit improved perplexity with blocked sparsity. This improvement can be attributed to the "Difference" step shown in Figure 2. During the regrowth step in Figure 2, the regrown blocks alter the final sparsity of the new weight matrix Wn​e​wW_{new}.
+
+Figure 10 presents the ratio of regrown blocks to the total number of blocks for block sizes bb ranging from 11 to 128128, based on GPT2-small measurements from Table 4. When b=1b=1, the ratio attains its maximum value and exhibits the greatest variation. In contrast, the blocked variants with bb values from 1616 to 128128 show more stable and lower ratios, which correlates with improved perplexity.
+
+The proportion of regrown blocks serves as an indicator of whether the pruning of the weight matrices introduces significant discontinuities in the optimization function (23). A lower proportion of regrown blocks suggests that the weight pruning is more consistent with the gradient’s optimization direction.
+
+Figure 10. Proportion of regrown blocks for b∈{1,16,32,64,128}b\in\{1,16,32,64,128\} on GPT2-small.
+
+5.4.2. Sparsity Step Size
+
+The s​t​e​p​_​s​i​z​estep\_size variable in Listing controls the number of iterations after which the sparse masks are generated using the blocked prune and grow algorithm from Section 3.2. The pruning function S⁡()S() in Figure 2 introduces a discontinuity in the optimization of the neural network (24). The larger the interval between the mask generation steps, the more discontinuous the pruning function (24). However, generating sparse masks introduces a non-trivial overhead into the overall computation. Table 5 tests the perplexity for s​t​e​p​_​s​i​z​estep\_size varying from 1 to 1,000.
+
+s​t​e​p​_​s​i​z​estep\_size 1 2 5 10 25 50 100 1000
+
+GPT2-small 7.51 7.52 7.51 7.50 7.53 7.54 7.50 9.83
+
+GPT2-medium 6.02 6.02 6.03 6.03 6.03 6.01 6.03 6.51
+
+GPT2-large 5.42 5.43 5.42 5.42 5.42 5.41 5.42 5.70
+
+GPT2-XL 5.12 5.11 5.11 5.11 5.12 5.11 5.12 5.26
+
+Table 5. Pre-training perplexity of BLaST versus pruning interval (s​t​e​p​_​s​i​z​estep\_size) with fixed 32×3232\times 32 blocks. Results show robustness up to s​t​e​p​_​s​i​z​e=100step\_size=100.
+
+The perplexity is almost the same for a given model for all values of s​t​e​p​_​s​i​z​estep\_size except at 1,000 iterations. This experimentally proves that the overhead of generating sparse masks can be reduced without losing accuracy by using larger values of s​t​e​p​_​s​i​z​estep\_size.
+
+5.4.3. Changing the Sparsity Decay
+
+Modifying dd in Equation 2 triggers the use of BLaST BSpMM routine earlier in training, speeding up the entire pretraining process. Table 6 illustrates the impact of varying dd for the GPT2-large model.
+
+Decay parameter dd 0 1000 4000 7000 9000
+
+Perplexity 5.42 5.44 5.44 5.44 5.43
+
+Table 6. BLaST perplexity for GPT2-large when changing dd from Equation 2 after training with 4.9 billion tokens.
+
+The models in Table 6 are trained on 4.9 billion tokens, which corresponds to m=10,000m=10,000. For the GPT2 models, the block size bb is set to 32×3232\times 32. Note that the drop in accuracy is negligible compared to the case of d=0d=0, as shown in Table 4. This indicates that the BLaST BSpMM can be applied earlier in the pretraining process without sacrificing accuracy compared to d=0d=0.
+
+5.4.4. Effect of Dense Layers
+
+Previous work (103) has shown that pruning the first and the last dense layers has the greatest impact on the model’s performance. In Figure 11, we retain both the first and the last dense layers while applying sparsification to either the leftmost or the rightmost MLP blocks of the GPT2-small model. These results empirically indicate that the improvement in perplexity is greater when the dense MLP blocks are positioned on the right. Consequently, we employ dense layers on the right side of the model to enhance accuracy in the performance runs described in Section 5.3.2. The number of dense layers on the right side is denoted by LL in Table 2.
+
+Figure 11. Impact on the perplexity when keeping a certain number of dense MLP blocks on the left, and right side. This ablation study determines the LL hyperparameter for pretraining in Section 5.3.
+
+6. Related Work
+
+Efficient ML
+
+Various innovations, both algorithmic and hardware-based, have been proposed to reduce the time and cost associated with training and inference in large neural networks. These methods encompass quantization (104, 105, 106, 107, 108), efficient dataset selection (109, 110, 111, 112, 113, 114), and weight pruning (13). In addition, tailored AI chips and GPUs with mixed precision compute units (115, 116, 117, 118, 119, 39, 120, 121, 122, 123) have been designed to efficiently exploit memory bandwidth and parallelism, thereby accelerating matrix multiplications.
+
+Dynamic low-rank approximation (DLRA) techniques (19, 20, 21, 22) compress CNNs by leveraging rapidly decaying singular values of weight matrices. However, in transformer-based models these singular values decay slowly (124, 125), reducing DLRA’s applicability. In contrast, weight pruning aims to remove individual weights, and has been successfully applied in both pre-training and post-training settings (23, 16, 17, 25, 12, 26, 36, 27, 28, 14, 18, 29, 30, 31, 32). Structured sparsity approaches, such as 2:4 sparsity (24, 11), coexist with unstructured methods based on the lottery ticket hypothesis (26, 35, 37). Additional strategies include the use of straight-through estimators (24) and transposable masks with minimum variance estimators (16, 126). Moreover, dynamic ’prune and grow’ methods that exploit first-order gradient momentum (12, 42, 43, 44) and knowledge distillation from large teacher networks (127, 128, 100) further enhance sparsity.
+
+Matrix Multiplication
+
+Sparse matrix multiplication on parallel architectures remains an active research area. Surveys summarize many effective techniques (129, 130), while recent work exploits dense MMA units to accelerate sparse computations (131, 132, 133, 123). For instance, DASP (131) employs MMA units for SpMV acceleration, further boosted by CluB, which exposes dense substructures in sparse matrices. Reordering methods are key to improving data locality, bandwidth, and load balancing in sparse kernels (134, 135, 136, 137, 138). Graph-partitioning has boosted SpMV on multicore and GPU platforms (139, 140, 141, 142) using techniques such as Reverse Cuthill–McKee (143), approximate minimum degree (144), nested dissection (145), and Gray code ordering (146). Recent advances, including community-based and just-in-time parallel reordering (Rabbit Order) (147, 148) and others (149), further enhance cache locality and performance. Similarity-based reordering has been integrated into novel SpMM kernel designs. Hierarchical clustering via locality-sensitive hashing supports adaptive sparse tiling (134, 137), while similarity-based clustering improves both variable-size block multiplication (150), and the use of matrix units in block-based SpMM kernels (123).
+
+7. Conclusion
+
+This paper introduces BLaST, a general, scalable, and widely applicable end-to-end method that greatly reduces memory footprint, hardware cost of running contemporary extreme-scale LLMs, while simultaneously reducing runtime in all scenarios, both training- and inference-related. BLaST iteratively sparsifies the weights of the MLP layers inside the Transformer blocks, achieving up to 95% sparsity. Additionally, we introduce a highly efficient SpMM kernel that can be used as a standalone sparse linear algebra primitive, beyond ML workloads. We perform a comprehensive performance study of the proposed sparse kernel on state-of-the-art neural network architectures. We show a speedup of matrix multiplication of up to 16.7x, and we also demonstrate a speedup in the MLP block, achieving up to 8.8x improvement on the Llama-3.1 405B model. For Llama-3.2 1B, we show a 1.6x speedup in inference compared to the dense model, as well as a 1.1x speedup in pretraining. BLaST leads to memory savings of up to 3.12x during inference, translating into 2.9x lesser investment on GPUs and lower operating costs for data centers. We evaluate BLaST on 9 Transformer models across 8 datasets in both the text and vision domains, showing negligible accuracy losses compared to dense models. The presented results confirm that BLaST can be used as a drop-in method to scale up, and improve the efficiency of any Transformer-based architecture.
+
+References
+
+(1)
+
+G. Team, “Gemini 1.5: Unlocking multimodal understanding across millions of tokens of context,” 2024. [Online]. Available: https://arxiv.org/abs/2403.05530
+
+(2)
+
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M.-A. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, A. Rodriguez, A. Joulin, E. Grave, and G. Lample, “Llama: Open and efficient foundation language models,” 2023. [Online]. Available: https://arxiv.org/abs/2302.13971
+
+(3)
+
+DeepSeek-AI, D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, X. Zhang, X. Yu, Y. Wu, Z. F. Wu, Z. Gou, Z. Shao, Z. Li, Z. Gao, A. Liu, B. Xue, B. Wang, B. Wu, B. Feng, C. Lu, C. Zhao, C. Deng, C. Zhang, C. Ruan, D. Dai, D. Chen, D. Ji, E. Li, F. Lin, F. Dai, F. Luo, G. Hao, G. Chen, G. Li, H. Zhang, H. Bao, H. Xu, H. Wang, H. Ding, H. Xin, H. Gao, H. Qu, H. Li, J. Guo, J. Li, J. Wang, J. Chen, J. Yuan, J. Qiu, J. Li, J. L. Cai, J. Ni, J. Liang, J. Chen, K. Dong, K. Hu, K. Gao, K. Guan, K. Huang, K. Yu, L. Wang, L. Zhang, L. Zhao, L. Wang, L. Zhang, L. Xu, L. Xia, M. Zhang, M. Zhang, M. Tang, M. Li, M. Wang, M. Li, N. Tian, P. Huang, P. Zhang, Q. Wang, Q. Chen, Q. Du, R. Ge, R. Zhang, R. Pan, R. Wang, R. J. Chen, R. L. Jin, R. Chen, S. Lu, S. Zhou, S. Chen, S. Ye, S. Wang, S. Yu, S. Zhou, S. Pan, S. S. Li, S. Zhou, S. Wu, S. Ye, T. Yun, T. Pei, T. Sun, T. Wang, W. Zeng, W. Zhao, W. Liu, W. Liang, W. Gao, W. Yu, W. Zhang, W. L. Xiao, W. An, X. Liu, X. Wang, X. Chen, X. Nie, X. Cheng, X. Liu, X. Xie, X. Liu, X. Yang, X. Li, X. Su, X. Lin, X. Q. Li, X. Jin, X. Shen, X. Chen, X. Sun, X. Wang, X. Song, X. Zhou, X. Wang, X. Shan, Y. K. Li, Y. Q. Wang, Y. X. Wei, Y. Zhang, Y. Xu, Y. Li, Y. Zhao, Y. Sun, Y. Wang, Y. Yu, Y. Zhang, Y. Shi, Y. Xiong, Y. He, Y. Piao, Y. Wang, Y. Tan, Y. Ma, Y. Liu, Y. Guo, Y. Ou, Y. Wang, Y. Gong, Y. Zou, Y. He, Y. Xiong, Y. Luo, Y. You, Y. Liu, Y. Zhou, Y. X. Zhu, Y. Xu, Y. Huang, Y. Li, Y. Zheng, Y. Zhu, Y. Ma, Y. Tang, Y. Zha, Y. Yan, Z. Z. Ren, Z. Ren, Z. Sha, Z. Fu, Z. Xu, Z. Xie, Z. Zhang, Z. Hao, Z. Ma, Z. Yan, Z. Wu, Z. Gu, Z. Zhu, Z. Liu, Z. Li, Z. Xie, Z. Song, Z. Pan, Z. Huang, Z. Xu, Z. Zhang, and Z. Zhang, “Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning,” 2025. [Online]. Available: https://arxiv.org/abs/2501.12948
+
+(4)
+
+A. Radford, K. Narasimhan, T. Salimans, and I. Sutskever, “Improving language understanding by generative pre-training,” 2018.
+
+(5)
+
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, and I. Sutskever, “Language models are unsupervised multitask learners,” 2019.
+
+(6)
+
+T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, S. Agarwal, A. Herbert-Voss, G. Krueger, T. Henighan, R. Child, A. Ramesh, D. M. Ziegler, J. Wu, C. Winter, C. Hesse, M. Chen, E. Sigler, M. Litwin, S. Gray, B. Chess, J. Clark, C. Berner, S. McCandlish, A. Radford, I. Sutskever, and D. Amodei, “Language models are few-shot learners,” 2020.
+
+(7)
+
+J. Ainslie, J. Lee-Thorp, M. de Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai, “Gqa: Training generalized multi-query transformer models from multi-head checkpoints,” 2023. [Online]. Available: https://arxiv.org/abs/2305.13245
+
+(8)
+
+F. Meng, Z. Yao, and M. Zhang, “Transmla: Multi-head latent attention is all you need,” 2025. [Online]. Available: https://arxiv.org/abs/2502.07864
+
+(9)
+
+T. Shen, D. Zhu, Z. Zhao, C. Wu, and F. Wu, “Will llms scaling hit the wall? breaking barriers via distributed resources on massive edge devices,” 2025. [Online]. Available: https://arxiv.org/abs/2503.08223
+
+(10)
+
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin, “Attention is all you need,” 2017.
+
+(11)
+
+A. Mishra, J. A. Latorre, J. Pool, D. Stosic, D. Stosic, G. Venkatesh, C. Yu, and P. Micikevicius, “Accelerating sparse deep neural networks,” 2021. [Online]. Available: https://arxiv.org/abs/2104.08378
+
+(12)
+
+U. Evci, T. Gale, J. Menick, P. S. Castro, and E. Elsen, “Rigging the lottery: Making all tickets winners,” 2021. [Online]. Available: https://arxiv.org/abs/1911.11134
+
+(13)
+
+T. Hoefler, D. Alistarh, T. Ben-Nun, N. Dryden, and A. Peste, “Sparsity in deep learning: Pruning and growth for efficient inference and training in neural networks,” 2021. [Online]. Available: https://arxiv.org/abs/2102.00554
+
+(14)
+
+E. Frantar and D. Alistarh, “Sparsegpt: Massive language models can be accurately pruned in one-shot,” 2023. [Online]. Available: https://arxiv.org/abs/2301.00774
+
+(15)
+
+A. Vanderschueren and C. D. Vleeschouwer, “Are straight-through gradients and soft-thresholding all you need for sparse training?” 2022. [Online]. Available: https://arxiv.org/abs/2212.01076
+
+(16)
+
+I. Hubara, B. Chmiel, M. Island, R. Banner, S. Naor, and D. Soudry, “Accelerated sparse neural training: A provable and efficient method to find n:m transposable masks,” 2021. [Online]. Available: https://arxiv.org/abs/2102.08124
+
+(17)
+
+A. Zhou, Y. Ma, J. Zhu, J. Liu, Z. Zhang, K. Yuan, W. Sun, and H. Li, “Learning n:m fine-grained structured sparse neural networks from scratch,” 2021. [Online]. Available: https://arxiv.org/abs/2102.04010
+
+(18)
+
+S. Ashkboos, M. L. Croci, M. G. do Nascimento, T. Hoefler, and J. Hensman, “Slicegpt: Compress large language models by deleting rows and columns,” 2024. [Online]. Available: https://arxiv.org/abs/2401.15024
+
+(19)
+
+O. Koch and C. Lubich, “Dynamical low-rank approximation,” SIAM Journal on Matrix Analysis and Applications, vol. 29, no. 2, pp. 434–454, 2007. [Online]. Available: https://doi.org/10.1137/050639703
+
+(20)
+
+S. Schotthöfer, E. Zangrando, J. Kusch, G. Ceruti, and F. Tudisco, “Low-rank lottery tickets: finding efficient low-rank neural networks via matrix differential equations,” 2022. [Online]. Available: https://arxiv.org/abs/2205.13571
+
+(21)
+
+G. Ceruti, J. Kusch, and C. Lubich, “A rank-adaptive robust integrator for dynamical low-rank approximation,” BIT, vol. 62, no. 4, p. 1149–1174, dec 2022. [Online]. Available: https://doi.org/10.1007/s10543-021-00907-7
+
+(22)
+
+G. Ceruti and C. Lubich, “An unconventional robust integrator for dynamical low-rank approximation,” BIT, vol. 62, no. 1, p. 23–44, mar 2022. [Online]. Available: https://doi.org/10.1007/s10543-021-00873-0
+
+(23)
+
+Y. Hu, K. Zhao, W. Huang, J. Chen, and J. Zhu, “Accelerating transformer pre-training with 2:4 sparsity,” 2024. [Online]. Available: https://arxiv.org/abs/2404.01847
+
+(24)
+
+Y. Hu, J. Zhu, and J. Chen, “S-ste: Continuous pruning function for efficient 2:4 sparse pre-training,” 2024. [Online]. Available: https://arxiv.org/abs/2409.09099
+
+(25)
+
+X. Zhou, W. Zhang, H. Xu, and T. Zhang, “Effective sparsification of neural networks with global sparsity constraint,” 2021. [Online]. Available: https://arxiv.org/abs/2105.01571
+
+(26)
+
+J. Frankle and M. Carbin, “The lottery ticket hypothesis: Finding sparse, trainable neural networks,” 2019. [Online]. Available: https://arxiv.org/abs/1803.03635
+
+(27)
+
+R. Child, S. Gray, A. Radford, and I. Sutskever, “Generating long sequences with sparse transformers,” 2019. [Online]. Available: https://arxiv.org/abs/1904.10509
+
+(28)
+
+B. Pan, Y. Shen, H. Liu, M. Mishra, G. Zhang, A. Oliva, C. Raffel, and R. Panda, “Dense training, sparse inference: Rethinking training of mixture-of-experts language models,” 2024. [Online]. Available: https://arxiv.org/abs/2404.05567
+
+(29)
+
+A. Ivanov, N. Dryden, T. Ben-Nun, S. Ashkboos, and T. Hoefler, “Sten: Productive and efficient sparsity in pytorch,” 2023. [Online]. Available: https://arxiv.org/abs/2304.07613
+
+(30)
+
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen, “Lora: Low-rank adaptation of large language models,” 2021.
+
+(31)
+
+K. Büyükakyüz, “Olora: Orthonormal low-rank adaptation of large language models,” 2024.
+
+(32)
+
+Y. Chen, S. Qian, H. Tang, X. Lai, Z. Liu, S. Han, and J. Jia, “Longlora: Efficient fine-tuning of long-context large language models,” 2024. [Online]. Available: https://arxiv.org/abs/2309.12307
+
+(33)
+
+R. L. Castro, A. Ivanov, D. Andrade, T. Ben-Nun, B. B. Fraguela, and T. Hoefler, “Venom: A vectorized n: M format for unleashing the power of sparse tensor cores,” in Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis, 2023, pp. 1–14.
+
+(34)
+
+T. Chen, J. Frankle, S. Chang, S. Liu, Y. Zhang, M. Carbin, and Z. Wang, “The lottery tickets hypothesis for supervised and self-supervised pre-training in computer vision models,” 2021. [Online]. Available: https://arxiv.org/abs/2012.06908
+
+(35)
+
+Y. Chen and Y.-C. Chung, “Corder: cache-aware reordering for optimizing graph analytics,” in Proceedings of the 26th ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming, ser. PPoPP ’21. New York, NY, USA: Association for Computing Machinery, 2021, p. 472–473. [Online]. Available: https://doi.org/10.1145/3437801.3441606
+
+(36)
+
+T. Chen, J. Frankle, S. Chang, S. Liu, Y. Zhang, Z. Wang, and M. Carbin, “The lottery ticket hypothesis for pre-trained bert networks,” 2020. [Online]. Available: https://arxiv.org/abs/2007.12223
+
+(37)
+
+H. You, C. Li, P. Xu, Y. Fu, Y. Wang, X. Chen, R. G. Baraniuk, Z. Wang, and Y. Lin, “Drawing early-bird tickets: Towards more efficient training of deep networks,” 2022. [Online]. Available: https://arxiv.org/abs/1909.11957
+
+(38)
+
+K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image recognition,” 2015. [Online]. Available: https://arxiv.org/abs/1512.03385
+
+(39)
+
+S. Markidis, S. W. D. Chien, E. Laure, I. B. Peng, and J. S. Vetter, “Nvidia tensor core programmability, performance; precision,” in 2018 IEEE International Parallel and Distributed Processing Symposium Workshops (IPDPSW). IEEE, May 2018, p. 522–531. [Online]. Available: http://dx.doi.org/10.1109/IPDPSW.2018.00091
+
+(40)
+
+N. Corporation, “Nvidia h100 tensor core gpu architecture,” NVIDIA Corporation, Tech. Rep., 2022, includes final GPU / memory clocks and final TFLOPS performance specs. V1.04. [Online]. Available: https://resources.nvidia.com/en-us-tensor-core/gtc22-whitepaper-hopper
+
+(41)
+
+——, cuBLAS Library, 2025, nVIDIA CUDA Basic Linear Algebra Subprograms Library. [Online]. Available: https://docs.nvidia.com/cuda//pdf/CUBLAS_Library.pdf
+
+(42)
+
+A. Abdelfattah, N. Beams, R. Carson, P. Ghysels, T. Kolev, T. Stitt, A. Vargas, S. Tomov, and J. Dongarra, “Magma: Enabling exascale performance with accelerated blas and lapack for diverse gpu architectures,” The International Journal of High Performance Computing Applications, vol. 38, no. 5, pp. 468–490, 2024. [Online]. Available: https://doi.org/10.1177/10943420241261960
+
+(43)
+
+N. Corporation, cuSPARSE Library, 2022, accessed: 2025-03-11. [Online]. Available: https://docs.nvidia.com/cuda/cusparse/index.html
+
+(44)
+
+A. Corporation, hipSPARSE Library, 2023, accessed: 2025-03-11. [Online]. Available: https://rocm.docs.amd.com/projects/hipSPARSE/en/latest/
+
+(45)
+
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly et al., “An image is worth 16x16 words: Transformers for image recognition at scale,” arXiv preprint arXiv:2010.11929, 2020.
+
+(46)
+
+J. Jumper, R. Evans, A. Pritzel, T. Green, M. Figurnov, O. Ronneberger, K. Tunyasuvunakool, R. Bates, A. Žídek, A. Potapenko et al., “Highly accurate protein structure prediction with alphafold,” nature, vol. 596, no. 7873, pp. 583–589, 2021.
+
+(47)
+
+C. K. Sønderby, L. Espeholt, J. Heek, M. Dehghani, A. Oliver, T. Salimans, S. Agrawal, J. Hickey, and N. Kalchbrenner, “Metnet: A neural weather model for precipitation forecasting,” arXiv preprint arXiv:2003.12140, 2020.
+
+(48)
+
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark et al., “Learning transferable visual models from natural language supervision,” in International conference on machine learning. PmLR, 2021, pp. 8748–8763.
+
+(49)
+
+A. Ramesh, M. Pavlov, G. Goh, S. Gray, C. Voss, A. Radford, M. Chen, and I. Sutskever, “Zero-shot text-to-image generation,” in International conference on machine learning. Pmlr, 2021, pp. 8821–8831.
+
+(50)
+
+N. Shazeer, “Fast transformer decoding: One write-head is all you need,” arXiv preprint arXiv:1911.02150, 2019.
+
+(51)
+
+J. Ainslie, J. Lee-Thorp, M. De Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai, “Gqa: Training generalized multi-query transformer models from multi-head checkpoints,” arXiv preprint arXiv:2305.13245, 2023.
+
+(52)
+
+A. Liu, B. Feng, B. Wang, B. Wang, B. Liu, C. Zhao, C. Dengr, C. Ruan, D. Dai, D. Guo et al., “Deepseek-v2: A strong, economical, and efficient mixture-of-experts language model,” arXiv preprint arXiv:2405.04434, 2024.
+
+(53)
+
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever et al., “Language models are unsupervised multitask learners,” OpenAI blog, vol. 1, no. 8, p. 9, 2019.
+
+(54)
+
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean, “Outrageously large neural networks: The sparsely-gated mixture-of-experts layer,” arXiv preprint arXiv:1701.06538, 2017.
+
+(55)
+
+T. Hoefler, D. Alistarh, T. Ben-Nun, N. Dryden, and A. Peste, “Sparsity in deep learning: Pruning and growth for efficient inference and training in neural networks,” Journal of Machine Learning Research, vol. 22, no. 241, pp. 1–124, 2021.
+
+(56)
+
+S. Prasanna, A. Rogers, and A. Rumshisky, “When bert plays the lottery, all tickets are winning,” arXiv preprint arXiv:2005.00561, 2020.
+
+(57)
+
+M. A. Gordon, K. Duh, and N. Andrews, “Compressing bert: Studying the effects of weight pruning on transfer learning,” arXiv preprint arXiv:2002.08307, 2020.
+
+(58)
+
+F. Guo, S. Liu, F. Mungall, X. Lin, and Y. Wang, “Reweighted proximal pruning for large-scale language representation. arxiv 2019,” arXiv preprint arXiv:1909.12486.
+
+(59)
+
+V. Sanh, T. Wolf, and A. Rush, “Movement pruning: Adaptive sparsity by fine-tuning,” Advances in neural information processing systems, vol. 33, pp. 20 378–20 389, 2020.
+
+(60)
+
+A. Polyak and L. Wolf, “Channel-level acceleration of deep face representations,” IEEE Access, vol. 3, pp. 2163–2175, 2015.
+
+(61)
+
+H. Hu, R. Peng, Y.-W. Tai, and C.-K. Tang, “Network trimming: A data-driven neuron pruning approach towards efficient deep architectures. arxiv 2016,” arXiv preprint arXiv:1607.03250.
+
+(62)
+
+W. Pan, H. Dong, and Y. Guo, “Dropneuron: Simplifying the structure of deep neural networks,” arXiv preprint arXiv:1606.07326, 2016.
+
+(63)
+
+N. Lee, T. Ajanthan, and P. H. Torr, “Snip: Single-shot network pruning based on connection sensitivity,” arXiv preprint arXiv:1810.02340, 2018.
+
+(64)
+
+J.-H. Luo and J. Wu, “Autopruner: An end-to-end trainable filter pruning method for efficient deep model inference,” Pattern Recognition, vol. 107, p. 107461, 2020.
+
+(65)
+
+J.-H. Luo, J. Wu, and W. Lin, “Thinet: A filter level pruning method for deep neural network compression,” in Proceedings of the IEEE international conference on computer vision, 2017, pp. 5058–5066.
+
+(66)
+
+Y. He, P. Liu, Z. Wang, Z. Hu, and Y. Yang, “Filter pruning via geometric median for deep convolutional neural networks acceleration,” in Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, 2019, pp. 4340–4349.
+
+(67)
+
+Z. You, K. Yan, J. Ye, M. Ma, and P. Wang, “Gate decorator: Global filter pruning method for accelerating deep convolutional neural networks,” Advances in neural information processing systems, vol. 32, 2019.
+
+(68)
+
+P. Michel, O. Levy, and G. Neubig, “Are sixteen heads really better than one?” Advances in neural information processing systems, vol. 32, 2019.
+
+(69)
+
+R. Xu, G. Xiao, H. Huang, J. Guo, and S. Han, “Xattention: Block sparse attention with antidiagonal scoring,” arXiv preprint arXiv:2503.16428, 2025.
+
+(70)
+
+E. Voita, D. Talbot, F. Moiseev, R. Sennrich, and I. Titov, “Analyzing multi-head self-attention: Specialized heads do the heavy lifting, the rest can be pruned,” arXiv preprint arXiv:1905.09418, 2019.
+
+(71)
+
+J. McCarley, R. Chakravarti, and A. Sil, “Structured pruning of a bert-based question answering model.(2020),” arXiv preprint cs.CL/1910.06360, 2020.
+
+(72)
+
+C. Yun, Y.-W. Chang, S. Bhojanapalli, A. S. Rawat, S. Reddi, and S. Kumar, “O (n) connections are expressive enough: Universal approximability of sparse transformers,” Advances in Neural Information Processing Systems, vol. 33, pp. 13 783–13 794, 2020.
+
+(73)
+
+N. Parmar, A. Vaswani, J. Uszkoreit, L. Kaiser, N. Shazeer, A. Ku, and D. Tran, “Image transformer,” in International conference on machine learning. PMLR, 2018, pp. 4055–4064.
+
+(74)
+
+Q. Guo, X. Qiu, P. Liu, Y. Shao, X. Xue, and Z. Zhang, “Star-transformer,” arXiv preprint arXiv:1902.09113, 2019.
+
+(75)
+
+R. Child, S. Gray, A. Radford, and I. Sutskever, “Generating long sequences with sparse transformers,” arXiv preprint arXiv:1904.10509, 2019.
+
+(76)
+
+I. Beltagy, M. E. Peters, and A. Cohan, “Longformer: The long-document transformer,” arXiv preprint arXiv:2004.05150, 2020.
+
+(77)
+
+M. Zaheer, G. Guruganesh, K. A. Dubey, J. Ainslie, C. Alberti, S. Ontanon, P. Pham, A. Ravula, Q. Wang, L. Yang et al., “Big bird: Transformers for longer sequences,” Advances in neural information processing systems, vol. 33, pp. 17 283–17 297, 2020.
+
+(78)
+
+X. Li, Y. Meng, M. Zhou, Q. Han, F. Wu, and J. Li, “Sac: Accelerating and structuring self-attention via sparse adaptive connection,” Advances in Neural Information Processing Systems, vol. 33, pp. 16 997–17 008, 2020.
+
+(79)
+
+G. Zhao, J. Lin, Z. Zhang, X. Ren, Q. Su, and X. Sun, “Explicit sparse transformer: Concentrated attention through explicit selection,” arXiv preprint arXiv:1912.11637, 2019.
+
+(80)
+
+J. Yuan, H. Gao, D. Dai, J. Luo, L. Zhao, Z. Zhang, Z. Xie, Y. Wei, L. Wang, Z. Xiao et al., “Native sparse attention: Hardware-aligned and natively trainable sparse attention,” arXiv preprint arXiv:2502.11089, 2025.
+
+(81)
+
+D. Lepikhin, H. Lee, Y. Xu, D. Chen, O. Firat, Y. Huang, M. Krikun, N. Shazeer, and Z. Chen, “Gshard: Scaling giant models with conditional computation and automatic sharding,” arXiv preprint arXiv:2006.16668, 2020.
+
+(82)
+
+W. Fedus, B. Zoph, and N. Shazeer, “Switch transformers: Scaling to trillion parameter models with simple and efficient sparsity,” Journal of Machine Learning Research, vol. 23, no. 120, pp. 1–39, 2022.
+
+(83)
+
+H. Huang, N. Ardalani, A. Sun, L. Ke, S. Bhosale, H.-H. S. Lee, C.-J. Wu, and B. Lee, “Toward efficient inference for mixture of experts,” in The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024. [Online]. Available: https://openreview.net/forum?id=stXtBqyTWX
+
+(84)
+
+U. Evci, Y. A. Ioannou, C. Keskin, and Y. Dauphin, “Gradient flow in sparse neural networks and how lottery tickets win,” 2022. [Online]. Available: https://arxiv.org/abs/2010.03533
+
+(85)
+
+M. Naumov, L. Chien, P. Vandermersch, and U. Kapasi, “Cusparse library,” in GPU Technology Conference, 2010.
+
+(86)
+
+M. Zhu and S. Gupta, “To prune, or not to prune: exploring the efficacy of pruning for model compression,” 2017. [Online]. Available: https://arxiv.org/abs/1710.01878
+
+(87)
+
+Y. Bengio, N. Léonard, and A. Courville, “Estimating or propagating gradients through stochastic neurons for conditional computation,” 2013. [Online]. Available: https://arxiv.org/abs/1308.3432
+
+(88)
+
+P. Okanovic, G. Kwasniewski, P. S. Labini, M. Besta, F. Vella, and T. Hoefler, “High performance unstructured spmm computation using tensor cores,” in SC24: International Conference for High Performance Computing, Networking, Storage and Analysis. IEEE, 2024, pp. 1–14.
+
+(89)
+
+G. Kwasniewski, M. Kabić, M. Besta, J. VandeVondele, R. Solcà, and T. Hoefler, “Red-blue pebbling revisited: near optimal parallel matrix-matrix multiplication,” in Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis, 2019, pp. 1–22.
+
+(90)
+
+P. Tillet, H.-T. Kung, and D. Cox, “Triton: an intermediate language and compiler for tiled neural network computations,” in Proceedings of the 3rd ACM SIGPLAN International Workshop on Machine Learning and Programming Languages, 2019, pp. 10–19.
+
+(91)
+
+A. N. Ziogas, G. Kwasniewski, T. Ben-Nun, T. Schneider, and T. Hoefler, “Deinsum: Practically i/o optimal multi-linear algebra,” in SC22: International Conference for High Performance Computing, Networking, Storage and Analysis. IEEE, 2022, pp. 1–15.
+
+(92)
+
+J. L. Ba, J. R. Kiros, and G. E. Hinton, “Layer normalization,” 2016.
+
+(93)
+
+B. Zhang and R. Sennrich, “Root mean square layer normalization,” 2019. [Online]. Available: https://arxiv.org/abs/1910.07467
+
+(94)
+
+A. Gokaslan, V. Cohen, E. Pavlick, and S. Tellex, “Openwebtext corpus,” http://Skylion007.github.io/OpenWebTextCorpus, 2019.
+
+(95)
+
+A. Krizhevsky, G. Hinton et al., “Learning multiple layers of features from tiny images,” 2009.
+
+(96)
+
+D. Paperno, G. Kruszewski, A. Lazaridou, Q. N. Pham, R. Bernardi, S. Pezzelle, M. Baroni, G. Boleda, and R. Fernández, “The lambada dataset: Word prediction requiring a broad discourse context,” 2016. [Online]. Available: https://arxiv.org/abs/1606.06031
+
+(97)
+
+A. Wang, A. Singh, J. Michael, F. Hill, O. Levy, and S. R. Bowman, “Glue: A multi-task benchmark and analysis platform for natural language understanding,” 2019. [Online]. Available: https://arxiv.org/abs/1804.07461
+
+(98)
+
+A. Panferov, J. Chen, S. Tabesh, R. L. Castro, M. Nikdan, and D. Alistarh, “Quest: Stable training of llms with 1-bit weights and activations,” 2025. [Online]. Available: https://arxiv.org/abs/2502.05003
+
+(99)
+
+T. Hoefler and R. Belli, “Scientific benchmarking of parallel computing systems: twelve ways to tell the masses when reporting performance results,” in Proceedings of the international conference for high performance computing, networking, storage and analysis, 2015, pp. 1–12.
+
+(100)
+
+S. Muralidharan, S. Turuvekere Sreenivas, R. Joshi, M. Chochowski, M. Patwary, M. Shoeybi, B. Catanzaro, J. Kautz, and P. Molchanov, “Compact language models via pruning and knowledge distillation,” Advances in Neural Information Processing Systems, vol. 37, pp. 41 076–41 102, 2024.
+
+(101)
+
+A. Blakeman, A. Basant, A. Khattar, A. Renduchintala, A. Bercovich, A. Ficek, A. Bjorlin, A. Taghibakhshi, A. S. Deshmukh, A. S. Mahabaleshwarkar et al., “Nemotron-h: A family of accurate and efficient hybrid mamba-transformer models,” arXiv preprint arXiv:2504.03624, 2025.
+
+(102)
+
+A. Gokaslan, V. Cohen, E. Pavlick, and S. Tellex, “Openwebtext corpus,” http://Skylion007.github.io/OpenWebTextCorpus, 2019.
+
+(103)
+
+NVIDIA, “How to prune and distill llama 3.1 8b to an nvidia llama 3.1 minitron 4b model,” 2025, accessed: 2025-03-16. [Online]. Available: https://developer.nvidia.com/blog/how-to-prune-and-distill-llama-3-1-8b-to-an-nvidia-llama-3-1-minitron-4b-model/
+
+(104)
+
+M. Nagel, M. Fournarakis, R. A. Amjad, Y. Bondarenko, M. Van Baalen, and T. Blankevoort, “A white paper on neural network quantization,” arXiv preprint arXiv:2106.08295, 2021.
+
+(105)
+
+S. Ashkboos, A. Mohtashami, M. Croci, B. Li, P. Cameron, M. Jaggi, D. Alistarh, T. Hoefler, and J. Hensman, “Quarot: Outlier-free 4-bit inference in rotated llms,” Advances in Neural Information Processing Systems, vol. 37, pp. 100 213–100 240, 2024.
+
+(106)
+
+T. Dettmers, R. Svirschevski, V. Egiazarian, D. Kuznedelev, E. Frantar, S. Ashkboos, A. Borzunov, T. Hoefler, and D. Alistarh, “Spqr: A sparse-quantized representation for near-lossless llm weight compression,” arXiv preprint arXiv:2306.03078, 2023.
+
+(107)
+
+E. Frantar, S. Ashkboos, T. Hoefler, and D. Alistarh, “Gptq: Accurate post-training quantization for generative pre-trained transformers,” 2023. [Online]. Available: https://arxiv.org/abs/2210.17323
+
+(108)
+
+S. Ashkboos, I. Markov, E. Frantar, T. Zhong, X. Wang, J. Ren, T. Hoefler, and D. Alistarh, “Quik: Towards end-to-end 4-bit inference on generative large language models,” arXiv preprint arXiv:2310.09259, 2023.
+
+(109)
+
+P. Okanovic, R. Waleffe, V. Mageirakos, K. Nikolakakis, A. Karbasi, D. Kalogerias, N. M. Gürel, and T. Rekatsinas, “Repeated random sampling for minimizing the time-to-accuracy of learning,” in The Twelfth International Conference on Learning Representations.
+
+(110)
+
+B. R. Bartoldson, B. Kailkhura, and D. Blalock, “Compute-efficient deep learning: Algorithmic trends and opportunities,” Journal of Machine Learning Research, vol. 24, no. 122, pp. 1–77, 2023.
+
+(111)
+
+B. Mirzasoleiman, J. Bilmes, and J. Leskovec, “Coresets for data-efficient training of machine learning models,” 2020. [Online]. Available: https://arxiv.org/abs/1906.01827
+
+(112)
+
+Y. Yang, H. Kang, and B. Mirzasoleiman, “Towards sustainable learning: Coresets for data-efficient deep learning,” in International Conference on Machine Learning. PMLR, 2023, pp. 39 314–39 330.
+
+(113)
+
+K. Killamsetty, S. Durga, G. Ramakrishnan, A. De, and R. Iyer, “Grad-match: Gradient matching based data subset selection for efficient deep model training,” in International Conference on Machine Learning. PMLR, 2021, pp. 5464–5474.
+
+(114)
+
+K. Killamsetty, D. Sivasubramanian, G. Ramakrishnan, and R. Iyer, “Glister: Generalization based data subset selection for efficient and robust learning,” in Proceedings of the AAAI Conference on Artificial Intelligence, vol. 35, no. 9, 2021, pp. 8110–8118.
+
+(115)
+
+S. Lie, “Cerebras architecture deep dive: First look inside the hardware/software co-design for deep learning,” IEEE Micro, vol. 43, no. 3, pp. 18–30, 2023.
+
+(116)
+
+N. P. Jouppi, C. Young, N. Patil, D. Patterson, G. Agrawal, R. Bajwa, S. Bates, S. Bhatia, N. Boden, A. Borchers, R. Boyle, P.-l. Cantin, C. Chao, C. Clark, J. Coriell, M. Daley, M. Dau, J. Dean, B. Gelb, T. V. Ghaemmaghami, R. Gottipati, W. Gulland, R. Hagmann, C. R. Ho, D. Hogberg, J. Hu, R. Hundt, D. Hurt, J. Ibarz, A. Jaffey, A. Jaworski, A. Kaplan, H. Khaitan, D. Killebrew, A. Koch, N. Kumar, S. Lacy, J. Laudon, J. Law, D. Le, C. Leary, Z. Liu, K. Lucke, A. Lundin, G. MacKean, A. Maggiore, M. Mahony, K. Miller, R. Nagarajan, R. Narayanaswami, R. Ni, K. Nix, T. Norrie, M. Omernick, N. Penukonda, A. Phelps, J. Ross, M. Ross, A. Salek, E. Samadiani, C. Severn, G. Sizikov, M. Snelham, J. Souter, D. Steinberg, A. Swing, M. Tan, G. Thorson, B. Tian, H. Toma, E. Tuttle, V. Vasudevan, R. Walter, W. Wang, E. Wilcox, and D. H. Yoon, “In-datacenter performance analysis of a tensor processing unit,” in Proceedings of the 44th Annual International Symposium on Computer Architecture, ser. ISCA ’17. New York, NY, USA: Association for Computing Machinery, 2017, p. 1–12. [Online]. Available: https://doi.org/10.1145/3079856.3080246
+
+(117)
+
+W. Luo, R. Fan, Z. Li, D. Du, Q. Wang, and X. Chu, “Benchmarking and dissecting the nvidia hopper gpu architecture,” 2024. [Online]. Available: https://arxiv.org/abs/2402.13499
+
+(118)
+
+Y. Lee, J. Lim, J. Bang, E. Cho, H. Jeong, T. Kim, H. Kim, J. Lee, J. Im, R. Hwang, S. J. Kwon, D. Lee, and M. Rhu, “Debunking the cuda myth towards gpu-based ai systems,” 2024. [Online]. Available: https://arxiv.org/abs/2501.00210
+
+(119)
+
+D. Abts, G. Kimmell, A. Ling, J. Kim, M. Boyd, A. Bitar, S. Parmar, I. Ahmed, R. DiCecco, D. Han, J. Thompson, M. Bye, J. Hwang, J. Fowers, P. Lillian, A. Murthy, E. Mehtabuddin, C. Tekur, T. Sohmers, K. Kang, S. Maresh, and J. Ross, “A software-defined tensor streaming multiprocessor for large-scale machine learning,” in Proceedings of the 49th Annual International Symposium on Computer Architecture, ser. ISCA ’22. New York, NY, USA: Association for Computing Machinery, 2022, p. 567–580. [Online]. Available: https://doi.org/10.1145/3470496.3527405
+
+(120)
+
+G. Schieffer, D. A. De Medeiros, J. Faj, A. Marathe, and I. Peng, “On the rise of amd matrix cores: Performance, power efficiency, and programmability,” in 2024 IEEE International Symposium on Performance Analysis of Systems and Software (ISPASS), 2024, pp. 132–143.
+
+(121)
+
+D. Kalamkar, D. Mudigere, N. Mellempudi, D. Das, K. Banerjee, S. Avancha, D. T. Vooturi, N. Jammalamadaka, J. Huang, H. Yuen, J. Yang, J. Park, A. Heinecke, E. Georganas, S. Srinivasan, A. Kundu, M. Smelyanskiy, B. Kaul, and P. Dubey, “A study of bfloat16 for deep learning training,” 2019. [Online]. Available: https://arxiv.org/abs/1905.12322
+
+(122)
+
+S. Li, K. Osawa, and T. Hoefler, “Efficient quantized sparse matrix operations on tensor cores,” in SC22: International Conference for High Performance Computing, Networking, Storage and Analysis. IEEE, 2022, pp. 1–15.
+
+(123)
+
+P. Okanovic, G. Kwasniewski, P. S. Labini, M. Besta, F. Vella, and T. Hoefler, “High performance unstructured spmm computation using tensor cores,” 2024. [Online]. Available: https://arxiv.org/abs/2408.11551
+
+(124)
+
+S. Schotthöfer and M. P. Laiu, “Federated dynamical low-rank training with global loss convergence guarantees,” 2024. [Online]. Available: https://arxiv.org/abs/2406.17887
+
+(125)
+
+H. Cheng, Z. Gimbutas, P. G. Martinsson, and V. Rokhlin, “On the compression of low rank matrices,” SIAM Journal on Scientific Computing, vol. 26, no. 4, pp. 1389–1404, 2005.
+
+(126)
+
+B. Chmiel, I. Hubara, R. Banner, and D. Soudry, “Minimum variance unbiased n:m sparsity for the neural gradients,” 2024. [Online]. Available: https://arxiv.org/abs/2203.10991
+
+(127)
+
+J. Gou, B. Yu, S. J. Maybank, and D. Tao, “Knowledge distillation: A survey,” International Journal of Computer Vision, vol. 129, no. 6, pp. 1789–1819, 2021.
+
+(128)
+
+G. Hinton, O. Vinyals, and J. Dean, “Distilling the knowledge in a neural network,” 2015. [Online]. Available: https://arxiv.org/abs/1503.02531
+
+(129)
+
+J. Gao, W. Ji, F. Chang, S. Han, B. Wei, Z. Liu, and Y. Wang, “A systematic survey of general sparse matrix-matrix multiplication,” ACM Comput. Surv., vol. 55, no. 12, mar 2023. [Online]. Available: https://doi.org/10.1145/3571157
+
+(130)
+
+S. Filippone, V. Cardellini, D. Barbieri, and A. Fanfarillo, “Sparse matrix-vector multiplication on gpgpus,” ACM Trans. Math. Softw., vol. 43, no. 4, Jan. 2017.
+
+(131)
+
+Y. Lu and W. Liu, “Dasp: Specific dense matrix multiply-accumulate units accelerated general sparse matrix-vector multiplication,” in Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis, ser. SC ’23. New York, NY, USA: Association for Computing Machinery, 2023. [Online]. Available: https://doi.org/10.1145/3581784.3607051
+
+(132)
+
+Y. Niu, Z. Lu, H. Ji, S. Song, Z. Jin, and W. Liu, “Tilespgemm: A tiled algorithm for parallel sparse general matrix-matrix multiplication on gpus,” in Proceedings of the 27th ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming, ser. PPoPP ’22. New York, NY, USA: Association for Computing Machinery, 2022, p. 90–106. [Online]. Available: https://doi.org/10.1145/3503221.3508431
+
+(133)
+
+O. Zachariadis, N. Satpute, J. Gómez-Luna, and J. Olivares, “Accelerating sparse matrix–matrix multiplication with gpu tensor cores,” Computers & Electrical Engineering, vol. 88, p. 106848, 2020.
+
+(134)
+
+P. Jiang, C. Hong, and G. Agrawal, “A novel data transformation and execution strategy for accelerating sparse matrix multiplication on gpus,” in Proceedings of the 25th ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming, ser. PPoPP ’20. New York, NY, USA: Association for Computing Machinery, 2020, p. 376–388. [Online]. Available: https://doi.org/10.1145/3332466.3374546
+
+(135)
+
+J. Pichel, D. Heras, J. Cabaleiro, and F. Rivera, “Performance optimization of irregular codes based on the combination of reordering and blocking techniques,” Parallel Computing, vol. 31, no. 8, pp. 858–876, 2005.
+
+(136)
+
+A. Pinar and M. T. Heath, “Improving performance of sparse matrix-vector multiplication,” in Proceedings of the 1999 ACM/IEEE Conference on Supercomputing, ser. SC ’99. New York, NY, USA: Association for Computing Machinery, 1999, p. 30–es.
+
+(137)
+
+C. Hong, A. Sukumaran-Rajam, B. Bandyopadhyay, J. Kim, S. E. Kurt, I. Nisa, S. Sabhlok, U. V. Çatalyürek, S. Parthasarathy, and P. Sadayappan, “Efficient sparse-matrix multi-vector product on gpus,” ser. HPDC ’18. New York, NY, USA: Association for Computing Machinery, 2018, p. 66–79.
+
+(138)
+
+L. Gianinazzi, A. N. Ziogas, L. Huang, P. Luczynski, S. Ashkboosh, F. Scheidl, A. Carigiet, C. Ge, N. Abubaker, M. Besta et al., “Arrow matrix decomposition: A novel approach for communication-efficient sparse matrix multiplication,” in Proceedings of the 29th ACM SIGPLAN Annual Symposium on Principles and Practice of Parallel Programming, 2024, pp. 404–416.
+
+(139)
+
+J. D. Trotter, S. Ekmekçibaşı, J. Langguth, T. Torun, E. Düzakın, A. Ilic, and D. Unat, “Bringing order to sparsity: A sparse matrix reordering study on multicore cpus,” in Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis, ser. SC ’23. New York, NY, USA: Association for Computing Machinery, 2023. [Online]. Available: https://doi.org/10.1145/3581784.3607046
+
+(140)
+
+J. C. Pichel, F. F. Rivera, M. Fernández, and A. Rodríguez, “Optimization of sparse matrix–vector multiplication using reordering techniques on gpus,” Microprocessors and Microsystems, vol. 36, no. 2, pp. 65–77, 2012, special Issue - Exploitation of hardware accelerators.
+
+(141)
+
+G. Pichon, M. Faverge, P. Ramet, and J. Roman, “Reordering strategy for blocking optimization in sparse linear solvers,” SIAM Journal on Matrix Analysis and Applications, vol. 38, no. 1, pp. 226–248, 2017. [Online]. Available: https://doi.org/10.1137/16M1062454
+
+(142)
+
+D. Silva, M. Velazco, and A. Oliveira, “Influence of matrix reordering on the performance of iterative methods for solving linear systems arising from interior point methods for linear programming,” Mathematical methods of operations research, vol. 85, pp. 97–112, 2017.
+
+(143)
+
+W.-H. Liu and A. H. Sherman, “Comparative analysis of the cuthill–mckee and the reverse cuthill–mckee ordering algorithms for sparse matrices,” SIAM Journal on Numerical Analysis, vol. 13, no. 2, pp. 198–213, 1976. [Online]. Available: https://doi.org/10.1137/0713020
+
+(144)
+
+P. R. Amestoy, T. A. Davis, and I. S. Duff, “Algorithm 837: Amd, an approximate minimum degree ordering algorithm,” ACM Trans. Math. Softw., vol. 30, no. 3, p. 381–388, sep 2004. [Online]. Available: https://doi.org/10.1145/1024074.1024081
+
+(145)
+
+G. Karypis and V. Kumar, “A fast and high quality multilevel scheme for partitioning irregular graphs,” SIAM Journal on scientific Computing, vol. 20, no. 1, pp. 359–392, 1998.
+
+(146)
+
+H. Zhao, T. Xia, C. Li, W. Zhao, N. Zheng, and P. Ren, “Exploring better speculation and data locality in sparse matrix-vector multiplication on intel xeon,” in 2020 IEEE 38th International Conference on Computer Design (ICCD), 2020, pp. 601–609.
+
+(147)
+
+V. Balaji, N. C. Crago, A. Jaleel, and S. W. Keckler, “Community-based matrix reordering for sparse linear algebra optimization,” in 2023 IEEE International Symposium on Performance Analysis of Systems and Software (ISPASS), 2023, pp. 214–223.
+
+(148)
+
+J. Arai, H. Shiokawa, T. Yamamuro, M. Onizuka, and S. Iwamura, “Rabbit order: Just-in-time parallel reordering for fast graph analysis,” in 2016 IEEE International Parallel and Distributed Processing Symposium (IPDPS), 2016, pp. 22–31.
+
+(149)
+
+N. Gleinig, M. Besta, and T. Hoefler, “I/o-optimal cache-oblivious sparse matrix-sparse matrix multiplication,” in 2022 IEEE International Parallel and Distributed Processing Symposium (IPDPS). IEEE, 2022, pp. 36–46.
+
+(150)
+
+P. S. Labini, M. Bernaschi, W. Nutt, F. Silvestri, and F. Vella, “Blocking sparse matrices to leverage dense-specific multiplication,” in 2022 IEEE/ACM Workshop on Irregular Applications: Architectures and Algorithms (IA3), 2022, pp. 19–24.

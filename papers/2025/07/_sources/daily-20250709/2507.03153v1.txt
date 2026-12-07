@@ -1,0 +1,757 @@
+HGCA: Hybrid GPU-CPU Attention for Long Context LLM Inference DOI: XXXXXXX.XXXXXXXConference: Make sure to enter the correct conference title from your rights confirmation email; June 03–05, 2018; Woodstock, NYISBN: 978-1-4503-XXXX-X/2018/06
+
+Weishu Deng, Yujie Yang, Peiran Du, Lingfeng Xiang, Zhen Lin, Chen Zhong, Song Jiang, Hui Lu, Jia Rao The University of Texas at Arlington
+
+2018
+
+Abstract.
+
+Scaling inference for large language models (LLMs) is increasingly constrained by limited GPU memory, especially due to growing key-value (KV) caches required for long-context generation. While existing approaches offload KV caches to CPU memory or apply sparse attention to reduce GPU load, they often underutilize CPU compute resources and compromise accuracy. We present HGCA, a hybrid CPU-GPU attention mechanism that enables scalable, high-throughput LLM inference with near-full attention quality. HGCA performs dense attention on recently generated KV entries retained in GPU memory and parallel sparse attention on selected, salient KV entries in CPU memory. The attention outputs are efficiently merged using log-sum-exp fusion, minimizing PCIe transfer overhead. HGCA also introduces a fine-grained, per-head sparsification strategy optimized for CPU execution, preserving contextual relevance while reducing computation. Our implementation seamlessly integrates into existing LLM frameworks without requiring model retraining. Experiments across diverse models and workloads show that HGCA achieves superior scalability, supports longer sequences and larger batch sizes, and outperforms existing sparse attention baselines in both performance and accuracy – all on commodity GPU hardware.
+
+1. Introduction
+
+Transformer-based large language models (LLMs) have shown remarkable capabilities in a wide range of applications, including chatbots (Dam et al., 2024), code assistance (Roziere et al., 2023), text generation and summarization (Pilault et al., 2020). Recent studies (Feng et al., 2024; Wei et al., 2022) show that providing step-by-step Chain-of-Thought (CoT) enhances LLM’s ability to solve complex tasks involving reasoning and mathematical problem-solving. Such inference-time scaling techniques, including CoT prompting, sampling with majority voting (Leviathan et al., 2023), and tree-search-based sequence generation (Zheng et al., 2023), demand substantial transient states, typically in the form of key-value (KV) caches, during LLM inference. The size of the KV cache scales with input and output sequence lengths, as well as batch size, and may exceed the size of the model weights, becoming the primary contributor to memory consumption in LLM serving. As researchers strive to make LLMs accessible to small institutions and individual users, efficiently serving LLM inferences on single or multiple commodity GPUs has become increasingly important.
+
+While many pre-trained, open-source LLMs can accommodate their model weights within the memory capacity of commodity GPUs, such as the NVIDIA A6000, the KV cache can grow without bound, eventually depleting available GPU memory. To enable long-sequence generation and support concurrent inference requests, modern LLM serving systems (Kwon et al., 2023) incorporate mechanisms for offloading KV caches to CPU memory. Unlike model weights, which must be fully loaded and used to transform input representations throughout inference, the intermediate results from an LLM’s attention layers (keys and values) can be stored for reuse in the KV cache or recomputed for each newly generated token. The key challenge in KV cache management is efficiently reusing stored key-value entries when the cache exceeds the available GPU memory capacity.
+
+Although a significant portion of the KV cache can be offloaded to CPU memory, it is generally believed that attention computation on the KV cache should be performed on the GPU to fully utilize its computational power. Full attention-based KV management (Sheng et al., 2023) requires the entire KV cache stored in CPU memory to be transferred to the GPU for attention computation. However, loading the KV cache over the PCIe bus – limited to up to 32 GB/s on commodity GPUs with 16 PCIe 4.0 lanes – introduces a performance bottleneck and disrupts attention computation on the GPU. In contrast, sparse attention (Zhang et al., 2024) attends a subset of KV cache entries with the highest attention scores and only keeps these entries in GPU memory. While sparse attention reduces the need to frequently load KV cache from CPU memory, it depends on accurately identifying important KV entries. Excluding critical KV entries due to a reduced attention scope can degrade the accuracy of LLM inference. As LLMs scale and content generation becomes more complex, the demand for intermediate data storage increasingly outpaces available GPU memory, resulting in reduced inference throughput and potential accuracy degradation.
+
+In this paper, we seek to develop an attention mechanism for LLM inference that simultaneously achieves good throughput, high accuracy, and (almost) unlimited 11 1 The scale of LLM inference due to KV caching is not limited by the capacity of GPU memory. scalability to long sequence outputs and large batch sizes. This paper seeks to answer a fundamental question – Given an LLM model, what is the highest performance that can be achieved on a single consumer-class GPU without undermining model accuracy or requiring algorithmic changes to the attention mechanism? Our work is motivated by two important observations. First, unlike LLM training, LLM inference often exhibits low operational density (Ye et al., 2024a) – defined as the number of operations per byte of memory traffic – offering opportunities for offloading a portion of attention computation to the CPU without incurring drastic performance degradations. The performance discrepancies between the computational power (i.e., TFLOPS) of CPUs and consumer-class GPUs are still significant, while the gap in memory bandwidth is much narrower. For example, the gap in TFLOPS for FP16 in the Intel Xeon Gold 6430 processor and NVIDIA A6000, a widely available and adopted GPU for LLM serving, is at least an order of magnitude (1.229 TFLOPS vs. 38.7 TFLOPS). In contrast, the CPUs can achieve up to 500 GB/s memory bandwidth with all 32 DDR slots fully populated, whereas the NVIDIA RTX A6000 GPU’s GDDR6 memory can only deliver up to 768 GB/s. Second, CPUs have advanced control logic that efficiently handles complex sparsification algorithms with intricate control flow, helping close the performance gap in attention computation.
+
+Figure 1. Roofline model of attention stages in LLM serving.
+
+Figure 1 shows a roofline model of attention operators in LLM inference (Ye et al., 2024a). The decode and majority append stages are memory-bound, where the CPU can potentially keep up with the GPU during attention computation. Ideally, optimal attention performance is achieved via GPU-only attention with unlimited GPU memory, always underneath the peak GPU bandwidth ceiling. GPU attention with CPU offloading (represented by the red dotted line) allows the KV cache size to exceed GPU memory capacity but suffers from performance degradations due to the transfer of the KV cache between the CPU and GPU over PCIe, leaving the GPU idle during the transfer. Alternatively, this work explores hybrid attention to leverage the combined bandwidth of CPU and GPU memory, achieving the aggregated computational power of both devices.
+
+We propose HGCA, a hybrid CPU-GPU attention mechanism that partitions computation across devices with distinct runtime key-value management. To streamline attention computation on the two heterogeneous devices, HGCA performs full and sparse attention on the GPU and CPU, respectively. Full attention operates on KV entries stored in GPU memory, corresponding to recently generated tokens, whereas sparse attention selectively focuses on high-scoring KV entries residing in CPU memory. The attention output on the CPU is then transferred to the GPU, where the two partial attention outputs are aggregated using log-sum-exp fusion. Furthermore, HGCA leverages multiple CPU threads to perform per-head sparse attention over only the most critical KV entries, effectively preserving contextual information during inference and maintaining high accuracy.
+
+HGCA’s hybrid attention offers two advantages. First, CPU attention not only contributes computationally to the overall attention computation but also eliminates the cross-device data transfer bottleneck – the partial attention results are orders of magnitude smaller than raw KV caches and can be efficiently transferred to GPU memory via zero-copy transfer. Second, HGCA’s head-granular sparse attention more accurately identifies critical KV entries compared to the widely used Top-K sparse attention. Experimental results with three representative LLMs show that 1) HGCA scales to much larger LLMs, longer sequence outputs, larger batch sizes on a single or multiple commodity GPUs; 2) HGCA achieves accuracy close-to or better than full attention while significantly outperforming existing sparse attention methods; 3) HGCA is implemented as a drop-in replacement for existing attention layers and can be seamlessly integrated into any LLM with minimal engineering effort.
+
+Figure 2. The comparison of different attention mechanisms.
+
+2. Background and Motivation
+
+The attention mechanism is central to LLMs, enabling them to capture complex semantic relationships by referencing previously generated intermediate results. During autoregressive generation, input embeddings from the prompt pass through multiple layers, with KV states cached at each layer for reuse in future token generation.
+
+LLM generation can be formally categorized into three stages—prefill, append, and decode—based on the ratio of query tokens to KV cache entries. In the prefill stage, each input token attends exclusively to newly generated KV states, resulting in a 1:1 query-to-KV ratio. This configuration maximizes GPU utilization, rendering the stage compute-bound. In contrast, the append and decode stages are characterized by substantially lower query-to-KV ratios, leading to reduced KV reuse and increased memory access, which shifts the bottleneck to memory bandwidth. These stages are prevalent in practical scenarios such as prompt extension and autoregressive token generation, particularly in chain-of-thought reasoning, where iterative refinement of outputs is critical for achieving higher accuracy. In the following sections, we provide a detailed explanation of KV cache construction and analyze the performance characteristics of both full and sparse attention mechanisms, with a primary focus on decode and append operations.
+
+2.1. Standard Full Attention
+
+Standard full attention ensures that all KV entries participate in the attention process, preventing any important information from being overlooked. The following equations outline the decode and append processes for LLM inference, as described in (Ye et al., 2024a). During inference, the incoming hidden states are projected into query, key, and value vectors, which are then transposed to the shape ℝh×N×d\mathbb{R}^{h\times N\times d}, where hh, NN, and dd represent the number of attention heads, the length of the incoming sequence, and the hidden dimension, respectively. The incoming K​VKVs are subsequently concatenated with the previous Kc​a​c​h​eK_{cache} and Vc​a​c​h​eV_{cache}, resulting in an expanded K′​V′K^{\prime}V^{\prime} size N′=N+Nc​a​c​h​eN^{\prime}=N+N_{cache}, as shown below.
+
+K=c​o​n​c​a​t​(Kc​a​c​h​e,K)V=c​o​n​c​a​t​(Vc​a​c​h​e,V)∈ℝh×N′×dK=concat(K_{cache},K)\quad V=concat(V_{cache},V)\in\mathbb{R}^{h\times N^{\prime}\times d}
+
+Each query vector assesses the relevance of corresponding key-value pairs by computing normalized attention scores using the softmax function applied independently across its head dimension, where higher scores indicate greater influence on the output. These attention scores are subsequently used to compute a weighted sum of the value vectors for each query, producing an output matrix OO with the same shape as the query matrix QQ.
+
+S=Q​KTA=s​o​f​t​m​a​x​(S)∈ℝh×N×N′,O=A​V∈ℝh×N×dS=QK^{T}\quad A=softmax(S)\in\mathbb{R}^{h\times N\times N^{\prime}},\quad O=AV\in\mathbb{R}^{h\times N\times d}
+
+Queries are discarded after processing, while keys and values can be cached for future reuse. During the decode/append stages, only NN output tokens are generated, yet it is necessary to repeatedly load N​’N\textquoteright KV pairs for the softmax and accumulation operations. Typically, N≪N​’N\ll N\textquoteright, causing memory bandwidth to become a bottleneck, while compute resources remain underutilized. As N​’N\textquoteright grows beyond the GPU’s memory capacity, offloading KV pairs to host memory becomes a natural solution. However, the significantly lower PCIe bandwidth, several orders of magnitude below that of on-device memory, hampers attention efficiency.
+
+2.2. Sparse Attention
+
+During attention, many KV pairs receive negligible softmax weights and can be omitted with minimal impact on accuracy. Efficiently identifying and focusing on the most salient KV entries reduces computation, memory usage, and data transfer overhead. As shown in Figure 2, existing approaches fall into two categories: static and dynamic sparse attention.
+
+Static sparse attention selects important KV entries based on empirically observed patterns and retains only these in GPU memory. The relevance of a KV entry often correlates with its absolute and relative position. Longformer (Beltagy et al., 2020) highlights the importance of recent entries within a fixed window, while StreamLLM (Xiao et al., 2023) identifies early-sequence tokens (“attention sinks”) as critical for generating accurate outputs. As illustrated in Figure 2(a), static approaches typically combine a recent window and a global window to select relevant KV entries without runtime overhead.
+
+Dynamic sparse attention identifies salient KV entries at runtime, as shown in Figure 2(b), enabling context-aware adaptation and reducing the likelihood of excluding important tokens. H2O (Zhang et al., 2024) employs a least-recently-used (LRU) policy to track recently accessed entries, assuming temporal locality in attention patterns. Quest (Tang et al., 2024) performs block-wise scanning to balance accuracy and latency, while Infinigen (Lee et al., 2024) leverages previous queries to asynchronously predict future KV accesses. However, runtime identification introduces computational overhead, which may offset the performance gains of sparsification.
+
+Most sparse attention schemes fix the number of selected KV entries (top-kk). Twilight (Lin et al., 2025) improves upon this by dynamically selecting top-PP entries per layer, adapting to context length. However, fine-grained KV tracking per head is impractical on GPUs due to control-flow inefficiencies and uncoalesced memory access, especially in large models.
+
+Figure 3. The heatmap of cumulative attention weights, aggregated over various starting and recent window, where values closer to 1 indicate high influence on attention output.
+
+2.3. Attention Analysis
+
+Next, we provide a detailed analysis of attention computation using the OPT-6.7B model on the WikiText dataset. Similar attention patterns were consistently observed across other open-source LLMs and datasets. We focus our analysis on the patterns of KV attention scores across different layers and heads, the spatial and contextual locality between KVs, and the performance implications of KV cache offloading.
+
+Figure 3 draws the heatmap of cumulative attention scores for entry, middle, and exit layers. The cumulative attention scores were aggregated over a recent window and a start window, which measures the effectiveness of sparse attention with a limited scope. As shown in Figure 3, attention scores are uniformly distributed in entry layers but become increasingly skewed towards the exit layer. For example, in the OPT-6.7B model, the first token in the input prompt becomes the dominating token in layer 32. This observation suggests that sparse attention should be dynamically adjusted for each layer. Additionally, static sparse attention and the baseline dynamic sparse attention based on top-kk KVs are likely to miss important KV entries.
+
+In the baseline full-attention mechanism, the sum of attention weights across all attended key entries within each attention head equals 1. Consequently, the cumulative attention value measures the effectiveness of sparse attention. Figure 4 shows the percentage of KV entries needed to achieve a 0.99 aggregated attention score at each of the 32 attention heads in layer 16 of the OPT-6.7B model. The figure includes the pattern of KV attention scores for two texts from the WikiText dataset, emulating two independent inference requests from users. As shown in Figure 4, there is a large disparity in the distribution of attention scores at different heads. For example, while 10% of the skewed KV entries account for 99% of the attention scores at head 12, it requires close to 80% of the uniformly distributed KVs at head 30 to achieve the same cumulative score. Furthermore, there is substantial variation in the attention distribution in different texts. These two observations suggest that sparse attention should be applied at a finer granularity, at the per-head level. A uniform layer-wise top-kk selection policy can result in the exclusion of critical KV entries in some heads and the inclusion of redundant ones in others.
+
+O-1: Attention distributions become increasingly skewed in deeper layers and exhibit substantial variation across different heads within the same layer.
+
+Figure 4. The percentage of KV entries required to achieve 99% of the cumulative attention score per head in layer 16 of OPT-6.7B, for two contexts at the same decoding step.
+
+Figure 5 shows the distribution of attention scores for a single inference request at two decoding positions: the 256th and 512th tokens. The orange dots represent KV entries present after generating 256 tokens, while the black dots include additional entries that extend the KV cache to token 512. We make two observations. First, attention scores exhibit spatial locality, concentrating on recently computed KV entries (shown within the solid rectangle) as well as on the initial KVs from the prefill stage, both of which receive high attention scores. The scores also decay as tokens move away from the current token. Second, the attention score at the same position decreases as decoding progresses since the distance between the token and the decoding frontline increases. However, some critical KV entries exhibit strong contextual locality, remaining influential throughout the decoding process, as indicated by the few high-scoring orange and black dots within the dotted box. These are important tokens for this particular prompt. The red horizontal line delineates the set of KV entries required to reach a cumulative attention score of 0.9 for the latest output length. It can be clearly seen that the set of critical KVs contains most KVs within the spatial locality region and a few contextually important KVs generated at an earlier time.
+
+O-2: Attention distributions exhibit spatial locality and contextual locality within a given context.
+
+Figure 5. Attention weights at Head 6 of Layer 16 with respect to cached key-value entries during decoding of the 256th and 512th tokens, given a prefill length of 512 tokens.
+
+Figure 6 compares CPU-based and GPU-based attention mechanisms when loading KV cache entries from host memory to the GPU. Although GPUs generally offer higher compute throughput and memory bandwidth compared to CPUs, they do not always outperform CPUs in this setting. For single-token decoding (query size of 1), GPU-based attention is slower due to significant overhead from transferring KV cache entries between host and GPU memory. At a typical append operation size (query size of 32), GPU-based attention matches CPU performance as the computational overhead amortizes the transfer cost. With larger batch sizes, GPU attention scales more efficiently due to its ability to exploit parallelism; however, the associated PCIe transfer overhead also increases proportionally. In all configurations, KV cache transfers over PCIe consistently dominate GPU attention latency, making them the primary performance bottleneck.
+
+O-3: CPU-based attention can achieve performance comparable to GPU-based attention when accounting for the overhead of loading KV entries into GPU memory over the PCIe bus.
+
+Figure 6. A breakdown of CPU-GPU attention time.
+
+Summary. Our analysis of attention computation reveals a clear trade-off between CPU and GPU execution when the KV cache exceeds available GPU memory. We also demonstrate that fine-grained, per-head sparse attention has strong potential to deliver high accuracy. These observations motivated us to develop a hybrid CPU-GPU attention mechanism.
+
+2.4. More Related Work
+
+Selective attention: Selective attention to critical intermediate results is a widely studied strategy for mitigating the challenges of long-context inference in LLMs, especially under tight hardware constraints. It also improves model quality by discarding redundant or noisy KV cache entries. Prior work has shown that the importance of KV entries varies by task (Beltagy et al., 2020; Kitaev et al., 2020; Zaheer et al., 2020), and has proposed efficient methods to retain only the most relevant ones. Owing to its success in NLP, selective attention has been extended to domains such as vision and graph processing (Liu et al., 2021; Yun et al., 2019; Deng and Rao, 2024). With the rise of chatbot applications and test-time scaling (Muennighoff et al., 2025), there is increasing demand for attention mechanisms that are both hardware-efficient and scalable. In response, recent work has introduced block-wise sparse attention kernels optimized for modern accelerators (Yuan et al., 2025; Xu et al., 2025; Lu et al., 2025).
+
+KV cache management: Efficient KV cache management is key to scalable LLM inference. Early approaches tackled GPU memory fragmentation via page-table-based cache management, as seen in vllm(Kwon et al., 2023; Prabhu et al., 2024; Adnan et al., 2024), along with custom attention mechanisms. Later works proposed reusing KV entries across contexts to reduce redundancy(Yao et al., 2025; Gao et al., 2024), and cache merging to lower memory usage (Wang et al., 2024; Ge et al., 2023). KV reuse has been extended to distributed settings using disaggregated prefill-decode execution, where prefill-generated KV entries are transferred to decode clusters for improved utilization (Agrawal et al., 2023; Zhong et al., 2024; Qin et al., 2025).
+
+Hybrid computation: The high compute and memory demands of long-context inference have spurred work on hybrid systems that leverage tiered memory and multiple compute devices (Yu et al., 2024; Luo et al., 2025). Some approaches dynamically scale models beyond device memory via fine-grained swapping (Sheng et al., 2023) or computation partitioning (Song et al., 2024). As longer contexts push KV cache sizes beyond on-device memory limits, emerging systems offload attention computations to external devices with larger memory (Pan et al., 2024; Ye et al., 2023; Zhong et al., 2025).
+
+3. HGCA
+
+In this section, we introduce HGCA, a novel GPU-CPU hybrid attention mechanism designed to deliver high accuracy and efficiency in LLM inference, especially for long-sequence contexts and large batch sizes. We begin with a high-level system overview of HGCA and outline its core challenges and our solutions (§3.1). We then detail the key components of HGCA, including locality-aware KV cache management (§3.2) along with a hybrid attention mechanism (§3.3).
+
+Figure 7. System overview of HGCA.
+
+3.1. System Overview
+
+Figure 7 illustrates the architecture of HGCA, which operates within the attention blocks of LLM inference. HGCA orchestrates memory and computation across heterogeneous hardware to address the growing memory footprint of KV caches in LLM serving. It selectively offloads portions of the KV cache to CPU memory, thereby overcoming GPU memory limitations for long sequences. Unlike prior offloading-only approaches (e.g., InfiniGen (Lee et al., 2024) which extend memory capacity via CPU), HGCA goes further by harnessing CPU compute to cooperatively execute attention operations alongside the GPU. This co-design transforms a standard GPU-only inference pipeline into a collaborative CPU–GPU execution, enabling efficient and scalable LLM inference without sacrificing performance or accuracy.
+
+However, achieving efficient joint attention execution on CPU and GPU requires overcoming two key challenges: (1) Compute disparity: Although equipped with high-capacity memory with comparable memory bandwidth to GPUs, CPUs provide significantly lower throughput for matrix-intensive workloads than modern GPUs. Naively offloading a large share of attention computation to the CPU would bottleneck the end-to-end throughput. The system must carefully balance the workload so that CPU computation on offloaded KV data does not slow down the GPU’s progress. (2) Limited and slow interconnect: The PCIe bus linking CPU and GPU has constrained bandwidth and added latency. Frequent or large-volume transfers of KV cache data can easily become a bottleneck, overwhelming the bus and stalling the GPU. Minimizing communication overhead is crucial to prevent severe throughput degradation in an offloading scenario.
+
+To address these, HGCA introduces two key techniques – i.e., locality-aware KV cache management (§3.2) and bandwidth-efficient hybrid attention (§3.3) – jointly manage where data lives and how attention is computed.
+
+First, HGCA’s KV cache manager allocates and manages the KV cache across the GPU and CPU, guided by the observations that recently generated tokens have the highest attention relevance for the next token (§2). The manager prioritizes keeping recent KV entries in GPU memory and opportunistically offloads older, less influential entries to CPU memory when GPU memory becomes constrained. This recency-aware placement means that at each decode step, the GPU has fast access to the most pertinent context, while the bulk of infrequently used context is stored in ample CPU memory. More importantly, this recency-aware offloading enables HGCA to better exploit the sparsity in attention calculation for distant tokens. Since those tokens usually contribute low weights to final attention, their KV entries can be processed efficiently with sparse attention on CPUs. Using CPUs’ advanced control logic and multicore architectures, HGCA invents a finer-grained, per-head sparsification approach, significantly reducing computational load without impacting accuracy. This sparsification substantially narrows the performance gap between CPUs and GPUs.
+
+Further, inspired by the tiled attention computation (Dao et al., 2022), HGCA executes attention in two coordinated parts and then combines the results with a lossless aggregation. It treats the GPU-resident and CPU-resident KV cache entries as two separate blocks for attention calculation. The GPU computes attention over its local block of recent KV entries (with full attention), while the CPU in parallel computes attention over the offloaded block of older entries (with sparse approximations). Each side produces a partial result along with the necessary normalization statistics, with which HGCA applies normalization to merge these partial attention outputs on the GPU. The key insight is that the intermediate outputs needed to merge results are extremely small – essentially the partial attention outputs and normalization statistics transferred from the CPU to the GPU over PCIe, i.e., orders of magnitude smaller than transferring the entire offloaded KV cache. The final attention context reflects contributions from the full sequence, i.e., both recent and distant tokens.
+
+In summary, HGCA uses CPUs as a large-memory computational partner rather than a mere storage device, overlapping its work with GPU computation. By integrating locality-aware KV placement with a bandwidth-efficient hybrid attention mechanism, HGCA alleviates GPU memory pressure, minimizes PCIe traffic, and enables scalable, high-throughput inference for long-sequence contexts and large batch sizes with a single consumer-class GPU.
+
+Figure 8. HGCA: KV cache manager.
+
+Algorithm 1 KV manager.
+
+1: K​Vi​n,Ag​p​u,Ac​p​u​[o​p​t​i​o​n​a​l]KV_{in},A_{gpu},A_{cpu}[optional]
+
+2: //GPU side management w/ async stream
+
+3: Defined: b​l​k​_​n​u​mblk\_num, b​l​k​_​s​i​z​eblk\_size , α\alpha, β\beta
+
+4: K​Vg​p​ui←KV^{i}_{gpu}\leftarrow GPU KV cache at it​hi^{th} layer
+
+5: lm​a​x←l_{max}\leftarrow b​l​k​_​n​u​mblk\_num * b​l​k​_​s​i​z​eblk\_size
+
+6: lc​u​r←l_{cur}\leftarrow K​Vg​p​ui.s​i​z​e+K​Vi​n.s​i​z​eKV^{i}_{gpu}.size+KV_{in}.size
+
+7: α←\alpha\leftarrow Moving average factor
+
+8: Am​a​wi←A^{i}_{maw}\leftarrow Moving average of attention weight at it​hi^{th} layer
+
+9: Am​a​wi←A^{i}_{maw}\leftarrow (1−α)×Am​a​wi+α×Ag​p​u(1-\alpha)\times A^{i}_{maw}+\alpha\times A_{gpu}
+
+10: K​Vg​p​ui.a​d​d​(K​Vi​n)KV^{i}_{gpu}.add(KV_{in})
+
+11: if lc​u​r>=lm​a​xl_{cur}>=l_{max} then
+
+12: le​v​i​c​t=⌈lm​a​x−lc​u​r+1b​l​k​_​s​i​z​e⌉×b​l​k​_​s​i​z​el_{evict}=\lceil\frac{l_{max}-l_{cur}+1}{blk\_size}\rceil\times{blk\_size}
+
+13: KVe​v​i​c​t,Ae​v​i​c​t←KVg​p​ui[:le​v​i​c​t],Am​a​wi[:le​v​i​c​t]KV_{evict},A_{evict}\leftarrow KV^{i}_{gpu}[:l_{evict}],A^{i}_{maw}[:l_{evict}]
+
+14: K​Ve​v​i​c​t,Ae​v​i​c​t←K​Ve​v​i​c​t.t​o​(c​p​u),Ae​v​i​c​t.t​o​(c​p​u)KV_{evict},A_{evict}\leftarrow KV_{evict}.to(cpu),A_{evict}.to(cpu)
+
+15: end if
+
+16: //CPU side management w/ async thread
+
+17: K​Vc​p​ui←KV^{i}_{cpu}\leftarrow CPU KV cache at it​hi^{th} layer
+
+18: K​Vc​t​xi←KV^{i}_{ctx}\leftarrow Contextual kv cache at it​hi^{th} layer
+
+19: β←\beta\leftarrow Sparsification factor
+
+20: if (a​p​p​e​n​dappend) and ( Ac​p​uiA^{i}_{cpu} is not None) then
+
+21: i​d​s←(Ac​p​ui>β=Ac​p​ui.s​i​z​e)ids\leftarrow(A^{i}_{cpu}>\frac{\beta}{=A^{i}_{cpu}.size})
+
+22: K​Vc​t​xi←K​Vc​p​ui​[i​d​s]KV^{i}_{ctx}\leftarrow KV^{i}_{cpu}[ids]
+
+23: end if
+
+24: i​d​s←(Ae​v​i​c​t>β=Ag​p​ui.s​i​z​e)ids\leftarrow(A_{evict}>\frac{\beta}{=A^{i}_{gpu}.size})
+
+25: K​Vc​t​xi.a​d​d​(K​Ve​v​i​c​t​[i​d​s])KV^{i}_{ctx}.add(KV_{evict}[ids])
+
+26: K​Vc​p​ui.a​d​d​(K​Ve​v​i​c​t)KV^{i}_{cpu}.add(KV_{evict})
+
+27: return
+
+3.2. Locality-Aware KV Cache Management
+
+HGCA’s KV cache manager focuses on two main tasks: (1) managing GPU and CPU memory for KV cache retention and offloading ( 1 and 2 in Figure 8) and (2) tracking the relevance of KV cache for CPU-side sparsification ( 3 ).
+
+3.2.1. GPU-managed KV retention & offload
+
+The KV cache manager in HGCA pre-allocates a contiguous memory buffer on each GPU device to serve as a local KV cache pool, exclusively holding the KV entries generated by that GPU’s attention layers. This avoids frequent GPU memory allocations and fragmentation by providing a dedicated slab of memory per device. To align the cache layout with transformer-based LLM architecture – i.e., composed of interleaved attention and feed-forward layers – each GPU’s buffer is further partitioned into sub-regions corresponding to the model’s attention layers, i.e., for a transformer with NN attention layers, the GPU’s KV pool is divided into NN fixed-size segments, each caching one layer’s attention keys and values. This layer-wise partitioning mirrors the structure of the model and allows independent management of each layer’s KV entries (e.g., eviction and offloading can occur on a per-layer basis without affecting others).
+
+To exploit the temporal locality inherent in decoder attention (§ 2, O-3), each layer-specific sub-region is organized as a circular buffer composed of fixed-size KV blocks 22 2 HGCA batches KV offloads at the block granularity rather than per token, thus amortizing the cost of data movement and maximizing interconnect bandwidth utilization (e.g., PCIe). This batched eviction approach trades minor memory slack for significantly lower communication overhead, yielding higher throughput and more efficient CPU–GPU data transfers.. Upon generation of a new token, its KV entry is inserted at the head of the buffer (Algorithm 1, line 9), based on the insight that recently generated tokens are more likely to be attended in near-future decoding steps. As new entries accumulate, the buffer naturally advances in a FIFO manner, gradually overwriting older blocks. When the buffer reaches capacity, the oldest block located at the tail is selected for eviction and offloaded to CPU memory (lines 13). This maintains the most relevant context within GPU memory for full attention, while less referenced or stale context is offloaded to CPU memory, where sparse attention mechanisms can be applied.
+
+Finally, to enable fine-grained relevance estimation of the offloaded context, HGCA associates each KV entry with a moving average of attention weights (MAW) reflecting its historical importance during decoding. Specifically, each GPU-resident KV entry tracks a MAW value, updated throughout the generation process (line 8), capturing how strongly it has been attended to. Upon eviction, the corresponding MAW is transferred alongside the KV block to CPU memory (line 13). This lightweight metadata incurs minimal overhead on the GPU, yet allows the CPU-side runtime to perform attention-aware sparsification, selectively retaining or pruning context based on empirical utility rather than age alone.
+
+3.2.2. CPU-managed KV sparsification
+
+In contrast to GPU-local buffers, the host-side cache manager maintains references to the KV caches across all attention layers executed on the GPUs. It is architected to support dynamic expansion, thereby accommodating the storage of offloaded KV blocks (Figure 8). From these offloaded blocks, HGCA dynamically identifies and retrieves the most salient KV entries to facilitate efficient sparse attention computation.
+
+Existing GPU-side sparsification approaches often rely on a fixed or predetermined attention budget to filter KV entries, e.g., H2O (Zhang et al., 2024) retains the top 20% of tokens with the highest cumulative attention scores. While such top-k token retention schemes are effective in reducing memory usage and speeding up attention computation, they are limited by GPU hardware constraints: GPUs excel at uniform, regular workloads with coalesced memory access and simple control flow; conversely, irregular, fine-grained operations are inefficient on GPUs, making more adaptive GPU-side methods that require additional runtime analysis incur high overhead due to added profiling and complex control logic (Ge et al., 2023; Li et al., 2024). Unfortunately, coarse-grained fixed-budget strategies can overlook subtle but important attention patterns (§2).
+
+Head-granularity sparsification: In contrast, HGCA offloads the KV cache to CPU memory and performs sparsification on the CPU side, where irregular control flow and fine-grained filtering can be handled efficiently.
+
+Immediately after offloading KV blocks and their MAW values to the host, an asynchronous CPU-side sparsification thread begins token selection in parallel with GPU inference. The CPU’s flexibility allows token selection at per-head granularity (motivated by O-2, §2), a fine-grained level difficult to achieve on GPUs. In Figure 8 ( 3 ), HGCA evaluates each attention head’s KV entries independently, applying an adaptive thresholding mechanism to decide which entries to keep. Let each KV entry’s accumulated attention weight be Ae​v​i​c​tA_{evict} (its MAW value) and let A.s​i​z​eA.size denote the total number of GPU-side KV entries. We define a tunable threshold parameter β\beta. A KV entry is selected for sparse attention if and only if it satisfies: Ae​v​i​c​t>βAg​p​u.s​i​z​eA_{evict}>\frac{\beta}{A_{gpu}.size}, i.e., its attention weight exceeds a fraction β\beta of the total attention count for that head. Entries meeting this criterion are deemed “salient” and kept, while those below the threshold are dropped from sparse attention. But they are still kept in the CPU memory buffer for future re-evaluation. After selection, the retained entries’ MAW values are re-normalized so that their attention weights sum to 1 for that head, preserving a valid probability distribution for downstream sparse attention computations.
+
+The threshold parameter β\beta controls the aggressiveness of sparsification: a larger β\beta enforces stricter filtering, reducing the number of retained KV entries to lower CPU computation overhead – potentially at the cost of accuracy – while a smaller β\beta retains more entries to favor accuracy at the expense of higher overhead. This adaptive threshold operates per attention head, dynamically reflecting the head’s attention distribution: heads with sharp, peaked attention retain fewer high-value KV entries, whereas heads with flatter distributions preserve more.
+
+Empirical evaluation with β\beta typically set to 1 shows that HGCA ’s per-head sparsification can select up to 30% of tokens for some heads, and as few as less than 1% for others – while maintaining accuracy comparable to full attention. By evaluating each token’s MAW in the context of its corresponding head, HGCA ’s CPU-based strategy captures context locality, preserving KV entries with prominent attention spikes, as illustrated in Figure 5.
+
+Re-evaluation: Once KV entries are sparsified on the CPU side, they typically do not require re-evaluation until the current decoding session concludes, as the contextual locality has already been established. However, when a new prompt is issued – commonly referred to as an append operation (e.g., in multi-turn interactions) – the newly appended tokens may alter the contextual relevance of previously offloaded entries. Tokens that were previously considered insignificant may become salient as the context evolves, while previously important tokens may diminish in relevance. For example, Figure 4 demonstrates that the set of salient KV entries can vary significantly across different contextual conditions.
+
+To accommodate such changes, an asynchronous evaluation thread is launched on the CPU following each append operation. This thread re-evaluates the contextual relevance of all KV entries stored on the CPU, as described in Line 20, using the attention scores Ac​p​uA_{cpu} computed from the complete CPU-side KV cache (Algorithm 2, line 4). KV entries that no longer meet the salience criterion—defined as Ae​v​i​c​t>βAc​p​u.s​i​z​eA_{evict}>\frac{\beta}{A_{cpu}.size}—are evicted, while previously pruned entries that now exceed the threshold are reinstated. This dynamic re-sparsification mechanism ensures that the CPU-side KV cache remains adaptive to the evolving context, thereby preserving computational efficiency and enabling the model to incorporate newly relevant information.
+
+Figure 9. HGCA: hybrid attention computation.
+
+3.3. Hybrid Attention
+
+HGCA introduces a joint hybrid attention mechanism, as shown in Figure 9, that splits the attention computation between the GPU and CPU. The GPU handles a sliding window of recent context with full, dense attention, while the CPU manages offloaded older context with sparse, selective attention. The final attention is obtained by merging these two partial attention results from the CPU and GPU. This co-design pursues two key goals: (1) Reducing compute disparity: The GPU performs heavy-density computation on a small subset, and the CPU handles only a lightweight sparse subset, preventing one from becoming a bottleneck. (2) Enabling efficient collaboration: GPU and CPU workloads execute concurrently, employing multicore parallelism (e.g., mapping sparse attention tasks across CPU cores), efficient data representations (e.g., local attention outputs and scaling factors for result merging), and communication optimizations (e.g., zero-copy data transfers). With these, HGCA maximally exploits the computational capabilities of CPU processors and effectively masks transfer latency.
+
+GPU-local dense attention. HGCA’s KV cache management (§ 3.2) enables sliding-window dense attention on the GPU: it maintains only the most recent KV blocks in GPU memory, evicting older blocks to CPU memory as new tokens are generated. This design forms a bounded window over the latest WW tokens, which are processed using standard dense attention operations (Algorithm 2, line 11).
+
+Algorithm 2 Hybrid Attention
+
+1: Q,K​Vi​n,l​a​y​e​r​_​i​d​xQ,KV_{in},layer\_idx
+
+2: if d​e​c​o​d​edecode then
+
+3: K​Vg​p​u,K​Vc​t​x=kv_manager.load(l​a​y​e​r​_​i​d​x)KV_{gpu},KV_{ctx}=\text{kv\_manager.load($layer\_idx$)}
+
+4: else if a​p​p​e​n​dappend then
+
+5: K​Vg​p​u,K​Vc​p​u=kv_manager.load(l​a​y​e​r​_​i​d​x)KV_{gpu},KV_{cpu}=\text{kv\_manager.load($layer\_idx$)}
+
+6: end if
+
+7: Launch async CPU tasks
+
+8: t​a​s​kitask^{i} = cpu_attention(Q[i],KVcpu||ctx[i]Q[i],KV_{cpu||ctx}[i])
+
+9: Within GPU Stream
+
+10: K​Vg​p​u←KV_{gpu}\leftarrow concat(K​Vg​p​u,K​Vi​n)(KV_{gpu},KV_{in})
+
+11: Og​p​u,l​s​eg,Ag​p​uO_{gpu},lse_{g},A_{gpu} = gpu_attention(Q,K​Vg​p​uQ,KV_{gpu})
+
+12: Sync CPU tasks
+
+13: Oc​p​u​[i],l​s​ec​[i],Ac​p​u​[i]=t​a​s​kiO_{cpu}[i],lse_{c}[i],A_{cpu}[i]=task^{i}
+
+14: O=O= merge_state(Oc​p​u,l​s​ec,Og​p​u,l​s​egO_{cpu},lse_{c},O_{gpu},lse_{g})
+
+15: return O,Ag​p​u,Ac​p​uO,A_{gpu},A_{cpu}
+
+CPU-local sparse attention. Recall that HGCA employs a per-head sparsification mechanism to select the most salient KV entries for sparse attention (§ 3.2.2). To enable efficient sparse attention computation, HGCA organizes these selected KV entries by attention head, storing each head’s entries contiguously in CPU memory 33 3 This reorganization is performed during sparsification and thus does not affect the critical path of attention computation.. This contiguous arrangement results in compact subsets of KV entries per head, facilitating efficient parallel execution. Further, HGCA exploits the multiple cores of modern CPUs by distributing these subsets across multiple threads, e.g., each running on a separate CPU core. Each thread computes the attention exclusively for its assigned subset corresponding to a particular attention head. Since the subsets processed by different threads are disjoint, the final attention output is obtained by concatenating each thread’s computed results, resulting in the combined multi-head attention output (e.g., stored in pinned memory as depicted in Figure 9).
+
+However, increasing the batch size introduces a practical challenge: the number of required threads grows proportionally to the product of batch size and the number of attention heads, potentially leading to CPU oversubscription – i.e., having much more threads than available CPU cores (i.e., increased context-switch overhead). To mitigate this issue, HGCA merges computations from multiple adjacent heads into a single sparse attention task, thereby reducing the overall thread count (Figure 9) 44 4 Practically, we choose the number of heads combined per task to be close to b​a​t​c​h​_​s​i​z​e×h​e​a​d​_​n​u​mc​o​r​e​_​c​n​t\frac{batch\_size\times head\_num}{core\_cnt}.. Combining multiple adjacent heads necessitates a relaxed per-head sparsification approach, as different heads may select varying numbers of KV entries. To align the selected KV entries across merged heads, HGCA permits padding with additional KV entries, even if they do not satisfy the threshold condition. CPUs’ flexible and efficient control logic enables HGCA to easily manage this merging process and handle tasks of varying sizes – a task substantially more challenging on GPUs, which favor rigid, uniform execution patterns and typically perform best on tasks of equal size.
+
+Merging states. After computing attention over the GPU sliding window and the selected CPU KV entries, HGCA merges the two partial results to obtain the final attention output. The objective is to combine these computations as if they were derived from a single softmax over the union of tokens, while preserving numerical stability and computational efficiency. Inspired by FlashAttention (Dao et al., 2022), HGCA employs an in-place aggregation and log-sum-exp (LSE) fusion strategy. After the GPU computes its partial attention output OgpuO_{\text{gpu}} (Algorithm 2, line 10), and the CPU computes its partial output OcpuO_{\text{cpu}} (line 12), both outputs are locally normalized within their respective domains and must be appropriately re-scaled to obtain a unified result. Each partial result is associated with a log-sum-exp term of the form:
+
+lseI=log⁡(∑j∈Iesj),\text{lse}_{I}=\log\left(\sum_{j\in I}e^{s_{j}}\right),
+
+where sj=q⋅kjs_{j}=q\cdot k_{j} denotes the attention score corresponding to the jt​hj^{th} key. The index set II identifies the subset of tokens residing in a particular compute domain (CPU or GPU). A coordinated normalization step is then carried out to compute a unified scaling factor that spans both domains:
+
+z=elsec+elseg.z=e^{\text{lse}_{\text{c}}}+e^{\text{lse}_{\text{g}}}.
+
+Using this shared factor zz – which is derived by merging two scalars between the CPU and GPU (the maximum score and the sum of exponentials) – the partial outputs are scaled and combined in-place:
+
+𝐎=1z​(elsec⋅Ocpu+elseg⋅Ogpu).\mathbf{O}=\frac{1}{z}\left(e^{\text{lse}_{\text{c}}}\cdot O_{\text{cpu}}+e^{\text{lse}_{\text{g}}}\cdot O_{\text{gpu}}\right).
+
+This yields an output equivalent to that produced by a single softmax operation over the union of GPU and CPU tokens. The merge is performed in-place by accumulating OcpuO_{\text{cpu}} directly into the GPU’s output buffer and applying the shared normalization factor. The use of the LSE trick guarantees numerical stability when fusing attention scores from heterogeneous sources. The communication overhead is minimal, as only the vector OcpuO_{\text{cpu}} and scalar lsecpu\text{lse}_{\text{cpu}} are transmitted from the CPU to the GPU, avoiding the need to transfer full KV tensors. In practice, HGCA facilitates this exchange via zero-copy memory access, enabling the GPU to directly access CPU-resident data. This zero-copy strategy bypasses the GPU memory hierarchy and is especially effective for small or irregular data structures, making it well-suited for the dynamic behavior of HGCA’s hybrid attention mechanism. The merging process occurs at the end of the attention layer, ensuring that the combined output can be directly consumed by the subsequent feed-forward network.
+
+4. Implementation
+
+We implemented HGCA using approximately 1.5K lines of Python code, based on PyTorch v2.4+cu124.
+
+KV Cache Manager: The KV cache manager handles cache allocation and movement across CPU and GPU. On the GPU, HGCA statically maps attention layers to devices at initialization and pre-allocates a contiguous buffer per device via torch.empty. Each buffer, managed by a dedicated CUDA stream, stores KV entries and their MAW metadata. Layer-level pointers track start/end offsets for each batch, enabling efficient prefix access, incremental updates, and eviction detection. When capacity is exceeded, the oldest blocks are offloaded asynchronously to CPU memory via the assigned stream, avoiding disruption to inference. On the CPU, HGCA uses threading.Thread to manage per-layer KV caches as growable tensor lists. A context cache retains selected KV entries per head in separate tensors, allowing variable-length retention. A dedicated thread performs sparsification to update this cache. Prior to each query, CUDA streams are synchronized to finalize GPU updates. At each layer’s end, CPU threads synchronize to ensure filtered blocks are merged. All operations remain off the inference critical path.
+
+Hybrid Attention: HGCA’s hybrid attention leverages torch.jit to optimize execution across GPU and CPU. On GPU, dense attention integrates with minimal modifications to compute log-sum-exp (LSE) statistics. On CPU, sparse attention over the contextual KV cache is parallelized via torch.fork, assigning each thread a subset of heads. Despite variable context lengths, fixed output shapes allow pre-allocation of a shared pinned buffer, with threads writing to precomputed offsets. torch.wait ensures synchronization before merging. We extend merge_state from FlashInfer (Ye et al., 2024b) for zero-copy CPU-GPU fusion, and support batched merging along batch and head dimensions for scalability.
+
+5. Evaluation
+
+Platforms. All experiments were conducted on a dual-socket server, with each socket equipped with an Intel Xeon Gold 6430 processor (32 cores per socket). The system was configured with eight DDR5 memory modules, providing a total of 512 GB of system memory. The server also featured eight NVIDIA A6000 GPUs, each with 48 GB of device memory, interconnected via PCIe 4.0. Each GPU connection offers a maximum unidirectional bandwidth of up to 32 GB/s.
+
+Models and Workloads. We selected three representative open-source language models that vary in parameter scale and architectural design: LLaMA (Touvron et al., 2023), GPT-NeoX (Black et al., 2022), and OPT (Zhang et al., 2022). To evaluate inference performance, we employed the WikiText dataset (Merity et al., 2016), which is well-suited for assessing long-context generation capabilities.
+
+Baselines. We integrate HGCA into two widely used inference frameworks—FlexGen (Sheng et al., 2023) and Hugging Face Transformers (HF) (Wolf et al., 2019), and evaluate its performance against relevant baselines. FlexGen targets memory-constrained, single-GPU environments and leverages a tiered memory hierarchy by swapping model components (e.g., weights and KV caches) between device and host memory. This design trades latency for extended capacity to maximize throughput. We compare HGCA to FlexGen-based alternatives that implement sparse attention mechanisms and KV offloading strategies, including Infinigen (Lee et al., 2024), which employs rehearsal-based KV prefetching across layers, and H2O (Zhang et al., 2024), which evicts KV entries based on accumulated attention scores.
+
+The Hugging Face Transformers (HF) framework offers broad support for diverse model configurations and features automatic device mapping when GPU memory is insufficient. We integrate HGCA with HF by managing KV cache placement in coordination with the framework’s device assignment logic. Performance is evaluated under two configurations: 1) a GPU-constrained setting where KV caches are offloaded, and 2) a GPU-rich setting where all KV caches are retained in high-bandwidth device memory.
+
+Performance Metrics. We report the following performance metrics: 1) end-to-end task completion time as a function of output sequence length and batch size, 2) peak memory consumption attributable to KV attention in addition to static model weights, 3) inference throughput across varying generation configurations, and 4) per-token generation latency. To ensure that HGCA ’s modified attention mechanism does not compromise model accuracy, we also report perplexity scores, a measure of per-token generation accuracy according to the ground truth.
+
+Figure 10. Speedup due to HGCA’s hybrid attention.
+
+5.1. Micro-benchmark
+
+We begin by evaluating the benefits of HGCA ’s hybrid attention on a single attention layer across varying batch sizes using three OPT LLMs. These models share the same hidden dimension size of 128 but differ in their number of attention heads. Figure 10 shows the speedup achieved by HGCA’s hybrid attention compared to pure GPU attention, which requires loading KV entries currently resident in CPU memory into GPU memory. In comparison, hybrid attention computes attention on the CPU and only transfers the intermediate results to the GPU. The y-axis shows the number of KV entries already resident in GPU memory, while the x-axis shows those offloaded to CPU memory. A warmer color in the figure indicates a higher speedup due to hybrid attention. The figure indicates that hybrid attention becomes increasingly beneficial as more KV entries reside in CPU memory and batch size increases, making it particularly effective for long-context generation. Figure 11 further shows a breakdown of attention time in these two approaches, in which the number of KV entries on GPU was set to 1024. The figure suggests that PCIe transfer time for KV entries becomes an increasing bottleneck as KV size grows. Although CPU attention is several times slower than GPU attention, the merge time, which involves transferring CPU attention results over PCIe, is negligible, resulting in an overall speedup.
+
+Figure 11. A breakdown of attention time.
+
+5.2. End-to-End Model Performance
+
+Next, we compare the end-to-end inference performance of HGCA against several representative approaches, focusing on throughput, task completion time, and memory usage. First, we leverage the FlexGen framework to evaluate the inference performance on a single NVIDIA A6000 GPU, using the OPT model. We measured the total generation time of 128 tokens with a prefill length of 1920 tokens. FlexGen supports on-demand model weight swapping and hence can accommodate larger models. As shown in Figure 12, we evaluated three OPT models and increased the batch size up to the maximum supported by each method – FlexGen, H2O, Infinigen, and HGCA. Since the OPT-30B and OPT-66B models cannot fit into a single GPU, we statically configure 75% of the model weights to reside on the GPU for OPT-30B, and 25% for OPT-66B. Additionally, following the experimental setup in Infinigen (Lee et al., 2024), 100% of the KV entries are initially placed in CPU memory and loaded into GPU memory on demand during attention. FlexGen performs full attention, whereas the other approaches use sparse attention. According to the settings in their original publication, we set Infinigen and H2O to perform sparse attention on 20% of KVs (top-kk). We set the percentage of KVs resident on GPU in HGCA to 5%, with the remaining stored and computed on CPU.
+
+Figure 12 shows that HGCA consistently outperformed FlexGen and H2O across all batch sizes, primarily due to the overhead in those approaches from KV loading and LRU-based KV eviction. In contrast, Infinigen achieved comparable performance but incurred significantly higher memory usage, as its attention rehearsals require additional memory buffers to predict attention scores. Unfortunately, due to its high memory overhead, Infinigen encountered out-of-memory (OOM) errors across all models, with failures particularly pronounced in the large OPT-66B model.
+
+Figure 12. Generation performance of OPT models using FlexGen under varying batch sizes and model configurations.
+
+Hugging Face (HF) provides an intuitive, user-friendly framework that supports automatic model-to-device mapping, compatible with a broader range of models. One important design in HF is automatic partitioning and allocation of model weights on multiple GPUs to assist model deployment and dynamic allocation of KV caches to utilize the remaining GPU memory. Unlike HGCA, HF performs full attention and can only scale by utilize multiple GPUs. In contrast, HGCA restricts the amount of GPU memory for KV storage and pre-allocates memory for on-GPU KV entries. We compared two variants of HGCA against HF. First, we scaled HGCA to use multiple GPUs following HF’s partitioning of model weights but only enabled GPU (full) attention (denoted as GPU KV ratio: 1). Second, HGCA is configured to enable hybrid attention to fully utilize a single GPU before scaling to a second one (denoted as GPU KV ratio: 0.5).
+
+Figure 13. The generation of 4096 tokens in GPT-Neox-12B.
+
+Figure 13 shows the performance of generating 4096 tokens using model GPT-Neox-12B. HF scaled this model to two A6000 GPUs and can accommodate the generation of up to 2048 tokens on these GPUs. In contrast, HGCA was capable of serving all tokens using a single GPU and hybrid attention. We made three observations. First, HGCA’s GPU-only full attention outperformed HF’s attention with dynamic KV allocation. HGCA’s pre-allocation of KV caches avoided potential memory fragmentation and was more efficient. This highlights HGCA ’s advantage in offloading KV entries without the risk of exhausting GPU memory so that users can comfortably reserve GPU memory for KV caches. Second, HF cannot scale beyond 2048 tokens due to the lack of KV offloading while HGCA was able to scale to the full generation length. Third and most importantly, while HGCA’s hybrid attention results in a modest reduction in token throughput compared to its full GPU attention, it achieves this performance using only half the GPU resources. We further scaled the experiment to a larger Llama-33B model and 4 GPUs, as shown in Figure 14. The observations were similar except that HGCA’s hybrid attention using 2 GPUs was less performant than its full attention using 4 GPUs. The performance discrepancy was due to the parallelization of inference involving model weights. With larger models, the gap between HGCA’s full and hybrid attention narrowed towards the end of the long sequence generation.
+
+Figure 14. The generation of 4096 tokens in Llama-33B.
+
+5.3. Accuracy
+
+Table 1. The comparison of perplexity between full attention and HGCA’s hybrid attention. Text lengths are 2048, 4096, and 8192 for OPT, GPT-Neox, and LLaMA-based models, respectively. Reference perplexity and HGCA’s better-than-reference performance are highlighted in bold.
+
+Model
+
+Baseline PPL
+
+GPU
+
+Ratio
+
+β=0.25\beta=0.25 β=0.5\beta=0.5 β=0.75\beta=0.75 β=1.0\beta=1.0
+
+OPT-6.7B
+
+19.12
+
+0.25 19.42 19.17 19.02 19.12
+
+0.5 19.17 19.12 19.09 19.09
+
+0.75 19.12 19.17 19.17 19.20
+
+OPT-13B
+
+17.69
+
+0.25 17.97 18.05 18.08 17.94
+
+0.5 17.77 17.80 17.80 17.83
+
+0.75 17.69 17.69 17.69 17.72
+
+OPT-30B
+
+16.78
+
+0.25 19.97 19.92 19.78 19.70
+
+0.5 16.91 16.78 16.78 16.75
+
+0.75 18.33 27.83 19.42 18.47
+
+LLaMA-2-7B
+
+124.4
+
+0.25 112.1 115.9 106.3 105.4
+
+0.5 105.3 100.8 93.28 99.81
+
+0.75 124.6 124.9 125.6 125.5
+
+LLaMA-2-13B
+
+227.2
+
+0.25 288.7 308.9 310.2 307.2
+
+0.5 293.8 308.8 330.9 341.1
+
+0.75 226.2 225.7 225.6 225.1
+
+Vicuna-33B-v1.3
+
+889.1
+
+0.25 993.5 1013 941.5 983.5
+
+0.5 896.2 985.4 894.9 893.8
+
+0.75 1013 1033 1130 1013
+
+GPT-NeoX-12B
+
+66.88
+
+0.25 51.38 51.19 51.19 51.09
+
+0.5 54.59 52.81 51.91 51.59
+
+0.75 65.88 65.38 64.81 64.56
+
+As one of the standard metrics in language modeling, perplexity quantifies how well a model predicts a token sequence, with lower values indicating better predictive performance. Evaluating perplexity over longer sequences provides deeper insight into the model’s ability to capture long-range dependencies. However, the existing work on inference serving lacks a comprehensive evaluation of perplexity on long sequence generation. For example, Infinigen only measured the perplexity of the first token generated rather than the full text. To this end, we compare HGCA’s model accuracy with that of Hugging Face’s full attention, which does not discard any KVs and is considered a reference performance.
+
+Recall that HGCA employs sparse attention on the CPU side that exploits contextual KV locality. We varied the filtering factor β\beta and the proportion of KV attention performed on the GPU, which is considered lossless. By adjusting β\beta, we control how aggressively HGCA discards less important KV entries. A higher β\beta value indicates more selective filtering. As shown in Table 1, HGCA’s hybrid attention achieved near-identical model accuracy compared to full attention in all models, even outperforming full attention in certain cases. Most interestingly, the GPU KV ratio seemed to have no clear impact on accuracy, highlighting the effectiveness of sparse attention. Furthermore, HGCA’s best model performance typically resulted in a large β\beta value and more selective KV filtering. This finding motivated us to pursue more aggressive sparse attention and further improve inference performance in resource-constrained environments, as a future work.
+
+Figure 15. Long context inference with GPT-Neox-12B.
+
+5.4. Long Context Inference
+
+In this experiment, we measured HGCA’s performance during decoding while allowing the KV cache to grow proportionally with the sequence length. The model was configured to perform continuous decoding for a sequence of 16,384 tokens within a single request (batch size 1), as illustrated in Figure 15. HGCA’s KV size on GPU was configured to 4096 KVs and β\beta was set to 1. Hybrid attention was invoked once sequence length exceeded 4096. Figure 15 shows both the token rate per second and time between tokens (TBT). HGCA’s hybrid attention helped scale to a long sequence output without OOM errors with acceptable performance. For example, toward the end of generation, HGCA can still deliver 3–4 tokens per second, equivalent to 180–250 tokens per minute, which approaches the average human reading speed. However, we also observed large variations and outliers in TBT as decoding progressed. The problem was due to inefficient multi-thread scheduling and load imbalance during CPU attention. By demonstrating the potential of CPU sparse attention, we anticipate that this will inspire further research into optimizing sparse attention on CPUs.
+
+6. Conclusions
+
+We present HGCA, a novel hybrid CPU-GPU attention mechanism that enables scalable LLM inference by combining GPU-based dense attention with CPU-optimized sparse attention. HGCA preserves model accuracy while significantly reducing GPU memory pressure. Through efficient fusion and fine-grained, per-head sparsification, HGCA delivers strong performance gains and achieves superior scalability, enabling support for longer contexts and larger batch sizes on commodity GPU hardware.
+
+References
+
+Adnan et al. (2024)
+
+Muhammad Adnan, Akhil Arunkumar, Gaurav Jain, Prashant Nair, Ilya Soloveychik, and Purushotham Kamath. 2024.
+
+Keyformer: Kv cache reduction through key tokens selection for efficient generative inference.
+
+Proceedings of Machine Learning and Systems 6 (2024), 114–127.
+
+Agrawal et al. (2023)
+
+Amey Agrawal, Ashish Panwar, Jayashree Mohan, Nipun Kwatra, Bhargav S Gulavani, and Ramachandran Ramjee. 2023.
+
+Sarathi: Efficient llm inference by piggybacking decodes with chunked prefills.
+
+arXiv preprint arXiv:2308.16369 (2023).
+
+Beltagy et al. (2020)
+
+Iz Beltagy, Matthew E Peters, and Arman Cohan. 2020.
+
+Longformer: The long-document transformer.
+
+arXiv preprint arXiv:2004.05150 (2020).
+
+Black et al. (2022)
+
+Sid Black, Stella Biderman, Eric Hallahan, Quentin Anthony, Leo Gao, Laurence Golding, Horace He, Connor Leahy, Kyle McDonell, Jason Phang, et al. 2022.
+
+Gpt-neox-20b: An open-source autoregressive language model.
+
+arXiv preprint arXiv:2204.06745 (2022).
+
+Dam et al. (2024)
+
+Sumit Kumar Dam, Choong Seon Hong, Yu Qiao, and Chaoning Zhang. 2024.
+
+A complete survey on llm-based ai chatbots.
+
+arXiv preprint arXiv:2406.16937 (2024).
+
+Dao et al. (2022)
+
+Tri Dao, Dan Fu, Stefano Ermon, Atri Rudra, and Christopher Ré. 2022.
+
+Flashattention: Fast and memory-efficient exact attention with io-awareness.
+
+Advances in Neural Information Processing Systems 35 (2022), 16344–16359.
+
+Deng and Rao (2024)
+
+Weishu Deng and Jia Rao. 2024.
+
+Mega: More Efficient Graph Attention for GNNs. In 2024 IEEE 44th International Conference on Distributed Computing Systems (ICDCS). IEEE, 71–81.
+
+Feng et al. (2024)
+
+Guhao Feng, Bohang Zhang, Yuntian Gu, Haotian Ye, Di He, and Liwei Wang. 2024.
+
+Towards revealing the mystery behind chain of thought: a theoretical perspective.
+
+Advances in Neural Information Processing Systems 36 (2024).
+
+Gao et al. (2024)
+
+Bin Gao, Zhuomin He, Puru Sharma, Qingxuan Kang, Djordje Jevdjic, Junbo Deng, Xingkun Yang, Zhou Yu, and Pengfei Zuo. 2024.
+
+{\{Cost-Efficient}\} large language model serving for multi-turn conversations with {\{CachedAttention}\}. In 2024 USENIX Annual Technical Conference (USENIX ATC 24). 111–126.
+
+Ge et al. (2023)
+
+Suyu Ge, Yunan Zhang, Liyuan Liu, Minjia Zhang, Jiawei Han, and Jianfeng Gao. 2023.
+
+Model tells you what to discard: Adaptive kv cache compression for llms.
+
+arXiv preprint arXiv:2310.01801 (2023).
+
+Kitaev et al. (2020)
+
+Nikita Kitaev, Łukasz Kaiser, and Anselm Levskaya. 2020.
+
+Reformer: The efficient transformer.
+
+arXiv preprint arXiv:2001.04451 (2020).
+
+Kwon et al. (2023)
+
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph Gonzalez, Hao Zhang, and Ion Stoica. 2023.
+
+Efficient memory management for large language model serving with pagedattention. In Proceedings of the 29th Symposium on Operating Systems Principles. 611–626.
+
+Lee et al. (2024)
+
+Wonbeom Lee, Jungi Lee, Junghwan Seo, and Jaewoong Sim. 2024.
+
+{\{InfiniGen}\}: Efficient generative inference of large language models with dynamic {\{KV}\} cache management. In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24). 155–172.
+
+Leviathan et al. (2023)
+
+Yaniv Leviathan, Matan Kalman, and Yossi Matias. 2023.
+
+Fast inference from transformers via speculative decoding. In International Conference on Machine Learning. PMLR, 19274–19286.
+
+Li et al. (2024)
+
+Yuhong Li, Yingbing Huang, Bowen Yang, Bharat Venkitesh, Acyr Locatelli, Hanchen Ye, Tianle Cai, Patrick Lewis, and Deming Chen. 2024.
+
+Snapkv: Llm knows what you are looking for before generation.
+
+Advances in Neural Information Processing Systems 37 (2024), 22947–22970.
+
+Lin et al. (2025)
+
+Chaofan Lin, Jiaming Tang, Shuo Yang, Hanshuo Wang, Tian Tang, Boyu Tian, Ion Stoica, Song Han, and Mingyu Gao. 2025.
+
+Twilight: Adaptive Attention Sparsity with Hierarchical Top-pp Pruning.
+
+arXiv preprint arXiv:2502.02770 (2025).
+
+Liu et al. (2021)
+
+Ze Liu, Yutong Lin, Yue Cao, Han Hu, Yixuan Wei, Zheng Zhang, Stephen Lin, and Baining Guo. 2021.
+
+Swin transformer: Hierarchical vision transformer using shifted windows. In Proceedings of the IEEE/CVF international conference on computer vision. 10012–10022.
+
+Lu et al. (2025)
+
+Enzhe Lu, Zhejun Jiang, Jingyuan Liu, Yulun Du, Tao Jiang, Chao Hong, Shaowei Liu, Weiran He, Enming Yuan, Yuzhi Wang, et al. 2025.
+
+MoBA: Mixture of Block Attention for Long-Context LLMs.
+
+arXiv preprint arXiv:2502.13189 (2025).
+
+Luo et al. (2025)
+
+Cheng Luo, Zefan Cai, Hanshi Sun, Jinqi Xiao, Bo Yuan, Wen Xiao, Junjie Hu, Jiawei Zhao, Beidi Chen, and Anima Anandkumar. 2025.
+
+HeadInfer: Memory-Efficient LLM Inference by Head-wise Offloading.
+
+arXiv preprint arXiv:2502.12574 (2025).
+
+Merity et al. (2016)
+
+Stephen Merity, Caiming Xiong, James Bradbury, and Richard Socher. 2016.
+
+Pointer sentinel mixture models.
+
+arXiv preprint arXiv:1609.07843 (2016).
+
+Muennighoff et al. (2025)
+
+Niklas Muennighoff, Zitong Yang, Weijia Shi, Xiang Lisa Li, Li Fei-Fei, Hannaneh Hajishirzi, Luke Zettlemoyer, Percy Liang, Emmanuel Candès, and Tatsunori Hashimoto. 2025.
+
+s1: Simple test-time scaling.
+
+arXiv preprint arXiv:2501.19393 (2025).
+
+Pan et al. (2024)
+
+Xiurui Pan, Endian Li, Qiao Li, Shengwen Liang, Yizhou Shan, Ke Zhou, Yingwei Luo, Xiaolin Wang, and Jie Zhang. 2024.
+
+Instinfer: In-storage attention offloading for cost-effective long-context llm inference.
+
+arXiv preprint arXiv:2409.04992 (2024).
+
+Pilault et al. (2020)
+
+Jonathan Pilault, Raymond Li, Sandeep Subramanian, and Christopher Pal. 2020.
+
+On extractive and abstractive neural document summarization with transformer language models. In Proceedings of the 2020 conference on empirical methods in natural language processing (EMNLP). 9308–9319.
+
+Prabhu et al. (2024)
+
+Ramya Prabhu, Ajay Nayak, Jayashree Mohan, Ramachandran Ramjee, and Ashish Panwar. 2024.
+
+vattention: Dynamic memory management for serving llms without pagedattention.
+
+arXiv preprint arXiv:2405.04437 (2024).
+
+Qin et al. (2025)
+
+Ruoyu Qin, Zheming Li, Weiran He, Jialei Cui, Feng Ren, Mingxing Zhang, Yongwei Wu, Weimin Zheng, and Xinran Xu. 2025.
+
+Mooncake: Trading More Storage for Less Computation—A {\{KVCache-centric}\} Architecture for Serving {\{LLM}\} Chatbot. In 23rd USENIX Conference on File and Storage Technologies (FAST 25). 155–170.
+
+Roziere et al. (2023)
+
+Baptiste Roziere, Jonas Gehring, Fabian Gloeckle, Sten Sootla, Itai Gat, Xiaoqing Ellen Tan, Yossi Adi, Jingyu Liu, Romain Sauvestre, Tal Remez, et al. 2023.
+
+Code llama: Open foundation models for code.
+
+arXiv preprint arXiv:2308.12950 (2023).
+
+Sheng et al. (2023)
+
+Ying Sheng, Lianmin Zheng, Binhang Yuan, Zhuohan Li, Max Ryabinin, Beidi Chen, Percy Liang, Christopher Ré, Ion Stoica, and Ce Zhang. 2023.
+
+Flexgen: High-throughput generative inference of large language models with a single gpu. In International Conference on Machine Learning. PMLR, 31094–31116.
+
+Song et al. (2024)
+
+Yixin Song, Zeyu Mi, Haotong Xie, and Haibo Chen. 2024.
+
+Powerinfer: Fast large language model serving with a consumer-grade gpu. In Proceedings of the ACM SIGOPS 30th Symposium on Operating Systems Principles. 590–606.
+
+Tang et al. (2024)
+
+Jiaming Tang, Yilong Zhao, Kan Zhu, Guangxuan Xiao, Baris Kasikci, and Song Han. 2024.
+
+Quest: Query-Aware Sparsity for Efficient Long-Context LLM Inference.
+
+arXiv preprint arXiv:2406.10774 (2024).
+
+Touvron et al. (2023)
+
+Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale, et al. 2023.
+
+Llama 2: Open foundation and fine-tuned chat models.
+
+arXiv preprint arXiv:2307.09288 (2023).
+
+Wang et al. (2024)
+
+Zheng Wang, Boxiao Jin, Zhongzhi Yu, and Minjia Zhang. 2024.
+
+Model tells you where to merge: Adaptive kv cache merging for llms on long-context tasks.
+
+arXiv preprint arXiv:2407.08454 (2024).
+
+Wei et al. (2022)
+
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Fei Xia, Ed Chi, Quoc V Le, Denny Zhou, et al. 2022.
+
+Chain-of-thought prompting elicits reasoning in large language models.
+
+Advances in neural information processing systems 35 (2022), 24824–24837.
+
+Wolf et al. (2019)
+
+Thomas Wolf, Lysandre Debut, Victor Sanh, Julien Chaumond, Clement Delangue, Anthony Moi, Pierric Cistac, Tim Rault, Rémi Louf, Morgan Funtowicz, et al. 2019.
+
+Huggingface’s transformers: State-of-the-art natural language processing.
+
+arXiv preprint arXiv:1910.03771 (2019).
+
+Xiao et al. (2023)
+
+Guangxuan Xiao, Yuandong Tian, Beidi Chen, Song Han, and Mike Lewis. 2023.
+
+Efficient streaming language models with attention sinks.
+
+arXiv preprint arXiv:2309.17453 (2023).
+
+Xu et al. (2025)
+
+Ruyi Xu, Guangxuan Xiao, Haofeng Huang, Junxian Guo, and Song Han. 2025.
+
+XAttention: Block Sparse Attention with Antidiagonal Scoring.
+
+arXiv preprint arXiv:2503.16428 (2025).
+
+Yao et al. (2025)
+
+Jiayi Yao, Hanchen Li, Yuhan Liu, Siddhant Ray, Yihua Cheng, Qizheng Zhang, Kuntai Du, Shan Lu, and Junchen Jiang. 2025.
+
+CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion. In Proceedings of the Twentieth European Conference on Computer Systems. 94–109.
+
+Ye et al. (2023)
+
+Wenhua Ye, Xu Zhou, Joey Zhou, Cen Chen, and Kenli Li. 2023.
+
+Accelerating attention mechanism on fpgas based on efficient reconfigurable systolic array.
+
+ACM Transactions on Embedded Computing Systems 22, 6 (2023), 1–22.
+
+Ye et al. (2024a)
+
+Zihao Ye, Lequn Chen, Ruihang Lai, Yilong Zhao, Size Zheng, Junru Shao, Bohan Hou, Hongyi Jin, Yifei Zuo, Liangsheng Yin, et al. 2024a.
+
+Accelerating self-attentions for llm serving with flashinfer.
+
+Ye et al. (2024b)
+
+Zihao Ye, Ruihang Lai, Bo-Ru Lu, Chien-Yu Lin, Size Zheng, Lequn Chen, Tianqi Chen, and Luis Ceze. 2024b.
+
+Cascade inference: Memory bandwidth efficient shared prefix batch decoding.
+
+Yu et al. (2024)
+
+Chengye Yu, Tianyu Wang, Zili Shao, Linjie Zhu, Xu Zhou, and Song Jiang. 2024.
+
+Twinpilots: A new computing paradigm for gpu-cpu parallel llm inference. In Proceedings of the 17th ACM International Systems and Storage Conference. 91–103.
+
+Yuan et al. (2025)
+
+Jingyang Yuan, Huazuo Gao, Damai Dai, Junyu Luo, Liang Zhao, Zhengyan Zhang, Zhenda Xie, YX Wei, Lean Wang, Zhiping Xiao, et al. 2025.
+
+Native sparse attention: Hardware-aligned and natively trainable sparse attention.
+
+arXiv preprint arXiv:2502.11089 (2025).
+
+Yun et al. (2019)
+
+Seongjun Yun, Minbyul Jeong, Raehyun Kim, Jaewoo Kang, and Hyunwoo J Kim. 2019.
+
+Graph transformer networks.
+
+Advances in neural information processing systems 32 (2019).
+
+Zaheer et al. (2020)
+
+Manzil Zaheer, Guru Guruganesh, Kumar Avinava Dubey, Joshua Ainslie, Chris Alberti, Santiago Ontanon, Philip Pham, Anirudh Ravula, Qifan Wang, Li Yang, et al. 2020.
+
+Big bird: Transformers for longer sequences.
+
+Advances in neural information processing systems 33 (2020), 17283–17297.
+
+Zhang et al. (2022)
+
+Susan Zhang, Stephen Roller, Naman Goyal, Mikel Artetxe, Moya Chen, Shuohui Chen, Christopher Dewan, Mona Diab, Xian Li, Xi Victoria Lin, et al. 2022.
+
+Opt: Open pre-trained transformer language models.
+
+arXiv preprint arXiv:2205.01068 (2022).
+
+Zhang et al. (2024)
+
+Zhenyu Zhang, Ying Sheng, Tianyi Zhou, Tianlong Chen, Lianmin Zheng, Ruisi Cai, Zhao Song, Yuandong Tian, Christopher Ré, Clark Barrett, et al. 2024.
+
+H2o: Heavy-hitter oracle for efficient generative inference of large language models.
+
+Advances in Neural Information Processing Systems 36 (2024).
+
+Zheng et al. (2023)
+
+Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, Jeff Huang, Chuyue Sun, Cody_Hao Yu, Shiyi Cao, Christos Kozyrakis, Ion Stoica, Joseph E Gonzalez, et al. 2023.
+
+Efficiently Programming Large Language Models using SGLang.
+
+(2023).
+
+Zhong et al. (2025)
+
+Shuzhang Zhong, Yanfan Sun, Ling Liang, Runsheng Wang, Ru Huang, and Meng Li. 2025.
+
+HybriMoE: Hybrid CPU-GPU Scheduling and Cache Management for Efficient MoE Inference.
+
+arXiv preprint arXiv:2504.05897 (2025).
+
+Zhong et al. (2024)
+
+Yinmin Zhong, Shengyu Liu, Junda Chen, Jianbo Hu, Yibo Zhu, Xuanzhe Liu, Xin Jin, and Hao Zhang. 2024.
+
+{\{DistServe}\}: Disaggregating prefill and decoding for goodput-optimized large language model serving. In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24). 193–210.

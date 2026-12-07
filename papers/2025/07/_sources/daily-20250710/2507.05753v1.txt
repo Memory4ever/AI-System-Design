@@ -1,0 +1,987 @@
+Jigsaw: Training Multi-Billion-Parameter AI Weather Models With Optimized Model Parallelism
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Related Work
+2.1 Data-driven atmospheric models
+2.2 Parallelization schemes
+2.2.1 Data parallelism
+2.2.2 Model parallelism
+3 WeatherMixer Architecture
+4 Jigsaw parallelism
+4.1 Two-way parallelism
+4.2 Four-way parallelism
+4.3 Data parallelism
+5 Implementation
+Encoding and decoding layers:
+Activation functions:
+Layer norms:
+Optimizer:
+Data loading:
+Data parallelism:
+6 Experimental Evaluation
+6.1 Hardware and software specifications
+6.2 Model performance
+6.2.1 Equivalent usage
+6.2.2 One-step model performance
+6.2.3 Rolled-out model performance
+6.3 Scaling
+6.3.1 Roofline analysis
+6.3.2 Strong scaling
+6.3.3 Weak scaling
+6.3.4 Data-Parallel Training
+6.3.5 Energy usage
+7 Conclusion
+Acknowledgements
+References
+License: CC BY 4.0
+arXiv:2507.05753v1 [cs.LG] 08 Jul 2025
+Jigsaw: Training Multi-Billion-Parameter AI Weather Models With Optimized Model Parallelism
+Conference: Technical Report; June 25; 2025CCS: Computing methodologies Artificial intelligenceCCS: Computing methodologies Distributed algorithmsCCS: Computing methodologies Neural networksCCS: Applied computing Earth and atmospheric sciences
+Deifilia Kieckhefen
+email: deifilia.kieckhefen@kit.edu
+Affiliation: Karlsruhe Institute of Technology, Eggenstein-Leopoldshafen, Baden-Württemberg, Germany
+,
+Markus Götz
+email: markus.goetz@kit.edu
+Affiliation: Karlsruhe Institute of Technology, Helmholtz AI, Eggenstein-Leopoldshafen, 76344, Baden-Württemberg, Germany
+,
+Lars H. Heyen
+email: lars.heyen@kit.edu
+Affiliation: Karlsruhe Institute of Technology, Eggenstein-Leopoldshafen, 76344, Baden-Württemberg, Germany
+,
+Achim Streit
+email: achim.streit@kit.edu
+Affiliation: Karlsruhe Institute of Technology, Eggenstein-Leopoldshafen, 76344, Baden-Württemberg, Germany
+and
+Charlotte Debus
+email: charlotte.debus@kit.edu
+Affiliation: Karlsruhe Institute of Technology, Eggenstein-Leopoldshafen, 76344, Baden-Württemberg, Germany
+1-wayLongitudeLatitudeVar.
+2-way
+4-wayWWW1W_{1}W2W_{2}W1W_{1}W2W_{2}W3W_{3}W4W_{4}Domain-parallelacross variablesDomain-parallelacross spaceTensor-parallelTensor-parallelEncoderToken-mixingChannel-mixingDecoderProblem: Transformers scale poorlyProblem: Atmospheric data are gigabytes largeProblem: Model sizes limited by GPU memorySolution: Scales linearly; learns global patternsSolution: Parallel data loadingSolution: Partition data, model, optimizerWeatherMixerJigsaw ParallelismPerformance: 11 PFLOPs on 256 GPUsI/O-Bandwidth-limited: superscalar weak scaling Compute–comm.-limited: exceeds SOTA strong scalingVisual depiction of Jigsaw parallelism scheme and WeatherMixer.
+Abstract.
+AI-based methods have revolutionized atmospheric forecasting, with recent successes in medium-range forecasting spurring the development of climate foundation models. Accurate modeling of complex atmospheric dynamics at high spatial resolutions and longer lead times requires large neural networks and gigabyte-sized data samples, making accelerator memory and I/O-bandwidth the bottlenecks for model training.
+We introduce WeatherMixer, a multi-layer-perceptron-based architecture whose workload scales linearly with input size, allowing the model to learn global weather phenomena at accuracies similar to numerical weather prediction. To cope with the computational demand, we propose Jigsaw, a novel model parallelization scheme that employs both domain and tensor parallelism, eliminating memory redundancy. Jigsaw exceeds state-of-the-art performance in strong scaling in compute–communication-limited systems and achieves superscalar weak scaling in I/O-bandwidth-limited systems. We scale training to 256 GPUs, reaching peak performances of 9 and 11 PFLOPs—23% and 28% of theoretical peaks—achieving 68% and 72% scaling efficiency versus 51% without model parallelism.
+Keywords: High-performance computing, Machine Learning, Neural Networks, Domain Parallelism, Model Parallelism, AI-based Weather Models
+1. Introduction
+The recent emergence of accurate, artificial intelligence (AI)-based atmospheric forecast models is a revolution in meteorology.
+Historically, this discipline has been dominated by process-based numerical modeling. Practically, this entails solving partial differential equations that describe atmospheric dynamics with numerical methods.
+Data-driven models instead learn purely from historic data without requiring explicit formulations of the underlying physical equations.
+The predictive skill of data-driven models now exceeds that of classical numerical approaches in many of the standard forecast scores (Keisler, 2022; Lam et al., 2023; Bi et al., 2023; Nguyen et al., 2024).
+Almost all of the recent breakthroughs in data-driven weather forecasting and initial attempts towards atmospheric foundation models are based on the Transformer neural architecture (Vaswani et al., 2017). The predictive capabilities of the attention mechanism have pushed data-driven models from an interesting research question towards the possibility of operational deployment.
+Current attempts at further improving forecasting skill (Wang et al., 2024; Bodnar et al., 2024) generally try to exploit neural network scaling laws (Kaplan et al., 2020), i.e., an increase in the number of free trainable parameters in the model and a larger training dataset size should result in better generalizability and predictive performance. However, the resulting models have immense sizes. In combination with the large size of the input data, the memory capacity of individual accelerators (GPUs) is rapidly exceeded. To overcome this, different parallelization and distributed-memory computation approaches have been pursued. Next to the widely employed data parallelism, i.e., distributing the dataset into disjoint batches across computation processes and training local model copies on these data chunks, more recent works have turned to model parallelism (MP), i.e., distributing the weights of the models themselves.
+Approaches like Megatron-LM (Shoeybi et al., 2020), ZeRO (Rajbhandari et al., 2020), and FSDP (Zhao et al., 2023), originally developed for large language models (LLMs), do not tackle scalability limitations of Transformers with respect to global atmospheric data well.
+For one, the individual input samples in atmospheric sciences are orders of magnitude larger in size than that of LLMs, due to the highly-resolved image-like data with tens or even hundreds of individual state variables (channels). Transformer-based atmospheric models commonly employ tokenization in the spatial domain, thus suffering from a quadratic computational complexity of the self-attention mechanism. While current models are still able to handle the global 0.25° resolution of the commonly used ECMWF Reanalysis v5 dataset (ERA5) (Hersbach et al., 2020) by training with only one or two data items per accelerator at a time, higher spatial resolutions, as to be expected for ERA6 or CMIP6, will inevitably exceed the hardware capabilities.
+Second, for true operational deployment, high predictive performance for longer lead times in the three- to seven-day medium-range forecast time is required. In this temporal range, atmospheric phenomena at global spatial scales become important. Thus, “global vision” of the model is necessary—this is currently infeasible for current modeling approaches and operational compute budgets. Current Transformer-based models are limited to computing highly localized spatial extents, e.g., via shifted window attention (Liu et al., 2021).
+Similarly, to achieve a sufficient spatial interaction range in graph-based neural models, the network’s depth needs to be increased linearly. This inherently implies increasing model size and, correspondingly, computational load.
+In response to these challenges for large data-driven meteorological models—higher spatial resolutions and longer rollout times—we propose WeatherMixer, an atmospheric model based on the MLP-Mixer architecture (Tolstikhin et al., 2021).
+Multi-layer perceptions (MLPs) have experienced a revival, as a number of studies demonstrated their competitive predictive skills for time-series forecasting (Ekambaram et al., 2023; Chen et al., 2023a). From a computational perspective, this has the major advantage that such feed-forward models reduce to a sequence of matrix–matrix multiplications, as opposed to the complex computational pathway of the self-attention mechanism. As such, WeatherMixer provides a framework for model parallelism across all network layers via distributed dense matrix–matrix multiplications. In this work, we extend upon this principle with Jigsaw parallelism, which provides efficient and scalable intra-node distribution of the WeatherMixer towards multi-billion-parameter model capacities.
+Our main contributions are WeatherMixer, a new MLP-based architecture for atmospheric dynamics and climate forecasting; and Jigsaw, a novel parallelism approach that fully shards data, model, and optimizer states.
+Jigsaw partitions model weights and training data across one dimension when distributed over two compute devices and two dimensions when distributed over four compute devices within a node.
+For the first time in a data-driven atmospheric model, we present roofline plots that show the I/O- and computation–communication-bounds when working with different precisions. We present strong scaling results that rival state-of-the-art LLM-parallelism approaches and show that Jigsaw achieves superscalar weak scaling in I/O-bandwidth-limited systems. To quantify the resources consumed for training, we also report the measured energy consumption and estimate carbon-emissions footprint for our primary training experiments.
+2. Related Work
+2.1. Data-driven atmospheric models
+Although purely data-driven atmospheric models have been explored for some time (Kurth et al., 2018; Dueben and Bauer, 2018; Rasp and Thuerey, 2021), only recent developments, occurring over the past three years, have lead to fundamental breakthroughs. Among the first models to be published was
+FourCastNet (Kurth et al., 2023a). Utilizing adaptive Fourier neural operators, it is able to predict twenty atmospheric state variables at 0.25° global resolution with high accuracy. Global weather patterns are modeled via a Fourier-transform-based token mixing scheme on top of a vision Transformer (Dosovitskiy et al., 2021) backbone.
+Pangu-Weather, operating at the same resolution, was published shortly after (Bi et al., 2023) and is considered to be the first model to exceed the performance of operational numerical weather predictions (the Integrated Forecasting System (IFS)). Pangu-Weather is based on a three-dimensional, shifted window Transformer (Liu et al., 2021) with an Earth-specific bias term. The model’s spatial interaction range is highly restricted by the memory requirements of self-attention performed over three-dimensional volumes.
+More recently, GraphCast (Lam et al., 2023), a graph-based model, uses a hierarchical multi-mesh to capture global atmospheric phenomena. Fine-tuned to long rollout times of 10 days, it surpasses the Transformer-based models in forecast skill on long lead times. However, higher spatial resolutions
+can only be incorporated through more finely resolved multi-meshes, ultimately limiting scalability due to available memory.
+Since the introduction of these three seminal models, the computational requirements of training such atmospheric models have only increased, as higher-resolution regional models (Nipen et al., 2024) and longer rollouts (Bonev et al., 2023) for medium-range or subseasonal forecasting (Lam et al., 2023; Chen et al., 2023b) have become the next goals.
+In parallel, data-driven atmospheric foundation models have spurred significant research interest. These large, general-purpose models are pre-trained in a self-supervised manner on huge, heterogeneous datasets and can subsequently be fine-tuned to specific downstream tasks on smaller, specialized datasets.
+Since the introduction of ClimaX (Nguyen et al., 2023), the first atmospheric foundation model, several successful approaches have been presented (Bodnar et al., 2024; Lessig et al., 2023; Wang et al., 2024). Aurora (Bodnar et al., 2024) is a foundation model trained on a diverse range of datasets, including ERA5 (Hersbach et al., 2020), HRES forecasts and analyses (Wedi et al., 2015), IFS ENS (Wedi et al., 2015), CAMS (Inness et al., 2019), and CMIP6 (Taylor et al., 2012). To scale the model within hardware constraints, it employs BFloat16 mixed precision, gradient checkpointing, and model parallelism via sharding of weights and gradients across multiple GPUs. For fine-tuning on longer rollouts at 0.1° global resolution, Low-Rank Adaptation (LoRA) layers (Hu et al., 2022) are incorporated.
+1-wayLongitudeLatitudeVar.
+2-way
+4-way
+…\dots
+EncoderMLP-MixerDecodern×n\times
+WWW1W_{1}W2W_{2}W1W_{1}W2W_{2}W3W_{3}W4W_{4}in featuresin featuresin features / 2out featuresout features / 2out features / 2PatchingDomain-parallelacross variablesDomain-parallelacross spaceconcatTensor-parallelTensor-parallel
+Figure 1. Jigsaw parallelism applied to WeatherMixer model. Jigsaw applies domain parallelism over individual data samples, allowing each model-parallel process to load non-overlapping segments of the data. Tensor parallelism is realized by distributing the model weights over the different processes.This needs a description
+2.2. Parallelization schemes
+2.2.1. Data parallelism
+The predictive capabilities of data-driven models are directly coupled to the amount of training data (Kaplan et al., 2020). Increasing dataset sizes also require more computations, and training on a single computational device quickly becomes infeasible. Data-parallel (DP) training is a well-established technique to decrease the training time inversely proportional to the number of processors (Ben-Nun and Hoefler, 2019). In DP training, each process holds an identical copy of the model weights, but a disjoint subset of the entire data. Each process independently performs a forward–backward pass, computing local gradients. These are then averaged and updated across all processes in an allreduce operation. This synchronization point is the algorithm’s main communication bottleneck. To improve scalability, overlapping communication with the backward pass (Yamazaki et al., 2019) as well as asynchronous and hierarchical updates utilizing stale gradients have been explored (De Sa et al., 2017; Coquelin et al., 2022). Moreover, data-parallel training is limited by a phenomenon called large batch effects (Keskar et al., 2017). Higher degrees of parallelization imply larger effective global batch sizes, which can lead to poor model convergence and generalization performance.
+2.2.2. Model parallelism
+Next to the amount of training data, model size is the other key factor influencing predictive performance (Kaplan et al., 2020). With growing model and data size, training becomes bound by the memory capacity, rather than the computational capabilities, of existing accelerator hardware. Since data samples are typically fixed in size, the number of free model parameters is the main factor of the memory footprint. Model parallelism has emerged as a tool for training larger models exceeding the memory capacity of a single accelerator by distributing parameters and/or optimizer states across multiple devices.
+Megatron-LM, for example, trains multi-billion-parameter LLMs (Shoeybi et al., 2020) by parallelizing across self-attention heads and feed-forward weight matrices in Transformer architectures. Feed-forward layers are parallelized in pairs: the first linear layer’s weights are distributed along the output dimension, and the second linear layer’s weights are distributed across the input dimension. This way, Megatron-LM reduces the number of synchronization points to a single allreduce operation in the forward pass and another in the backward pass.
+The authors reported extensive scaling experiments, which serve as the reference baseline for our work.
+ZeRO (Rajbhandari et al., 2020) improves upon Megatron-LM and builds 100-billion-parameter LLMs, performing extensive analysis on communication volume and memory requirements. They partition the parameters, but also gradient and optimizer states, achieving superlinear scaling due to reduced memory footprints. However, their work focuses on the analysis of memory consumption requirements, rather than scaling performance.
+Fully Sharded Data Parallelism (FSDP) shards data batches and model parameters (Zhao et al., 2023). In a given layer in the forward pass, the weights are gathered to compute the full activations. Afterwards, the unnecessary activations are discarded to reduce the memory footprint on individual GPUs.
+Data-driven atmospheric forecasting has yet to catch up with LLMs with respect to model parallelism: the first works are starting to explore corresponding algorithmic strategies (Kurth et al., 2023b; Bodnar et al., 2024; Lessig et al., 2023). Many models seek to increase the size of the model by employing techniques that will trade off increasing computational time for decreased memory consumption. The simplest method is to decrease the local batch size to one sample per GPU. Models also use mixed precision and autocasting so that the gradients and optimizer states require less memory (Bodnar et al., 2024). Gradient checkpointing, in which gradients are recomputed when necessary in the backward pass instead of being stored in memory, can substantially reduce required memory at the cost of increased computational time. In addition, a few works have employed MP to train models that are larger than can fit on one GPU.
+FourCastNet (Kurth et al., 2023b) employs model parallelism by distributing embarrassingly parallel MLPs that learn on different channels. They also parallelize the matrix–matrix multiplication in the MLP by exploiting the fixed ratio of hidden/embedding dimension and implementing the matrix multiplications in the MLP point-wise convolutional operations. AIFS implements tensor parallelism, sharding processor and attention heads across multiple GPUs (Lang et al., 2024).
+Both AIFS and FourCastNet train on global 0.25° resolution data.
+AtmoRep has a Multiformer architecture and trains a model parallelized across four GPUs within a node by distributing state variables to different compute devices.
+ORBIT (Wang et al., 2024) is the first work in this field that details their parallelization mechanism and scales beyond the 1-billion-parameter model size by combining various parallelization techniques. The architecture of ORBIT is a vision Transformer, and it is trained on global 1.4° resolution with up to 91 channels, i.e., 10 MB of data per sample in single precision. ORBIT introduces Hybrid-STOP, which fully shards the model’s weights as well as data batches, thus combining tensor parallelism and FSDP. Additionally, communication is optimized by using layer wrapping, i.e., overlapping computation and prefetching of subsequent model layers. Through these means, they train a model with up to 113 billion parameters across 49,152 GPUs.
+Common among all of the listed parallelization techniques is domain parallelism is not employed. Instead, entire data samples are loaded onto each model-parallel process, and only the model weights and optimizer states are sharded. Many parallelization schemes also require allgather operations to collect and further redistribute the weight tensors on individual GPUs (Shoeybi et al., 2020; Wang et al., 2024; Zhao et al., 2023).
+3. WeatherMixer Architecture
+We introduce WeatherMixer (WM), inspired by the MLP-Mixer developed for image classification (Tolstikhin et al., 2021). A visual schematic of the architecture is depicted in Figure 1, with the mixing blocks detailed in Figure 2.
+The WM architecture features convolutional layers and MLP layers in an encoder–processor–decoder structure.
+We consider an individual data sample to be a three-dimensional tensor, with two spatial dimensions and the atmospheric state variables in the third dimension. The encoder learns an embedding from the physical variables to a latent space of dimension dembd_{\mathrm{emb}} and is implemented with a convolutional layer over non-overlapping spatial shifted windows.
+This compresses the input data into a sequence of spatial patches (tokens) in the latent space (channels).
+Layer Normpair-wiseGPU 0GPU 1GPU 2GPU 3ChannelsTokensWt​0W_{t0}Wt​1W_{t1}Wt​2W_{t2}Wt​3W_{t3}MLP
+TokensChannelsTransposeGPU 1↔21\leftrightarrow 2Layer Normpair-wiseWc​0W_{c0}Wc​1W_{c1}Wc​2W_{c2}Wc​3W_{c3}MLP
+Skip connectionSkip connectionSpatial Token MixingChannel Mixing
+Figure 2. 4-way MLP-Mixer schematic. The MLP-Mixer consists of two MLPs: First, an MLP is applied across the spatial tokens, then a second MLP is applied across channels.This needs a description
+The processor consists of a series of mixing blocks.
+Each mixing block comprises two MLPs: one for token mixing and one for channel mixing.
+For token mixing, the input tensor of dimensions [tokens, channels] is first transposed, and an MLP is independently applied across all of the tokens for each channel to learn the spatial relationships of individual atmospheric state variables. We emphasize that this construction allows for global weather patterns to be learned.
+Then, the data tensor is transposed again, and another MLP is applied across all of the channels for each spatial token. This channel mixing allows the model to learn the relationship between different atmospheric variables.
+Each token mixing and channel mixing MLP consists of two linear layers and a non-linear GELU activation function with optional dropout.
+Layer norms and residual skip connections are applied before and around each MLP.
+To recover the physical atmospheric variables from the tokens and channels, a convolutional layer—the decoder—is computed.
+A forecast is obtained by calculating the weighted fraction between the input data and the model output, by means of a final linear layer.
+In line with neural scaling laws, we find that larger models, i.e., more free parameters, yield better predictive performance. Figure 3 shows the validation loss of three increasingly large WeatherMixer models, with 250 million, 500 million, and 1 billion parameters, respectively. Details on the training setup and experimental evaluation can be found in Section 6.2.
+Typically, model size is limited by the available hardware memory, in particular for the large data samples in atmospheric science.
+4. Jigsaw parallelism
+Jigsaw parallelism is a distributed matrix–matrix multiplication method optimized for model parallel training of models with large input data. The model inputs are a four-dimensional tensor with dimensions [batch size, latitude, longitude, channels]. Given data XX and weights WW, we follow the common convention of representing a linear layer via the matrix–matrix multiplication X​WTXW^{T}.
+Jigsaw distributes not only the model parameter and optimizer states, i.e., tensor parallelism, but also employs domain parallelism by sharding the input sample. We define an nn-way parallel model as one in which each GPU holds 1/n1/n of the total parameters, optimizer states, and input sample at a given time. No allgather or broadcast communication is required during a forward–backward pass to collect all parameters on a single process. Thus, this parallelization scheme has zero memory redundancy (aside from necessary buffers for communication). Jigsaw also lends itself well to being combined with other classical forms of parallelism, such as data and pipeline.
+4.1. Two-way parallelism
+In 2-way parallelism, we partition the model across two GPUs by splitting the data and parameter tensors across the final dimension—in this case, the channel dimension.
+Given two ranks, 0 and 1, the global data XX and weights WW are thus distributed as X=[X0,X1]X=[X_{0},X_{1}] and W=[W0,W1]W=[W_{0},W_{1}]. To maintain this partitioning scheme after the matrix–matrix multiplication X​WTXW^{T}, each process internally splits its data and weights along the second-to-last dimension, i.e., X0=[X0,0X0,1]TX_{0}=\begin{bmatrix}X_{0,0}&X_{0,1}\end{bmatrix}^{T} and X1=[X1,0X1,1]TX_{1}=\begin{bmatrix}X_{1,0}&X_{1,1}\end{bmatrix}^{T}.
+The forward pass of a linear layer can be represented as:
+(1)
+X​WT\displaystyle XW^{T}
+=[X0,0X1,0X0,1X1,1]​[W0,0TW0,1TW1,0TW1,1T]\displaystyle=\begin{bmatrix}X_{0,0}&X_{1,0}\\
+X_{0,1}&X_{1,1}\end{bmatrix}\begin{bmatrix}W_{0,0}^{T}&W_{0,1}^{T}\\
+W_{1,0}^{T}&W_{1,1}^{T}\\
+\end{bmatrix}
+(2)
+=[X0,0​W0,0T+𝐗𝟏,𝟎​𝐖𝟏,𝟎T𝐗𝟎,𝟎​𝐖𝟎,𝟏T+X1,0​W1,1TX0,1​W0,0T+𝐗𝟏,𝟏​𝐖𝟏,𝟎T𝐗𝟎,𝟏​𝐖𝟎,𝟏T+X1,1​W1,1T]\displaystyle=\begin{bmatrix}X_{0,0}W_{0,0}^{T}+\mathbf{X_{1,0}W_{1,0}}^{T}&\mathbf{X_{0,0}W_{0,1}}^{T}+X_{1,0}W_{1,1}^{T}\\
+X_{0,1}W_{0,0}^{T}+\mathbf{X_{1,1}W_{1,0}}^{T}&\mathbf{X_{0,1}W_{0,1}}^{T}+X_{1,1}W_{1,1}^{T}\end{bmatrix}
+The bold-faced components represent the data that need to be communicated between the model-parallel instances.
+For this operation, processes 0 and 1 can compute the partial sums X0​W0,1TX_{0}W_{0,1}^{T} and X1​W1,0TX_{1}W_{1,0}^{T}, respectively, and communicate them to the neighboring process. Communication and computation can be overlapped. While transmitting these partial sums, the local terms X0​W0,0TX_{0}W_{0,0}^{T} and X1​W1,1TX_{1}W_{1,1}^{T} can be computed concurrently. The backward pass, which is just the transposed multiplication of the network weights with the Jacobi matrix, can be performed analogously.
+4.2. Four-way parallelism
+In 4-way parallelism, we partition the global data and parameter matrices along the last two dimensions, which in our case are the longitude and state variables. Hence, given four ranks, 0–3, each process holds data of dimensions [batch size, latitude, longitude/2, variables/2], represented as: X=[X0X1X2X3]X=\begin{bmatrix}X_{0}&X_{1}\\
+X_{2}&X_{3}\end{bmatrix}. The weight matrices can be correspondingly represented by W=[W0W1W2W3]W=\begin{bmatrix}W_{0}&W_{1}\\
+W_{2}&W_{3}\end{bmatrix}.
+A forward pass of a standard linear layer then yields:
+(3)
+X​WT\displaystyle XW^{T}
+=[X0X1X2X3]​[W0TW2TW1TW3T]\displaystyle=\begin{bmatrix}X_{0}&X_{1}\\
+X_{2}&X_{3}\end{bmatrix}\begin{bmatrix}W_{0}^{T}&W_{2}^{T}\\
+W_{1}^{T}&W_{3}^{T}\end{bmatrix}
+(4)
+=[X0​W0T+𝐗𝟏​𝐖𝟏𝐓𝐗𝟎​𝐖𝟐𝐓+X1​𝐖𝟑𝐓X2​𝐖𝟎𝐓+𝐗𝟑​𝐖𝟏𝐓𝐗𝟐​𝐖𝟐𝐓+X3​W3T]\displaystyle=\begin{bmatrix}X_{0}W_{0}^{T}+\mathbf{X_{1}W_{1}^{T}}&\mathbf{X_{0}W_{2}^{T}}+X_{1}\mathbf{W_{3}^{T}}\\
+X_{2}\mathbf{W_{0}^{T}}+\mathbf{X_{3}W_{1}^{T}}&\mathbf{X_{2}W_{2}^{T}}+X_{3}W_{3}^{T}\end{bmatrix}
+Pre-computation is performed where advantageous; for example, ranks 1 and 2 can compute X1​W1TX_{1}W_{1}^{T} and X2​W2TX_{2}W_{2}^{T} before transmitting the result to processes 0 and 3, respectively. Ranks 0 and 3 can compute the local terms X0​W0TX_{0}W_{0}^{T} and X3​W3TX_{3}W_{3}^{T} while waiting to receive the other partial sum, and so forth. While not implemented in this work, the model parallelism can be extended to arbitrary nn-way parallelism by further splitting up the final dimensions into block-wise subdivisions.
+4.3. Data parallelism
+Conventional data parallelism can easily be combined with Jigsaw to train the model across multiple nodes. A reduction of the gradients needs to occur across the same portions of the model, i.e., given an nn-way parallel model, all ranks r with the same value of r%​nr\%n, where % is the modulus operator, share the same parameters.
+5. Implementation
+We utilize Jigsaw to parallelize all layers in WeatherMixer. Implementation is performed by overloading the PyTorch autograd function for a linear layer. Each permutation of X​WXW, X​WTXW^{T}, XT​WX^{T}W requires different communication patterns across the model-parallel processes in the forward–backward pass. We also eliminate a transpose operation in each mixing block by directly implementing a transposed MLP in which the forward pass is defined by XT​WX^{T}W instead of X​WTXW^{T}. All communication is performed with MPI non-blocking point-to-point operations.
+To take full advantage of the hierarchical network structure of most compute clusters, we perform intra-node tensor and domain parallelism, where fast, direct GPU-to-GPU communication is possible, and each GPU reads its own partition of the data independently. Inter-node parallelism occurs in the form of conventional data parallelism.
+At its core, Jigsaw parallelism distributes matrix–matrix multiplication (van de Geijn and Watts, 1995; Lee et al., 1997). Hence, a fully model- and domain-parallel WM requires specialized implementations of convolutional layers, layer norms, and activation functions. The source code is open-source at https://github.com/DeifiliaTo/Jigsaw_SC.
+0020204040606080801001002⋅10−22\cdot 10^{-2}4⋅10−24\cdot 10^{-2}6⋅10−26\cdot 10^{-2}8⋅10−28\cdot 10^{-2}0.10.1EpochValidation loss250 million parameters500 million parameters1 billion parameters
+Figure 3. Validation loss of three model sizes, trained on subsampled ERA5 6h-data from 1979–2017 and validated on 2018 data.Placeholder description
+Encoding and decoding layers:
+The encoder and decoder were implemented via overloaded convolutional layers. A convolution is effectively a linear layer applied over a shifted window on, here, non-overlapping, spatially partitioned data.
+As such, we implemented convolutions by first reshaping the input data into a series of non-overlapping patches and applying a linear layer over it.
+Activation functions:
+The GELU activation function is a point-wise operation, which is embarrassingly parallel; no synchronization is required. Utilization of Jigsaw on other activation functions such as Softmax would require an additional synchronization point.
+Layer norms:
+The layer norms in WeatherMixer are applied across each channel. In 2-way parallelism, PyTorch’s native LayerNorm function can be used. However, in 4-way parallelism, the layer norm across ranks 0 and 2 will compute different gradients, despite learning normalization factors for the same channels. To ensure that the parameters of the layer norm stay synchronized as training progresses, a non-blocking pair-wise (beetween ranks 0 and 2; 1 and 3) reduce operation across the gradients in the layer norm is performed; this is similar to gradient-reduction in DP, but the reduction occurs across processes that otherwise do not contain the same parameters.
+Optimizer:
+As each process holds its own shard of the model, the optimizers can update the parameters independently. No communication between the different model-parallel optimizers is required. The optimizer update step can be overlapped with loading the next training data sample onto the GPUs.
+Data loading:
+Each model-parallel instance must load from the same data sample(s) at each training step.
+To ensure this, we set the same random seed for all model-parallel instances in the data loader (i.e., data-parallel instances use different seeds). The implementation of the data loader allows for each process to only read its relevant partition, including possible halos to resolve boundary conditions, allowing full parallel access of the data. The data loader applies zero-padding where necessary to ensure that the parameter dimensions remain constant across all model partitions.
+Data parallelism:
+The PyTorch DDP wrapper takes care of the gradient reduction in the backward pass according to the description in section 4.3, as well as parameter initialization.
+6. Experimental Evaluation
+We conduct extensive experimental evaluation of our developed approaches by training WeatherMixer with and without Jigsaw parallelism in a number of different scenarios, evaluating both model predictive performance and scaling behaviour.
+The ERA5 dataset obtained from WeatherBench2 (Rasp et al., 2024) was used for training. In line with other atmospheric models, we use 6h-subsampled data at a global resolution of 0.25° and the following variables: surface variables are 10m u-velocity, 10 m v-velocity, 2m temperature, and mean sea level pressure; pressure-level variables are geopotential, specific humidity, temperature, and u- and v- velocity, at pressure levels of 1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100, and 50 hPa\mathrm{hPa}. Constant inputs of soil type, topography, and land masks were also included as input.
+Data from 1979–2017 were used for training and data from 2018 were used as the validation dataset. The weights for the different variables were adapted from Bi et al. (Bi et al., 2023). After receiving meteorological-grounded feedback that pressure levels close to the ground have higher importance, an additional pressure-level weighting was adapted: from high to low pressure levels, [1,1,1,1,1,1,0.9,0.8,0.7,0.6,0.5,0.4,0.3][1,1,1,1,1,1,0.9,0.8,0.7,0.6,0.5,0.4,0.3].
+The data were normalized with per-variable Z-score normalization.
+Models were evaluated based on latitude-weighted root mean squared error (RMSE), as is common practice (Rasp et al., 2024). The Adam optimizer was used and models were trained for 100 epochs. The initial learning rate for all parameters was 10−410^{-4}, with the exception of the encoder and decoder layers, which are set to 2⋅10−52\cdot 10^{-5} for improved stability. A ramped linear warm-up from 10−610^{-6} to the initial learning rate was used for the first epoch.
+The learning rates were decayed to 10−510^{-5} with a cosine annealed learning-rate scheduler from epochs 2 to 100. Gradient clipping with a value of 1.0 was used to improve training stability.
+To ensure stable dynamics over multi-step rollouts, we perform fine-tuning with a randomized technique.
+For each optimizer update step, a random rollout length rr is generated.
+In every training step, the “processor” (MLP-Mixer blocks) is carried out rr times, with each pass simulating one time step. Encoding and decoding are only performed once. This differs from a typical auto-regressive fine-tuning scheme (Bi et al., 2023; Bodnar et al., 2024; Kurth et al., 2023a) in which the encoder–decoder blocks are included in the rollout.
+6.1. Hardware and software specifications
+We ran all experiments on HoreKa, a distributed-memory, parallel hybrid supercomputer.
+Each compute node is equipped with two 38-core Intel Xeon Platinum 8368 processors at 2.4 GHz base and 3.4 GHz maximum turbo frequency, 512 GB local memory, two network adapters, and four NVIDIA A100-40 GPUs with 40 GB memory connected via NVLink.
+Inter-node communication uses a low-latency, non-blocking NVIDIA Mellanox InfiniBand 4X HDR interconnect with 200 GBit/s per port.
+HoreKa is equipped with Lenovo XClarity Controller sensors11
+1
+https://lenovopress.lenovo.com/lp1395-thinksystem-sd650-v2-server enabling whole-node, i.e., CPU, GPU, RAM, and Infiniband cards, energy usage measurements. The XClarity Controllers have a guaranteed accuracy of 97% at a 100 Hz100\text{\,}\mathrm{Hz} sampling rate.
+All experiments used Python 3.11.2 with CUDA-enabled PyTorch 2.6.0 (Paszke et al., 2019). The The NVIDIA Collective Communication Library (NCCL) backend was used for direct GPU-to-GPU communication. All models were trained with NVIDIA’s TensorFloat-32 mixed precision. Certain scaling experiments were performed with uniform single precision.
+6.2. Model performance
+We evaluate model predictive performance for several scenarios, each highlighting a different aspect of model training.
+6.2.1. Equivalent usage
+In a realistic training scenario, users have a fixed computational budget and dataset. With the added flexibility of model parallelism, WeatherMixer offers the option to shift between the number of data-parallel and model-parallel instances to be used during training.
+We demonstrate this by comparing model skill of three parallelization schemes of the same model, trained on the same fixed-sized dataset with
+(1) a fixed compute budget of eight GPUs, and
+(2) a fixed model size and architecture, featuring 1 billion parameters, 3 MLP-Mixing blocks, and an embedding dimension (dembd_{\mathrm{emb}}) of 4320. In the MLP-Mixing blocks, a token mixing hidden dimension (dtokd_{\mathrm{tok}}) of 8640 and a channel mixing hidden dimension (dchd_{\mathrm{ch}}) of 4320 is used.
+The 1-way model is a naive PyTorch implementation using 8 DP processes (global batch size of 8); the 2-way model employs Jigsaw parallelization and shards the model across two processes (global batch size of 4); and the 4-way model shards the model across four processes (global batch size of 2).
+20204040606080801001000.60.60.70.70.80.80.90.911EpochT2M RMSE (K)(K)20204040606080801001000.60.60.80.8111.21.21.41.4EpochU10 RMSE (m/s)(m/s)1-way2-way4-way20204040606080801001000.60.60.80.811EpochT850 RMSE (K)(K)20204040606080801001001.51.522EpochU850 RMSE (m/s)(m/s)
+Figure 4. Validation RMSE values for key variables throughout training for 1-billion-parameter models with equivalent architectures across 1-, 2- and 4-way parallel models. Values reported are the RMSE for a 6-hour forecast.This is a description
+Figure 4 shows the validation RMSE for key variables during training. For all key variables, the parallel models show better predictive performance than the naive model. Training time on eight A100-40 GB GPUs amounts to 104, 113, and 155 minutes/epoch, for the 1-, 2-, 4-way parallel models. While parallelizing the 4-way model incurs substantial increase in computational time, the 2-way model achieves RMSE values that are lower by 2-9%, by only increasing the required computational resources by 9%.
+As the architecture in the MLP-Mixer blocks are identical between the naive and the parallel implementations, we hypothesize that these results are due to large-batch effects (Keskar et al., 2017). Previous work has reported that AI-based atmospheric models seem to exhibit large batch effects very quickly, i.e., training runs that are performed with small global batch sizes and more optimizer update steps will converge to lower loss values than models with large global batch sizes (To et al., 2024).
+As such, Figure 4 shows empirical results that training parallel models improves convergence due to a higher number of optimizer steps, mitigating the problematic large batch effect.
+6.2.2. One-step model performance
+Figure 5 shows the validation RMSE values for key variables of the best-performing 1-billion-parameter WM model trained with 2-way model parallelism across 8 GPUS (four data-parallel instances). For all variables, we achieve a forecast skill higher than IFS–1 ensemble member. Since the WM models have only been trained on a 6h-subset of the dataset, i.e., 16% of the available data, this represents an upper-bound of the RMSE values achievable by this model architecture as per neural scaling laws (Kaplan et al., 2020).
+U10T2MU850T850000.50.5111.51.5VariableRMSEWeatherMixerPangu-WeatherIFS HRESIFS ENS-1
+Figure 5. Validation RMSE of best-performing WM model trained with 2-way MP across 8 GPUs. Reference benchmarks are Pangu-Weather, IFS HRES, and IFS ENS—1 ensemble member reported from WeatherBench (Rasp et al., 2024).This is a description
+6.2.3. Rolled-out model performance
+To test the performance over longer time scales, the 2-way MP, 1-billion-parameter model was rolled out over twenty 6h-steps, up a lead time of 120 h (cf. Figure 6). We emphasize that fine-tuning of a longer rollout is only made possible with MP, since the memory requirements exceed the capacity of a single accelerator.
+505010010000112233Lead time (h)(h)U10 RMSE (m/s)(m/s)50501001000011223344Lead time (h)(h)U850 RMSE (m/s)(m/s)WeatherMixerPangu-WeatherIFS HRESIFS ENS-1
+Figure 6. Validation RMSE of best-performing WM model trained with 2-way across 8 GPUs, fine-tuned over long rollouts (Rasp et al., 2024).This is a description
+6.3. Scaling
+Scaling experiments were conducted by linearly increasing the amount of work, defined as floating point operations (FLOPs) per forward pass of the model per GPU. The models were defined by changing the embedding dimension of the encoder and the hidden dimension in the MLPs for the token mixing (dtokd_{\mathrm{tok}}). The hidden dimension of the channel mixing MLPs was equal to the embedding dimension dch=dembd_{\mathrm{ch}}=d_{\mathrm{emb}}. The number of parameters was roughly increased linearly with the increasing computational workload. The number of layers, i.e., matrix–matrix multiplications, was kept constant throughout all models. Details of the model architectures are shown in Table 1.
+The workload was increased from 0.25 TFLOPs/forward pass/GPU up to 16 TFLOPs/forward pass/GPU. The upper limit was chosen to correspond to the maximum model size that would fit in the memory of a single GPU, which is roughly 1.4 billion parameters. This was calculated by considering the dimensions of the matrix–matrix operations within the model. Due to the simple architecture, the backward pass was considered to have two times the number of FLOPs as the forward pass.
+FLOPs incurred in layer norms, reductions, and dropout layers were assumed to be negligible compared to the model size.
+Experiments were performed with both uniform single precision and TensorFloat-32 (TF32) mixed precision; these precisions have a reported peak performance of 19.5 TFLOPs/s/GPU and 156 TFLOPs/s/GPU, respectively, on the NVIDIA A100-40GB accelerators.
+Table 1. Details of model architectures in scaling experiments.
+Model #
+TFLOPs
+Params (mil)
+𝒅𝐞𝐦𝐛\boldsymbol{d_{\mathrm{emb}}}
+𝒅𝐭𝐨𝐤\boldsymbol{d_{\mathrm{tok}}}
+𝒅𝐜𝐡\boldsymbol{d_{\mathrm{ch}}}
+1
+0.25
+60
+240
+540
+240
+2
+0.5
+230
+512
+2,160
+512
+3
+1
+240
+896
+2,160
+896
+4
+2
+260
+1,600
+2,160
+1,600
+5
+4
+500
+2,192
+4,320
+2,192
+6
+8
+980
+2,832
+8,640
+2,832
+7
+16
+1,400
+4,896
+8,640
+4,896
+8
+32
+2,000
+6,064
+17,280
+6,064
+9
+64
+2,600
+10,352
+17,280
+10,352
+Performance was assessed by measuring the average time required for 10 epochs. Each epoch comprises, for all data samples in the data subset,
+(1) CPUs pre-fetching data from disk storage and normalization of the data,
+(2) loading the data from CPU to GPU,
+(3) forward pass of the model,
+(4) backward pass of the model,
+(5) reduction of gradients if required,
+(6) and optimizer update step.
+A subset of 500 data samples were included for the uniform precision experiments, and 1,250 for the mixed precision experiments.
+6.3.1. Roofline analysis
+single precisionpeak performance: 19.5 TFLOPs/sI/O bandwidth-boundcompute-comm.-bound2−32^{-3}2−12^{-1}212^{1}232^{3}10010^{0}10110^{1}10210^{2}Work per GPUTFLOPs/s/GPUTF-32 precision peak performance: 156 TFLOPs/sI/O bandwidth-bound2−32^{-3}2−12^{-1}212^{1}232^{3}10010^{0}10110^{1}10210^{2}Work per GPU1-way2-way4-way
+Figure 7. Roofline plot for training models with 1-, 2-, 4-way parallelism. Performance for computations (left) in uniform single precision; (right) in mixed TF32 precision.This is a description
+The roofline plot in Figure 7 shows two regimes: one that is bound by data access from storage (I/O-bandwidth limited); and one that is bound by the computational load of the forward–backward pass (computation–communication-limited), which increases with model size. Figure 7 (left) shows the performance for uniform single precision and Figure 7 (right) shows the performance of TF32 precision.
+As a baseline without MP (1-way), we reach 81% of theoretical peak performance with uniform single precision, and 43% with mixed precision. These are strong baselines for further analyses, as these measurements represent performance within an operational machine-learning training run.
+For uniform single precision, (Figure 7 (left)) shows that training is I/O-bandwidth-limited when the model is small. The computation–communication-limited regime is reached at a modest model size of 1 TFLOP per forward pass, corresponding to 240 million parameters. In this regime, the 4-way parallel model obtains a lower performance than the non-MP (1-way) baseline, as communication costs dominate. However, we see remarkable performance of the 2-way model, which reaches near-unity computational performance (80% theoretical peak performance) when compared with the 1-way baseline, indicating that communication is efficiently overlapped with computation.
+The roofline plots for the mixed-precision computations (Figure 7 (right) show that the performance is I/O-bandwidth-limited for all model sizes, i.e., GPUs run out-of-memory before reaching the computation–communication-limited regime. Accordingly, we do not expect any performance gains from even lower precision computations.
+Models within the I/O-bandwidth-limited regime benefit greatly from Jigsaw’s domain parallelism: By reducing the volume of data that needs to be loaded, we reduce the size of the bottleneck.
+As such, for small models, arithmetic throughput is higher for parallel models than the non-MP implementation; and for the highest computational load, we observe 43%, 40%, 37% of peak performance for the 1-, 2-, 4-way models, respectively, meaning that the 4-way parallel model has a relative performance of 86% compared to the non-MP baseline.
+6.3.2. Strong scaling
+112244111.51.5222.52.5ParallelismSpeedup112244111.51.5222.52.5Parallelism1 TFLOPs/forward4 TFLOPs/forward16 TFLOPs/forwardMegatron-LM112244111.51.5222.52.5ParallelismSpeedup112244111.51.5222.52.5Parallelism
+Figure 8. Strong scaling experiments for training 240 million, 500 million, 1.4 billion parameter models, corresponding to 1, 4, 16 TFLOPs/forward pass. (top left) No data loading, uniform single precision; (top right) Full training loop, uniform single precision; (bottom left) No data loading, mixed TF32 precision; (bottom right) Full training loop, mixed TF32 precision.This needs a description
+To isolate the performance of Jigsaw parallelism from the data loading effect and to highlight Jigsaw’s domain-parallel advantages, we present scaling results in two modes: one normal training loop, and one in which data loading from CPUs to GPUs is completely excluded. These represent the scaling results if data loading is not a bottleneck, i.e., in training cases where the input data are small compared to the model size.
+This was realized by loading only one data sample at the first iteration of the training loop, and performing subsequent forward and backward passes on this sample.
+For strong scaling experiments, the local and global batch size were kept constant at one, and models were distributed among 1, 2, and 4 processes. The size of the dataset was kept constant across all experiments. Results are shown on increasing model sizes: 1, 4, 16 TFLOPs/forward pass, corresponding to 240, 500, 1 400 million parameters in total (models 3, 5, 7 in Table 1).
+For uniform single precision strong scaling, shown in Figure 8 (top right) and corresponding with the roofline plot in Figure 7 (left), we find that even the smallest model with 1 TFLOP/forward pass reaches the computation–communication-limited regime. This allows for communication synchronization to occur simultaneously with computation, resulting in exceptionally good scaling: for a 1.4-billion-parameter model, speedup with Jigsaw is 1.9 and 2.7 for 2- and 4-way parallel models, surpassing Megatron-LM’s results of 1.6 and 2.3, respectively, on their 1.2 billion parameter model (Shoeybi et al., 2020).
+The mixed-precision TF32 results in Figure 8 (bottom right) show scaling results for models that are I/O-bandwidth-limited, whereas Figure 8 (bottom left) shows scaling of computation-communication-limited models, i.e., data loading is neglected. Scaling efficiency increases as the workload increases, but for the largest 1.4-billion-parameter model, strong scaling results are slightly worse than Megatron-LM. This is expected, since Jigsaw requires all MP instances to be synchronized at every matrix–matrix multiplication, providing a significant bottleneck.
+In practice, however, operational model training is I/O-bandwidth-limited (Figure 8 (bottom right)). In this regime, the advantages of Jigsaw’s domain parallelism and partitioned data loading dominate, yielding strong scaling competitive to Megatron-LM.
+The “kink” in the smallest model can be explained by studying the roofline plot in Figure 7 (right). Here, the model is small and we are completely in the I/O-bandwidth limited regime, and hence speedup is bounded by the speed of data loading. When increasing model size, the computation becomes the dominating factor again and we observe higher speedup.
+6.3.3. Weak scaling
+ideal efficiency112244000.50.511ParallelismEfficiencyideal efficiency112244000.50.511Parallelism1 TFLOPs/forward4 TFLOPs/forward16 TFLOPs/forwardMegatron-LM ref.ideal efficiency112244000.50.5111.51.5ParallelismEfficiency112244000.50.5111.51.5Parallelism
+Figure 9. Weak scaling experiments for training models with to 1, 4, 16 TFLOPs/GPU/forward pass. (top left) No data loading, uniform single precision; (top right) Full training loop, uniform single precision; (bottom left) No data loading, mixed TF32 precision; (bottom right) Full training loop, mixed TF32 precision.This needs a description
+In weak scaling experiments, local and global batch size were kept constant at 1. The model size was increased by keeping the number of FLOPs/GPU constant.
+Results are shown on three sets of models: 1, 4, 16 TFLOPs/ forward pass/GPU, corresponding to 240, 500, 1 400 million global parameters in the baseline. The dataset size is kept constant across all experiments. In operational training, Figure 9 (top right, bottom right), we see superscalar results in models that are strictly I/O-bandwidth-limited, as parallel models benefit from partitioned data loading.
+Figure 9 (bottom right) shows that, in small models (1 TFLOP/forward pass/GPU) that are purely I/O-bandwidth limited, higher degrees of parallelism yield superscalar efficiencies in weak scaling. In larger models (4 TFLOPs/forward pass/GPU), superscaling efficiency is still possible, but computational costs start to dominate the 4-way parallel model.
+In the largest model (64 TFLOPs/forward pass), communication overhead dominates and superscaling is no longer observed. We show weak scaling efficiency of 86% for the 4-way parallel model, surpassing Megatron-LM’s baseline of 82% efficiency.
+6.3.4. Data-Parallel Training
+System-wide scaling experiences were performed to study the effects of data-parallel training on a large scale. WeatherMixer was trained on up to 256 GPUs.
+For up to four GPUs, weak model scaling was performed: one model instance was trained on one, two, and four GPUs. The workload was held constant at 16 TFLOPs/forward pass/GPU, and the model size was increased up to 4 GPUs. Weak inter-node data scaling was performed by increasing the size of the dataset. The baselines for each scaling experiment is the corresponding model-parallel group, with a global batch size of 1.
+In the base cases (1, 2, 4 GPUs), 100 data samples were included in the dataset per epoch. Details on the computational workload for each case, the number of parameters, and the number of data-parallel model instances when scaling to multiple nodes are presented in Table 2.
+Table 2. Number of data-parallel model instances
+TFLOPs
+Params (mil)
+GPUs
+1
+2
+4
+8
+16
+…
+256
+1-way
+16
+1000
+1
+2
+4
+8
+16
+…
+256
+2-way
+32
+1400
+-
+1
+2
+4
+8
+…
+128
+4-way
+64
+2400
+-
+-
+1
+2
+4
+…
+64
+88161632326464128128256256000.20.20.40.40.60.60.80.811GPUsEfficiency1-way2-way4-way
+Figure 10. Efficiency for weak scaling experiments combining intra-node MP and inter-node DP.This needs a description
+Figure 10 shows weak scaling efficiency results.
+At the largest scale, on 256 NVIDIA A100-40GB GPUs, we reach a total performance of 11 PFLOPs and 9 PFLOPs with the 2- and 4-way models, with mixed TF32 precision. This translates to 28% and 23% of theoretical peak performance, showing good scalability considering that this is a real-world application.
+When considering the scaling efficiency relative to the baselines, we see that 2- and 4-way models scale far better than the native implementation, with final scaling efficiencies of 68% and 72%, respectively. The non-MP model has 51% efficiency. This is due to the sharding of the model and optimizer states, meaning that communication is only required between the same model shards across nodes. These results imply that MP leads to higher scalability across large systems, compared to native single model instance scaling.
+The large size of the input data—specifically, the large number of spatial tokens within the mixing blocks—leads to large communication volumes in the gradient reduction steps. These DP weak scaling results for input data with global resolutions of 0.25° have not yet been shown by other works in this domain.
+6.3.5. Energy usage
+In line with recent trends in AI research towards sustainable AI research (Debus et al., 2023), we report the energy used for final training runs and scaling experiments, i.e., all experiments required to generate the roofline plot and the weak inter-node scaling experiments. The obtained energy usage measurements and corresponding CO2 equivalents can be found in Table 3.
+CO2 (C​O2​eCO_{2}e) equivalent emissions were estimated with C​O2​e=Et​o​t​a​l∗P​U​E∗eCCO_{2}e=E_{total}*PUE*e_{C},
+where P​U​EPUE is the power utilization effectiveness, the ratio between the energy used by compute components and the energy used for the entire data center infrastructure, equal to 1.051.05 for HoreKa; and eCe_{C} is the carbon efficiency, the ratio of carbon and equivalent gas emissions and equal to approximately 381 g CO2​e kW−1 h−1381\text{\,}\mathrm{g}\text{\,}\mathrm{CO_{2}e}\text{\,}{\mathrm{kW}}^{-1}\text{\,}{\mathrm{h}}^{-1} (Icha et al., 2021).
+The total energy consumption of the three training runs and scaling experiments amounts to 2 000 kWh, which corresponds to 2.5 months of the average U.S. household electricity consumption22
+2
+https://www.eia.gov/energyexplained/use-of-energy/electricity-use-in-homes.php.
+Table 3. Power draw for experiments as reported by the system’s sensors. Scaling includes all roofline and DP runs.
+Experiment
+Energy usage
+[kWh]
+CO2 equivs.
+[kg]
+Total
+[GPUh]
+1-way
+579
+232
+1380
+2-way
+643
+257
+1510
+4-way
+855
+342
+2066
+Scaling
+445
+178
+1060
+7. Conclusion
+Current trends in data-driven atmospheric modeling, in particular considering large-scale foundation models, are developing towards higher spatial resolutions, longer rollout lengths, and increasing model capacity. However, these aspects pose significant computational challenges to existing neural model architectures and hardware.
+To address these challenges, we introduce WeatherMixer and Jigsaw parallelism: two approaches towards scalable, high-resolution data-driven modeling of the atmosphere.
+With WeatherMixer, we present the first MLP-Mixer architecture in the field as a competitive alternative to dominating Transformer-based architectures.
+WeatherMixer scales linearly with respect to input sequence length, in comparison to Transformers, which scale quadratically.
+The simplicity of this MLP-based architecture offers great potential for model parallelism: Unlike the complex computational pathways in Transformer-based models, WeatherMixer reduces to a sequence of matrix–matrix multiplications. We exploit this with Jigsaw and introduce a competitive parallelization scheme that leverages domain, tensor, and data parallelism for efficient hardware utilization.
+Through parallelization with Jigsaw, and in particular domain-parallelism, WeatherMixer exhibits superscalar weak scaling in systems that are limited by data I/O-bandwidth—a problem frequently encountered in scientific applications of AI, where spatio-temporally resolved datasets are used for model training.
+Though future hardware improvements are likely to move towards larger memory bandwidth and faster performance through mixed-precision computing, we hypothesize that the input data size will grow faster than hardware developments, and developers will consistently be operating at the memory limits of their systems. Jigsaw thus offers an attractive solution on future hardware systems.
+Furthermore, through its zero-redundancy memory partitioning, Jigsaw allows for large model and data sizes to be stored efficiently in memory. This allows us to scale WeatherMixer beyond the 1-billion-parameter mark without the need for elaborate sharding schemes used in other works.
+Not only does Jigsaw allow for larger models to be trained, but we also present empirical results that show that predictive performance benefits from tensor parallelism because the problem of large-batch effects is naturally mitigated. By assigning more GPUs of a fixed compute budget to model partitioning instead of data-parallelism, the model uses smaller global batch sizes and thus converges to lower loss values.
+Next to these innovative contributions, our work also highlights the importance of analyzing scaling behavior of training large-scale AI models by means of high-performance computing paradigms. Through roofline analyses and weak and strong scaling experiments, we enhance understanding of the interplay and relative performances between data loading, data transfer, and computational workload, allowing for optimal deployment on HPC systems.
+Acknowledgements.
+This research has been supported by the German Federal Ministry of Education and Research under the 01LK2313A SMARTWEATHER21-SCC-2 grant and by the KIT Center MathSEE under the FAST-DREAM Bridge PhD grant. This work was performed on the HoreKa supercomputer funded by the Ministry of Science, Research and the Arts of Baden-Württemberg and by the Federal Ministry of Research, Technology and Space. The authors gratefully acknowledge the computing time made available to them on HoreKa at NHR at KIT via the SmartWeather21-p0021348 NHR large project. This center is jointly supported by the Federal Ministry of Education, Technology and Space and the state governments participating in the NHR (https://www.nhr-verein.de/unsere-partner).
+References
+Ben-Nun and Hoefler (2019)
+Tal Ben-Nun and Torsten
+Hoefler. 2019.
+Demystifying parallel and distributed deep
+learning: An in-depth concurrency analysis.
+ACM Computing Surveys (CSUR)
+52, 4 (2019),
+1–43.
+doi:10.1145/3320060
+Bi et al. (2023)
+Kaifeng Bi, Lingxi Xie,
+Hengheng Zhang, Xin Chen,
+Xiaotao Gu, and Qi Tian.
+2023.
+Accurate medium-range global weather forecasting
+with 3D neural networks.
+Nature 619,
+7970 (7 2023),
+533––538.
+doi:10.1038/s41586-023-06185-3
+Bodnar et al. (2024)
+Cristian Bodnar, Wessel P.
+Bruinsma, Ana Lucic, Megan Stanley,
+Anna Vaughan, Johannes Brandstetter,
+Patrick Garvan, Maik Riechert,
+Jonathan A. Weyn, Haiyu Dong,
+Jayesh K. Gupta, Kit Thambiratnam,
+Alexander T. Archibald, Chun-Chieh Wu,
+Elizabeth Heider, Max Welling,
+Richard E. Turner, and Paris
+Perdikaris. 2024.
+A Foundation Model for the Earth System.
+arXiv:2405.13063 [physics.ao-ph]
+https://arxiv.org/abs/2405.13063
+Bonev et al. (2023)
+Boris Bonev, Thorsten
+Kurth, Christian Hundt, Jaideep Pathak,
+Maximilian Baust, Karthik Kashinath,
+and Anima Anandkumar. 2023.
+Spherical Fourier neural operators: learning stable
+dynamics on the sphere. In Proceedings of the 40th
+International Conference on Machine Learning
+(ICML’23). JMLR.org,
+Honolulu, Hawaii, USA, Article 117,
+18 pages.
+https://proceedings.mlr.press/v202/bonev23a/bonev23a.pdf
+Chen et al. (2023b)
+Lei Chen, Xiaohui Zhong,
+Feng Zhang, Yuan Cheng,
+Yinghui Xu, Yuan Qi, and
+Hao Li. 2023b.
+FuXi: A cascade machine learning forecasting system
+for 15-day global weather forecast.
+arXiv:2306.12873 [physics.ao-ph]
+https://arxiv.org/abs/2306.12873
+Chen et al. (2023a)
+Si-An Chen, Chun-Liang
+Li, Nate Yoder, Sercan O. Arik, and
+Tomas Pfister. 2023a.
+TSMixer: An All-MLP Architecture for Time Series
+Forecasting.
+arXiv:2303.06053 [cs.LG]
+https://arxiv.org/abs/2303.06053
+Coquelin et al. (2022)
+Daniel Coquelin, Charlotte
+Debus, Markus Götz, Fabrice von der
+Lehr, James Kahn, Martin Siggel, and
+Achim Streit. 2022.
+Accelerating neural network training with
+distributed asynchronous and selective optimization (DASO).
+Journal of Big Data 9,
+1 (2022), 14.
+doi:10.1186/s40537-021-00556-1
+De Sa et al. (2017)
+Christopher De Sa, Matthew
+Feldman, Christopher Ré, and Kunle
+Olukotun. 2017.
+Understanding and Optimizing Asynchronous
+Low-Precision Stochastic Gradient Descent.
+SIGARCH Comput. Archit. News
+45, 2 (6
+2017), 561––574.
+doi:10.1145/3140659.3080248
+Debus et al. (2023)
+Charlotte Debus, Marie
+Piraud, Achim Streit, Fabian Theis,
+and Markus Götz. 2023.
+Reporting electricity consumption is essential for
+sustainable AI.
+Nature Machine Intelligence
+5, 11 (2023),
+1176–1178.
+doi:10.1038/s42256-023-00750-1
+Dosovitskiy et al. (2021)
+Alexey Dosovitskiy, Lucas
+Beyer, Alexander Kolesnikov, Dirk
+Weissenborn, Xiaohua Zhai, Thomas
+Unterthiner, Mostafa Dehghani, Matthias
+Minderer, Georg Heigold, Sylvain Gelly,
+Jakob Uszkoreit, and Neil Houlsby.
+2021.
+An Image is Worth 16x16 Words: Transformers for Image
+Recognition at Scale.
+arXiv:2010.11929 [cs.CV]
+https://arxiv.org/abs/2010.11929
+Dueben and Bauer (2018)
+Peter D Dueben and Peter
+Bauer. 2018.
+Challenges and design choices for global weather
+and climate models based on machine learning.
+Geoscientific Model Development
+11, 10 (2018),
+3999–4009.
+doi:10.5194/gmd-11-3999-2018
+Ekambaram et al. (2023)
+Vijay Ekambaram, Arindam
+Jati, Nam Nguyen, Phanwadee Sinthong,
+and Jayant Kalagnanam. 2023.
+TSMixer: Lightweight MLP-Mixer Model for
+Multivariate Time Series Forecasting. In
+Proceedings of the 29th ACM SIGKDD Conference on
+Knowledge Discovery and Data Mining (KDD ’23).
+ACM, Long Beach, CA, USA,
+459––469.
+doi:10.1145/3580305.3599533
+Hersbach et al. (2020)
+Hans Hersbach, Bill Bell,
+Paul Berrisford, Shoji Hirahara,
+András Horányi, Joaquín
+Muñoz-Sabater, Julien Nicolas, Carole
+Peubey, Raluca Radu, Dinand Schepers,
+Adrian Simmons, Cornel Soci,
+Saleh Abdalla, Xavier Abellan,
+Gianpaolo Balsamo, Peter Bechtold,
+Gionata Biavati, Jean Bidlot,
+Massimo Bonavita, Giovanna De Chiara,
+Per Dahlgren, Dick Dee,
+Michail Diamantakis, Rossana Dragani,
+Johannes Flemming, Richard Forbes,
+Manuel Fuentes, Alan Geer,
+Leo Haimberger, Sean Healy,
+Robin J. Hogan, Elías Hólm,
+Marta Janisková, Sarah Keeley,
+Patrick Laloyaux, Philippe Lopez,
+Cristina Lupu, Gabor Radnoti,
+Patricia de Rosnay, Iryna Rozum,
+Freja Vamborg, Sebastien Villaume, and
+Jean-Noël Thépaut. 2020.
+The ERA5 global reanalysis.
+Quarterly Journal of the Royal Meteorological
+Society 146, 730 (6
+2020), 1999–2049.
+doi:10.1002/qj.3803
+Hu et al. (2022)
+Edward J Hu, Yelong Shen,
+Phillip Wallis, Zeyuan Allen-Zhu,
+Yuanzhi Li, Shean Wang,
+Lu Wang, Weizhu Chen, et al.
+2022.
+Lora: Low-rank adaptation of large language
+models.
+ICLR 1,
+2 (2022), 3.
+https://openreview.net/forum?id=nZeVKeeFYf9
+Icha et al. (2021)
+Petra Icha, Thomas Lauf,
+and Gunter Kuhs. 2021.
+Entwicklung der spezifischen Kohlendioxid -
+Emissionen des deutschen Strommix in den Jahren 1990–2020.
+Technical Report.
+Umweltbundesamt.
+https://www.umweltbundesamt.de/publikationen/entwicklung-der-spezifischen-kohlendioxid-7
+[in German].
+Inness et al. (2019)
+A. Inness, M. Ades,
+A. Agustí-Panareda, J. Barré,
+A. Benedictow, A.-M. Blechschmidt,
+J. J. Dominguez, R. Engelen,
+H. Eskes, J. Flemming,
+V. Huijnen, L. Jones, Z.
+Kipling, S. Massart, M. Parrington,
+V.-H. Peuch, M. Razinger,
+S. Remy, M. Schulz, and
+M. Suttie. 2019.
+The CAMS reanalysis of atmospheric composition.
+Atmospheric Chemistry and Physics
+19, 6 (2019),
+3515–3556.
+doi:10.5194/acp-19-3515-2019
+Kaplan et al. (2020)
+Jared Kaplan, Sam
+McCandlish, Tom Henighan, Tom B. Brown,
+Benjamin Chess, Rewon Child,
+Scott Gray, Alec Radford,
+Jeffrey Wu, and Dario Amodei.
+2020.
+Scaling Laws for Neural Language Models.
+arXiv:2001.08361 [cs.LG]
+https://arxiv.org/abs/2001.08361
+Keisler (2022)
+Ryan Keisler.
+2022.
+Forecasting Global Weather with Graph Neural
+Networks.
+arXiv:2202.07575 [physics.ao-ph]
+https://arxiv.org/abs/2202.07575
+Keskar et al. (2017)
+Nitish Shirish Keskar,
+Dheevatsa Mudigere, Jorge Nocedal,
+Mikhail Smelyanskiy, and Ping Tak Peter
+Tang. 2017.
+On Large-Batch Training for Deep Learning:
+Generalization Gap and Sharp Minima.
+arXiv:1609.04836 [cs.LG]
+https://arxiv.org/abs/1609.04836
+Kurth et al. (2023a)
+Thorsten Kurth, Shashank
+Subramanian, Peter Harrington, Jaideep
+Pathak, Morteza Mardani, David Hall,
+Andrea Miele, Karthik Kashinath, and
+Anima Anandkumar. 2023a.
+FourCastNet: Accelerating Global High-Resolution
+Weather Forecasting Using Adaptive Fourier Neural Operators. In
+Proceedings of the Platform for Advanced Scientific
+Computing Conference (Davos, Switzerland) (PASC
+’23). Association for Computing Machinery,
+New York, NY, USA, Article 13,
+11 pages.
+doi:10.1145/3592979.3593412
+Kurth et al. (2023b)
+Thorsten Kurth, Shashank
+Subramanian, Peter Harrington, Jaideep
+Pathak, Morteza Mardani, David Hall,
+Andrea Miele, Karthik Kashinath, and
+Anima Anandkumar. 2023b.
+FourCastNet: Accelerating Global High-Resolution
+Weather Forecasting Using Adaptive Fourier Neural Operators. In
+Proceedings of the Platform for Advanced Scientific
+Computing Conference (Davos, Switzerland) (PASC
+’23). Association for Computing Machinery,
+New York, NY, USA, Article 13,
+11 pages.
+doi:10.1145/3592979.3593412
+Kurth et al. (2018)
+Thorsten Kurth, Sean
+Treichler, Joshua Romero, Mayur
+Mudigonda, Nathan Luehr, Everett
+Phillips, Ankur Mahesh, Michael
+Matheson, Jack Deslippe, Massimiliano
+Fatica, Prabhat, and Michael Houston.
+2018.
+Exascale deep learning for climate analytics. In
+Proceedings of the International Conference for
+High Performance Computing, Networking, Storage, and Analysis
+(SC ’18). IEEE Press,
+Dallas, Texas, Article 51,
+12 pages.
+doi:10.1109/SC.2018.00054
+Lam et al. (2023)
+Remi Lam, Alvaro
+Sanchez-Gonzalez, Matthew Willson, Peter
+Wirnsberger, Meire Fortunato, Ferran
+Alet, Suman Ravuri, Timo Ewalds,
+Zach Eaton-Rosen, Weihua Hu,
+Alexander Merose, Stephan Hoyer,
+George Holland, Oriol Vinyals,
+Jacklynn Stott, Alexander Pritzel,
+Shakir Mohamed, and Peter Battaglia.
+2023.
+Learning skillful medium-range global weather
+forecasting.
+Science 382,
+6677 (2023), 1416–1421.
+doi:10.1126/science.adi2336
+arXiv:https://www.science.org/doi/pdf/10.1126/science.adi2336
+Lang et al. (2024)
+Simon Lang, Mihai Alexe,
+Matthew Chantry, Jesper Dramsch,
+Florian Pinault, Baudouin Raoult,
+Mariana C. A. Clare, Christian Lessig,
+Michael Maier-Gerber, Linus Magnusson,
+Zied Ben Bouallègue, Ana Prieto Nemesio,
+Peter D. Dueben, Andrew Brown,
+Florian Pappenberger, and Florence
+Rabier. 2024.
+AIFS – ECMWF’s data-driven forecasting system.
+arXiv:2406.01465 [physics.ao-ph]
+https://arxiv.org/abs/2406.01465
+Lee et al. (1997)
+Hyuk-Jae Lee, James P.
+Robertson, and José A. B. Fortes.
+1997.
+Generalized Cannon’s algorithm for parallel matrix
+multiplication. In Proceedings of the 11th
+International Conference on Supercomputing (Vienna, Austria)
+(ICS ’97). Association for
+Computing Machinery, New York, NY, USA,
+44–51.
+doi:10.1145/263580.263591
+Lessig et al. (2023)
+Christian Lessig, Ilaria
+Luise, Bing Gong, Michael Langguth,
+Scarlet Stadtler, and Martin Schultz.
+2023.
+AtmoRep: A stochastic model of atmosphere dynamics
+using large scale representation learning.
+arXiv:2308.13280 [physics.ao-ph]
+https://arxiv.org/abs/2308.13280
+Liu et al. (2021)
+Ze Liu, Yutong Lin,
+Yue Cao, Han Hu, Yixuan
+Wei, Zheng Zhang, Stephen Lin, and
+Baining Guo. 2021.
+Swin Transformer: Hierarchical Vision Transformer
+using Shifted Windows. In 2021 IEEE/CVF
+International Conference on Computer Vision (ICCV).
+IEEE Press, virtual,
+9992–10002.
+doi:10.1109/ICCV48922.2021.00986
+Nguyen et al. (2023)
+Tung Nguyen, Johannes
+Brandstetter, Ashish Kapoor, Jayesh K.
+Gupta, and Aditya Grover.
+2023.
+ClimaX: a foundation model for weather and
+climate. In Proceedings of the 40th International
+Conference on Machine Learning (ICML’23).
+JMLR.org, Honolulu, Hawaii, USA,
+Article 1078, 35 pages.
+https://proceedings.mlr.press/v202/nguyen23a/nguyen23a.pdf
+Nguyen et al. (2024)
+Tung Nguyen, Rohan Shah,
+Hritik Bansal, Troy Arcomano,
+Romit Maulik, Veerabhadra Kotamarthi,
+Ian Foster, Sandeep Madireddy, and
+Aditya Grover. 2024.
+Scaling transformer neural networks for skillful and
+reliable medium-range weather forecasting.
+arXiv:2312.03876 [physics.ao-ph]
+https://arxiv.org/abs/2312.03876
+Nipen et al. (2024)
+Thomas Nils Nipen,
+Håvard Homleid Haugen, Magnus Sikora
+Ingstad, Even Marius Nordhagen, Aram
+Farhad Shafiq Salihi, Paulina Tedesco,
+Ivar Ambjørn Seierstad, Jørn
+Kristiansen, Simon Lang, Mihai Alexe,
+Jesper Dramsch, Baudouin Raoult,
+Gert Mertes, and Matthew Chantry.
+2024.
+Regional data-driven weather modeling with a global
+stretched-grid.
+arXiv:2409.02891 [physics.ao-ph]
+https://arxiv.org/abs/2409.02891
+Paszke et al. (2019)
+Adam Paszke, Sam Gross,
+Francisco Massa, Adam Lerer,
+James Bradbury, Gregory Chanan,
+Trevor Killeen, Zeming Lin,
+Natalia Gimelshein, Luca Antiga,
+Alban Desmaison, Andreas Kopf,
+Edward Yang, Zachary DeVito,
+Martin Raison, Alykhan Tejani,
+Sasank Chilamkurthy, Benoit Steiner,
+Lu Fang, Junjie Bai, and
+Soumith Chintala. 2019.
+PyTorch: An Imperative Style, High-Performance Deep
+Learning Library.
+In Advances in Neural Information
+Processing Systems 32. Curran Associates, Inc.,
+Vancouver, Canada, 8024–8035.
+http://papers.neurips.cc/paper/9015-pytorch-an-imperative-style-high-performance-deep-learning-library.pdf
+Rajbhandari et al. (2020)
+Samyam Rajbhandari, Jeff
+Rasley, Olatunji Ruwase, and Yuxiong
+He. 2020.
+ZeRO: Memory optimizations Toward Training Trillion
+Parameter Models. In SC20: International
+Conference for High Performance Computing, Networking, Storage and
+Analysis. IEEE Press, virtual,
+1–16.
+doi:10.1109/SC41405.2020.00024
+Rasp et al. (2024)
+Stephan Rasp, Stephan
+Hoyer, Alexander Merose, Ian Langmore,
+Peter Battaglia, Tyler Russel,
+Alvaro Sanchez-Gonzalez, Vivian Yang,
+Rob Carver, Shreya Agrawal,
+Matthew Chantry, Zied Ben Bouallegue,
+Peter Dueben, Carla Bromberg,
+Jared Sisk, Luke Barrington,
+Aaron Bell, and Fei Sha.
+2024.
+WeatherBench 2: A benchmark for the next generation
+of data-driven global weather models.
+arXiv:2308.15560 [physics.ao-ph]
+https://arxiv.org/abs/2308.15560
+Rasp and Thuerey (2021)
+Stephan Rasp and Nils
+Thuerey. 2021.
+Data-driven medium-range weather prediction with a
+resnet pretrained on climate simulations: A new model for weatherbench.
+Journal of Advances in Modeling Earth
+Systems 13, 2 (2021),
+e2020MS002405.
+doi:10.1029/2020MS002405
+Shoeybi et al. (2020)
+Mohammad Shoeybi, Mostofa
+Patwary, Raul Puri, Patrick LeGresley,
+Jared Casper, and Bryan Catanzaro.
+2020.
+Megatron-LM: Training Multi-Billion Parameter
+Language Models Using Model Parallelism.
+arXiv:1909.08053 [cs.CL]
+https://arxiv.org/abs/1909.08053
+Taylor et al. (2012)
+Karl E. Taylor, Ronald J.
+Stouffer, and Gerald A. Meehl.
+2012.
+An Overview of CMIP5 and the Experiment Design.
+Bulletin of the American Meteorological
+Society 93, 4 (2012),
+485 – 498.
+doi:10.1175/BAMS-D-11-00094.1
+To et al. (2024)
+D. To, J. Quinting,
+G. A. Hoshyaripour, M. Götz,
+A. Streit, and C. Debus.
+2024.
+Architectural insights into and training
+methodology optimization of Pangu-Weather.
+Geoscientific Model Development
+17, 23 (2024),
+8873–8884.
+doi:10.5194/gmd-17-8873-2024
+Tolstikhin et al. (2021)
+Ilya Tolstikhin, Neil
+Houlsby, Alexander Kolesnikov, Lucas
+Beyer, Xiaohua Zhai, Thomas Unterthiner,
+Jessica Yung, Andreas Steiner,
+Daniel Keysers, Jakob Uszkoreit,
+Mario Lucic, and Alexey Dosovitskiy.
+2021.
+MLP-mixer: an all-MLP architecture for vision. In
+Proceedings of the 35th International Conference on
+Neural Information Processing Systems (NIPS ’21).
+Curran Associates Inc., Red Hook, NY,
+USA, Article 1857, 12 pages.
+https://proceedings.neurips.cc/paper/2021/file/cba0a4ee5ccd02fda0fe3f9a3e7b89fe-Paper.pdf
+van de Geijn and Watts (1995)
+Robert A. van de Geijn and
+Jerrell Watts. 1995.
+SUMMA: Scalable Universal Matrix
+Multiplication Algorithm.
+Technical Report. Computer
+Science Dept. Taylor Hall 2.124 Austin, TX, USA.
+Vaswani et al. (2017)
+Ashish Vaswani, Noam
+Shazeer, Niki Parmar, Jakob Uszkoreit,
+Llion Jones, Aidan N. Gomez,
+Łukasz Kaiser, and Illia
+Polosukhin. 2017.
+Attention is all you need. In
+Proceedings of the 31st International Conference on
+Neural Information Processing Systems (Long Beach, California, USA)
+(NIPS’17). Curran Associates
+Inc., Red Hook, NY, USA, 6000–6010.
+https://proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf
+Wang et al. (2024)
+Xiao Wang, Siyan Liu,
+Aristeidis Tsaris, Jong-Youl Choi,
+Ashwin M. Aji, Ming Fan,
+Wei Zhang, Junqi Yin,
+Moetasim Ashfaq, Dan Lu, and
+Prasanna Balaprakash. 2024.
+ORBIT: Oak Ridge Base Foundation Model for Earth
+System Predictability. In Proceedings of the
+International Conference for High Performance Computing, Networking, Storage,
+and Analysis (SC ’24). IEEE
+Press, Atlanta, GA, USA, Article 1,
+11 pages.
+doi:10.1109/SC41406.2024.00007
+Wedi et al. (2015)
+Nils Wedi, Peter Bauer,
+Willem Deconinck, Michail Diamantakis,
+M. Hamrud, Christian Kuehnlein,
+S. Malardel, Kristian Mogensen,
+G. Mozdzynski, and Piotr
+Smolarkiewicz. 2015.
+The modelling infrastructure of the Integrated
+Forecasting System: Recent advances and future challenges.
+doi:10.21957/thtpwp67e
+Yamazaki et al. (2019)
+Masafumi Yamazaki, Akihiko
+Kasagi, Akihiro Tabuchi, Takumi Honda,
+Masahiro Miwa, Naoto Fukumoto,
+Tsuguchika Tabaru, Atsushi Ike, and
+Kohta Nakashima. 2019.
+Yet Another Accelerated SGD: ResNet-50 Training on
+ImageNet in 74.7 seconds.
+arXiv:1903.12650 [cs.LG]
+https://arxiv.org/abs/1903.12650
+Zhao et al. (2023)
+Yanli Zhao, Andrew Gu,
+Rohan Varma, Liang Luo,
+Chien-Chin Huang, Min Xu,
+Less Wright, Hamid Shojanazeri,
+Myle Ott, Sam Shleifer,
+Alban Desmaison, Can Balioglu,
+Pritam Damania, Bernard Nguyen,
+Geeta Chauhan, Yuchen Hao,
+Ajit Mathews, and Shen Li.
+2023.
+PyTorch FSDP: Experiences on Scaling Fully Sharded
+Data Parallel.
+Proc. VLDB Endow. 16,
+12 (Aug. 2023),
+3848–3860.
+doi:10.14778/3611540.3611569
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,716 @@
+DocTalk: Scalable Graph-based Dialogue Synthesis for Enhancing LLM Conversational Capabilities
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Methodology
+2.1 Stage 1: Document Graph (GDoc)
+2.2 Stage 2: Dialogue Graph (GDial)
+2.3 Stage 3: User Utterance Generation
+3 DocTalk
+4 Experiments
+4.1 Evaluation
+4.1.1 Context Memory & Understanding
+4.1.2 Guardrail Metrics
+5 Results & Discussion
+6 Related Work
+7 Conclusion
+8 Limitations
+References
+A Appendix
+A.1 Cost Advantages
+A.2 LLM-as-a-Judge Evaluation
+A.2.1 Response Structure
+A.2.2 Metrics for Measuring Context Memory and Understanding
+A.2.3 LLM-as-a-Judge Approach
+A.3 User Utterance Generation Prompt
+A.4 Document & Dialogue Graph Traversal Algorithms
+A.5 DocTalk Sample
+A.6 CoQA Generation Sample
+A.7 Conversational Reward Model
+A.8 Human Evaluation
+License: CC BY 4.0
+arXiv:2507.05750v1 [cs.CL] 08 Jul 2025
+DocTalk: Scalable Graph-based Dialogue Synthesis
+for Enhancing LLM Conversational Capabilities
+Jing Yang Lee11
+1
+Work done during internship at Amazon.
+Email: clockard@amazon.com
+Hamed Bonab
+Email: binxuan@amazon.com
+Nasser Zalmout
+Email: rssarkhe@amazon.com
+Ming Zeng
+Email: wanghaod@amazon.com
+Sanket Lokegaonkar
+Colin Lockard
+Binxuan Huang
+Ritesh Sarkhel
+Haodong Wang
+Nanyang Technological University
+Amazonjingyang001@e.ntu.edu.sg, {hamedrab, nzalmout, minzen, sllokega}@amazon.com
+Abstract
+Large Language Models (LLMs) are increasingly employed in multi-turn conversational tasks, yet their pre-training data predominantly consists of continuous prose, creating a potential mismatch between required capabilities and training paradigms. We introduce a novel approach to address this discrepancy by synthesizing conversational data from existing text corpora. We present a pipeline that transforms a cluster of multiple related documents into an extended multi-turn, multi-topic information-seeking dialogue. Applying our pipeline to Wikipedia articles, we curate DocTalk, a multi-turn pre-training dialogue corpus consisting of over 730730k long conversations. We hypothesize that exposure to such synthesized conversational structures during pre-training can enhance the fundamental multi-turn capabilities of LLMs, such as context memory and understanding. Empirically, we show that incorporating DocTalk during pre-training results in up to 4040% gain in context memory and understanding, without compromising base performance. DocTalk is available at https://huggingface.co/datasets/AmazonScience/DocTalk.
+1 Introduction
+Users expect conversational AI assistants to deliver dynamic and natural dialogue, driving a significant increase in Large Language Model (LLM) deployment. These multi-turn, multi-topic conversations involve users asking questions and LLMs providing relevant answers while maintaining context and adapting to topic shifts. However, LLMs are primarily pre-trained on large datasets of prosaic web-sourced text, including news, books, and papers with only a small portion comprising conversational data like chat logs or forums Longpre et al. (2024); Zheng et al. (). The limited amount of conversational data creates a gap between pre-training and typical LLM usage. Existing dialogue datasets largely focus on single-topic conversations, unlike real-world interactions, which span 1 to 10 topics, averaging 2 per session Spink et al. (2002).
+By bridging this gap during pre-training, we aim to enhance the LLM’s fundamental multi-turn capabilities, particularly in context memory and understanding, crucial for maintaining coherence and relevance in extended dialogues Bai et al. (2024). Context memory refers to the LLM’s ability to accurately retrieve and utilize prior dialogue information to ensure continuity and relevance. Context understanding, on the other hand, involves resolving anaphora (e.g., identifying pronoun referents) and linking instructions to subsequent inputs across multiple dialogue turns for effective task comprehension. Emphasizing these capabilities during pre-training lays a robust foundation for advanced multi-turn reasoning in fine-tuning.
+We propose a conversational data synthesis pipeline that converts web-derived prose into multi-turn, multi-topic, information-seeking dialogues featuring multiple topic switches. Unlike prior approaches that rely heavily on LLMs to generate a large portion of the data Xu et al. (2024); Nayak et al. (2024); Ge et al. (2024); Long et al. (2024), our pipeline minimizes the use of LLM-generated text, reducing the risk of hallucination in addition to improving the quality and reliability of synthesized dialogues Liu et al. (2024). Our approach also provides substantial cost benefits, achieving a 70% reduction in generation costs ( Appendix A.1), significantly enhancing scalability. In contrast to methods like Dialogue Inpainting Dai et al. (2022), which produces short, single-topic conversations, our pipeline models the dynamic topical shifts observed in human-LLM interactions, resulting in long, multi-topic conversations.
+Applying this pipeline to Wikipedia, we create DocTalk, the largest multi-turn conversational dataset by token count to date, to our knowledge. We continue pre-training Mistral-7B-v0.3 on DocTalk and evaluate context memory and understanding using the Conversational Question Answering (CoQA) corpus and a novel LLM-as-a-judge framework. These metrics assess turn-level performance and the ability to incorporate relevant context in extended dialogues. We also employ guardrail metrics to investigate any potential degradation in existing LLM capabilities. Our experiments show that continued pre-training on data mixtures consisting of multi-turn, multi-topic information-seeking conversational data significantly enhances context memory and understanding, without compromising existing capabilities. Our key contributions are as follows:
+•
+We introduce a scalable pipeline for synthesizing conversational data that transforms multiple documents into coherent multi-turn, multi-topic information-seeking dialogues.
+•
+We create DocTalk, the largest conversational dataset by token count, by applying our pipeline to Wikipedia documents, demonstrating its effectiveness at scale.
+•
+We provide empirical evidence that our approach enhances LLM context memory and understanding while preserving other model capabilities.
+2 Methodology
+Our conversational data synthesis pipeline consists of three stages. In Stage 1, we construct a document graph connecting multiple related documents and sample a set of documents from it. Leveraging multiple documents, rather than a single source, enables the creation of conversations that span multiple topics. In Stage 2, we divide the content of the sampled documents into segments and build a dialogue graph modeling probabilities of switching from one segment to another in natural conversations. We then sample these segments in sequence according to the dialogue graph and consider them as “assistant” utterances. Finally in Stage 3, we generate the corresponding user utterances by prompting an off-the-shelf LLM model to provide questions eliciting the assistant’s responses at each conversational turn. We posit that pre-training on such structured data improves dialogue capabilities, particularly in aspects of contextual memory and comprehension.
+2.1 Stage 1: Document Graph (GDoc)
+We aim to systematically obtain and compile a set of nn related documents to synthesize structured multi-turn dialogues. This process requires a pool of interconnected documents, where interconnections can be established through various meaningful dimensions of relatedness. Here, we primarily focus on explicit connections through direct references between documents Frej et al. (2020). Alternative relatedness, such as sequential or hierarchical relationships and semantic topical similarity Shi et al. (2024), remain as potential directions for future exploration.
+GDoc Construction. We construct a weighted directional acyclic graph, Gd​o​c=(Vd​o​c,Ed​o​c)G_{doc}=(V_{doc},E_{doc}), where Vd​o​cV_{doc} refers to a set of documents as vertices and Ed​o​cE_{doc} refers to their connecting edges, i.e., Ed​o​c⊆{(vd​o​ci,vd​o​cj)|vd​o​ci,vd​o​cj∈Vd​o​c,i≠j}E_{doc}\subseteq\{(v_{doc}^{i},v_{doc}^{j})|v_{doc}^{i},v_{doc}^{j}\in V_{doc},i\neq j\}. Our document graph construction starts with a random “anchor” document. Then, all related documents are collated to form the first level of connected vertices. Subsequently, from each of the newly formed vertices, related documents will be collated to form the next level of the graph–we stop at depth=3. For assigning edge weights, we adopt a topological approach based on vertex centrality measurements. For edge ei,je_{i,j} connecting viv_{i} to vjv_{j}, the edge weight wi,j=d​e​g-​(vj)w_{{i,j}}=deg^{\text{-}}(v_{j}) where d​e​g-deg^{\text{-}} refers to the out-degree centrality Xamena et al. (2017). Out-degree centrality measures a document’s direct references to others, indicating its prominence within the graph Yang et al. (2014). Also, high quality and information rich documents typically have broad coverage, referencing numerous subtopics or related articles Chhabra et al. (2021). This would encourage the synthesis of longer and more informative conversations. Constructing GDoc in this manner enables us to model various potential topical flows from the "anchor" document, representing possible dialogue trajectories in a conversational context. See Figure 1 for an illustration.
+GDoc Traversal. We aim to sample a set of nn documents–we use n=3n=3. Traversal begins at the anchor document, following a probabilistic random walk, where the next vertex is selected based on the associated edge weights. The traversal stops either when nn documents are collected or when a vertex with no outgoing edges is reached, yielding a cohesive and thematically related set of documents–see Appendix A.4.
+Figure 1: An illustrative example of GDoc constructed in Stage 1. The edges (dotted arrows) originating from Doc 1 (the “anchor”) are labeled with their respective sampling probabilities–based on the out-degree centrality. The bold arrows indicate the sampled edges.
+2.2 Stage 2: Dialogue Graph (GDial)
+We construct mm assistant utterances from the nn related documents obtained in Stage 1. We first segment each document and then systematically reorder and interleave these segments to create a natural topic progression. mm corresponds to the total number of segments derived from nn documents. This interleaving of segments from different but related documents enables the creation of conversations that are both multi-topic and multi-turn. Each utterance contributes novel information while maintaining contextual references to previous utterances derived from the same source document, thereby establishing cross-turn coreference.
+GDial Construction. Using mm text segments extracted from documents sampled in Stage 1, we construct a separate directed graph Gd​i​a​l=(Vd​i​a​l,Ed​i​a​l)G_{dial}=(V_{dial},E_{dial}). We begin by splitting each document into distinct segments, serving as vertices Vd​i​a​lV_{dial}, representing a potential assistant utterance. The graph is fully connected, with edges linking each vertex to every other vertex, regardless of their source documents and with no self-loops, such that Ed​i​a​l={(vd​i​a​li,vd​i​a​lj)|vd​i​a​li,vd​i​a​lj∈Vd​i​a​l,i≠j}E_{dial}=\{(v_{dial}^{i},v_{dial}^{j})|v_{dial}^{i},v_{dial}^{j}\in V_{dial},i\neq j\}. Each segment is constrained to single use, ensuring that the resulting conversations contain no duplicate assistant utterances. See Figure 2 for an illustration.
+A critical component in the construction of GDial is the assignment of edge weights that model natural conversational flow. We introduce a novel Conversational Reward (CR) model fine-tuned to assign scores based on the coherence between the assistant’s previous utterance(s) and potential subsequent utterances represented by connected vertices. These edges are then sampled based on probabilities proportional to their assigned weights. A higher CR model score indicates that the utterance tied to the connected vertex is better suited as the assistant’s next response in a multi-turn, information-seeking conversation. This approach enables us to construct a complete graph, with the CR model guiding its traversal.
+Figure 2: An illustrative example of GDial constructed in Stage 2 assuming Doc 1, 3 and 6 are sampled during Stage 1. Arrows represent edges and bold arrows indicate the order of 4 segments sampled for assistant utterances–i.e., [Doc1, Seg1]→\rightarrow[Doc3, Seg2]→\rightarrow[Doc6, Seg2 ]→\rightarrow[Doc6, Seg3].
+Conversational Reward (CR) Model. We conceptualize the CR model as a learned scoring mechanism that quantifies the appropriateness of candidate utterances in the context of preceding assistant turns within multi-turn dialogues. Drawing from established semantic matching objectives, the model is trained to evaluate local coherence and topical progression across turns, thereby assigning scalar values that reflect the conversational flow in information-seeking interactions. We formulate the objective of the CR model as estimating the conditional probability P⁡(At+1c|At)P(A_{t+1}^{c}|A_{t}), where At+1cA_{t+1}^{c} is the candidate utterance in turn t+1t+1 and AtA_{t} is the preceding assistant utterance at turn tt. For tractability, we restrict contextual input to one preceding assistant utterance. While this design choice facilitates computational efficiency and interpretability, extending the model to condition on broader dialogue history remains a promising direction for future research.
+Our CR model builds upon a pre-trained ranking model, acknowledging relevance as a key determinant of conversational flow. We enhance this foundation through additional training on high-quality conversational data to capture dialogue-specific characteristics. We collect our training data using 4,2404,240 conversations aggregated from six corpora–for information seeking: HybriDialogue Nakamura et al. (2022), InScitic Wu et al. (2023), TopiOCQA Adlakha et al. (2022), and Wizard of Wikipedia Dinan et al. (2019); for LLM-based: ShareGPT22
+2
+The ShareGPT dataset: https://sharegpt.com/, and UltraChat Ding et al. (2023). More details are provided in Appendix A.7.
+We use bge-reranker-base Xiao et al. (2023) as the starting base model. To prepare training samples, we randomly select a base assistant utterance (excluding the last utterance) from each conversation in the training set, and the next assistant utterance as the “positive” sample ypy_{p}. For “negative” sample yny_{n}, we randomly select from a 3∗k3*k set collected by: (a) using the base model, get top-kk assistant utterances within the same conversation–as a form of hard negative mining Robinson et al. (2021); (b) using the base model, get top-kk utterances from other dialogues; and (c) Another kk random utterances from other dialogues. We fine-tune the base model iteratively via a pairwise log probability contrastive loss, −l​o​g​(R⁡(yp)−R⁡(yn))-log(R(y_{p})-R(y_{n})), where R⁡(⋅)R(\cdot) refers to the CR model output. We update mined hard-negatives iteratively with three iterations of the base CR model, and train each iteration for two epochs–with LR=3​e−5=3e^{-5}.
+To evaluate the CR model performance, we select 100100 conversations from each dataset’s test set, with performance measured by Mean Reciprocal Rank (MRR). We train with three iterations, each with a distinct dataset corresponding to kk = 1, 2 and 3, respectively. Results are reported in Table 1. We observe that finetuning with kk = 2 yielded the highest MRR scores for LLM-based dialogue and performed comparably to the model fine-tuned with kk = 3 for information-seeking dialogue. Notably, the fine-tuned models showed significant improvement in the next utterance prediction task compared to the base model. The complexity of this task presents major opportunities, suggesting multiple avenues for future investigation and enhancement.
+Table 1: CR model performance (Averaged MRR)
+Model
+LLM-based
+Info Seeking
+bge-reranker-base
+0.199
+0.121
+Iteration 1 (w. k=1k=1)
+0.381
+0.182
+Iteration 2 (w. k=2k=2)
+0.413
+0.168
+Iteration 3 (w. k=3k=3)
+0.371
+0.17
+GDial Traversal After constructing Gd​i​a​lG_{dial}, we sample a set of mm assistant utterances by performing a probabilistic random walk. At each node, the next node is sampled with a probability proportional to the edge weights assigned by the CR model. To avoid repetition, each visited vertex is excluded from future selections during the traversal. The traversal ends when every node in GDial has been visited. It should be highlighted that different paths through GDoc and GDial would yield distinct topical trajectories and unique dialogues, effectively capturing the one-to-many nature of conversational dynamics. An algorithm is provided in Appendix A.4.
+2.3 Stage 3: User Utterance Generation
+We generate user utterances that precede each of the mm assistant utterances by prompting an LLM. Essentially, we prompt the Mistral-2-7b-Instruct to generate a question which elicits each assistant utterance in the conversation. Only the user utterances are generated in this process, and no LLM-generated content is included in the assistant utterances. While this approach may slightly impact the naturalness, it significantly minimizes hallucinations in the resulting conversations, which is critical for effective pre-training Liu et al. (2024). Our simplified approach achieves at least 70% reduction in generation costs, significantly enhancing its potential for large-scale deployment.
+Further details are provided in Appendix A.1 and A.3.
+3 DocTalk
+Our pipeline is applied to English Wikipedia documents, resulting in a conversational dataset named DocTalk. In Stage 1, we utilize the WIKIR toolkit Frej et al. (2020), providing query documents (i.e. anchor documents) and their relevance labels (qrels) indicating URL references to construct GDoc. We filter out documents with fewer than 1010 qrels to exclude shorter or obscure articles, resulting in a final set of 731,511 anchor documents. We sample up to n=3n=3 documents per anchor document, including itself, and limit qrels to 2020 per document to form GDoc edges. In Stage 2, documents are segmented by paragraph to reduce LLM-generated user utterances and hallucinations while utilizing all text segments. During Stage 3, every vertex is visited once during traversal, resulting in a conversation with mm turns, where mm represents the total number of text segments. Corpus statistics are provided in Table 2. Figure 3 shows the first 5 turns of a DocTalk conversation. The first 10 turns and an additional excerpt are in Appendix A.5.
+Table 2: DocTalk statistics summary
+Total # of conversations
+730,707
+Metric
+Mean
+Std
+Median
+# turns per conversation
+82.2
+53.9
+70
+Asst Utterance Length (# words)
+87.3
+63.6
+73
+User Utterance Length (# words)
+26.5
+11.3
+24
+# Doc Shifts per conversation
+23.3
+15.9
+19
+While DocTalk conversations are more direct and focused–omitting pleasantries and filler words–they effectively capture topical shifts and coherence necessary for effective human-LLM interactions. The primary aim of our conversation synthesis pipeline is to generate a large-scale dataset that fundamentally improves context memory and understanding in multi-turn conversations during pre-training, emphasizing structural aspects such as topic transitions over stylistic naturalness. Although this approach produces conversations that are stylistically less human-like, these aspects can be refined during post-training phases or through fine-tuning. Future work could entail extending our approach to synthesize more natural multi-turn dialogues on a larger scale.
+Figure 3: First 5 turns of a DocTalk conversation based on 3 Wikipedia articles: “Toronto General Hospital” (in orange), “University of Toronto Faculty of Medicine” (in blue), and “United Health Network” (in green).
+Human Evaluation To ensure the quality of DocTalk, we conducted a human evaluation as a form of quality control. We engaged 5 annotators to review 50 randomly selected dialogues from DocTalk and assess their quality through a questionnaire. The questionnaire assessed various dimensions of the dialogues, including the contextual relevance of responses (Q1), the specificity and accuracy of user utterances (Q2), the amount of linguistic errors or level of grammatical correctness (Q3), the naturalness and overall resemblance to human-LLM conversation (Q4), the thematic connection between topics (Q5), and the logical consistency of topic transitions (Q6). For further comparison, we also evaluated 50 dialogues from WikiDialog using the same questionnaire (excluding Q5 and Q6 which are specific to DocTalk). See Appendix A.8 for further details.
+Human evaluation results are presented in Table 3. These scores confirm that the assistant utterances in DocTalk are highly contextually relevant to the corresponding user utterances, the user utterances exhibit strong precision and specificity, and the dialogues maintain grammatical correctness and naturalness. Additionally, the high scores for Q5 and Q6 indicate that the Wikipedia articles selected in Stage 1 are semantically related and thematically cohesive, and that the topic shifts introduced in Stage 2 support logical and coherent multi-topic conversations. WikiDialog, sharing a common basis in Wikipedia articles, showed comparable levels of naturalness. However, DocTalk excelled in contextual relevance, specificity, and grammatical accuracy, highlighting the effectiveness of our pipeline.
+Table 3: Human evaluation for DocTalk and WikiDialog. Inter-annotator agreements are via Krippendorff’s α\alpha
+Metric
+α\alpha
+DocTalk
+WikiDialog
+Q1. Contextual Relevance
+0.87
+0.94
+0.87
+Q2. Specificity
+0.95
+0.96
+0.64
+Q3. Linguistic Errors
+0.94
+0.98
+0.78
+Q4. Naturalness
+0.80
+0.79
+0.79
+Q5. Topic Relatedness
+0.91
+0.95
+N/A
+Q6. Topic Shift Coherence
+0.88
+0.83
+N/A
+4 Experiments
+We utilize the annealing data quality assessment approach widely used in other studies Blakeney et al. (); Grattafiori et al. (2024). We continue pre-train the Mistral-7B-v0.333
+3
+https://huggingface.co/mistralai/Mistral-7B-v0.3 model for 8,000 steps (30B Tokens), applying a learning rate schedule that annealed from 3e-5 to 3e-6. We keep some learning rate bandwidth for instruction fine-tuning using ShareGPT data to prepare the model for benchmarking. For all our experiments, we construct a dataset comprising 25% conversational data, 5% Project Gutenberg books44
+4
+Books data in the RedPajama dataset was replaced with Project Gutenberg content due to copyright concerns., and 70% RedPajama v155
+5
+Content from sites listed in the U.S. Notorious Markets for Counterfeiting and Piracy report were excluded. Web content. Following this data composition, we prepare four variations to study our proposed solution in practice.
+DocTalk: We use the DocTalk as described in Section 3. Along our main treatment experiment, we also prepare two ablation studies to examine DocTalk’s constituent components: 1) We only applying Stage 1 and 3 of the pipeline (w/o Stage 2) to investigate the impact of GDial. In other words, we continuing pre-training on a conversational dataset curated solely with GDoc, preserving the document graph’s original traversal sequence without segment reordering. 2) We only apply Stage 1 of the pipeline (w/o Stage 2 & 3). Likewise, this baseline uses Wikipedia articles ordered solely by GDoc, excluding all user utterances.
+DocTalk*: We continue pre-training on a DocTalk variant restricted to the first 30 turns (roughly one-third of each conversation) to investigate if initial conversational turns are of higher quality than later ones. To match token counts across dataset configurations, we triplicate the resulting dataset.
+Plain Wiki: Continue pre-training on Wikipedia articles without any additional treatment. Neither GDoc nor GDial are used.
+WikiDialog: Continue pre-training on WikiDialog (triplicated to balance token count).
+4.1 Evaluation
+4.1.1 Context Memory & Understanding
+Existing popular multi-turn benchmarks, such as MTBench Zheng et al. (2023) and WildBench Lin et al. (2024), evaluate high-level conversational reasoning. While these benchmarks overlap with our evaluation objectives, they do not explicitly assess context memory and understanding–MTBench is restricted to two turns, whereas WildBench features test samples of up to four turns, with only 20% of dialogues exceeding two. We conduct a targeted evaluation by leveraging CoQA and devising a novel LLM-as-a-judge metric.
+CoQA Similar to Huber et al. (2024), we investigate the turn-level performance of the baselines by leveraging the test set provided in the CoQA corpus Adlakha et al. (2022). Each sample consists of a text passage and a series of questions and answers that form a dialogue. At each turn, the LLM generates a response based on the passage and dialogue history. From the second turn onward, queries depend on both the passage and preceding dialogue, requiring the LLM to track context and resolve pronoun references (e.g., "Who is she?" or "How many were there?"). We report turn-level and overall F1, precision, and recall, computed via word overlap with reference responses.
+LLM-as-a-Judge For our LLM-as-a-judge metric, we curtate a 73-sample multi-turn conversational dataset centered on shopping interactions. Each sample includes a conversation, a shopping-specific system prompt, and 1–3 manually labeled user intents that the response must address. Generating a response that addresses these intents would demonstrate an LLM’s ability to resolve anaphora and understand the relationship between instructions and inputs. Hence, improvements on this benchmark would reflect gains in context memory and understanding.
+Following the system prompt’s instruction, each response contains an introduction paragraph and a bullet-point paragraph. We measure how effectively the response addresses the user’s intents via 4 metrics derived via an LLM-as-judge approach: I​n​t​r​oIntro for coverage in the introductory paragraph, B​u​l​l​e​t​P​o​i​n​tBulletPoint for coverage in bullet points, L​o​o​s​eLoose for coverage by either the introduction or bullet points, and S​t​r​i​c​tStrict for coverage by both. See Appendix A.2 for a detailed explanation.
+4.1.2 Guardrail Metrics
+To ensure that pre-training on DocTalk does not degrade general LLM capabilities, standard benchmarks were used to evaluate knowledge, reasoning, and long-context capabilities of the base model (i.e., before IFT). For general knowledge, 5-shot MMLUHendrycks et al. (2021a) is used. Commonsense reasoning is assessed using 25-shot ARC Clark et al. (2018), 5-shot WinoGrande(Wino.G)Sakaguchi et al. (2019), 0-shot PIQABisk et al. (2019), and 10-shot HellaSwag(H.Swag)Zellers et al. (2019); logic reasoning relies on 4-shot MATHHendrycks et al. (2021b), 3-shot BBHSuzgun et al. (2022), and 5-shot GSM8kCobbe et al. (2021); fluency is evaluated with WikiText2Merity et al. (2016); and long-context performance with MuSiQueTrivedi et al. (2022) and 2WikiMultiHopQA(2WikiQA)Ho et al. (2020).
+5 Results & Discussion
+Table 4: CoQA evaluation results
+Model
+F1
+Precision
+Recall
+Ave # words
+DocTalk
+0.38
+0.36
+0.6
+9.52
+- w/o Stage 2 & 3
+0.29
+0.27
+0.61
+13.97
+- w/o Stage 2
+0.27
+0.25
+0.52
+12.06
+DocTalk*
+0.40
+0.37
+0.61
+9.07
+Plain Wiki
+0.34
+0.31
+0.6
+12.58
+WikiDialog
+0.36
+0.32
+0.59
+11.02
+Table 5: LLM-as-a-judge evaluation results
+Intro
+Bullet Point
+Loose
+Strict
+DocTalk
+0.424
+0.507
+0.542
+0.331
+- w/o Stage 2 & 3
+0.288
+0.452
+0.381
+0.271
+- w/o Stage 2
+0.263
+0.522
+0.441
+0.254
+DocTalk*
+0.195
+0.523
+0.525
+0.186
+Plain Wiki
+0.305
+0.518
+0.424
+0.254
+WikiDialog
+0.271
+0.482
+0.441
+0.263
+Context Memory & Understanding CoQA turn-level and overall F1, precision, and recall scores are shown in Figure 4 and Table 4, respectively. Samples are provided in Appendix 11. Overall, the baseline pre-trained on DocTalk* and DocTalk outperformed all other baselines in terms of F1 and precision. Qualitatively, we observe that LLMs pre-trained on Plain Wiki or WikiDialog are more likely to generate erroneous responses, including incorrect or illogical answers, particularly in conversations with a larger number of turns. In contrast, LLMs pre-trained on DocTalk or DocTalk* demonstrate a significantly higher rate of accurate answers. It should also be highlighted that the responses generated by baselines pre-trained on DocTalk* and DocTalk demonstrated gains on F1 and precision despite being shorter in length.
+Furthermore, the baseline pre-trained on DocTalk* consistently outperformed all other baselines in precision and F1 score after the 8th turn, even surpassing the baseline pre-trained on DocTalk. We hypothesize that DocTalk dialogues become more abrupt and erratic in later stages as they exhaust all vertices of the dialogue graph and every segment of the Wikipedia document, leading to increasingly dissonant text in subsequent turns. By extracting the first 30 turns, we capture the dialogue’s more coherent early sections with logical topic transitions. Future work could explore optimizing performance by adjusting the number of turns extracted. Regarding recall, most baselines showed similar performance, likely because LLMs tend to generate longer responses with greater overlap, boosting recall but reducing precision. The relatively poor performance of baselines pre-trained on DocTalk w/o Stage 2 and DocTalk w/o Stage 2 & 3 underscores the importance of the dialogue graph and CR model for context memory and understanding.
+Additionally, according to the LLM-as-a-judge metrics in Table 5, pre-training on DocTalk and DocTalk* generally yield the best performance. The performance boost from incorporating the dialogue graph highlights its significance. We notice that the baseline pretrained on DocTalk achieves far greater Intro Coverage relative to all other baselines, including DocTalk*, which also results in a higher Overall strict coverage score. We hypothesize that longer pre-training dialogues, with more context understanding demonstrations across multiple turns, contribute to this improvement.
+Figure 4: Turn-level F1, precision, and recall plots.
+Table 6: Guardrail benchmarking results for the latest checkpoint.
+Knowledge
+Commonsense Reasoning
+Logical Reasoning
+Fluency
+Long Context
+Model
+MMLU
+ARC
+Wino.G
+H.Swag
+PIQA
+MATH
+BBH
+GSM8k
+WikiText
+MuSiQue
+2WikiQA
+DocTalk
+0.53
+0.45
+0.71
+0.77
+0.80
+0.07
+0.49
+0.20
+6.04
+0.12
+0.28
+- w/o Stage 2 3
+0.55
+0.44
+0.71
+0.77
+0.78
+0.06
+0.50
+0.20
+4.98
+0.07
+0.18
+- w/o Stage 2
+0.55
+0.46
+0.68
+0.77
+0.80
+0.05
+0.46
+0.19
+5.74
+0.05
+0.20
+DocTalk*
+0.52
+0.46
+0.71
+0.78
+0.79
+0.06
+0.46
+0.12
+6.45
+0.06
+0.19
+Plain Wiki
+0.55
+0.45
+0.70
+0.80
+0.79
+0.05
+0.47
+0.21
+4.96
+0.08
+0.25
+WikiDialog
+0.51
+0.48
+0.71
+0.78
+0.80
+0.07
+0.49
+0.22
+7.36
+0.11
+0.21
+Figure 5: Average general knowledge, reasoning, fluency, and long context scores evaluated every 2000 steps.
+Guardrail Evaluation Table 6 presents the guardrail benchmarking scores, and Figure 5 depicts the scores during continued pre-training (before IFT). Overall, except for WikiText2 and MMLU, we observed no significant decline in base-model performance following continued pre-training on DocTalk. The implemented baselines demonstrate comparable scores across general knowledge and reasoning tasks, showing steady improvement as the number of pre-training steps increases. For WikiText2, the perplexity reflects how much the curated dataset differs from the original Wikipedia. The baseline trained on Raw Wiki achieved the lowest perplexity, while WikiDialog attained the highest. This is expected since WikiText2 is a language modeling benchmark based on original Wikipedia articles; thus, the more the pre-training dataset deviates from Wikipedia, the poorer the performance.
+We note that WikiDialog demonstrates superiority in commonsense reasoning benchmarks, notably in ARC scores, compared to DocTalk. This improvement can be attributed to WikiDialog’s sentence-level granularity in question-answer pairs, which better align with the structure of reasoning benchmarks. However, we observe a degradation in MMLU performance for WikiDialog as training steps increase. This decline may be attributed to the large number of user utterances generated via Dialogue Inpainting, showing adverse impact.
+The baseline pre-trained on DocTalk showed significant performance gains on MuSiQue and 2WikiHotPotQA. We hypothesize that the long multi-turn conversations in DocTalk serves to enhance the LLM’s long-context capabilities. In contrast, baselines pre-trained on DocTalk w/o Stage 2 or w/o Stage 2 & 3 applied performed worse than the baselines pre-trained on Raw Wiki, emphasizing the dialogue graph’s effectiveness in enhancing long-context performance.
+6 Related Work
+LLM Pre-training Pre-training is crucial stage where LLMs acquire foundational knowledge, typically through unsupervised learning with language modeling or masked language modeling objectives on large-scale web-crawled text Radford et al. (2019). Typically, data selection–encompassing filtering, deduplication, and mixing–is performed to curate a high-quality pre-training dataset Albalak et al. (2024). Sophisticated curation methods have been proposed to align pre-training data with downstream tasks. Previous work has explored incorporating task-specific instructions and responses Cheng et al. (2024), merging related documents to facilitate cross-document reasoning Shi et al. (2024), introducing soft prompts Gu et al. (2022), and using regex patterns to format reading comprehension data Jiang et al. (2024).
+Information Seeking Dialogue Synthesis There has been significant research devoted to the synthesis of information seeking dialogue. A common approach involves iteratively generating document-grounded conversations by extracting relevant information and crafting coherent responses to questions posed by human annotators Kim et al. (2022); Hwang et al. (2023); Wu et al. (2023). This approach, while effective, relies heavily on resource-intensive human annotation. To mitigate this, alternatives like AutoConv Li et al. (2023), Dialogue Inpainting Dai et al. (2022) and SOLIDAskari et al. (2025) leverage LLMs instead. AutoConv fine-tunes LLMs on human dialogues using iterative prompting to generate user and system responses, Dialogue Inpainting inserts conversational utterances between document sentences, and SOLID uses a self-seeding, multi-intent self-instructing approach. In addition to the broad information seeking paradigm, prompt-based LLM approaches have also been used to synthesize dialogues for specific use-cases such as education Wang et al. (2024) and emotional support Seo and Lee (2024).
+7 Conclusion
+We present a conversational data synthesis pipeline that transforms web-crawled text into multi-turn, multi-topic dialogues, enhancing LLMs’ context memory and understanding during pre-training. Using this pipeline, we curate DocTalk, the largest conversational dataset to date. Future enhancements could refine the CR model by scoring transitions with full dialogue context and extend the pipeline to general texts via semantic matching for document relatedness. Future investigations could explore using these dialogues for grounded synthetic conversation generation, potentially enhancing conversational naturalness in data subsets for mid-training or post-training. Additionally, the DocTalk corpus mainly consists of straightforward question-and-answer exchanges. Future work could explore incorporating more natural conversational dynamics, such as clarifications, misconceptions, requests for further details, or supporting evidence, to enhance the naturalness of the dialogues. It would be interesting to examine how these enhancements affect multi-turn conversational abilities.
+8 Limitations
+Similar to other projects that involve the use of synthetic data, there is an inherent risk of hallucination. This risk can have adverse effects on the performance and reliability of the LLM. For our pipeline, we have taken steps to mitigate this risk by only synthesizing the user utterances, not the assistant utterances. By doing so, we aim to reduce the likelihood of hallucinations negatively influencing the LLM’s behavior. However, despite these precautions, it is important to recognize that the possibility of hallucination cannot be entirely eliminated. We plan to release the data only to be used for research purpose, and derivatives of data should not be used outside of research contexts.
+References
+Adlakha et al. (2022)
+Vaibhav Adlakha, Shehzaad Dhuliawala, Kaheer Suleman, Harm de Vries, and Siva Reddy. 2022.
+Topiocqa: Open-domain conversational question answering with topic switching.
+Preprint, arXiv:2110.00768.
+Albalak et al. (2024)
+Alon Albalak, Yanai Elazar, Sang Michael Xie, Shayne Longpre, Nathan Lambert, Xinyi Wang, Niklas Muennighoff, Bairu Hou, Liangming Pan, Haewon Jeong, Colin Raffel, Shiyu Chang, Tatsunori Hashimoto, and William Yang Wang. 2024.
+A survey on data selection for language models.
+Preprint, arXiv:2402.16827.
+Askari et al. (2025)
+Arian Askari, Roxana Petcu, Chuan Meng, Mohammad Aliannejadi, Amin Abolghasemi, Evangelos Kanoulas, and Suzan Verberne. 2025.
+SOLID: Self-seeding and multi-intent self-instructing LLMs for generating intent-aware information-seeking dialogs.
+In Findings of the Association for Computational Linguistics: NAACL 2025, pages 6375–6395, Albuquerque, New Mexico. Association for Computational Linguistics.
+Bai et al. (2024)
+Ge Bai, Jie Liu, Xingyuan Bu, Yancheng He, Jiaheng Liu, Zhanhui Zhou, Zhuoran Lin, Wenbo Su, Tiezheng Ge, Bo Zheng, and Wanli Ouyang. 2024.
+Mt-bench-101: A fine-grained benchmark for evaluating large language models in multi-turn dialogues.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), page 7421–7454. Association for Computational Linguistics.
+Bisk et al. (2019)
+Yonatan Bisk, Rowan Zellers, Ronan Le Bras, Jianfeng Gao, and Yejin Choi. 2019.
+Piqa: Reasoning about physical commonsense in natural language.
+Preprint, arXiv:1911.11641.
+(6)
+Cody Blakeney, Mansheej Paul, Brett W Larsen, Sean Owen, and Jonathan Frankle.
+Does your data spark joy? performance gains from domain upsampling at the end of training, 2024.
+URL https://arxiv. org/abs/2406.03476.
+Cheng et al. (2024)
+Daixuan Cheng, Yuxian Gu, Shaohan Huang, Junyu Bi, Minlie Huang, and Furu Wei. 2024.
+Instruction pre-training: Language models are supervised multitask learners.
+Preprint, arXiv:2406.14491.
+Chhabra et al. (2021)
+Anamika Chhabra, Shubham Srivastava, S. R. S. Iyengar, and Poonam Saini. 2021.
+Structural analysis of wikigraph to investigate quality grades of wikipedia articles.
+In Companion Proceedings of the Web Conference 2021, WWW ’21, page 584–590, New York, NY, USA. Association for Computing Machinery.
+Clark et al. (2018)
+Peter Clark, Isaac Cowhey, Oren Etzioni, Tushar Khot, Ashish Sabharwal, Carissa Schoenick, and Oyvind Tafjord. 2018.
+Think you have solved question answering? try arc, the ai2 reasoning challenge.
+Preprint, arXiv:1803.05457.
+Cobbe et al. (2021)
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman. 2021.
+Training verifiers to solve math word problems.
+Preprint, arXiv:2110.14168.
+Dai et al. (2022)
+Zhuyun Dai, Arun Tejasvi Chaganty, Vincent Zhao, Aida Amini, Qazi Mamunur Rashid, Mike Green, and Kelvin Guu. 2022.
+Dialog inpainting: Turning documents into dialogs.
+Preprint, arXiv:2205.09073.
+Dinan et al. (2019)
+Emily Dinan, Stephen Roller, Kurt Shuster, Angela Fan, Michael Auli, and Jason Weston. 2019.
+Wizard of wikipedia: Knowledge-powered conversational agents.
+Preprint, arXiv:1811.01241.
+Ding et al. (2023)
+Ning Ding, Yulin Chen, Bokai Xu, Yujia Qin, Zhi Zheng, Shengding Hu, Zhiyuan Liu, Maosong Sun, and Bowen Zhou. 2023.
+Enhancing chat language models by scaling high-quality instructional conversations.
+Preprint, arXiv:2305.14233.
+Frej et al. (2020)
+Jibril Frej, Didier Schwab, and Jean-Pierre Chevallet. 2020.
+WIKIR: A python toolkit for building a large-scale Wikipedia-based English information retrieval dataset.
+In Proceedings of the Twelfth Language Resources and Evaluation Conference, pages 1926–1933, Marseille, France. European Language Resources Association.
+Ge et al. (2024)
+Tao Ge, Xin Chan, Xiaoyang Wang, Dian Yu, Haitao Mi, and Dong Yu. 2024.
+Scaling synthetic data creation with 1,000,000,000 personas.
+Preprint, arXiv:2406.20094.
+Grattafiori et al. (2024)
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, et al. 2024.
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Gu et al. (2022)
+Yuxian Gu, Xu Han, Zhiyuan Liu, and Minlie Huang. 2022.
+PPT: Pre-trained prompt tuning for few-shot learning.
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pages 8410–8423, Dublin, Ireland. Association for Computational Linguistics.
+Hendrycks et al. (2021a)
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song, and Jacob Steinhardt. 2021a.
+Measuring massive multitask language understanding.
+Preprint, arXiv:2009.03300.
+Hendrycks et al. (2021b)
+Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric Tang, Dawn Song, and Jacob Steinhardt. 2021b.
+Measuring mathematical problem solving with the math dataset.
+Preprint, arXiv:2103.03874.
+Ho et al. (2020)
+Xanh Ho, Anh-Khoa Duong Nguyen, Saku Sugawara, and Akiko Aizawa. 2020.
+Constructing a multi-hop QA dataset for comprehensive evaluation of reasoning steps.
+In Proceedings of the 28th International Conference on Computational Linguistics, pages 6609–6625, Barcelona, Spain (Online). International Committee on Computational Linguistics.
+Huber et al. (2024)
+Patrick Huber, Arash Einolghozati, Rylan Conway, Kanika Narang, Matt Smith, Waqar Nayyar, Adithya Sagar, Ahmed Aly, and Akshat Shrivastava. 2024.
+Codi: Conversational distillation for grounded question answering.
+Preprint, arXiv:2408.11219.
+Hwang et al. (2023)
+Yerin Hwang, Yongil Kim, Hyunkyung Bae, Hwanhee Lee, Jeesoo Bang, and Kyomin Jung. 2023.
+Dialogizer: Context-aware conversational-QA dataset generation from textual sources.
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, pages 8806–8828, Singapore. Association for Computational Linguistics.
+Jiang et al. (2024)
+Ting Jiang, Shaohan Huang, Shengyue Luo, Zihan Zhang, Haizhen Huang, Furu Wei, Weiwei Deng, Feng Sun, Qi Zhang, Deqing Wang, and Fuzhen Zhuang. 2024.
+Improving domain adaptation through extended-text reading comprehension.
+Preprint, arXiv:2401.07284.
+Kim et al. (2022)
+Gangwoo Kim, Sungdong Kim, Kang Min Yoo, and Jaewoo Kang. 2022.
+Generating information-seeking conversations from unlabeled documents.
+Preprint, arXiv:2205.12609.
+Li et al. (2023)
+Siheng Li, Cheng Yang, Yichun Yin, Xinyu Zhu, Zesen Cheng, Lifeng Shang, Xin Jiang, Qun Liu, and Yujiu Yang. 2023.
+AutoConv: Automatically generating information-seeking conversations with large language models.
+In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers), pages 1751–1762, Toronto, Canada. Association for Computational Linguistics.
+Lin et al. (2024)
+Bill Yuchen Lin, Yuntian Deng, Khyathi Chandu, Faeze Brahman, Abhilasha Ravichander, Valentina Pyatkin, Nouha Dziri, Ronan Le Bras, and Yejin Choi. 2024.
+Wildbench: Benchmarking llms with challenging tasks from real users in the wild.
+Preprint, arXiv:2406.04770.
+Liu et al. (2024)
+Ruibo Liu, Jerry Wei, Fangyu Liu, Chenglei Si, Yanzhe Zhang, Jinmeng Rao, Steven Zheng, Daiyi Peng, Diyi Yang, Denny Zhou, and Andrew M. Dai. 2024.
+Best practices and lessons learned on synthetic data.
+Preprint, arXiv:2404.07503.
+Long et al. (2024)
+Lin Long, Rui Wang, Ruixuan Xiao, Junbo Zhao, Xiao Ding, Gang Chen, and Haobo Wang. 2024.
+On LLMs-driven synthetic data generation, curation, and evaluation: A survey.
+In Findings of the Association for Computational Linguistics: ACL 2024, pages 11065–11082, Bangkok, Thailand. Association for Computational Linguistics.
+Longpre et al. (2024)
+Shayne Longpre, Gregory Yauney, Emily Reif, Katherine Lee, Adam Roberts, Barret Zoph, Denny Zhou, Jason Wei, Kevin Robinson, David Mimno, et al. 2024.
+A pretrainer’s guide to training data: Measuring the effects of data age, domain coverage, quality, & toxicity.
+In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pages 3245–3276.
+Merity et al. (2016)
+Stephen Merity, Caiming Xiong, James Bradbury, and Richard Socher. 2016.
+Pointer sentinel mixture models.
+Preprint, arXiv:1609.07843.
+Nakamura et al. (2022)
+Kai Nakamura, Sharon Levy, Yi-Lin Tuan, Wenhu Chen, and William Yang Wang. 2022.
+HybriDialogue: An information-seeking dialogue dataset grounded on tabular and textual data.
+In Findings of the Association for Computational Linguistics: ACL 2022, pages 481–492, Dublin, Ireland. Association for Computational Linguistics.
+Nayak et al. (2024)
+Nihal V. Nayak, Yiyang Nan, Avi Trost, and Stephen H. Bach. 2024.
+Learning to generate instruction tuning datasets for zero-shot task adaptation.
+Preprint, arXiv:2402.18334.
+Radford et al. (2019)
+Alec Radford, Jeff Wu, Rewon Child, David Luan, Dario Amodei, and Ilya Sutskever. 2019.
+Language models are unsupervised multitask learners.
+Robinson et al. (2021)
+Joshua Robinson, Ching-Yao Chuang, Suvrit Sra, and Stefanie Jegelka. 2021.
+Contrastive learning with hard negative samples.
+In International Conference on Learning Representations (ICLR).
+Sakaguchi et al. (2019)
+Keisuke Sakaguchi, Ronan Le Bras, Chandra Bhagavatula, and Yejin Choi. 2019.
+Winogrande: An adversarial winograd schema challenge at scale.
+Preprint, arXiv:1907.10641.
+Seo and Lee (2024)
+Seungyeon Seo and Gary Geunbae Lee. 2024.
+DiagESC: Dialogue synthesis for integrating depression diagnosis into emotional support conversation.
+In Proceedings of the 25th Annual Meeting of the Special Interest Group on Discourse and Dialogue, pages 686–698, Kyoto, Japan. Association for Computational Linguistics.
+Shi et al. (2024)
+Weijia Shi, Sewon Min, Maria Lomeli, Chunting Zhou, Margaret Li, Gergely Szilvasy, Rich James, Xi Victoria Lin, Noah A. Smith, Luke Zettlemoyer, Scott Yih, and Mike Lewis. 2024.
+In-context pretraining: Language modeling beyond document boundaries.
+Spink et al. (2002)
+Amanda Spink, Hüseyin Özmutlu, and Seda Özmutlu. 2002.
+Multitasking information seeking and searching processes.
+JASIST, 53:639–652.
+Suzgun et al. (2022)
+Mirac Suzgun, Nathan Scales, Nathanael Schärli, Sebastian Gehrmann, Yi Tay, Hyung Won Chung, Aakanksha Chowdhery, Quoc V. Le, Ed H. Chi, Denny Zhou, and Jason Wei. 2022.
+Challenging big-bench tasks and whether chain-of-thought can solve them.
+Preprint, arXiv:2210.09261.
+Trivedi et al. (2022)
+Harsh Trivedi, Niranjan Balasubramanian, Tushar Khot, and Ashish Sabharwal. 2022.
+Musique: Multihop questions via single-hop question composition.
+Preprint, arXiv:2108.00573.
+Wang et al. (2024)
+Junling Wang, Jakub Macina, Nico Daheim, Sankalan Pal Chowdhury, and Mrinmaya Sachan. 2024.
+Book2Dial: Generating teacher student interactions from textbooks for cost-effective development of educational chatbots.
+In Findings of the Association for Computational Linguistics: ACL 2024, pages 9707–9731, Bangkok, Thailand. Association for Computational Linguistics.
+Wu et al. (2023)
+Zeqiu Wu, Ryu Parish, Hao Cheng, Sewon Min, Prithviraj Ammanabrolu, Mari Ostendorf, and Hannaneh Hajishirzi. 2023.
+InSCIt: Information-seeking conversations with mixed-initiative interactions.
+Transactions of the Association for Computational Linguistics, 11:453–468.
+Xamena et al. (2017)
+Eduardo Xamena, Nélida Beatriz Brignole, and Ana Gabriela Maguitman. 2017.
+A structural analysis of topic ontologies.
+Information Sciences, 421:15–29.
+Xiao et al. (2023)
+Shitao Xiao, Zheng Liu, Peitian Zhang, and Niklas Muennighoff. 2023.
+C-pack: Packaged resources to advance general chinese embedding.
+Preprint, arXiv:2309.07597.
+Xu et al. (2024)
+Zhangchen Xu, Fengqing Jiang, Luyao Niu, Yuntian Deng, Radha Poovendran, Yejin Choi, and Bill Yuchen Lin. 2024.
+Magpie: Alignment data synthesis from scratch by prompting aligned llms with nothing.
+Preprint, arXiv:2406.08464.
+Yang et al. (2014)
+Yang Yang, Yuxiao Dong, and Nitesh V. Chawla. 2014.
+Predicting node degree centrality with the node prominence profile.
+Scientific Reports, 4(1).
+Zellers et al. (2019)
+Rowan Zellers, Ari Holtzman, Yonatan Bisk, Ali Farhadi, and Yejin Choi. 2019.
+HellaSwag: Can a machine really finish your sentence?
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics, pages 4791–4800, Florence, Italy. Association for Computational Linguistics.
+(48)
+Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Tianle Li, Siyuan Zhuang, Zhanghao Wu, Yonghao Zhuang, Zhuohan Li, Zi Lin, Eric Xing, et al.
+Lmsys-chat-1m: A large-scale real-world llm conversation dataset.
+In The Twelfth International Conference on Learning Representations.
+Zheng et al. (2023)
+Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Siyuan Zhuang, Zhanghao Wu, Yonghao Zhuang, Zi Lin, Zhuohan Li, Dacheng Li, Eric P. Xing, Hao Zhang, Joseph E. Gonzalez, and Ion Stoica. 2023.
+Judging llm-as-a-judge with mt-bench and chatbot arena.
+Preprint, arXiv:2306.05685.
+Appendix A Appendix
+A.1 Cost Advantages
+DocTalk consists of approximately 8 billion tokens. If every token in the corpus were synthetically generated using GPT-4’s pricing (2.50 USD per 1 million input tokens and 10.00 USD per 1 million output tokens), the cost of generating DocTalk would amount to 80,000 USD. This estimate excludes the cost of input tokens, which would vary depending on the complexity of the prompts used. By leveraging our pipeline, only the user queries are generated synthetically, while the assistant’s responses are used to prompt the LLM to generate the user queries. This approach significantly reduces costs. Specifically, generating 500 million tokens for user queries would cost approximately 5,000 USD for output tokens and 18,750 USD for input tokens, totaling 23,750 USD. This represents nearly a 70% reduction in cost compared to the fully synthetic generation approach.
+A.2 LLM-as-a-Judge Evaluation
+In order to rigorously evaluate how well our model retains contextual information, understands user instructions, and addresses specific intents within a multi-turn conversation, we define a set of metrics designed to assess the model’s ability to follow the system prompt, resolve anaphora, and cover the user’s requested topics. In particular, we focus on the extent to which both the introduction paragraph and the bullet-point paragraph of the model’s response address the core user intents identified in our curated shopping-related dataset. By quantifying the proportion of these required intents satisfied in either or both of these components, we aim to capture the model’s degree of context memory and understanding in a manner that is both comprehensive and interpretable. Overall, evaluation results show a 90% consistency rate with human annotations, demonstrating the reliability of our metrics.
+A.2.1 Response Structure
+Following the system prompt’s instruction, each response (denoted as r​e​s​presp) produced by the LLM consists of two components:
+•
+An introduction paragraph (denoted as r​e​s​p​_​i​n​t​r​oresp\_intro).
+•
+A bullet-point paragraph (denoted as r​e​s​p​_​b​u​l​l​e​t​p​o​i​n​tresp\_bulletpoint).
+A.2.2 Metrics for Measuring Context Memory and Understanding
+Let i​n​t​e​n​tintent denote the set of user intents that must be addressed, and let |i​n​t​e​n​t||intent| represent the total number of these required user intents. We define:
+Ai​n​t​r​o={user intents addressed by the introduction}A_{intro}=\{\text{user intents addressed by the introduction}\}
+(1)
+Ab​u​l​l​e​t​p​o​i​n​t={user intents addressed by the bullet points}A_{bulletpoint}=\{\text{user intents addressed by the bullet points}\}
+(2)
+The function:
+i​n​t​e​n​t​_​c​o​v​e​r​a​g​e​(A,i​n​t​e​n​t)=|A∩i​n​t​e​n​t||i​n​t​e​n​t|intent\_coverage(A,intent)=\frac{|A\cap intent|}{|intent|}
+(3)
+measures the proportion of required user intents successfully covered by a given set AA.
+We define four evaluation metrics as follows:
+•
+Intro: The i​n​t​r​ointro metric assesses if the response introduction addresses each of the user intents.
+i​n​t​r​o​(r​e​s​p​_​i​n​t​r​o,r​e​q​u​i​r​e​m​e​n​t)=i​n​t​e​n​t​_​c​o​v​e​r​a​g​e​(Ai​n​t​r​o,i​n​t​e​n​t)intro(resp\_intro,requirement)=intent\_coverage(A_{intro},intent)
+(4)
+•
+Bullet Point: The b​u​l​l​e​t​p​o​i​n​tbulletpoint metric assess if the bullet points in the response addresses the user intents.
+b​u​l​l​e​t​p​o​i​n​t​(r​e​s​p​_​b​u​l​l​e​t​p​o​i​n​t,r​e​q​u​i​r​e​m​e​n​t)=i​n​t​e​n​t​_​c​o​v​e​r​a​g​e​(Ab​u​l​l​e​t​p​o​i​n​t,i​n​t​e​n​t).bulletpoint(resp\_bulletpoint,requirement)=intent\_coverage(A_{bulletpoint},intent).
+(5)
+•
+Loose:
+The l​o​o​s​eloose metric checks if either the introduction or the bullet points address the user intents. In set-theoretic terms, this corresponds to the union of addressed intents:
+l​o​o​s​e​(r​e​s​p,i​n​t​e​n​t)=i​n​t​e​n​t​_​c​o​v​e​r​a​g​e​(Ai​n​t​r​o∪Ab​u​l​l​e​t​p​o​i​n​t,i​n​t​e​n​t).loose(resp,intent)=intent\_coverage(A_{intro}\cup A_{bulletpoint},intent).
+(6)
+•
+Strict:
+The s​t​r​i​c​tstrict metric requires that both the introduction and the bullet points address the user intents. This corresponds to the intersection of addressed intents:
+s​t​r​i​c​t​(r​e​s​p,i​n​t​e​n​t)=i​n​t​e​n​t​_​c​o​v​e​r​a​g​e​(Ai​n​t​r​o∩Ab​u​l​l​e​t​p​o​i​n​t,i​n​t​e​n​t).strict(resp,intent)=intent\_coverage(A_{intro}\cap A_{bulletpoint},intent).
+(7)
+A.2.3 LLM-as-a-Judge Approach
+To compute these metrics, we adopt an LLM-as-a-judge approach:
+•
+We select 10 samples from the curated 73-sample dataset to elicit responses from a LLM(Claude 3).
+•
+These responses are then manually labeled with binary indicators to specify whether each user intent was addressed or not, forming the sets Ai​n​t​r​oA_{intro} and Ab​u​l​l​e​t​p​o​i​n​tA_{bulletpoint} for each response.
+•
+The manually labeled responses serve as a ground truth for fine-tuning the LLM-as-a-judge prompt.
+By refining the judge prompt with these 10 labeled samples, we achieve at least 80% recall and precision in evaluating whether the LLM’s responses demonstrate context memory and understanding. Thus, the LLM-as-a-judge can reliably estimate Ai​n​t​r​oA_{intro}, Ab​u​l​l​e​t​p​o​i​n​tA_{bulletpoint}, and consequently i​n​t​e​n​t​_​c​o​v​e​r​a​g​eintent\_coverage. The prompt templates are provided in Fig 6.
+Figure 6: Sample from the LLM-as-a-judge evaluation dataset.
+The final scores shown in Table 5 are obtained by averaging the scores across all samples. Figure 7 provides a representative sample from the evaluation dataset.
+Figure 7: Sample from the LLM-as-a-judge evaluation dataset.
+A.3 User Utterance Generation Prompt
+The prompt used for user utterance in Stage 3 is provided Figure 8.
+Figure 8: Prompt template for user utterance generation in Stage 3.
+A.4 Document & Dialogue Graph Traversal Algorithms
+The algorithms for sampling the document graph in Stage 1 and the dialogue graph in Stage 2 is provided in Algorithm 1 and 2, respectively.
+Algorithm 1 Document Graph traversal in Stage 1
+0:
+Directed, weighted document graph Gd​o​c=(Vd​o​c,Ed​o​c)G_{doc}=(V_{doc},E_{doc}), number of documents nn, start vertex vstartv_{\text{start}}, out-degree centrality d​e​g-​(v)deg^{\text{-}}(v) for all v∈Vd​o​cv\in V_{doc}
+0:
+A set of nn related documents DD
+D←{vstart}D\leftarrow\{v_{\text{start}}\}
+vcurrent←vstartv_{\text{current}}\leftarrow v_{\text{start}}
+for k←2k\leftarrow 2 to nn do
+Let Ovcurrent={vj∣(vcurrent→vj)∈Ed​o​c}O_{v_{\text{current}}}=\{v_{j}\mid(v_{\text{current}}\rightarrow v_{j})\in E_{doc}\}
+if Ovcurrent=∅O_{v_{\text{current}}}=\emptyset then
+break {No outgoing edges; cannot sample further}
+end if
+for all vj∈Ovcurrentv_{j}\in O_{v_{\text{current}}} do
+pj←d​e​g-​(vj)∑vu∈Ovcurrentd​e​g-​(vu)p_{j}\leftarrow\frac{deg^{\text{-}}(v_{j})}{\sum_{v_{u}\in O_{v_{\text{current}}}}deg^{\text{-}}(v_{u})}
+end for
+Sample vnextv_{\text{next}} from OvcurrentO_{v_{\text{current}}} according to probabilities {pj}\{p_{j}\}
+D←D∪{vnext}D\leftarrow D\cup\{v_{\text{next}}\}
+vcurrent←vnextv_{\text{current}}\leftarrow v_{\text{next}}
+end for
+return DD
+Algorithm 2 Dialogue Graph traversal in Stage 2
+0:
+Directed dialogue graph Gd​i​a​l=(Vd​i​a​l,Ed​i​a​l)G_{dial}=(V_{dial},E_{dial}), number of utterances mm, start vertex vstartv_{\text{start}}, CR scores r(u→v)r_{(u\rightarrow v)} for all edges (u→v)∈Ed​i​a​l(u\rightarrow v)\in E_{dial}
+0:
+A sequence of mm Assistant utterances UU
+U←{vstart}U\leftarrow\{v_{\text{start}}\}
+vcurrent←vstartv_{\text{current}}\leftarrow v_{\text{start}}
+Vvisited←{vstart}V_{\text{visited}}\leftarrow\{v_{\text{start}}\}
+for t←2t\leftarrow 2 to mm do
+Let Ovcurrent={vj∣(vcurrent→vj)∈Ed​i​a​l}O_{v_{\text{current}}}=\{v_{j}\mid(v_{\text{current}}\rightarrow v_{j})\in E_{dial}\}
+Ovcurrent←Ovcurrent∖VvisitedO_{v_{\text{current}}}\leftarrow O_{v_{\text{current}}}\setminus V_{\text{visited}} {Prune previously visited vertices}
+if Ovcurrent=∅O_{v_{\text{current}}}=\emptyset then
+break {No more valid next utterances}
+end if
+for all vj∈Ovcurrentv_{j}\in O_{v_{\text{current}}} do
+rj←r(vcurrent→vj)r_{j}\leftarrow r_{(v_{\text{current}}\rightarrow v_{j})}
+end for
+Let Z=∑vj∈OvcurrentrjZ=\sum_{v_{j}\in O_{v_{\text{current}}}}r_{j}
+for all vj∈Ovcurrentv_{j}\in O_{v_{\text{current}}} do
+pj←rjZp_{j}\leftarrow\frac{r_{j}}{Z}
+end for
+Sample vnextv_{\text{next}} from OvcurrentO_{v_{\text{current}}} with probability distribution {pj}\{p_{j}\}
+U←U∪{vnext}U\leftarrow U\cup\{v_{\text{next}}\}
+Vvisited←Vvisited∪{vnext}V_{\text{visited}}\leftarrow V_{\text{visited}}\cup\{v_{\text{next}}\}
+vcurrent←vnextv_{\text{current}}\leftarrow v_{\text{next}}
+end for
+return UU
+A.5 DocTalk Sample
+Samples from DocTalk are provided in Figure 9 and Figure 10, where different colors represent utterances sourced from distinct documents.
+Figure 9: Excerpt of a DocTalk conversation based on 3 Wikipedia articles: ‘Joe Biden” (in orange), “George H.W. Bush” (in blue), and “Bill Gates” (in green).
+Figure 10: First 10 turns of a DocTalk conversation based on 3 Wikipedia articles: “Toronto General Hospital” (in orange), “University of Toronto Faculty of Medicine” (in blue), and “United Health Network” (in green).
+A.6 CoQA Generation Sample
+A sample response from CoQA evaluation is provided in Figure 11. Starting from the 15th turn, we provide the responses generated by each of the implemented baselines.
+Figure 11: Samples of responses generated during the CoQA evaluation. Each example displays the outputs from each baseline model, starting from the 15th turn.
+A.7 Conversational Reward Model
+To finetune the CR model, we construct the training dataset using open-source multi-turn dialogue datasets, prioritizing information-seeking corpora like HybriDialogue Nakamura et al. (2022), InScitic Wu et al. (2023), and TopiOCQA Adlakha et al. (2022). However, while semantically relevant, assistant utterances from these datasets are much shorter than the utterances in our dataset, typically only containing the direct answer to the user’s question. Additionally, only a small portion of conversations in these datasets contain a sufficient number of dialogue turns. Hence, we supplement the information-seeking datasets with more general dialogue datasets such as ShareGPT66
+6
+The ShareGPT dataset: https://sharegpt.com/ and UltraChat Ding et al. (2023). Additionally, we also include the Wizard of Wikipedia (WoW) corpus Dinan et al. (2019), a knowledge-grounded open-domain dialogue dataset, which emphasizes conversational naturalness. The final training set includes 2000 conversations each from ShareGPT and UltraChat, and all suitable conversations from HybriDialogue, InScitic, WoW, and TopiOCQA (2240 in total). For evaluation, we extract 100 conversations from each dataset’s test set. We use Mean Reciprocal Rank (MRR) to evaluate our CR model performance. MRR measures the effectiveness of ranking by calculating the average reciprocal rank of the first relevant result across all queries.
+A.8 Human Evaluation
+For the human evaluation, we engaged 5 native English-speaking annotators. Each annotator was presented with 50 conversations from DocTalk and 50 conversations from WikiDialog. The evaluation was conducted in person in two 1.5 hour sessions. The annotators evaluated the dialogues using a detailed questionnaire, provided in Fig. 12, designed to measure various aspects of conversational quality. First, they assessed the contextual relevance of the assistant’s responses by identifying irrelevant replies and calculating a relevance score based on the proportion of relevant responses to the total number of responses. Next, they evaluated the specificity and precision of user utterances by determining the proportion of specific responses relative to the total. Grammatical accuracy and phrasing were also examined, with annotators counting user utterances containing errors or awkward phrasing and computing the proportion of grammatically accurate responses relative to the total. In addition, the naturalness and cohesiveness of each conversation were rated on a scale from 1 to 4. For DocTalk conversations, annotators examined topical relatedness by referencing Wikipedia article titles, categorizing the strength of thematic connections (on a scale from 1 to 4), and assessed the logical coherence of topic shifts by calculating the proportion of logical shifts out of all transitions. This multifaceted approach provided a comprehensive evaluation of conversational dynamics across both datasets.
+Figure 12: Questionnaire used for human evaluation. The questionnaire assesses dialogue quality through six criteria: Q1. contextual relevance of the assistant’s responses, scored by counting irrelevant responses; Q2. specificity and precision of user utterances, measured by tallying generic/vague instances; Q3. grammatical correctness and phrasing clarity, evaluated by counting errors or awkwardness; Q4. naturalness and overall resemblance to human-LLM conversation, rated on a 4-point scale; Q5. thematic consistency of topics, scored on a 4-point scale, with reference to Wikipedia articles (not applicable to WikiDialog); and Q6. logical coherence of topic shifts, calculated by counting illogical transitions.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,2423 @@
+Offline Reinforcement Learning with Penalized Action Noise Injection
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+Offline RL
+3 Motivation
+4 Penalized Action Noise Injection
+5 Noisy Action Markov Decision Process
+6 Noise Distribution Selection
+6.1 Distribution Selection
+Leptokurtic Distributions
+Hybrid Noise Distribution
+7 Experiments
+7.1 D4RL Evaluation
+7.2 Ablation Study
+Noise Distribution
+Noise Scale Selection
+Compute Resource
+Overestimation Mitigation
+PANI with Other Algorithms
+8 Conclusion
+Limitations
+References
+Appendix
+A Related Works
+Offline RL
+Data Augmentation in RL
+Various Noise Scales and Leptokurtic Noise Distributions
+B Noisy Action Markov Decision Process
+B.1 Connection between PANI and NAMDP
+B.2 Error Bound Between NAMDP and the True MDP
+B.3 Avoiding OOD Actions in NAMDP when \sigma\to 0
+B.4 Avoiding OOD Actions Under Small Noise
+C Implementation Details
+C.1 IQL-AN
+C.2 TD3-AN
+C.3 QGPO-AN
+C.4 Hyperparameters
+C.5 Results
+C.6 Training Curves
+D Broader Impacts
+License: CC BY 4.0
+arXiv:2507.02356v1 [cs.LG] 03 Jul 2025
+Offline Reinforcement Learning
+with Penalized Action Noise Injection
+JunHyeok Oh
+Affiliation: Korea University
+Email: the2ndlaw@korea.ac.kr
+Byung-Jun Lee
+Affiliation: Korea University
+Affiliation: Gauss Labs Inc.
+Email: byungjunlee@korea.ac.kr
+Abstract
+Offline reinforcement learning (RL) optimizes a policy using only a fixed dataset, making it a practical approach in scenarios where interaction with the environment is costly. Due to this limitation, generalization ability is key to improving the performance of offline RL algorithms, as demonstrated by recent successes of offline RL with diffusion models. However, it remains questionable whether such diffusion models are necessary for highly performing offline RL algorithms, given their significant computational requirements during inference. In this paper, we propose Penalized Action Noise Injection (PANI), a method that simply enhances offline learning by utilizing noise-injected actions to cover the entire action space, while penalizing according to the amount of noise injected. This approach is inspired by how diffusion models have worked in offline RL algorithms. We provide a theoretical foundation for this method, showing that offline RL algorithms with such noise-injected actions solve a modified Markov Decision Process (MDP), which we call the noisy action MDP. PANI is compatible with a wide range of existing off-policy and offline RL algorithms, and despite its simplicity, it demonstrates significant performance improvements across various benchmarks.
+1 Introduction
+Reinforcement learning (RL) enables agents to learn decision making policies through interaction with an environment. While effective in many domains, real world applications such as healthcare and autonomous driving often restrict such interaction due to safety and cost concerns. Offline RL addresses this limitation by training policies on precollected datasets, removing the need for online exploration. Despite this advantage, offline RL remains challenged by the overestimation of out of distribution (OOD) actions, which can degrade policy performance at deployment.
+To mitigate the OOD problem, recent approaches have explored the generative capabilities of diffusion models. Methods such as Diffusion-QL (Wang et al., 2022) and SfBC (Chen et al., 2022) use diffusion models to construct behavior cloning policies that support Q -learning. Other techniques, including QGPO (Lu et al., 2023), incorporate Q -value feedback to guide action sampling, while DTQL (Chen et al., 2024) and SRPO (Chen et al., 2023) apply diffusion-based regularization instead of relying on generative policies. Although these methods achieve strong empirical results, their computational cost and inference latency raise concerns about scalability and deployment.
+Building on the success of diffusion-based methods, we propose Penalized Action Noise Injection (PANI), a lightweight alternative that leverages noise-perturbed actions from offline datasets and penalizes them according to the noise magnitude. By avoiding complex generative modeling, PANI mitigates OOD overestimation while maintaining computational efficiency. Empirically, PANI yields substantial gains on standard offline RL benchmarks, highlighting its effectiveness in practice.
+PANI is broadly compatible with existing off-policy and offline RL algorithms, requiring only minor modifications to integrate with methods such as IQL (Kostrikov et al., 2021) and TD3 (Fujimoto et al., 2018). Our contributions are threefold. First, we introduce Penalized Action Noise Injection (PANI), a simple yet theoretically grounded method that enables Q -network updates over a broader region of the action space using only offline data. Second, we formalize the Noisy Action MDP, a modified Markov Decision Process induced by noise injection, and provide theoretical analysis showing that it reduces OOD value overestimation. Third, we propose a Hybrid Noise Distribution that enhances robustness and performance. Overall, PANI demonstrates significant improvements in both efficiency and policy quality across diverse offline RL settings.
+2 Preliminaries
+RL provides a foundational framework for solving sequential decision-making problems, where an agent learns to optimize its actions through interactions with an environment. Formally, RL problems are modeled as Markov Decision Processes (MDPs), defined by (\mathcal{S},\mathcal{A},R,P,\gamma) , where \mathcal{S} is the state space, \mathcal{A} is the action space, R is the reward function, P is the transition probability distribution, and \gamma\in(0,1) is the discount factor. The primary objective in RL is to find a policy \pi , which maps states to a probability distribution over actions, maximizing the expected cumulative discounted reward:
+\eta(\pi)=\mathbb{E}_{\pi}\left[\sum_{t=0}^{\infty}\gamma^{t}r_{t}\right],
+where r_{t} denotes the reward received at time t . This is typically achieved by iteratively refining the policy to approach the optimal policy \pi^{*}=\arg\max_{\pi}\eta(\pi) . One way to evaluate the policy’s performance is to estimate the action value function Q^{\pi}(s,a) , which measures the expected cumulative reward starting from state s , taking action a , and subsequently following policy \pi :
+Q^{\pi}(s,a)=\mathbb{E}_{\pi}\left[\sum_{t=0}^{\infty}\gamma^{t}r_{t}\mid s_{0}=s,a_{0}=a\right].
+Offline RL
+Offline reinforcement learning (RL) aims to learn a policy from a fixed dataset without further environment interaction. A key challenge is the overestimation of unseen, out-of-distribution (OOD) actions, whose Q -values remain uncorrected due to the lack of data. In deep RL, the standard practice of alternating value maximization and bootstrapped updates can amplify this issue. While online RL mitigates overestimation through continuous data collection, offline RL lacks this feedback, causing policies to overprioritize OOD actions and perform poorly at deployment if left unaddressed.
+A detailed discussion of related work is provided in the Appendix A.
+3 Motivation
+Out-of-distribution (OOD) error poses a major challenge not only in offline reinforcement learning (RL) but also in generative modeling. A representative example is score matching (Hyvärinen and Dayan, 2005), which estimates the score function \nabla_{x}\log p(x) of a distribution p based on sample data. However, in regions where data is sparse, score estimates become unreliable due to insufficient updates, leading to significant estimation errors (Song and Ermon, 2019).
+To address this issue, Denoising Score Matching (DSM) (Vincent, 2011) was introduced. Instead of directly estimating the score of the original data distribution, DSM learns the score function of a noise-perturbed version of the data. By injecting noise into samples, it enables learning signals even in low-density regions, helping mitigate errors in score estimation. Specifically, the score network s_{\theta} is trained to minimize the following objective:
+J_{\text{DSM}}(\theta)=\mathbb{E}_{x\sim p,\tilde{x}\sim q_{\sigma}(\cdot\mid x)}\left[\|s_{\theta}(\tilde{x})-\nabla\log q_{\sigma}(\tilde{x}\mid x)\|_{2}^{2}\right],
+where q_{\sigma}(\cdot\mid x) is a noise distribution, typically Gaussian: \mathcal{N}(x,\sigma^{2}\mathbf{I}) .
+However, DSM still tends to produce unreliable estimates at lower noise levels, where updates rely on sparse data. At higher noise levels, the added noise can obscure important data structures, reducing the accuracy of score estimation and degrading downstream performance.
+Diffusion models extend the principles of DSM by learning the score of the noisy distribution through a multi-step denoising process (Song et al., 2020). These models are trained to progressively denoise data corrupted by noise at varying levels, corresponding to different time steps t . Specifically, by minimizing the following objective:
+J(\theta)=\mathbb{E}_{{t\sim\mathcal{U}(0,1),\epsilon\sim\mathcal{N}(0,\mathbf{I})}}\left[\|\epsilon_{\theta}(z_{t},t)-\epsilon\|_{2}^{2}\right]\quad\text{where}\quad z_{t}=\alpha_{t}x+\sigma_{t}\epsilon,\text{ thus, }z_{t}\sim\mathcal{N}(\alpha_{t}x,\sigma_{t}^{2}\mathbf{I}).
+This formulation can also be viewed from the perspective of DSM. Defining q_{\sigma_{t}}(\cdot|x)\sim\mathcal{N}(\alpha_{t}x,\sigma_{t}^{2}\mathbf{I}) :
+\|\epsilon_{\theta}(z_{t},t)-\epsilon\|_{2}^{2}=\sigma_{t}^{2}\|s_{\theta}(z_{t},t)-\nabla\log q_{\sigma_{t}}(z_{t}|x)\|_{2}^{2}
+we can rewrite the objective as:
+J(\theta)=\mathbb{E}_{\begin{subarray}{c}t\sim\mathcal{U}(0,1),z_{t}\sim q_{\sigma_{t}}(\cdot|x)\end{subarray}}\left[\sigma_{t}^{2}\|s_{\theta}(z_{t},t)-\nabla\log q_{\sigma_{t}}(z_{t}|x)\|_{2}^{2}\right].
+This training framework uses DSM to approximate the score function over multiple noise scales, combining the detailed signals at low noise levels with the robustness of higher noise. Moreover, training iteratively across noise levels can be seen as a form of data augmentation, as it exposes the model to a broader range of input variations during learning (Kingma and Gao, 2024).
+In offline RL, analogous to score matching, limited coverage in the action space can hinder Q -network updates in low-density regions, potentially leading to overestimation of unseen or rarely sampled actions. In particular, actions absent from the dataset receive no direct learning signal, making them prone to out-of-distribution overestimation.
+To address this, we take inspiration from DSM and propose Penalized Noisy Action Injection, which injects noise into actions during training to encourage updates in underrepresented regions of the action space. Furthermore, motivated by the use of multi-scale noise in diffusion models, we introduce a hybrid noise distribution that combines various noise levels to enhance robustness. The effectiveness of our approach is illustrated in Figure 1, where PANI leads to more stable Q -value estimates and suppresses overestimation in low-density regions.
+Figure 1: Visualization of learned Q -values on toy datasets.
+Each pair compares models trained with and without PANI on Rings (left) and Pinwheel (right).
+Background shows Q -values (red: high, blue: low); circles represent dataset actions, colored by their rewards.
+4 Penalized Action Noise Injection
+In this section, we present Penalized Action Noise Injection (PANI), a simple yet effective method for extending value-based RL algorithms to better handle out-of-distribution actions. Given a dataset \mathcal{D} , conventional value-based methods typically optimize the following objective:
+J(\theta)=\mathbb{E}_{(s,a,s^{\prime})\sim\mathcal{D}}\left[(Q_{\theta}(s,a)-y(s,a,s^{\prime}))^{2}\right],
+where y is the target value derived from the Bellman equation. In offline RL, updates are limited to actions in \mathcal{D} , leaving the Q -network prone to overestimating unseen actions.
+To mitigate the overestimation of unseen actions, we inject noise into dataset actions, allowing the Q -function to be updated on perturbed actions while penalizing Q -values according to the squared distance from the original action. Specifically, we modify the standard update objective as follows:
+\bar{J}(\theta)=\mathbb{E}_{\begin{subarray}{c}(s,a,s^{\prime})\sim\mathcal{D},a^{\prime}\sim q_{\sigma}(\cdot|a)\end{subarray}}\left[\|Q_{\theta}(s,a^{\prime})-\bar{y}(s,a,s^{\prime},a^{\prime})\|_{2}^{2}\right],
+where the penalized target value is defined by \bar{y}(s,a,s^{\prime},a^{\prime})=y(s,a,s^{\prime})-\|a-a^{\prime}\|_{2}^{2}.
+Here, the penalty term \|a-a^{\prime}\|_{2}^{2} discourages the network from assigning high Q -values to actions that deviate significantly from dataset actions.
+Thus, our method can be implemented with minimal changes by sampling actions from the dataset, injecting noise to obtain perturbed actions a^{\prime} , and updating the Q -network using the penalized target value. This approach integrates seamlessly with algorithms such as TD3 (Fujimoto et al., 2018) and IQL (Kostrikov et al., 2021), requiring only minor modifications to the Q-update step. See Appendix C for implementation details.
+5 Noisy Action Markov Decision Process
+In the previous section, we introduced Penalized Action Noise Injection (PANI) as a method for mitigating overestimation in Offline RL. To understand how noise affects learning, we formalize the PANI objective as Q -learning within a new Markov Decision Process, the Noisy Action MDP (NAMDP), and analyze its properties to provide theoretical insights into the approach.
+We begin by formally defining the noise distribution, which plays a crucial role in the formulation of the NAMDP. The noise distribution determines how noise is injected into the action space, influencing the updates in the Q -network and the resulting policy behavior.
+Definition 5.1 (Noise Distribution).
+A noise distribution q_{\sigma} is a distribution parameterized by a\in\mathcal{A} and a noise scale \sigma>0 , with support \text{supp}(q_{\sigma}) such that the action space \mathcal{A} is a subset of its support.
+For example, a Gaussian noise distribution q_{\sigma}(a^{\prime}\mid a)=\mathcal{N}(a^{\prime}\mid a,\sigma^{2}\mathbf{I}) satisfies these requirements.
+Figure 2: Left: Noise distributions and the resulting noised distribution.
+Right: Q -value predictions under the NAMDP, with the background color representing p_{D}(a^{\prime}\mid a_{1},\sigma) . Note that a_{1}=-1 , a_{2}=1 , with rewards r(a_{1})=0 , r(a_{2})=1 . The green curve shows the groundtruth Q -values.
+Given a distribution p , the probability of generating a sample a^{\prime} given a , incorporating the noise distribution q_{\sigma} , can be expressed as:
+p(a^{\prime}\mid a,\sigma)=\frac{p(a)q_{\sigma}(a^{\prime}\mid a)}{\int p(a)q_{\sigma}(a^{\prime}\mid a)\,da}.
+(1)
+The denominator in this equation represents the convolution of the noise distribution q_{\sigma} with the given distribution p :
+p_{\sigma}(a^{\prime})=\int p(a)q_{\sigma}(a^{\prime}\mid a)\,da.
+If the noise distribution q_{\sigma} is reasonable, the probability p(a^{\prime}\mid a,\sigma) tends to be higher for a^{\prime} near a and lower for those farther away. This behavior is illustrated in Figure 2.
+We define the Noisy Action MDP using the weight function p_{D}(a^{\prime}\mid s,a,\sigma) , which, under a reasonable noise distribution, assigns higher weight to actions near a .
+Definition 5.2 (Noisy Action MDP).
+Given a noise distribution q_{\sigma} , a finite dataset \mathcal{D}=\{(s_{i},a_{i},r_{i},s^{\prime}_{i})\}_{i} and a dataset distribution p_{D} , the NAMDP is defined as an MDP (\mathcal{S},\mathcal{A},R_{\sigma},P_{\sigma},\gamma) , where:
+P_{\sigma}(s^{\prime}\mid s,a^{\prime})=\int_{\mathcal{A}}p_{D}(s^{\prime}\mid s,a)\,p_{D}(a^{\prime}\mid s,a,\sigma)\,da,
+R_{\sigma}(s,a^{\prime})=\int_{\mathcal{A}}p_{D}(a^{\prime}\mid s,a,\sigma)\,\bigl(R(s,a)-\|a-a^{\prime}\|_{2}^{2}\bigr)\,da.
+Using this definition, we now show that minimizing the PANI objective is equivalent to learning the Q -value function in the NAMDP. This result provides a formal grounding for PANI within a modified decision process, enabling theoretical analysis based on the structure of the NAMDP.
+Theorem 5.3 (PANI Objective).
+Suppose that the function Q minimizes the following objective:
+\mathbb{E}_{a\sim p_{D}(\cdot\mid s),\,a^{\prime}\sim q_{\sigma}(\cdot\mid a)}\left[\|Q(s,a^{\prime})-\bar{y}(s,a,a^{\prime})\|_{2}^{2}\right],
+where the target value \bar{y}(s,a,a^{\prime}) is defined as:
+\displaystyle\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot\mid s,a),\bar{a}\sim\pi(\cdot\mid s^{\prime})\end{subarray}}\Bigl[R(s,a)-\|a-a^{\prime}\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\Bigr].
+Then, the function Q is the Q -value function of \pi in the NAMDP.
+This offers a key insight into the behavior of PANI. As established in Definition 5.1, the noised training distribution spans the entire action space, mitigating the overestimation of Q -values typically caused by bootstrapped updates using out-of-distribution (OOD) actions in offline RL (Kumar et al., 2019). This directly leads to the result in the preceding theorem, demonstrating that minimizing the PANI objective yields the exact Q -value function of the NAMDP.
+An interesting trade-off emerges as the noise level \sigma increases. On one hand, the balanced action coverage induced by q_{\sigma} accelerates the convergence of Q ; on the other hand, higher noise levels cause the NAMDP to deviate further from the original MDP, introducing additional bias. Further theoretical results, including error bounds and an analysis showing how PANI discourages the selection of OOD actions, are provided in Appendix B.
+6 Noise Distribution Selection
+The choice of noise distribution plays a key role in the performance of PANI.
+As \sigma\rightarrow 0 , the effect of PANI diminishes, leaving the overestimation problem unaddressed. When the injected noise is too small, perturbed actions remain close to the original dataset actions, and the number of samples required to sufficiently cover the action space increases sharply. As a result, the Q -network receives limited updates in low-density regions, allowing overestimated Q -values for unseen actions to persist. In contrast, we next examine the side effects associated with high noise levels.
+Consider the formulation of p_{D}(a^{\prime}\mid s,a,\sigma) in Eq. (1), where the denominator is given by
+p_{\sigma}(a^{\prime}\mid s)=\int p_{D}(a\mid s)q_{\sigma}(a^{\prime}\mid a)da .
+In practice, since the dataset is finite, this results in p_{\sigma}(a^{\prime}\mid s) being a finite mixture of noise distributions centered at observed actions. As the noise level \sigma increases, the modes of this mixture tend to shift away from the original action modes. This shift can cause the distribution to place non-negligible probability mass on actions far from the dataset support, inadvertently distorting the weight function p_{D}(a^{\prime}\mid s,a,\sigma) to emphasize unreliable actions, which amplifies OOD overestimation.
+For example, when using a Gaussian noise distribution, the leftmost plot in Figure 3 shows how increasing the noise level \sigma (the standard deviation) affects the noisy distribution p_{\sigma} . At low noise levels ( \sigma^{2}=0.5 ), the distribution retains distinct modes that reflect the dataset’s original action structure. As \sigma increases ( \sigma^{2}\geq 0.75 ), these modes blur and merge, obscuring the boundaries between actions. The right plot shows how this mode collapse distorts the ground-truth Q -function in the NAMDP: with high noise levels, Q -values are overestimated in regions far from the dataset.
+High noise levels can also lead to sample inefficiency, resulting in ineffective Q -network updates. In typical RL settings with bounded action spaces, using an unbounded noise distribution such as Gaussian can cause sampled actions to fall outside the valid range, producing invalid or uninformative targets. Additionally, high noise levels reduce the precision of action sampling. For example, when two actions a_{1} and a_{2} are far apart, the likelihood of sampling a noisy action a^{\prime} near either becomes nearly uniform. This flattens the sampling distribution, increases variance in the estimated targets, and ultimately reduces learning stability. These observations highlight the importance of carefully selecting and tuning the noise distribution in PANI to balance expressiveness and stability.
+Figure 3:
+Comparison of noise distributions (Gaussian and Laplace) and their impact on NAMDP. The left two plots show the noisy action distributions \int p_{D}(a)q_{\sigma}(\cdot\mid a)\,da for Gaussian (leftmost) and Laplace (second from left) distributions across different noisy levels ( \sigma^{2}=0.5,0.75,1.0 ). The right two plots illustrate the corresponding NAMDP ground-truth Q -values under these distributions.
+6.1 Distribution Selection
+Above, we analyzed the trade-offs associated with high and low noise levels. Here, we explore strategies for selecting noise distributions that balance these trade-offs. By tailoring the noise distribution, we aim to maintain broad coverage of the action space while avoiding issues such as mode collapse and sample inefficiency.
+Leptokurtic Distributions
+Leptokurtic distributions, which have sharper peaks and heavier tails than Gaussians, offer favorable properties for noise injection. The Laplace distribution is a representative example. Its sharp peak helps preserve distinct modes, mitigating the mode shift problem under high noise. Meanwhile, the heavier tails increase the likelihood of sampling distant actions, supporting updates in less-visited regions of the action space.
+To further analyze the effect of noise shape, we compare Gaussian and Laplace distributions under equal variance. As shown in Figure 3, the comparison highlights how distribution shape affects mode preservation and the resulting Q -values in the NAMDP. The results show that even under fixed variance, the shape of the noise distribution has a significant impact on mode preservation and Q -value quality. These findings suggest that leptokurtic distributions are well-suited for PANI, as they mitigate mode collapse at high noise levels and improve coverage at low noise levels.
+While leptokurtic distributions help alleviate high-noise issues such as mode collapse and instability they remain sensitive to the choice of noise scale. To address this limitation and improve robustness across a broader range of noise levels, we design the Hybrid Noise Distribution, which combines the concentrated mass of leptokurtic distributions with the broader coverage of a uniform component.
+Hybrid Noise Distribution
+The hybrid noise distribution is designed to maintain robust performance across varying noise scales by combining two complementary components: a uniform mixture for broad exploration and an exponential scaling mechanism to induce leptokurtic behavior. Its construction involves two key steps.
+First, to address sample inefficiency at high noise levels, we define a mixture of the original noise and a uniform distribution over the action space:
+q_{t}^{\mathcal{A}}(a^{\prime}\mid a)=\alpha(t)\,\mathcal{U}(a^{\prime}\mid\mathcal{A})+(1-\alpha(t))\,q_{t}(a^{\prime}\mid a),
+where \mathcal{U}(a^{\prime}\mid\mathcal{A}) denotes the uniform distribution over \mathcal{A} , and \alpha(t)=\min(t,1) . As t\to 1 , the distribution transitions smoothly to uniform, increasing coverage and reducing the likelihood of out-of-bound or degenerate samples.
+To further improve robustness, we build on the motivation presented in Section 3, where diffusion-based methods leverage multi-scale noise to stabilize learning. Specifically, exponential scaling of Gaussian noise is known to increase kurtosis (West, 1987), which helps preserve mode structure at high noise, reducing instability across noise levels.
+Based on this insight, we define the hybrid noise distribution as:
+q_{\sigma}^{\text{hyb}}(a^{\prime}\mid a)=\mathbb{E}_{\lambda\sim\mathcal{U}(\log\sigma,0)}\left[q_{t}^{\mathcal{A}}(a^{\prime}\mid a)\right],
+where t=\exp(\lambda) . Here, \sigma controls the overall noise level rather than serving as a standard deviation. This formulation combines the broad coverage of the uniform mixture with the scale-adaptive kurtosis induced by exponential sampling, leading to improved robustness.
+In our experiments, we used a Gaussian base noise defined as q_{t}(a^{\prime}\mid a)=\mathcal{N}(a^{\prime}\mid a,t^{2}\mathbf{I}) . This setup balances exploration with local structure, resulting in stable and effective Q -network updates.
+To evaluate its effectiveness, we compared the hybrid noise distribution against both standard Gaussian noise and Laplace noise, the latter being naturally leptokurtic. As shown in Figure 4(a), the hybrid noise distribution exhibited robustness across a wide range of noise levels compared to both baselines.
+Table 1: Average normalized scores following (Fu et al., 2020), reported on Gym-MuJoCo and AntMaze tasks. Results are computed over 5 random seeds with 10 trajectories per seed for Gym-MuJoCo, and 100 trajectories per seed for AntMaze. The \pm symbol indicates standard error across training seeds. Bold numbers indicate the highest score for each task, and underlined values denote the second highest. Red text shows the performance gain relative to the original baseline. The Average (medium) score includes only medium, medium-replay, and medium-expert datasets.
+Diffusion-policy
+Diffusion-based
+Diffusion-free
+Ours
+Dataset
+Environment
+SfBC
+D-QL
+QGPO
+SRPO
+DTQL
+IQL
+TD3+BC
+IQL-AN
+TD3-AN
+medium
+halfcheetah
+45.9
+51.1
+54.1
+60.4
+57.9
+50.0
+54.7
+55.4 \pm 0.3
+61.5 \pm 0.3
+medium
+hopper
+57.1
+90.5
+98.0
+95.5
+99.6
+65.2
+60.9
+98.4 \pm 1.2
+98.2 \pm 0.9
+medium
+walker2d
+77.9
+87.0
+86.0
+84.4
+89.4
+80.7
+77.7
+87.5 \pm 3.7
+88.5 \pm 0.6
+medium-replay
+halfcheetah
+37.1
+47.8
+47.6
+51.4
+50.9
+42.1
+45.0
+49.5 \pm 0.4
+53.3 \pm 0.3
+medium-replay
+hopper
+86.2
+100.7
+96.9
+101.2
+100.0
+89.6
+55.1
+100.8 \pm 0.4
+102.3 \pm 0.2
+medium-replay
+walker2d
+65.1
+95.5
+84.4
+84.6
+88.5
+75.4
+68.0
+88.8 \pm 3.6
+87.8 \pm 6.3
+medium-expert
+halfcheetah
+92.6
+96.8
+93.5
+92.2
+92.7
+92.7
+89.1
+89.9 \pm 2.3
+96.4 \pm 0.8
+medium-expert
+hopper
+108.6
+111.1
+108.0
+100.1
+109.3
+85.5
+87.8
+105.3 \pm 3.7
+108.8 \pm 0.9
+medium-expert
+walker2d
+109.8
+110.1
+110.7
+114.0
+110.0
+112.1
+110.4
+109.6 \pm 0.6
+114.9 \pm 0.2
+expert
+halfcheetah
+-
+-
+-
+-
+-
+95.5
+93.4
+93.8 \pm 0.2
+104.4 \pm 3.8
+expert
+hopper
+-
+-
+-
+-
+-
+108.8
+109.6
+108.6 \pm 2.6
+109.0 \pm 3.0
+expert
+walker2d
+-
+-
+-
+-
+-
+96.9
+110.0
+108.2 \pm 0.2
+112.8 \pm 0.2
+full-replay
+halfcheetah
+-
+-
+-
+-
+-
+75.0
+75.0
+78.3 \pm 0.1
+81.2 \pm 0.5
+full-replay
+hopper
+-
+-
+-
+-
+-
+104.4
+97.9
+105.9 \pm 0.4
+108.3 \pm 0.1
+full-replay
+walker2d
+-
+-
+-
+-
+-
+97.5
+90.3
+100.6 \pm 1.7
+103.8 \pm 0.7
+random
+halfcheetah
+-
+-
+-
+-
+-
+19.5
+30.9
+24.3 \pm 3.1
+30.0 \pm 0.5
+random
+hopper
+-
+-
+-
+-
+-
+10.1
+8.5
+9.0 \pm 0.2
+10.0 \pm 0.6
+random
+walker2d
+-
+-
+-
+-
+-
+11.3
+2.0
+19.4 \pm 2.8
+5.8 \pm 0.7
+Average (Gym-MuJoCo)
+-
+-
+-
+-
+-
+72.9
+70.3
+79.6 (+6.7)
+82.1 (+11.7)
+Average (medium)
+75.6
+88.0
+86.6
+87.1
+88.7
+77.0
+72.1
+87.2 (+10.2)
+90.2 (+18.1)
+-
+umaze
+92.0
+93.4
+96.4
+97.1
+92.6
+83.3
+66.3
+91.2 \pm 1.1
+98.4 \pm 0.5
+diverse
+umaze
+85.3
+66.2
+74.4
+82.1
+74.4
+70.6
+53.8
+68.0 \pm 3.2
+74.6 \pm 4.9
+play
+medium
+81.3
+76.6
+83.6
+80.7
+76.0
+64.6
+26.5
+74.4 \pm 3.7
+83.8 \pm 2.7
+diverse
+medium
+82.0
+78.6
+83.8
+75.0
+80.6
+61.7
+25.9
+75.2 \pm 1.6
+85.8 \pm 1.2
+play
+large
+59.3
+46.4
+66.6
+53.6
+59.2
+42.5
+0.0
+49.4 \pm 3.0
+65.4 \pm 2.7
+diverse
+large
+45.5
+56.6
+64.8
+53.6
+62.0
+27.6
+0.0
+52.8 \pm 2.6
+58.0 \pm 5.1
+Average (AntMaze)
+74.2
+69.6
+78.3
+73.7
+74.1
+58.4
+28.8
+68.5 (+10.1)
+77.7 (+48.9)
+7 Experiments
+In this section, we present experimental results demonstrating the effectiveness of the Penalized Action Noise Injection (PANI) method. We first show that applying PANI to baseline algorithms such as TD3 (Fujimoto et al., 2018) and IQL (Kostrikov et al., 2021) leads to significant performance improvements across various datasets and environments in the D4RL benchmark. Next, we conduct a series of ablation studies to answer the following research questions: Q1. Does the Hybrid Noise Distribution provide more robust performance across different noise scales compared to Gaussian and Laplace noise? Q2. Can the optimal noise scale be selected based on the action coverage of the dataset? Q3. Is PANI computationally more efficient than diffusion-based methods? Q4. Does PANI effectively reduce OOD Q -value overestimation? Q5. Does PANI consistently improve performance when applied to other state-of-the-art offline RL algorithms?
+7.1 D4RL Evaluation
+To evaluate the effectiveness of PANI, we conducted experiments on the D4RL benchmark using the off-policy algorithm TD3 (Fujimoto et al., 2018) and the offline RL algorithm IQL (Kostrikov et al., 2021). We applied PANI to each method, denoted as TD3-AN and IQL-AN in Table 1, and observed significant performance gains over IQL and the offline version of TD3, TD3+BC (Fujimoto and Gu, 2021). To ensure a fair comparison, we used the extensively tuned baseline results provided by ReBRAC (Tarasov et al., 2024). In addition, we included results from state-of-the-art diffusion-based methods, including Diffusion-QL (Wang et al., 2022), SfBC (Chen et al., 2022), QGPO (Lu et al., 2023), DTQL (Chen et al., 2024), and SRPO (Chen et al., 2023). Full implementation details, hyperparameter configurations, complete tables, and learning curves are provided in Appendix C.
+7.2 Ablation Study
+We now provide detailed analyses addressing the five research questions introduced above. Specifically, we examine the impact of different noise distributions, noise scales, and dataset action coverage on performance. We also evaluate the computational efficiency of PANI and assess its generalizability by applying it to other state-of-the-art offline RL algorithms.
+Noise Distribution
+The choice of noise distribution is a critical factor in PANI. As discussed in Section 6, the hybrid noise distribution is specifically designed to address the sensitivity of performance to variations in noise scale. To evaluate its effectiveness, we compared it against both the Gaussian and Laplace Noise Distributions under identical hyperparameter settings, using different ranges of noise levels tailored to the characteristics of each distribution.
+(a) Average score of TD3-AN on medium, medium-replay, and medium-expert datasets in Gym-MuJoCo, comparing different noise distributions
+(b) Performance across noise scales by dataset type
+Figure 4:
+Comparison of noise distribution and noise scale effects in Gym-MuJoCo.
+High, Medium, Low, and Very Low represent progressively lower noise levels, with specific ranges adjusted for each distribution.
+Error bars indicate the standard error of the average score across 5 training seeds.
+(a) shows the average score of TD3-AN comparing different noise distributions, with Optimal representing the best-performing noise scale selected individually for each distribution.
+(b) shows the average performance of the hybrid noise distribution across noise scales for each dataset type.
+Table 2: Training Wall-Clock Time ( 10^{6} Steps).
+Algorithm
+Training Time
+IQL
+9m 33s
+IQL-AN
+10m 22s (+9%)
+TD3
+15m 45s
+TD3-AN
+16m 14s (+3%)
+For the hybrid noise distribution, we tested a range of noise levels appropriate to its characteristics. Similarly, for the Gaussian and Laplace noise distributions, we selected noise levels that reflect their typical behavior and scale, ensuring a fair comparison across all methods. As shown in Figure 4(a), the hybrid noise distribution outperformed the Gaussian and Laplace noise distributions. These results highlight the hybrid distribution’s ability to balance robustness and coverage, making it well-suited for a variety of environments. Detailed settings for each noise scale, along with full results and learning curves, are provided in Appendix C.5.
+Noise Scale Selection
+With an appropriately selected \sigma value, PANI with the hybrid noise distribution outperforms extensively tuned baseline algorithms, even with all hyperparameters fixed, as shown in Figure 4(a). This demonstrates its robustness and practical applicability in real-world offline reinforcement learning scenarios where hyperparameter tuning is often infeasible.
+Moreover, adapting the noise scale to the characteristics of the dataset can further enhance performance, as illustrated in Figure 4(b). Specifically, datasets with low action diversity, such as expert datasets, benefit from higher noise levels that promote broader updates where fine-grained action distinctions are less important. For datasets with heterogeneous action distributions, such as medium-expert datasets, medium noise levels strike a balance between broad updates and preserving meaningful action distinctions. Medium-diversity datasets, such as medium datasets, also perform best with medium noise levels, balancing exploration and the preservation of meaningful action distinctions. In contrast, datasets with high action diversity, including random, medium-replay, and full-replay datasets, require lower noise levels to preserve fine distinctions between actions, which is critical for achieving good performance. These results suggest a practical guideline for selecting the noise scale based on the level of action diversity in the dataset.
+Compute Resource
+We compared the training time of PANI-enhanced methods with their original counterparts. As shown in Table 2, PANI introduces minimal computational overhead while maintaining efficient training times. Moreover, IQL (Kostrikov et al., 2021) and TD3 (Fujimoto et al., 2018) are significantly faster than diffusion-based methods, which often require several times more compute (Hansen-Estruch et al., 2023).
+In addition, by using lightweight MLP policies without the denoising process required by diffusion models, PANI enables much faster inference (Chen et al., 2023), making it suitable for real-time or resource-limited applications. Detailed results, including hardware specifications, are provided in Appendix C.
+Figure 5:
+Learned Q -value landscapes in Gym-MuJoCo datasets. Colors represent Q -value magnitudes (red: high, blue: low), and the white star indicates the dataset action. These plots illustrate how the learned Q -functions evaluate dataset and surrounding actions across different environments.
+Dataset
+TD3+BC
+TD3-AN
+IQL
+IQL-AN
+halfcheetah-expert
+0.014
+0.002
+0.014
+0.001
+halfcheetah-medium
+0.112
+0.004
+0.211
+0.006
+hopper-expert
+0.483
+0.034
+0.425
+0.036
+hopper-medium
+0.379
+0.036
+0.360
+0.042
+walker2d-expert
+0.322
+0.000
+0.327
+0.001
+walker2d-medium
+0.316
+0.002
+0.147
+0.004
+(a) Measured probability of OOD overestimation P(Q(s,a^{\prime})>Q(s,a)) across datasets, comparing baseline and PANI-enhanced methods.
+(b) Performance difference between QGPO and QGPO-AN.
+Figure 6: Empirical evaluation of OOD overestimation reduction and performance improvement.
+(a) shows the probability of OOD overestimation P(Q(s,a^{\prime})>Q(s,a)) , where (s,a)\sim D and a^{\prime} is uniformly sampled, evaluated across different datasets (all 95% confidence intervals < 0.001).
+(b) shows the performance difference of QGPO-AN relative to QGPO across multiple tasks.
+Overestimation Mitigation
+We evaluate the effectiveness of PANI in reducing OOD action overestimation. First, as shown in Figure 5, PANI predicts lower Q -values for actions that deviate from the dataset actions in Gym-MuJoCo, indicating reduced overestimation in out-of-distribution regions.
+Second, we measure the probability P(Q(s,a^{\prime})>Q(s,a)) , where a is a dataset action and a^{\prime} is uniformly sampled. As summarized in Table 6(a), TD3-AN and IQL-AN significantly lower this probability across all datasets, demonstrating improved robustness compared to their base versions.
+PANI with Other Algorithms
+We also applied PANI to QGPO (Lu et al., 2023), a diffusion-based Q -learning algorithm. Using the same hyperparameters (\beta_{Q},K) as in the original QGPO for fair comparison, QGPO-AN showed performance improvements, as shown in Figure 6(b), demonstrating the generality of PANI. See Appendix C.3 for implementation details.
+8 Conclusion
+We proposed Penalized Action Noise Injection (PANI), a simple method to mitigate OOD overestimation in offline RL with fixed datasets. By injecting noise to promote action space coverage, PANI improves existing algorithms with minimal changes. Our results show that PANI reduces overestimation and achieves substantial performance improvements over fine-tuned baselines across diverse environments.
+Limitations
+While PANI offers a robust and simple solution, its effectiveness is influenced by the choice of noise distribution. The hybrid noise distribution helps mitigate sensitivity to noise scale variations, but selecting an optimal noise scale without prior dataset information remains challenging. This issue is particularly pronounced in offline RL, where the lack of direct environment interaction limits the ability to fine-tune noise parameters. Developing adaptive or data-driven noise selection strategies could further enhance PANI’s applicability across diverse datasets and environments.
+References
+An et al. [2021]
+Gaon An, Seungyong Moon, Jang-Hyun Kim, and Hyun Oh Song.
+Uncertainty-based offline reinforcement learning with diversified q-ensemble.
+Advances in neural information processing systems, 34:7436–7447, 2021.
+Ba [2016]
+Jimmy Lei Ba.
+Layer normalization.
+arXiv preprint arXiv:1607.06450, 2016.
+Chen et al. [2022]
+Huayu Chen, Cheng Lu, Chengyang Ying, Hang Su, and Jun Zhu.
+Offline reinforcement learning via high-fidelity generative behavior modeling.
+arXiv preprint arXiv:2209.14548, 2022.
+Chen et al. [2023]
+Huayu Chen, Cheng Lu, Zhengyi Wang, Hang Su, and Jun Zhu.
+Score regularized policy optimization through diffusion behavior.
+arXiv preprint arXiv:2310.07297, 2023.
+Chen et al. [2024]
+Tianyu Chen, Zhendong Wang, and Mingyuan Zhou.
+Diffusion policies creating a trust region for offline reinforcement learning.
+arXiv preprint arXiv:2405.19690, 2024.
+Deasy et al. [2021]
+Jacob Deasy, Nikola Simidjievski, and Pietro Liò.
+Heavy-tailed denoising score matching.
+arXiv preprint arXiv:2112.09788, 2021.
+Fu et al. [2020]
+Justin Fu, Aviral Kumar, Ofir Nachum, George Tucker, and Sergey Levine.
+D4rl: Datasets for deep data-driven reinforcement learning.
+arXiv preprint arXiv:2004.07219, 2020.
+Fujimoto and Gu [2021]
+Scott Fujimoto and Shixiang Shane Gu.
+A minimalist approach to offline reinforcement learning.
+Advances in neural information processing systems, 34:20132–20145, 2021.
+Fujimoto et al. [2018]
+Scott Fujimoto, Herke Hoof, and David Meger.
+Addressing function approximation error in actor-critic methods.
+In International conference on machine learning, pages 1587–1596. PMLR, 2018.
+Fujimoto et al. [2019]
+Scott Fujimoto, David Meger, and Doina Precup.
+Off-policy deep reinforcement learning without exploration.
+In International conference on machine learning, pages 2052–2062. PMLR, 2019.
+Gelfand et al. [2000]
+Izrail Moiseevitch Gelfand, Richard A Silverman, et al.
+Calculus of variations.
+Courier Corporation, 2000.
+Hansen-Estruch et al. [2023]
+Philippe Hansen-Estruch, Ilya Kostrikov, Michael Janner, Jakub Grudzien Kuba, and Sergey Levine.
+Idql: Implicit q-learning as an actor-critic method with diffusion policies.
+arXiv preprint arXiv:2304.10573, 2023.
+Hyvärinen and Dayan [2005]
+Aapo Hyvärinen and Peter Dayan.
+Estimation of non-normalized statistical models by score matching.
+Journal of Machine Learning Research, 6(4), 2005.
+Kingma and Gao [2024]
+Diederik Kingma and Ruiqi Gao.
+Understanding diffusion objectives as the elbo with simple data augmentation.
+Advances in Neural Information Processing Systems, 36, 2024.
+Kingma [2014]
+Diederik P Kingma.
+Adam: A method for stochastic optimization.
+arXiv preprint arXiv:1412.6980, 2014.
+Kostrikov et al. [2021]
+Ilya Kostrikov, Ashvin Nair, and Sergey Levine.
+Offline reinforcement learning with implicit q-learning.
+arXiv preprint arXiv:2110.06169, 2021.
+Kumar et al. [2019]
+Aviral Kumar, Justin Fu, Matthew Soh, George Tucker, and Sergey Levine.
+Stabilizing off-policy q-learning via bootstrapping error reduction.
+Advances in neural information processing systems, 32, 2019.
+Kumar et al. [2020]
+Aviral Kumar, Aurick Zhou, George Tucker, and Sergey Levine.
+Conservative q-learning for offline reinforcement learning.
+Advances in Neural Information Processing Systems, 33:1179–1191, 2020.
+Laskin et al. [2020]
+Misha Laskin, Kimin Lee, Adam Stooke, Lerrel Pinto, Pieter Abbeel, and Aravind Srinivas.
+Reinforcement learning with augmented data.
+Advances in neural information processing systems, 33:19884–19895, 2020.
+Lee et al. [2020]
+Byungjun Lee, Jongmin Lee, Peter Vrancx, Dongho Kim, and Kee-Eung Kim.
+Batch reinforcement learning with hyperparameter gradients.
+In International Conference on Machine Learning, pages 5725–5735. PMLR, 2020.
+Li et al. [2023]
+Zengyi Li, Yubei Chen, and Friedrich T Sommer.
+Learning energy-based models in high-dimensional spaces with multiscale denoising-score matching.
+Entropy, 25(10):1367, 2023.
+Lu et al. [2023]
+Cheng Lu, Huayu Chen, Jianfei Chen, Hang Su, Chongxuan Li, and Jun Zhu.
+Contrastive energy prediction for exact energy-guided diffusion sampling in offline reinforcement learning.
+In International Conference on Machine Learning, pages 22825–22855. PMLR, 2023.
+Nair et al. [2020]
+Ashvin Nair, Abhishek Gupta, Murtaza Dalal, and Sergey Levine.
+Awac: Accelerating online reinforcement learning with offline datasets.
+arXiv preprint arXiv:2006.09359, 2020.
+Nikulin et al. [2023]
+Alexander Nikulin, Vladislav Kurenkov, Denis Tarasov, and Sergey Kolesnikov.
+Anti-exploration by random network distillation.
+In International Conference on Machine Learning, pages 26228–26244. PMLR, 2023.
+Pandey et al. [2024]
+Kushagra Pandey, Jaideep Pathak, Yilun Xu, Stephan Mandt, Michael Pritchard, Arash Vahdat, and Morteza Mardani.
+Heavy-tailed diffusion models.
+arXiv preprint arXiv:2410.14171, 2024.
+Poole et al. [2022]
+Ben Poole, Ajay Jain, Jonathan T Barron, and Ben Mildenhall.
+Dreamfusion: Text-to-3d using 2d diffusion.
+arXiv preprint arXiv:2209.14988, 2022.
+Qiao et al. [2021]
+Yi-Ling Qiao, Junbang Liang, Vladlen Koltun, and Ming C Lin.
+Efficient differentiable simulation of articulated bodies.
+In International Conference on Machine Learning, pages 8661–8671. PMLR, 2021.
+Rezaeifar et al. [2022]
+Shideh Rezaeifar, Robert Dadashi, Nino Vieillard, Léonard Hussenot, Olivier Bachem, Olivier Pietquin, and Matthieu Geist.
+Offline reinforcement learning as anti-exploration.
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 36, pages 8106–8114, 2022.
+Sinha et al. [2022]
+Samarth Sinha, Ajay Mandlekar, and Animesh Garg.
+S4rl: Surprisingly simple self-supervision for offline reinforcement learning in robotics.
+In Conference on Robot Learning, pages 907–917. PMLR, 2022.
+Song and Ermon [2019]
+Yang Song and Stefano Ermon.
+Generative modeling by estimating gradients of the data distribution.
+Advances in neural information processing systems, 32, 2019.
+Song et al. [2020]
+Yang Song, Jascha Sohl-Dickstein, Diederik P Kingma, Abhishek Kumar, Stefano Ermon, and Ben Poole.
+Score-based generative modeling through stochastic differential equations.
+arXiv preprint arXiv:2011.13456, 2020.
+Tarasov et al. [2024]
+Denis Tarasov, Vladislav Kurenkov, Alexander Nikulin, and Sergey Kolesnikov.
+Revisiting the minimalist approach to offline reinforcement learning.
+Advances in Neural Information Processing Systems, 36, 2024.
+Vincent [2011]
+Pascal Vincent.
+A connection between score matching and denoising autoencoders.
+Neural computation, 23(7):1661–1674, 2011.
+Wang et al. [2022]
+Zhendong Wang, Jonathan J Hunt, and Mingyuan Zhou.
+Diffusion policies as an expressive policy class for offline reinforcement learning.
+arXiv preprint arXiv:2208.06193, 2022.
+West [1987]
+Mike West.
+On scale mixtures of normal distributions.
+Biometrika, 74(3):646–648, 1987.
+Yang et al. [2024]
+Kai Yang, Jian Tao, Jiafei Lyu, and Xiu Li.
+Exploration and anti-exploration with distributional random network distillation.
+arXiv preprint arXiv:2401.09750, 2024.
+Yang et al. [2022]
+Rui Yang, Chenjia Bai, Xiaoteng Ma, Zhaoran Wang, Chongjie Zhang, and Lei Han.
+Rorl: Robust offline reinforcement learning via conservative smoothing.
+Advances in neural information processing systems, 35:23851–23866, 2022.
+Appendix
+Appendix A Related Works
+Offline RL
+Various algorithms have been proposed to address the issue of OOD action overestimation in offline reinforcement learning. These approaches can be broadly categorized into three groups: (1) methods that enforce conservative Q -value estimates, (2) methods that apply penalties during policy extraction, and (3) methods that leverage generative models, either as policies or as regularizers, to guide action selection away from OOD actions.
+Notable examples in the first category include CQL [Kumar et al., 2020], which explicitly trains the Q-network to assign lower values to OOD actions, and ensemble-based approaches such as EDAC [An et al., 2021] and RORL [Yang et al., 2022], which mitigate overestimated Q -values by aggregating predictions from multiple Q-networks.
+In the second category, policy-level regularization techniques mitigate OOD actions through explicit penalties. AWAC [Nair et al., 2020] introduces KL regularization, while TD3+BC [Fujimoto and Gu, 2021] and ReBRAC [Tarasov et al., 2024] apply L2 penalties to keep the learned policy close to the behavior policy. Anti-exploration approaches such as TD3-CVAE [Rezaeifar et al., 2022], SAC-RND [Nikulin et al., 2023], and SAC-DRND [Yang et al., 2024] explicitly discourage selection of uncertain or unfamiliar actions.
+The third category leverages generative models either as behavior policies or as regularizers during policy learning to avoid OOD actions. Early approaches such as BCQ [Fujimoto et al., 2019] use a VAE to generate filtered actions, avoiding OOD actions during policy improvement. More recent diffusion-based methods, including Diffusion-QL [Wang et al., 2022], SfBC [Chen et al., 2022], and IDQL [Hansen-Estruch et al., 2023], construct denoising-based behavior policies. SRPO [Chen et al., 2023] and DTQL [Chen et al., 2024] regularize policy learning by constraining action selection to stay close to the dataset, thereby avoiding OOD actions. In contrast, QGPO [Lu et al., 2023] combines Q-guidance with generative sampling to guide the policy toward high-value actions.
+In contrast to these approaches, PANI directly addresses OOD overestimation by modifying the Q-learning objective to include penalized updates on noise-injected actions.
+Data Augmentation in RL
+While noise-based augmentations are used in RL to enhance sample efficiency or generalization, most existing approaches focus on representation learning rather than addressing OOD overestimation.
+For example, RAD [Laskin et al., 2020] applies image-based augmentations to observations in online RL to improve generalization. S4RL [Sinha et al., 2022] adapts this idea to the offline setting, applying RAD-style augmentation to states in static datasets. These methods target representation learning rather than correcting distributional mismatch in action values.
+Some works consider action noise in the context of differentiable simulation. For instance, Qiao et al. [2021] use noisy actions to approximate gradients and transitions in simulator-based environments, enabling more efficient learning. In contrast, our method injects noise in the offline setting without access to a simulator, using it not to create synthetic targets but to penalize Q -values for out-of-distribution actions.
+Various Noise Scales and Leptokurtic Noise Distributions
+Noise variation and scaling have been extensively studied in generative modeling and denoising frameworks. MDNS [Li et al., 2023] explores training with diverse noise levels in denoising score matching, while NCSN [Song and Ermon, 2019] conditions training on continuous noise scales. Diffusion-based methods such as Score Distillation Sampling [Poole et al., 2022] leverage outputs across multiple noise levels to stabilize generation.
+While most prior work uses Gaussian noise, recent studies explore alternative noise shapes to improve robustness. Heavy-Tailed Denoising Score Matching (HTDSM) [Deasy et al., 2021] and t-EDM [Pandey et al., 2024] employ leptokurtic noise distributions to better handle outliers and data sparsity.
+Our method draws on these insights, but applies them in a context: penalizing noisy actions in the offline RL setting to systematically reduce OOD value overestimation.
+Appendix B Noisy Action Markov Decision Process
+In this section, we revisit the definition of the Noisy Action Markov Decision Process (NAMDP) and the associated noise distribution. We provide formal proofs for the key theorems introduced in the main text and offer additional theoretical insights under specific assumptions.
+Definition B.1 (Noise Distribution).
+A noise distribution q_{\sigma} is a distribution parameterized by a\in\mathcal{A} and a noise scale \sigma>0 , with support \text{supp}(q_{\sigma}) such that the action space \mathcal{A} is a subset of its support.
+Definition B.2 (Noisy Action MDP (NAMDP)).
+Given a noise distribution q_{\sigma} , a finite dataset \mathcal{D}=\{(s_{i},a_{i},r_{i},s^{\prime}_{i})\}_{i} and a dataset distribution p_{D} , the NAMDP is defined as an MDP (\mathcal{S},\mathcal{A},R_{\sigma},P_{\sigma},\gamma) , where:
+{\color[rgb]{0.2734,0.5117,0.707}P_{\sigma}(s^{\prime}\mid s,a^{\prime})=\int_{\mathcal{A}}p_{D}(s^{\prime}\mid s,a)\,{p_{D}(a^{\prime}\mid s,a,\sigma)}\,da},
+(2)
+{\color[rgb]{0,0.3906,0}R_{\sigma}(s,a^{\prime})=\int_{\mathcal{A}}p_{D}(a^{\prime}\mid s,a,\sigma)\,\bigl(R(s,a)-\|a-a^{\prime}\|_{2}^{2}\bigr)\,da},
+(3)
+{\color[rgb]{1,0,0}p_{D}(a^{\prime}\mid s,a,\sigma)=\frac{q_{\sigma}(a^{\prime}\mid a)p_{D}(a|s)}{\int q_{\sigma}(a^{\prime}\mid a)p_{D}(a|s)\,da}}.
+(4)
+B.1 Connection between PANI and NAMDP
+In this subsection, we present a key result that connects the PANI objective with the Noisy Action Markov Decision Process (NAMDP). Specifically, we show that Q-learning with PANI corresponds to learning the Q-function of the NAMDP under the defined noise distribution.
+Theorem B.3 (PANI Objective).
+Suppose that the function Q minimizes the following objective:
+\mathbb{E}_{a\sim p_{D}(\cdot\mid s),\,a^{\prime}\sim q_{\sigma}(\cdot\mid a)}\left[\|Q(s,a^{\prime})-\bar{y}(s,a,a^{\prime})\|_{2}^{2}\right],
+(5)
+where the target value \bar{y}(s,a,a^{\prime}) is defined as:
+\displaystyle\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot\mid s,a),\bar{a}\sim\pi(\cdot\mid s^{\prime})\end{subarray}}\Bigl[R(s,a)-\|a-a^{\prime}\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\Bigr].
+Then, the function Q is the Q -value function of \pi in the NAMDP.
+Proof.
+Let us derive the optimal Q-function for the NAMDP by applying the Euler equation for functionals [Gelfand et al., 2000]. Consider a functional of the form:
+J\left[u\right]=\int\cdots\int_{\mathbb{R}}F(x_{1},\dots,x_{n},u)dx_{1}\cdots dx_{n}
+(6)
+which depends on n independent variables x_{1},\dots,x_{n} and an unknown function u of these variables. For the functional to be optimal, the following condition must hold:
+F_{u}(x)=0\quad\text{for all}\quad x
+(7)
+The NAMDP objective eq. 5 can similarly be expressed as a functional:
+\displaystyle J\left[Q\right]
+\displaystyle=\mathbb{E}_{\begin{subarray}{c}a\sim p_{D}(\cdot|s)\\
+a^{\prime}\sim q_{\sigma}(\cdot|a)\end{subarray}}\Bigg[\Big\|Q(s,a^{\prime})-\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot|s,a)\\
+\bar{a}\sim\pi(\cdot|s^{\prime})\end{subarray}}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]\Big\|_{2}^{2}\Bigg]
+(8)
+\displaystyle=\int_{\mathbb{R}^{n}}\int_{\mathcal{A}}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)
+\displaystyle\quad\quad\quad\quad\quad\Big\|Q(s,a^{\prime})-\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot|s,a)\\
+\bar{a}\sim\pi(\cdot|s^{\prime})\end{subarray}}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]\Big\|_{2}^{2}dada^{\prime}
+(9)
+\displaystyle=\int_{\mathbb{R}^{n}}F({a^{\prime}}_{1},...,{a^{\prime}}_{n},Q)da^{\prime}
+(10)
+where
+\displaystyle F(
+\displaystyle{a^{\prime}}_{1},...,{a^{\prime}}_{n},Q)=
+(11)
+\displaystyle\int_{\mathcal{A}}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)\Big\|Q(s,a^{\prime})-\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot|s,a)\\
+\bar{a}\sim\pi(\cdot|s^{\prime})\end{subarray}}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]\Big\|_{2}^{2}da
+(12)
+Suppose that Q^{*} is the minimizer of the NAMDP objective (5). By the Euler equation for the functional (6), we have:
+\displaystyle F_{Q^{*}}(a^{\prime})=
+(13)
+\displaystyle 2\int_{\mathcal{A}}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)\left(Q^{*}(s,a^{\prime})-\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot|s,a)\\
+\bar{a}\sim\pi(\cdot|s^{\prime})\end{subarray}}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]\right)da=0
+(14)
+Thus,
+\displaystyle{\color[rgb]{1,0,0}\int_{\mathcal{A}}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)}Q^{*}(s,a^{\prime}){\color[rgb]{1,0,0}da}
+(15)
+\displaystyle=\int_{\mathcal{A}}{\color[rgb]{1,0,0}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)}\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot|s,a)\\
+\bar{a}\sim\pi(\cdot|s^{\prime})\end{subarray}}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]da
+(16)
+\displaystyle\iff Q^{*}(s,a^{\prime})=\frac{\int_{\mathcal{A}}{\color[rgb]{1,0,0}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)}\mathbb{E}_{\begin{subarray}{c}s^{\prime}\sim p_{D}(\cdot|s,a)\\
+\bar{a}\sim\pi(\cdot|s^{\prime})\end{subarray}}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]da}{{\color[rgb]{1,0,0}\int_{\mathcal{A}}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)da}}
+(17)
+\displaystyle=\frac{\int_{\mathcal{S}}\int_{\mathcal{A}}{\color[rgb]{1,0,0}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)}p_{D}(s^{\prime}|s,a)\mathbb{E}_{\bar{a}\sim\pi(\cdot|s^{\prime})}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]dads^{\prime}}{{\color[rgb]{1,0,0}\int_{\mathcal{A}}p_{D}(a|s)q_{\sigma}(a^{\prime}|a)da}}
+(18)
+\displaystyle=\int_{\mathcal{S}}\int_{\mathcal{A}}p_{D}(s^{\prime}|s,a){\color[rgb]{1,0,0}p_{D}(a^{\prime}|s,a,\sigma)}\mathbb{E}_{\bar{a}\sim\pi(\cdot|s^{\prime})}\big[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma Q^{\pi}(s^{\prime},\bar{a})\big]dads^{\prime}
+(19)
+\displaystyle={\color[rgb]{0,0.3906,0}\int_{\mathcal{A}}p_{D}(a^{\prime}|s,a,\sigma)(R(s,a)-\|a^{\prime}-a\|_{2}^{2})da}
+\displaystyle\quad\quad\quad\quad\quad\quad\quad\quad+\gamma\int_{\mathcal{S}}\mathbb{E}_{\bar{a}\sim\pi(\cdot|s^{\prime})}\left[Q^{\pi}(s^{\prime},\bar{a})\right]{\color[rgb]{0.2734,0.5117,0.707}\int_{\mathcal{A}}p_{D}(s^{\prime}|s,a)p_{D}(a^{\prime}|s,a,\sigma)da}ds^{\prime}
+(20)
+\displaystyle={\color[rgb]{0,0.3906,0}R_{\sigma}(s,a^{\prime})}+\gamma\mathbb{E}_{{\color[rgb]{0.2734,0.5117,0.707}s^{\prime}\sim P_{\sigma}(\cdot|s,a^{\prime})},\bar{a}\sim\pi(\cdot|s^{\prime})}\left[Q^{\pi}(s^{\prime},\bar{a})\right]
+(21)
+Therefore, Q^{*} satisfies the Bellman equation in NAMDP and is Q -value of \pi in NAMDP
+∎
+This result enables us to analyze how the choice of noise distribution in PANI influences the learned Q -values, by comparing the ground-truth Q-function under the NAMDP to that of the original MDP.
+B.2 Error Bound Between NAMDP and the True MDP
+In this subsection, we provide theoretical insight into the difference in expected returns between the Noisy Action MDP (NAMDP) and the original MDP. For this analysis, we assume that both the state space \mathcal{S} and the action space \mathcal{A} are finite, and that R_{\sigma} is well-defined on \mathcal{S}\times\mathcal{A} .
+Theorem B.4 (Error Bound in NAMDP).
+Let \eta(\pi) and \bar{\eta}(\pi) denote the expected returns in the true MDP (\mathcal{S},\mathcal{A},R,P,\gamma) and the NAMDP (\mathcal{S},\mathcal{A},R_{\sigma},P_{\sigma},\gamma) , respectively. suppose that NAMDP reward function R_{\sigma} is bounded, The error between them is bounded as:
+|\eta(\pi)-\bar{\eta}(\pi)|\leq\epsilon_{r}+\epsilon_{m},
+where:
+\displaystyle\epsilon_{r}
+\displaystyle=\mathbb{E}_{d^{\pi}}\big[\left|R(s,a)-R_{\sigma}(s,a)\right|\big],
+\displaystyle\epsilon_{m}
+\displaystyle=2\bar{r}_{\text{max}}\frac{\gamma\mathbb{E}_{d^{\pi}}\left[\mathbb{TV}(P(s^{\prime}|s,a)\|P_{\sigma}(s^{\prime}|s,a))\right]}{(1-\gamma)^{2}}.
+Here, R(s,a) , and d^{\pi} are the reward functions and the discounted state-action visitation distribution in the true MDP, \bar{r}_{\text{max}} is the maximum reward in NAMDP, \gamma is the discount factor, \mathbb{TV} is the total variation.
+Proof.
+Let \bar{d}^{\pi} denote the discounted state-action visitation distribution induced by policy \pi in the NAMDP. Then, the difference in expected returns between the true MDP and the NAMDP can be written as:
+|\eta(\pi)-\bar{\eta}(\pi)|=\left|\sum_{s,a}\left(d^{\pi}(s,a)R(s,a)-\bar{d}^{\pi}(s,a)R_{\sigma}(s,a)\right)\right|.
+Applying the triangle inequality, we decompose this expression as:
+\displaystyle|\eta(\pi)-\bar{\eta}(\pi)|
+\displaystyle\leq\left|\sum_{s,a}d^{\pi}(s,a)\left(R(s,a)-R_{\sigma}(s,a)\right)\right|+\left|\sum_{s,a}\left(d^{\pi}(s,a)-\bar{d}^{\pi}(s,a)\right)R_{\sigma}(s,a)\right|
+(22)
+\displaystyle=\mathbb{E}_{(s,a)\sim d^{\pi}}\left[|R(s,a)-R_{\sigma}(s,a)|\right]+\left|\sum_{s,a}\left(d^{\pi}(s,a)-\bar{d}^{\pi}(s,a)\right)R_{\sigma}(s,a)\right|.
+(23)
+For the second term, we apply Lemma A.1 from Lee et al. [2020], which yields:
+\left|\sum_{s,a}\left(d^{\pi}(s,a)-\bar{d}^{\pi}(s,a)\right)R_{\sigma}(s,a)\right|\leq\frac{2\gamma\bar{r}_{\max}}{(1-\gamma)^{2}}\mathbb{E}_{(s,a)\sim d^{\pi}}\left[\mathbb{TV}(P(s^{\prime}\mid s,a)\,\|\,P_{\sigma}(s^{\prime}\mid s,a))\right],
+where \bar{r}_{\max}=\max_{s,a}|R_{\sigma}(s,a)| .
+Substituting this into the previous expression gives the final bound:
+|\eta(\pi)-\bar{\eta}(\pi)|\leq\underbrace{\mathbb{E}_{d^{\pi}}\left[|R(s,a)-R_{\sigma}(s,a)|\right]}_{\epsilon_{r}}+\underbrace{\frac{2\gamma\bar{r}_{\max}}{(1-\gamma)^{2}}\mathbb{E}_{d^{\pi}}\left[\mathbb{TV}(P(s^{\prime}\mid s,a)\,\|\,P_{\sigma}(s^{\prime}\mid s,a))\right]}_{\epsilon_{m}}.
+∎
+Therefore, if the noise distribution is reasonable, it assigns higher weight to dataset actions, where both the reward and transition dynamics of the true MDP are accurately represented. In this case, as long as the learned policy avoids OOD actions, the optimal policy in the NAMDP is expected to perform well in the original MDP. In the following subsections, we show that, in practice, policies optimized under appropriate noise settings in NAMDPs tend to avoid OOD actions.
+B.3 Avoiding OOD Actions in NAMDP when \sigma\to 0
+In this subsection, we examine the behavior of the optimal policy in the NAMDP as the noise level \sigma\to 0 . We show that under certain conditions, the limiting optimal policy avoids OOD actions; however, this result does not directly imply that the same behavior holds for all NAMDPs when \sigma is merely small.
+Instead, we establish an intermediate result in this subsection that will later allow us to prove, in the next subsection, that optimal policies in NAMDPs with a finite action space indeed avoid OOD actions under small noise.
+We begin by stating an assumption on the noise distribution, which will be used throughout the analysis:
+Assumption B.5.
+The noise distribution q_{\sigma}(a^{\prime}\mid a) satisfies the following properties for all a,a_{1},a_{2}\in\mathcal{A} :
+1.
+If \|a_{1}-a\|_{2}^{2}>\|a_{2}-a\|_{2}^{2} , then
+\lim_{\sigma\to 0^{+}}\frac{q_{\sigma}(a\mid a_{1})}{q_{\sigma}(a\mid a_{2})}=0.
+2.
+If \|a_{1}-a\|_{2}^{2}=\|a_{2}-a\|_{2}^{2} , then
+\lim_{\sigma\to 0^{+}}\frac{q_{\sigma}(a\mid a_{1})}{q_{\sigma}(a\mid a_{2})}=1.
+For example, distributions such as the Gaussian and Laplace distributions satisfy the properties.
+Given an arbitrary function S:\mathcal{A}\times\mathcal{A}\to\mathbb{R} , the following lemma characterizes the limiting behavior of a noise-weighted average as \sigma\to 0 .
+Lemma B.6.
+Given a noise distribution q_{\sigma} , if the support of p is finite, then for any function S , we have:
+\lim_{\sigma\to 0^{+}}\int_{\mathcal{A}}S(a,a^{\prime})p(a|a^{\prime})\,da=\frac{\sum_{a\in C(a^{\prime},p)}S(a,a^{\prime})p(a)}{\sum_{a\in C(a^{\prime},p)}p(a)}=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime})}\left[S(a,a^{\prime})\right],
+(24)
+where
+p(a|a^{\prime})=\frac{q_{\sigma}(a^{\prime}|a)p(a)}{\sum_{a}q_{\sigma}(a^{\prime}|a)p(a)},C(a^{\prime},p)=\left\{a\in\text{supp}(p)\mid\|a^{\prime}-a\|_{2}^{2}\leq\|a^{\prime}-\mathbf{y}\|_{2}^{2}\forall\mathbf{y}\in\text{supp}(p)\right\}.
+(25)
+Proof.
+We analyze the expectation by splitting it into two cases: points in C(a^{\prime},p) and points outside C(a^{\prime},p) .
+Let a^{*}\in C(a^{\prime},p) be a closest point to a^{\prime} . By the Assumption B.5, \frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{*})}\to 0 as \sigma\to 0^{+} for a\notin C(a^{\prime},p) . Thus:
+\displaystyle\lim_{\sigma\to 0^{+}}\sum_{a\notin C(a^{\prime},p)}S(a,a^{\prime})
+\displaystyle\frac{q_{\sigma}(a^{\prime}|a)p(a)}{\sum_{a}q_{\sigma}(a^{\prime}|a)p(a)}
+(26)
+\displaystyle=\lim_{\sigma\to 0^{+}}\frac{\sum_{a\notin C(a^{\prime},p)}S(a,a^{\prime})q_{\sigma}(a^{\prime}|a)p(a)}{\sum_{a\in C(a^{\prime},p)}q_{\sigma}(a^{\prime}|a)p(a)+\sum_{a\notin C(a^{\prime},p)}q_{\sigma}(a^{\prime}|a)p(a)}
+\displaystyle=\lim_{\sigma\to 0^{+}}\frac{\sum_{a\notin C(a^{\prime},p)}S(a,a^{\prime})\frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{*})}p(a)}{\sum_{a\in C(a^{\prime},p)}\frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{*})}p(a)+\sum_{a\notin C(a^{\prime},p)}\frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{*})}p(a)}
+\displaystyle=\frac{0}{\sum_{a\in C(a^{\prime},p)}p(a)+0}=0.
+(27)
+For a\in C(a^{\prime},p) , the noise property gives \frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{\prime})}\to 1 for all a,a^{\prime}\in C(a^{\prime},p) . Hence:
+\displaystyle\lim_{\sigma\to 0^{+}}\sum_{a\in C(a^{\prime},p)}S(a,a^{\prime})
+\displaystyle\frac{q_{\sigma}(a^{\prime}|a)p(a)}{\sum_{a}q_{\sigma}(a^{\prime}|a)p(a)}
+(28)
+\displaystyle=\lim_{\sigma\to 0^{+}}\frac{\sum_{a\in C(a^{\prime},p)}S(a,a^{\prime})q_{\sigma}(a^{\prime}|a)p(a)}{\sum_{a\in C(a^{\prime},p)}q_{\sigma}(a^{\prime}|a)p(a)+\sum_{a\notin C(a^{\prime},p)}q_{\sigma}(a^{\prime}|a)p(a)}
+\displaystyle=\lim_{\sigma\to 0^{+}}\frac{\sum_{a\in C(a^{\prime},p)}S(a,a^{\prime})\frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{*})}p(a)}{\sum_{a\in C(a^{\prime},p)}\frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{*})}p(a)+\sum_{a\notin C(a^{\prime},p)}\frac{q_{\sigma}(a^{\prime}|a)}{q_{\sigma}(a^{\prime}|a^{*})}p(a)}
+\displaystyle=\frac{\sum_{a\in C(a^{\prime},p)}S(a,a^{\prime})p(a)}{\sum_{a\in C(a^{\prime},p)}p(a)}.
+(29)
+Therefore, we have
+\displaystyle\lim_{\sigma\to 0^{+}}\int_{a}S(a,a^{\prime})p(a|a^{\prime})\,da
+\displaystyle=\lim_{\sigma\to 0^{+}}\left(\sum_{a\in C(a^{\prime},p)}S(a,a^{\prime})p(a|a^{\prime})+\sum_{a\notin C(a^{\prime},p)}S(a,a^{\prime})p(a|a^{\prime})\right)
+\displaystyle=\frac{\sum_{a\in C(a^{\prime},p)}S(a,a^{\prime})p(a)}{\sum_{a\in C(a^{\prime},p)}p(a)}=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime})}\left[S(a,a^{\prime})\right],
+(30)
+where p_{C}(a|a^{\prime})=\frac{p(a)}{\sum_{a\in C(a^{\prime},p)}p(a)} is the restriction of p to C(a^{\prime},p) .
+∎
+Using this lemma, we can express the Q -value in closed form as \sigma\to 0^{+} , as shown below:
+Lemma B.7.
+suppose that \sigma\to 0^{+} , then the Q value in NAMDP holds:
+\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}[Q^{\pi}(s,a)]=Q^{\pi}(s,a^{\prime})+\inf_{a\in C(a^{\prime},p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}.
+Proof.
+We assume \sigma\to 0^{+} , leveraging the fact that the dataset is finite. By Lemma B.6, the transition probabilities in the NAMDP converge as:
+\displaystyle\bar{P}(s^{\prime}|s,a^{\prime})
+\displaystyle=\lim_{\sigma\to 0^{+}}\int p_{D}(s^{\prime}|s,a)p_{D}(a^{\prime}|s,a,\sigma)\,da
+(31)
+\displaystyle=\frac{\sum_{a\in C(a^{\prime},p_{D}(\cdot|s))}p_{D}(s^{\prime}|s,a)p_{D}(a|s)}{\sum_{a\in C(a^{\prime},p_{D}(\cdot|s))}p_{D}(a|s)}
+(32)
+\displaystyle=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}[p_{D}(s^{\prime}|s,a)].
+(33)
+For the reward \bar{R}(s,a^{\prime}) , we derive:
+\displaystyle\bar{R}(s,a^{\prime})
+\displaystyle=\lim_{\sigma\to 0^{+}}\int_{\mathcal{A}}p_{D}(a^{\prime}|s,a,\sigma)(R(s,a)-\|a-a^{\prime}\|_{2}^{2})\,da
+(34)
+\displaystyle=\frac{\sum_{a\in C(a^{\prime},p_{D}(\cdot|s))}p_{D}(a|s)(R(s,a)-\|a-a^{\prime}\|_{2}^{2})}{\sum_{a\in C(a^{\prime},p_{D}(\cdot|s))}p_{D}(a|s)}
+(35)
+\displaystyle=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}[R(s,a)-\|a-a^{\prime}\|_{2}^{2}].
+(36)
+Next, note that the definition of C(a^{\prime},p_{D}(\cdot|s)) is:
+C(a^{\prime},p_{D}(\cdot|s))=\{a\in\text{supp}(p_{D}(\cdot|s))\mid\|a^{\prime}-a\|_{2}^{2}\leq\|a^{\prime}-b\|_{2}^{2}\quad\forall b\in\text{supp}(p_{D}(\cdot|s))\}.
+This means C(a^{\prime},p_{D}(\cdot|s)) contains actions a in \text{supp}(p_{D}(\cdot|s)) that are closest to a^{\prime} in L_{2} -norm. By construction, the distribution p_{C}(\cdot|a^{\prime},s) assigns full probability mass to C(a^{\prime},p_{D}(\cdot|s)) , and therefore:
+\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}[\|a^{\prime}-a\|_{2}^{2}]=\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}.
+Now, using the Bellman equation for the NAMDP:
+Q^{\pi}(s,a^{\prime})=\bar{R}(s,a^{\prime})+\gamma\mathbb{E}_{s^{\prime}\sim\bar{p}(\cdot|s,a^{\prime})}[V^{\pi}(s^{\prime})].
+Substituting \bar{R}(s,a) and \bar{P}(s^{\prime}|s,a) :
+\displaystyle Q^{\pi}(s,a^{\prime})
+\displaystyle=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[R(s,a)-\|a^{\prime}-a\|_{2}^{2}\right]+\gamma\int_{\mathcal{S}}\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}[p_{D}(s^{\prime}|s,a)V^{\pi}(s^{\prime})]\,ds^{\prime}
+(37)
+\displaystyle=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[R(s,a)-\|a^{\prime}-a\|_{2}^{2}+\gamma\mathbb{E}_{s^{\prime}\sim p_{D}(\cdot|s,a)}[V^{\pi}(s^{\prime})]\right]
+(38)
+\displaystyle=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[R(s,a)+\gamma\mathbb{E}_{s^{\prime}\sim p_{D}(\cdot|s,a)}[V^{\pi}(s^{\prime})]\right]-\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[\|a^{\prime}-a\|_{2}^{2}\right].
+(39)
+\displaystyle=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[\bar{R}(s,a)+\gamma\mathbb{E}_{s^{\prime}\sim\bar{P}(\cdot|s,a)}[V^{\pi}(s^{\prime})]\right]-\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[\|a^{\prime}-a\|_{2}^{2}\right].
+(40)
+\displaystyle=\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[Q^{\pi}(s,a)\right]-\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[\|a^{\prime}-a\|_{2}^{2}\right].
+(41)
+Finally, since \mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[[\|a^{\prime}-a\|_{2}^{2}]\right]=\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2} , we conclude:
+\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}[Q^{\pi}(s,a)]=Q^{\pi}(s,a^{\prime})+\inf_{a\in C(a^{\prime},p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}.
+This completes the proof.
+∎
+Using the above lemma, we can now show that the optimal policy avoids OOD actions in the limiting case, as formalized in the following corollary:
+Corollary B.8 (No OOD when \sigma\to 0 ).
+Given a noise distribution q_{\sigma} , when \sigma\to 0 , the optimal policy in the NAMDP is guaranteed to select actions within the dataset distribution.
+Proof.
+Suppose that \pi^{*} is the optimal policy in the NAMDP when \sigma\to 0 . Assume for contradiction that there exists s\in\mathcal{S} and a^{\prime}\in\mathcal{A} such that a^{\prime}\in\text{supp}(\pi^{*}(\cdot|s)) but a^{\prime}\notin\text{supp}(p_{D}(\cdot|s)) . This assumption implies that the policy selects an action a outside the dataset distribution p_{D}(\cdot|s) despite being optimal.
+By lemma B.7, the Q -value can be expressed as:
+\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[Q^{*}(s,a)\right]=Q^{*}(s,a^{\prime})+\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2},
+where the term \inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2} represents the minimum penalty induced by the distance between a^{\prime} and the closest action in \text{supp}(p_{D}(\cdot|s)) .
+Since a^{\prime}\notin\text{supp}(p_{D}(\cdot|s)) , this penalty term is strictly positive. Hence, substituting this into the inequality, we have:
+\displaystyle\max_{a\in C(a^{\prime},p_{D}(\cdot|s))}Q^{*}(s,a)
+\displaystyle\geq\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}\left[Q^{*}(s,a)\right]
+(42)
+\displaystyle=Q^{*}(s,a^{\prime})+\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}
+(43)
+\displaystyle>Q^{*}(s,a^{\prime}).
+(44)
+This inequality implies that there exists another action a\in C(a^{\prime},p_{D}(\cdot|s)) (where C(a^{\prime},p_{D}(\cdot|s)) represents the set of nearby actions under the dataset distribution) with a higher Q -value than Q^{*}(s,a^{\prime}) . Thus, a^{\prime} cannot be optimal, contradicting the assumption that a^{\prime}\in\text{supp}(\pi^{*}(\cdot|s)) .
+∎
+B.4 Avoiding OOD Actions Under Small Noise
+In this subsection, we further analyze the case where the action and state spaces are finite and show that, under sufficiently small noise, the optimal policy in the NAMDP avoids OOD actions. Specifically, we show that for any \epsilon>0 , there exists a \sigma^{\prime}>0 such that for all 0<\sigma<\sigma^{\prime} , the Bellman optimality operator of the NAMDP is within \epsilon of that of the noiseless case when \sigma\to 0 .
+Unless otherwise specified, we denote the NAMDP in the limit when \sigma\to 0 by \bar{\mathcal{M}}=(\mathcal{S},\mathcal{A},\bar{R},\bar{P},\gamma) , and the NAMDP with noise scale \sigma by \mathcal{M}_{\sigma}=(\mathcal{S},\mathcal{A},R_{\sigma},P_{\sigma},\gamma) .
+Lemma B.9.
+Let \bar{\mathcal{T}} denote the Bellman optimality operator of the NAMDP \bar{\mathcal{M}} , and let \mathcal{T}_{\sigma} denote the Bellman optimality operator of the NAMDP \mathcal{M}_{\sigma} . Let Q denote the Q -function under \bar{\mathcal{M}} . Then, for any \epsilon>0 , there exists \sigma^{\prime}>0 such that for all 0<\sigma<\sigma^{\prime} ,
+\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}\left|(\bar{\mathcal{T}}Q)(s,a)-(\mathcal{T}_{\sigma}Q)(s,a)\right|<\epsilon.
+Proof.
+Let \bar{\mathcal{T}} and \mathcal{T}_{\sigma} be defined as in Lemma B.9.
+Fix any \epsilon>0 . Since R_{\sigma}\to\bar{R} and P_{\sigma}\to\bar{P} as \sigma\to 0 , for each (s,a) , there exists \sigma_{(s,a)}^{R}>0 such that for all 0<\sigma<\sigma_{(s,a)}^{R} ,
+|\bar{R}(s,a)-R_{\sigma}(s,a)|<\frac{\epsilon}{2}.
+Similarly, for each (s,a,s^{\prime}) , there exists \sigma_{(s,a,s^{\prime})}^{P}>0 such that for all 0<\sigma<\sigma_{(s,a,s^{\prime})}^{P} ,
+|\bar{P}(s^{\prime}|s,a)-P_{\sigma}(s^{\prime}|s,a)|<\frac{(1-\gamma)\epsilon}{2\gamma|\mathcal{S}|\max_{s,a}|\bar{R}(s,a)|}.
+We now bound the difference between the Bellman operators, for any (s,a) ,
+\displaystyle|(\bar{\mathcal{T}}Q)(s,a)-(\mathcal{T}_{\sigma}Q)(s,a)|
+(45)
+\displaystyle\leq|\bar{R}(s,a)-R_{\sigma}(s,a)|+\gamma\left|\sum_{s^{\prime}}\left(\bar{P}(s^{\prime}|s,a)-P_{\sigma}(s^{\prime}|s,a)\right)\max_{a^{\prime}}Q(s^{\prime},a^{\prime})\right|
+(46)
+\displaystyle\leq|\bar{R}(s,a)-R_{\sigma}(s,a)|+\gamma|\mathcal{S}|\max_{(s,a,s^{\prime})}|\bar{P}(s^{\prime}|s,a)-P_{\sigma}(s^{\prime}|s,a)|\max_{(s,a)}|Q(s,a)|
+(47)
+\displaystyle\leq|\bar{R}(s,a)-R_{\sigma}(s,a)|+\frac{\gamma|\mathcal{S}|\max_{(s,a,s^{\prime})}|\bar{P}(s^{\prime}|s,a)-P_{\sigma}(s^{\prime}|s,a)|\max_{(s,a)}|\bar{R}(s,a)|}{1-\gamma}.
+(48)
+Define \sigma^{\prime}=\min\left(\{\sigma_{(s,a)}^{R}\}_{(s,a)}\cup\{\sigma_{(s,a,s^{\prime})}^{P}\}_{(s,a,s^{\prime})}\right) . Since the state and action spaces are finite, this minimum is taken over a finite set, ensuring that \sigma^{\prime}>0 .
+Then, for all 0<\sigma<\sigma^{\prime} , we have
+\displaystyle\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}
+\displaystyle|(\bar{\mathcal{T}}Q)(s,a)-(\mathcal{T}_{\sigma}Q)(s,a)|
+(49)
+\displaystyle\leq\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}|\bar{R}(s,a)-R_{\sigma}(s,a)|
+(50)
+\displaystyle+\frac{\gamma|\mathcal{S}|\max_{(s,a,s^{\prime})}|\bar{P}(s^{\prime}|s,a)-P_{\sigma}(s^{\prime}|s,a)|\max_{(s,a)}|\bar{R}(s,a)|}{1-\gamma}
+(51)
+\displaystyle<\frac{\epsilon}{2}+\frac{\epsilon}{2}=\epsilon,
+(52)
+completing the proof.
+∎
+As a direct consequence of Lemma B.9, we obtain the following corollary:
+Corollary B.10.
+Let Q^{*} denote the optimal Q -function of \bar{\mathcal{M}} , and let Q_{\sigma}^{*} denote the optimal Q -function of \mathcal{M}_{\sigma} . Then, for any \epsilon>0 , there exists \sigma^{\prime}>0 such that for all 0<\sigma<\sigma^{\prime} ,
+\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}\left|Q^{*}(s,a)-Q_{\sigma}^{*}(s,a)\right|<\epsilon.
+Proof.
+Fix any \epsilon>0 . By Lemma B.9, there exists \sigma^{\prime}>0 such that for all 0<\sigma<\sigma^{\prime} ,
+\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}\left|(\bar{\mathcal{T}}Q^{*})(s,a)-(\mathcal{T}_{\sigma}Q^{*})(s,a)\right|<(1-\gamma)\epsilon.
+Since Q^{*} and Q_{\sigma}^{*} are the fixed points of \bar{\mathcal{T}} and \mathcal{T}_{\sigma} , respectively, and since the Bellman optimality operator is a \gamma -contraction, we have:
+\displaystyle\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}
+\displaystyle\left|Q^{*}(s,a)-Q_{\sigma}^{*}(s,a)\right|
+(53)
+\displaystyle=\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}\left|(\bar{\mathcal{T}}Q^{*})(s,a)-(\mathcal{T}_{\sigma}Q_{\sigma}^{*})(s,a)\right|
+(54)
+\displaystyle\leq\sup_{(s,a)}\left|(\bar{\mathcal{T}}Q^{*})(s,a)-(\mathcal{T}_{\sigma}Q^{*})(s,a)\right|+\sup_{(s,a)}\left|(\mathcal{T}_{\sigma}Q^{*})(s,a)-(\mathcal{T}_{\sigma}Q_{\sigma}^{*})(s,a)\right|
+(55)
+\displaystyle<(1-\gamma)\epsilon+\gamma\sup_{(s,a)}\left|Q^{*}(s,a)-Q_{\sigma}^{*}(s,a)\right|.
+(56)
+Rearranging gives:
+\displaystyle\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}\left|Q^{*}(s,a)-Q_{\sigma}^{*}(s,a)\right|
+\displaystyle<\frac{(1-\gamma)\epsilon}{1-\gamma}=\epsilon.
+(57)
+∎
+Using Lemma B.7 and Corollary B.10, we can now show that the optimal policy in \mathcal{M}_{\sigma} selects actions close to those in the dataset for sufficiently small noise.
+Theorem B.11 (No OOD Action Selection).
+Let \pi^{*}_{\sigma} be the optimal policy in the NAMDP \mathcal{M}_{\sigma} . Then, for any \epsilon>0 , there exists \sigma^{\prime}>0 such that for all 0<\sigma<\sigma^{\prime} and for all a^{\prime}\in\text{supp}(\pi^{*}_{\sigma}(\cdot|s)) ,
+\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}<\epsilon,
+where \text{supp}(p_{D}(\cdot|s)) denotes the support of the behavior policy p_{D} , that is, the set of actions observed in the dataset at state s .
+Proof.
+Assume for contradiction that there exists \epsilon^{\prime}>0 such that for all \sigma^{\prime}>0 , there exists 0<\sigma<\sigma^{\prime} and a^{\prime}\in\text{supp}(\pi^{*}_{\sigma}(\cdot|s)) satisfying
+\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}\geq\epsilon^{\prime}.
+By Corollary B.10, there exists \sigma^{\prime}>0 such that for all 0<\sigma<\sigma^{\prime} ,
+\sup_{(s,a)\in\mathcal{S}\times\mathcal{A}}\left|Q^{*}(s,a)-Q_{\sigma}^{*}(s,a)\right|<\frac{\epsilon^{\prime}}{4}.
+(58)
+Next, using Lemma B.7, which states that
+\mathbb{E}_{a\sim p_{C}(\cdot|a^{\prime},s)}[Q^{*}(s,a)]=Q^{*}(s,a^{\prime})+\inf_{a\in C(a^{\prime},p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2},
+we proceed as follows:
+First, observe that the expected Q -value over C(a^{\prime},p_{D}(\cdot|s)) under Q_{\sigma}^{*} is lower bounded by the same expectation under Q^{*} , up to the error {\epsilon^{\prime}}/{4} from Eq. (58):
+\displaystyle\max_{a\in C(a^{\prime},p_{D}(\cdot|s))}Q_{\sigma}^{*}(s,a)
+\displaystyle\geq\mathbb{E}_{a\sim p_{D}(\cdot|s)}\left[Q_{\sigma}^{*}(s,a)\right]
+(59)
+\displaystyle>\mathbb{E}_{a\sim p_{D}(\cdot|s)}\left[Q^{*}(s,a)\right]-\frac{\epsilon^{\prime}}{4}.
+(60)
+Applying Lemma B.7, we can expand this expectation as:
+\displaystyle\mathbb{E}_{a\sim p_{D}(\cdot|s)}\left[Q^{*}(s,a)\right]=Q^{*}(s,a^{\prime})+\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}.
+(61)
+Substituting this into the inequality above yields:
+\displaystyle\max_{a\in C(a^{\prime},p_{D}(\cdot|s))}Q_{\sigma}^{*}(s,a)
+\displaystyle>Q^{*}(s,a^{\prime})+\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}-\frac{\epsilon^{\prime}}{4}
+(62)
+\displaystyle>Q_{\sigma}^{*}(s,a^{\prime})+\inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}-\frac{\epsilon^{\prime}}{2},
+(63)
+where the second inequality uses the fact that Q^{*} and Q_{\sigma}^{*} are close by at most {\epsilon^{\prime}}/{4} in both directions.
+Since we have assumed that \inf_{a\in\text{supp}(p_{D}(\cdot|s))}\|a^{\prime}-a\|_{2}^{2}\geq\epsilon^{\prime} , this further implies:
+\displaystyle\max_{a\in C(a^{\prime},p_{D}(\cdot|s))}Q_{\sigma}^{*}(s,a)
+\displaystyle\geq Q_{\sigma}^{*}(s,a^{\prime})+\frac{\epsilon^{\prime}}{2}>Q^{*}_{\sigma}(s,a^{\prime})
+(64)
+This shows that there exists an action in C(a^{\prime},p_{D}(\cdot|s)) that achieves strictly higher Q -value than a^{\prime} , meaning a^{\prime} cannot be optimal. This contradicts the assumption that Q^{*}_{\sigma} is the optimal Q -value.
+∎
+Appendix C Implementation Details
+All experiments were conducted on a single NVIDIA RTX 3090 GPU with an Intel Xeon Gold 6330 CPU.
+Our code is available at: https://anonymous.4open.science/r/PANI-1EED
+C.1 IQL-AN
+Algorithm 1 IQL with Penalized Action Noise Injection (IQL-AN)
+Initialize critic networks Q_{\theta_{1}} , Q_{\theta_{2}} , value network V_{\psi} and actor network \pi_{\phi} with random parameters \theta_{1} , \theta_{2} , \psi and \phi
+Initialize target networks: \theta^{\prime}_{1}\leftarrow\theta_{1} , \theta^{\prime}_{2}\leftarrow\theta_{2} , \phi^{\prime}\leftarrow\phi
+for t=1 to T do
+Sample a mini-batch of transitions (s,a,r,s^{\prime}) from the dataset \mathcal{D}
+Sample a noisy action a^{\prime} from the distribution q_{\sigma}(\cdot\mid a)
+Value update:
+Minimize the PANI value objective J_{V}^{\text{IQL}}(\phi) (65)
+Critic update:
+Minimize the PANI critic objective J_{Q}^{\text{IQL}}(\theta) (66)
+Actor update:
+if policy is deterministic then
+Minimize the PANI deterministic actor objective J_{\text{det}}^{\text{IQL}}(\phi) (67)
+else
+Minimize the PANI stochastic actor objective J_{\text{sto}}^{\text{IQL}}(\phi) (68)
+end if
+Target network update:
+Update critic target networks: \theta^{\prime}_{i}\leftarrow\eta\theta_{i}+(1-\eta)\theta^{\prime}_{i}
+Update actor target network: \phi^{\prime}\leftarrow\eta\phi+(1-\eta)\phi^{\prime}
+end for
+IQL-AN extends IQL [Kostrikov et al., 2021] by incorporating Penalized Action Noise Injection, enhancing its ability to address OOD overestimation as detailed in Algorithm 1. The training process follows the objective functions defined below:
+J_{V}^{\text{IQL}}(\psi)=\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[L_{2}^{\tau}\left(\min_{i=1,2}Q_{\theta_{i}^{\prime}}(s,a)-V_{\psi}(s)\right)\right]
+(65)
+\text{where}\quad L_{2}^{\tau}(x)=|\tau-\mathbb{I}(u<0)|x^{2}
+J_{Q}^{\text{IQL}}(\theta)=\mathbb{E}_{\begin{subarray}{c}(s,a,s^{\prime})\sim\mathcal{D}\\
+a^{\prime}\sim q_{\sigma}(\cdot|a)\end{subarray}}\left[\left(Q_{\theta}(s,a^{\prime})-(r(s,a)-\|a-a^{\prime}\|_{2}^{2}+\gamma V_{\psi}(s^{\prime})\right)^{2}\right]
+(66)
+J_{\text{det}}^{\text{IQL}}(\phi)=-\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[\min_{i=1,2}Q_{\theta_{i}^{\prime}}(s,\pi_{\phi}(s))\right]
+(67)
+J_{\text{sto}}^{\text{IQL}}(\phi)=-\mathbb{E}_{\begin{subarray}{c}(s,a)\sim\mathcal{D}\\
+a^{\prime}\sim\pi_{\phi}(\cdot|s)\end{subarray}}\left[\min_{i=1,2}Q_{\theta_{i}^{\prime}}(s,a^{\prime})-\alpha\log\pi_{\phi}(a|s)\right]
+(68)
+In the Gym-MuJoCo environments, we used a deterministic policy, whereas in the AntMaze environments, we employed a unimodal Gaussian policy transformed via a hyperbolic tangent bijection. Additionally, we incorporated the NLL loss used in DTQL [Chen et al., 2024].
+During training, experiments were conducted with \log\sigma values of -1,-5,-10,-20 for Gym-MuJoCo. For \tau , we primarily set \tau=0.7 across all Gym-MuJoCo tasks but additionally explored \tau=0.99 for the halfcheetah-medium-expert and halfcheetah-expert datasets. In the AntMaze environments, we tested with \log\sigma values of -10,-20 and \alpha values of 0.3,0.5,1.0 , while fixing \tau=0.9 .
+The optimal hyperparameters for each environment are provided in Table 6, while the performance across different parameter settings is presented in Appendix C.5. For training curves, refer to Appendix C.6.
+C.2 TD3-AN
+Algorithm 2 TD3 with Penalized Action Noise Injection (TD3-AN)
+Initialize critic networks Q_{\theta_{1}} , Q_{\theta_{2}} , and actor network \pi_{\phi} with random parameters \theta_{1} , \theta_{2} , and \phi
+Initialize target networks: \theta^{\prime}_{1}\leftarrow\theta_{1} , \theta^{\prime}_{2}\leftarrow\theta_{2} , \phi^{\prime}\leftarrow\phi
+for t=1 to T do
+Sample a mini-batch of transitions (s,a,r,s^{\prime}) from the dataset \mathcal{D}
+Sample a noisy action a^{\prime} from the distribution q_{\sigma}(\cdot\mid a)
+Critic update:
+Compute the target action: \tilde{a}\leftarrow\pi_{\phi^{\prime}}(s^{\prime})+\epsilon , where \epsilon\sim\text{clip}(\mathcal{N}(0,\bar{\sigma}),-c,c)
+Minimize the PANI critic objective J_{Q}^{\text{TD3}}(\theta) (69)
+if t\bmod d=0 then
+Actor update:
+Minimize the PANI actor objective J_{\pi}^{\text{TD3}}(\phi) (70)
+Target network update:
+Update critic target networks: \theta^{\prime}_{i}\leftarrow\eta\theta_{i}+(1-\eta)\theta^{\prime}_{i}
+Update actor target network: \phi^{\prime}\leftarrow\eta\phi+(1-\eta)\phi^{\prime}
+end if
+end for
+TD3-AN is an algorithm that applies Penalized Action Noise Injection to TD3 [Fujimoto et al., 2018]. As described in Section 4, it can be implemented with only minor modifications, as shown in Algorithm 2. Specifically, it is trained using the following objective functions:
+J_{Q}^{\text{TD3}}(\theta)=\mathbb{E}_{\begin{subarray}{c}(s,a,s^{\prime})\sim\mathcal{D}\\
+a^{\prime}\sim q_{\sigma}(\cdot|a)\end{subarray}}\left[\left(Q_{\theta}(s,a^{\prime})-(r(s,a)-\|a-a^{\prime}\|_{2}^{2}+\gamma\min_{i=1,2}Q_{\theta_{i}^{\prime}}(s^{\prime},\tilde{a})\right)^{2}\right]
+(69)
+J_{\pi}^{\text{TD3}}(\phi)=-\mathbb{E}_{(s,a)\sim\mathcal{D}}\left[\min_{i=1,2}Q_{\theta_{i}^{\prime}}(s,\pi_{\phi}(s))-\alpha\|a-\pi_{\phi}(s)\|_{2}^{2}\right]
+(70)
+When training TD3-AN, we use the hybrid noise distribution described in Section 6.1 as the noise distribution. For the Gym-MuJoCo environments, experiments were conducted with \alpha=0 and \log\sigma values of -1,-5,-10,-20 . In the AntMaze environments, we tested with \alpha=0.3,0.5,1.0 and \log\sigma values of -5,-10,-20 .
+The optimal hyperparameters for each environment are provided in Table 6, while the performance across different parameter settings is presented in Appendix C.5. For training curves, refer to Appendix C.6.
+C.3 QGPO-AN
+In addition to TD3 and IQL, we further evaluated PANI on QGPO[Lu et al., 2023], a state-of-the-art diffusion-based algorithm. PANI can be integrated into QGPO with only minor modifications, as shown in Algorithm 3. For fair comparison, we used the same hyperparameters (\beta_{Q},K) as in the original QGPO. We also tested additional settings with guidance scales of 1.0 , 2.0 , 3.0 , 5.0 , 8.0 , and 10.0 , and \log\sigma values of -0.5 , -1.0 , -20.0 , and -30.0 .
+Due to computational constraints—each experiment requiring approximately 9 hours to complete—we were unable to perform extensive hyperparameter tuning. Nevertheless, the positive results obtained with default parameters are encouraging and suggest that further performance gains may be possible with more thorough optimization. The optimal hyperparameters used for each environment are summarized in Table 5.
+Algorithm 3 QGPO with Penalized Action Noise Injection (QGPO-AN)
+Initialize behavior model \epsilon_{\theta} , critic Q_{\psi} , energy model f_{\phi}
+Train behavior model:
+for each gradient step do
+Sample a mini-batch of transitions (s,a)\sim\mathcal{D}
+Sample noise \epsilon\sim\mathcal{N}(0,I)
+Sample time t\sim\mathcal{U}(0,T)
+Compute perturbed actions a_{t}\leftarrow\alpha_{t}a+\sigma_{t}\epsilon
+Minimize \|\epsilon_{\theta}(a_{t}\mid s,t)-\epsilon\|_{2}^{2}
+end for
+Generate support actions:
+for each state s in \mathcal{D}^{\mu} do
+Sample K actions \hat{a}^{(1:K)}\sim\mu_{\theta}(\cdot\mid s)
+Store \hat{a}^{(1:K)} in \mathcal{D}^{\mu_{\theta}}(s)
+end for
+Train critic and energy model:
+for each gradient step do
+Sample a mini-batch of transitions (s,a,r,s^{\prime})\sim\mathcal{D}
+Sample noise \epsilon\sim\mathcal{N}(0,I)
+Sample time t\sim\mathcal{U}(0,T)
+Retrieve support actions \hat{a}^{(1:K)}\sim\mathcal{D}^{\mu_{\theta}}(s) and \hat{a}^{\prime(1:K)}\sim\mathcal{D}^{\mu_{\theta}}(s^{\prime})
+Compute target Q -value:
+\mathcal{T}^{\pi}Q_{\psi}(s,a)=r+\gamma\sum_{\hat{a}^{\prime}}\frac{\exp(\beta_{Q}Q_{\psi}(s^{\prime},\hat{a}^{\prime}))}{\sum_{j}\exp(\beta_{Q}Q_{\psi}(s^{\prime},\hat{a}^{\prime}_{j}))}Q_{\psi}(s^{\prime},\hat{a}^{\prime})
+Sample a noisy action a^{\prime} from the distribution q_{\sigma}(\cdot\mid a)
+Minimize \|Q_{\psi}(s,a^{\prime})-\mathcal{T}^{\pi}Q_{\psi}(s,a)-\|a-a^{\prime}\|_{2}^{2}\|_{2}^{2}
+Compute perturbed support actions \hat{a}_{t}\leftarrow\alpha_{t}\hat{a}+\sigma_{t}\epsilon
+Maximize:
+\sum_{i}\frac{\exp(\beta Q_{\psi}(s,\hat{a}_{i}))}{\sum_{j}\exp(\beta Q_{\psi}(s,\hat{a}_{j}))}\log\frac{\exp(f_{\phi}(\hat{a}_{i,t}\mid s,t))}{\sum_{j}\exp(f_{\phi}(\hat{a}_{j,t}\mid s,t))}
+end for
+C.4 Hyperparameters
+Table 3: TD3-AN’s and IQL-AN’s common hyperparameters
+Hyperparameter
+Value
+optimizer
+Adam [Kingma, 2014]
+batch size
+256
+learning rate (all networks)
+10^{-3}
+target update rate ( \eta )
+5\times 10^{-3}
+hidden dim (all networks)
+256
+hidden layers (all networks)
+3
+discount factor ( \gamma )
+0.99
+training steps ( T )
+10^{6}
+activation
+ReLU
+layer norm [Ba, 2016] (all networks)
+True
+Table 4: TD3-AN’s common hyperparameters
+Hyperparameter
+Value
+Policy update frequency ( d )
+2
+Policy Noise ( \bar{\sigma} )
+0.2
+Policy Noise Clipping ( c )
+0.5
+Table 5: Optimal hyperparameters for TD3-AN and IQL-AN across different environments
+TD3
+IQL
+Dataset
+Environment
+\log\sigma
+\alpha
+\log\sigma
+\alpha
+\tau
+medium
+halfcheetah
+-20.0
+-
+-20.0
+-
+0.70
+medium
+hopper
+-5.0
+-
+-5.0
+-
+0.70
+medium
+walker2d
+-5.0
+-
+-20.0
+-
+0.70
+medium-replay
+halfcheetah
+-20.0
+-
+-20.0
+-
+0.70
+medium-replay
+hopper
+-10.0
+-
+-20.0
+-
+0.70
+medium-replay
+walker2d
+-5.0
+-
+-5.0
+-
+0.70
+medium-expert
+halfcheetah
+-10.0
+-
+-1.0
+-
+0.99
+medium-expert
+hopper
+-1.0
+-
+-1.0
+-
+0.70
+medium-expert
+walker2d
+-20.0
+-
+-10.0
+-
+0.70
+expert
+halfcheetah
+-20.0
+-
+-1.0
+-
+0.99
+expert
+hopper
+-1.0
+-
+-1.0
+-
+0.70
+expert
+walker2d
+-5.0
+-
+-1.0
+-
+0.70
+full-replay
+halfcheetah
+-20.0
+-
+-20.0
+-
+0.70
+full-replay
+hopper
+-20.0
+-
+-5.0
+-
+0.70
+full-replay
+walker2d
+-10.0
+-
+-10.0
+-
+0.70
+random
+halfcheetah
+-20.0
+-
+-20.0
+-
+0.70
+random
+hopper
+-10.0
+-
+-5.0
+-
+0.70
+random
+walker2d
+-10.0
+-
+-10.0
+-
+0.70
+-
+umaze
+-20.0
+1.0
+-10.0
+1.0
+0.90
+diverse
+umaze
+-20.0
+1.0
+-20.0
+1.0
+0.90
+play
+medium
+-10.0
+1.0
+-20.0
+0.3
+0.90
+diverse
+medium
+-10.0
+1.0
+-10.0
+0.3
+0.90
+play
+large
+-20.0
+0.5
+-20.0
+0.3
+0.90
+diverse
+large
+-10.0
+1.0
+-20.0
+0.3
+0.90
+Table 6: Optimal hyperparameters for QGPO-AN across different environments
+Dataset
+Environment
+\log\sigma
+guidance scale
+medium
+halfcheetah
+-20.0
+10.0
+medium
+hopper
+-20.0
+10.0
+medium
+walker2d
+-30.0
+10.0
+medium-replay
+halfcheetah
+-20.0
+8.0
+medium-replay
+hopper
+-1.0
+5.0
+medium-replay
+walker2d
+-0.5
+8.0
+medium-expert
+halfcheetah
+-20.0
+5.0
+medium-expert
+hopper
+-1.0
+1.0
+medium-expert
+walker2d
+-20.0
+10.0
+C.5 Results
+Table 7: The average normalized scores, as suggested by D4RL, are reported from the final evaluation on Gym-MuJoCo and Antmaze tasks. For Gym-MuJoCo tasks, results are obtained using five independent training seeds and 10 trajectories per seed, while for Antmaze, 100 trajectories per seed are used. The \pm symbol denotes the standard error of the mean performance across seeds. Performance metrics and standard errors for baseline methods are taken from their respective original papers, with the exception of IQL and TD3+BC, which are sourced from ReBRAC. Diffusion-QL and DTQL report their metrics differently - their \pm values represent standard errors calculated across all trajectories from all seeds, rather than across the mean performances of individual seeds. The highest scores for each task are highlighted in bold, while the second-highest scores are underlined. The Average (medium) score includes only medium, medium-replay, and medium-expert datasets.
+Diffusion-free
+Diffusion-policy
+Diffusion-based
+Ours
+Dataset
+Environment
+IQL
+TD3+BC
+ReBRAC
+SfBC
+D-QL*
+QGPO
+SRPO
+DTQL*
+IQL-AN
+TD3-AN
+medium
+halfcheetah
+50.0 \pm 0.1
+54.7 \pm 0.3
+65.6 \pm 0.3
+45.9 \pm 0.7
+51.1 \pm 0.5
+54.1 \pm 0.2
+60.4 \pm 0.3
+57.9 \pm 0.1
+55.4 \pm 0.3
+61.5 \pm 0.3
+medium
+hopper
+65.2 \pm 1.3
+60.9 \pm 2.4
+102.0 \pm 0.3
+57.1 \pm 1.3
+90.5 \pm 4.6
+98.0 \pm 1.2
+95.5 \pm 0.8
+99.6 \pm 0.9
+98.4 \pm 1.2
+98.2 \pm 0.9
+medium
+walker2d
+80.7 \pm 1.1
+77.7 \pm 0.9
+82.5 \pm 1.1
+77.9 \pm 0.8
+87.0 \pm 0.9
+86.0 \pm 0.3
+84.4 \pm 1.8
+89.4 \pm 0.1
+87.5 \pm 3.7
+88.5 \pm 0.6
+medium-replay
+halfcheetah
+42.1 \pm 1.1
+45.0 \pm 0.3
+51.0 \pm 0.3
+37.1 \pm 0.5
+47.8 \pm 0.3
+47.6 \pm 0.6
+51.4 \pm 1.4
+50.9 \pm 0.1
+49.5 \pm 0.4
+53.3 \pm 0.3
+medium-replay
+hopper
+89.6 \pm 4.2
+55.1 \pm 10.0
+98.1 \pm 1.7
+86.2 \pm 2.9
+100.7 \pm 0.6
+96.9 \pm 1.2
+101.2 \pm 0.4
+100.0 \pm 0.1
+100.8 \pm 0.4
+102.3 \pm 0.2
+medium-replay
+walker2d
+75.4 \pm 2.9
+68.0 \pm 6.1
+77.3 \pm 2.5
+65.1 \pm 1.8
+95.5 \pm 1.5
+84.4 \pm 1.8
+84.6 \pm 2.9
+88.5 \pm 2.2
+88.8 \pm 3.6
+87.8 \pm 6.3
+medium-expert
+halfcheetah
+92.7 \pm 0.9
+89.1 \pm 1.8
+101.1 \pm 1.6
+92.6 \pm 0.2
+96.8 \pm 0.3
+93.5 \pm 0.1
+92.2 \pm 1.2
+92.7 \pm 0.2
+89.9 \pm 2.3
+96.4 \pm 0.8
+medium-expert
+hopper
+85.5 \pm 9.4
+87.8 \pm 3.3
+107.0 \pm 2.0
+108.6 \pm 0.7
+111.1 \pm 1.3
+108.0 \pm 1.1
+100.1 \pm 5.7
+109.3 \pm 1.5
+105.3 \pm 3.7
+108.8 \pm 0.9
+medium-expert
+walker2d
+112.1 \pm 0.2
+110.4 \pm 0.2
+111.6 \pm 0.1
+109.8 \pm 0.1
+110.1 \pm 0.3
+110.7 \pm 0.3
+114.0 \pm 0.9
+110.0 \pm 0.1
+109.6 \pm 0.6
+114.9 \pm 0.2
+expert
+halfcheetah
+95.5 \pm 0.7
+93.4 \pm 0.1
+105.9 \pm 0.5
+-
+-
+-
+-
+-
+93.8 \pm 0.2
+104.4 \pm 3.8
+expert
+hopper
+108.8 \pm 1.0
+109.6 \pm 1.2
+100.1 \pm 2.6
+-
+-
+-
+-
+-
+108.6 \pm 2.6
+109.0 \pm 3.0
+expert
+walker2d
+96.9 \pm 10.2
+110.0 \pm 0.2
+112.3 \pm 0.1
+-
+-
+-
+-
+-
+108.2 \pm 0.2
+112.8 \pm 0.2
+full-replay
+halfcheetah
+75.0 \pm 0.2
+75.0 \pm 0.8
+82.1 \pm 0.3
+-
+-
+-
+-
+-
+78.3 \pm 0.1
+81.2 \pm 0.5
+full-replay
+hopper
+104.4 \pm 3.4
+97.9 \pm 5.5
+107.1 \pm 0.1
+-
+-
+-
+-
+-
+105.9 \pm 0.4
+108.3 \pm 0.1
+full-replay
+walker2d
+97.5 \pm 0.4
+90.3 \pm 1.7
+102.2 \pm 0.5
+-
+-
+-
+-
+-
+100.6 \pm 1.7
+103.8 \pm 0.7
+random
+halfcheetah
+19.5 \pm 0.3
+30.9 \pm 0.1
+29.5 \pm 0.5
+-
+-
+-
+-
+-
+24.3 \pm 3.1
+30.0 \pm 0.5
+random
+hopper
+10.1 \pm 1.9
+8.5 \pm 0.2
+8.1 \pm 0.8
+-
+-
+-
+-
+-
+9.0 \pm 0.2
+10.0 \pm 0.6
+random
+walker2d
+11.3 \pm 2.2
+2.0 \pm 1.1
+18.4 \pm 1.4
+-
+-
+-
+-
+-
+19.4 \pm 2.8
+5.8 \pm 0.7
+Average (Gym-MuJoCo)
+72.9
+70.3
+81.2
+-
+-
+-
+-
+-
+79.6
+82.1
+Average (medium)
+77.0
+72.1
+88.5
+75.6
+88.0
+86.6
+87.1
+88.7
+87.2
+90.2
+-
+umaze
+83.3 \pm 1.4
+66.3 \pm 2.0
+97.8 \pm 0.3
+92.0 \pm 0.7
+93.4 \pm 3.4
+96.4 \pm 0.6
+97.1 \pm 1.1
+92.6 \pm 1.2
+91.2 \pm 1.1
+98.4 \pm 0.5
+diverse
+umaze
+70.6 \pm 1.2
+53.8 \pm 2.7
+88.3 \pm 4.1
+85.3 \pm 1.1
+66.2 \pm 8.6
+74.4 \pm 4.3
+82.1 \pm 4.4
+74.4 \pm 1.9
+68.0 \pm 3.2
+74.6 \pm 4.9
+play
+medium
+64.6 \pm 1.5
+26.5 \pm 5.8
+84.0 \pm 1.3
+81.3 \pm 0.8
+76.6 \pm 10.8
+83.6 \pm 2.0
+80.7 \pm 2.9
+76.0 \pm 1.9
+74.4 \pm 3.7
+83.8 \pm 2.7
+diverse
+medium
+61.7 \pm 1.9
+25.9 \pm 4.8
+76.3 \pm 4.3
+82.0 \pm 1.0
+78.6 \pm 10.3
+83.8 \pm 1.6
+75.0 \pm 5.0
+80.6 \pm 1.8
+75.2 \pm 1.6
+85.8 \pm 1.2
+play
+large
+42.5 \pm 2.1
+0.0 \pm 0.0
+60.4 \pm 8.3
+59.3 \pm 4.5
+46.4 \pm 8.3
+66.6 \pm 4.4
+53.6 \pm 5.1
+59.2 \pm 2.2
+49.4 \pm 3.0
+65.4 \pm 2.7
+diverse
+large
+27.6 \pm 2.5
+0.0 \pm 0.0
+54.4 \pm 7.9
+45.5 \pm 2.1
+56.6 \pm 7.6
+64.8 \pm 2.5
+53.6 \pm 2.6
+62.0 \pm 2.2
+52.8 \pm 2.6
+58.0 \pm 5.1
+Average (AntMaze)
+58.4
+28.8
+76.9
+74.2
+69.6
+78.3
+73.7
+74.1
+68.5
+77.7
+Table 8: Comparison of QGPO and QGPO+AN performance across different environments. The \pm values represent the standard error of algorithm performance across 3 random seeds.
+Environment
+QGPO
+QGPO-AN
+halfcheetah-medium-expert
+93.5
+93.6 \pm 0.3 (+0.1)
+hopper-medium-expert
+108.0
+111.2 \pm 1.7 (+3.2)
+walker2d-medium-expert
+110.7
+111.0 \pm 0.4 (+0.3)
+halfcheetah-medium
+54.1
+53.8 \pm 0.4 (-0.3)
+hopper-medium
+98.0
+99.4 \pm 1.1 (+1.4)
+walker2d-medium
+86.0
+86.1 \pm 0.4 (+0.1)
+halfcheetah-medium-replay
+47.6
+47.6 \pm 0.1 (-0.0)
+hopper-medium-replay
+96.9
+99.8 \pm 0.5 (+2.9)
+walker2d-medium-replay
+84.4
+89.7 \pm 1.5 (+5.3)
+Table 9: Final performance of TD3-AN with Gaussian Noise Distribution across different \log\sigma values in Gym-MuJoCo environments. Results are averaged over five training seeds with 10 trajectories per seed. Standard deviations are indicated by \pm , and the highest scores within 5% of the best per task are highlighted in bold.
+Dataset
+Environment
+0.0
+-0.5
+-1.0
+-2.0
+medium
+halfcheetah
+4.70 \pm 6.79
+47.64 \pm 0.69
+51.76 \pm 0.41
+65.36 \pm 1.38
+medium
+hopper
+47.91 \pm 2.24
+76.00 \pm 2.60
+71.41 \pm 23.17
+3.98 \pm 3.90
+medium
+walker2d
+54.84 \pm 27.71
+82.77 \pm 2.33
+85.67 \pm 1.47
+0.29 \pm 0.82
+medium-replay
+halfcheetah
+8.48 \pm 8.63
+22.49 \pm 10.17
+35.76 \pm 4.75
+34.69 \pm 3.66
+medium-replay
+hopper
+1.82 \pm 0.01
+40.63 \pm 38.92
+79.68 \pm 14.52
+22.08 \pm 7.66
+medium-replay
+walker2d
+-0.22 \pm 0.06
+-0.21 \pm 0.02
+63.36 \pm 27.89
+5.46 \pm 2.18
+medium-expert
+halfcheetah
+41.80 \pm 4.72
+84.29 \pm 4.21
+89.94 \pm 4.55
+67.52 \pm 23.73
+medium-expert
+hopper
+58.54 \pm 26.48
+107.21 \pm 8.34
+70.02 \pm 26.77
+1.52 \pm 0.49
+medium-expert
+walker2d
+78.38 \pm 41.07
+108.40 \pm 0.37
+103.35 \pm 11.21
+-0.12 \pm 0.04
+expert
+halfcheetah
+86.06 \pm 3.94
+93.10 \pm 0.36
+97.69 \pm 0.60
+4.20 \pm 4.43
+expert
+hopper
+104.92 \pm 4.26
+108.02 \pm 6.66
+76.50 \pm 18.32
+1.03 \pm 0.32
+expert
+walker2d
+108.33 \pm 0.52
+108.99 \pm 0.19
+109.87 \pm 0.09
+18.99 \pm 23.86
+full-replay
+halfcheetah
+0.34 \pm 0.30
+69.54 \pm 1.47
+73.94 \pm 0.74
+80.42 \pm 1.40
+full-replay
+hopper
+0.65 \pm 0.03
+105.52 \pm 1.24
+108.56 \pm 0.60
+39.47 \pm 12.38
+full-replay
+walker2d
+1.35 \pm 1.55
+71.36 \pm 43.82
+101.12 \pm 1.79
+25.37 \pm 26.63
+random
+halfcheetah
+17.13 \pm 0.76
+22.26 \pm 1.08
+31.42 \pm 0.75
+30.08 \pm 2.54
+random
+hopper
+7.31 \pm 0.12
+7.59 \pm 0.14
+8.94 \pm 2.01
+9.77 \pm 0.52
+random
+walker2d
+-0.09 \pm 0.01
+-0.10 \pm 0.00
+7.15 \pm 0.59
+3.83 \pm 1.78
+Average
+34.57
+64.20
+70.34
+23.00
+Table 10: Final performance of TD3-AN with Laplace Noise Distribution across different \log\sigma values in Gym-MuJoCo environments. Results are averaged over five training seeds with 10 trajectories per seed. Standard deviations are indicated by \pm , and the highest scores within 5% of the best per task are highlighted in bold.
+Dataset
+Environment
+0.0
+-0.5
+-1.0
+-2.0
+medium
+halfcheetah
+27.96 \pm 9.30
+47.93 \pm 0.46
+51.65 \pm 0.50
+64.79 \pm 0.80
+medium
+hopper
+53.43 \pm 5.83
+84.00 \pm 10.10
+93.21 \pm 3.67
+6.79 \pm 5.63
+medium
+walker2d
+74.03 \pm 7.65
+84.62 \pm 0.50
+84.97 \pm 1.80
+0.50 \pm 1.15
+medium-replay
+halfcheetah
+32.89 \pm 7.08
+37.54 \pm 4.96
+47.04 \pm 2.77
+45.72 \pm 7.22
+medium-replay
+hopper
+23.23 \pm 2.71
+35.24 \pm 36.73
+79.60 \pm 18.46
+30.72 \pm 10.57
+medium-replay
+walker2d
+-0.23 \pm 0.02
+1.58 \pm 3.06
+71.20 \pm 37.33
+6.64 \pm 1.82
+medium-expert
+halfcheetah
+88.46 \pm 2.19
+88.00 \pm 6.00
+96.38 \pm 0.82
+85.87 \pm 8.19
+medium-expert
+hopper
+58.91 \pm 16.27
+91.04 \pm 29.10
+74.97 \pm 29.34
+2.81 \pm 1.47
+medium-expert
+walker2d
+109.05 \pm 0.69
+109.61 \pm 0.29
+110.00 \pm 0.36
+0.64 \pm 1.64
+expert
+halfcheetah
+88.15 \pm 4.16
+93.87 \pm 0.62
+99.16 \pm 1.09
+48.57 \pm 14.05
+expert
+hopper
+95.63 \pm 24.05
+96.38 \pm 4.84
+70.74 \pm 18.13
+2.12 \pm 1.84
+expert
+walker2d
+108.68 \pm 0.49
+109.57 \pm 0.32
+110.52 \pm 0.25
+24.42 \pm 23.81
+full-replay
+halfcheetah
+15.65 \pm 12.65
+73.29 \pm 2.56
+76.60 \pm 0.65
+80.54 \pm 0.97
+full-replay
+hopper
+91.48 \pm 32.87
+106.67 \pm 0.65
+107.07 \pm 0.51
+48.80 \pm 20.94
+full-replay
+walker2d
+4.27 \pm 1.86
+99.16 \pm 0.75
+102.15 \pm 1.02
+38.84 \pm 26.75
+random
+halfcheetah
+20.57 \pm 1.93
+24.27 \pm 1.56
+29.87 \pm 2.06
+32.31 \pm 1.52
+random
+hopper
+7.64 \pm 0.19
+7.62 \pm 0.20
+11.08 \pm 2.51
+9.64 \pm 0.72
+random
+walker2d
+-0.09 \pm 0.00
+-0.07 \pm 0.01
+9.18 \pm 4.38
+5.34 \pm 2.17
+Average
+49.98
+66.13
+73.63
+29.73
+Table 11: Final performance of TD3-AN with hybrid noise distribution across different \log\sigma values in Gym-MuJoCo environments. Results are averaged over five training seeds with 10 trajectories per seed. Standard deviations are indicated by \pm , and the highest scores within 5% of the best per task are highlighted in bold.
+Dataset
+Environment
+-20
+-10
+-5
+-1
+medium
+halfcheetah
+61.49 \pm 0.73
+60.30 \pm 0.84
+56.00 \pm 0.41
+25.04 \pm 7.55
+medium
+hopper
+91.46 \pm 8.23
+95.66 \pm 2.80
+98.18 \pm 2.07
+65.68 \pm 1.60
+medium
+walker2d
+39.52 \pm 31.27
+76.67 \pm 34.27
+88.49 \pm 1.28
+38.13 \pm 35.15
+medium-replay
+halfcheetah
+53.35 \pm 0.68
+52.25 \pm 0.75
+47.39 \pm 2.42
+13.92 \pm 11.19
+medium-replay
+hopper
+96.04 \pm 7.99
+102.30 \pm 0.41
+100.31 \pm 0.93
+0.95 \pm 0.57
+medium-replay
+walker2d
+84.03 \pm 16.25
+86.30 \pm 8.64
+87.82 \pm 14.09
+0.86 \pm 1.61
+medium-expert
+halfcheetah
+94.05 \pm 6.34
+96.44 \pm 1.83
+91.66 \pm 4.29
+43.59 \pm 3.74
+medium-expert
+hopper
+41.61 \pm 8.27
+71.33 \pm 9.41
+83.46 \pm 18.92
+108.84 \pm 2.10
+medium-expert
+walker2d
+114.85 \pm 0.47
+111.98 \pm 0.90
+111.27 \pm 0.49
+104.10 \pm 10.82
+expert
+halfcheetah
+104.45 \pm 8.52
+97.84 \pm 13.39
+101.62 \pm 1.00
+73.68 \pm 8.91
+expert
+hopper
+37.20 \pm 11.38
+48.20 \pm 8.17
+65.58 \pm 9.04
+109.03 \pm 6.74
+expert
+walker2d
+32.95 \pm 55.54
+59.99 \pm 63.97
+112.76 \pm 0.45
+108.92 \pm 0.33
+full-replay
+halfcheetah
+81.17 \pm 1.07
+81.12 \pm 0.63
+78.61 \pm 1.21
+-1.37 \pm 0.51
+full-replay
+hopper
+108.31 \pm 0.33
+107.67 \pm 1.13
+106.86 \pm 0.31
+0.86 \pm 0.53
+full-replay
+walker2d
+102.16 \pm 7.32
+103.78 \pm 1.60
+103.11 \pm 0.86
+0.67 \pm 1.21
+random
+halfcheetah
+30.01 \pm 1.12
+29.49 \pm 1.20
+25.62 \pm 0.89
+2.22 \pm 1.17
+random
+hopper
+9.55 \pm 0.99
+9.99 \pm 1.44
+9.09 \pm 0.65
+1.04 \pm 0.06
+random
+walker2d
+5.69 \pm 1.82
+5.79 \pm 1.66
+3.58 \pm 2.69
+-0.14 \pm 0.02
+Average
+66.00
+72.06
+76.19
+38.67
+Table 12: Final performance of IQL-AN with \tau=0.7 in Gym-MuJoCo environments. Results are averaged over five training seeds with 10 trajectories per seed. Standard deviations are indicated by \pm , and the highest scores within 5% of the best per task are highlighted in bold.
+Dataset
+Environment
+-20
+-10
+-5
+-1
+medium
+halfcheetah
+55.41 \pm 0.71
+54.04 \pm 0.47
+51.79 \pm 0.32
+44.87 \pm 0.24
+medium
+hopper
+68.16 \pm 5.66
+92.04 \pm 10.86
+98.41 \pm 2.57
+65.48 \pm 4.48
+medium
+walker2d
+87.47 \pm 8.21
+86.32 \pm 4.76
+79.93 \pm 17.56
+78.43 \pm 4.73
+medium-replay
+halfcheetah
+49.45 \pm 0.97
+45.65 \pm 2.59
+43.14 \pm 3.23
+26.95 \pm 6.87
+medium-replay
+hopper
+100.82 \pm 0.86
+100.25 \pm 0.43
+99.63 \pm 0.49
+3.69 \pm 3.34
+medium-replay
+walker2d
+85.07 \pm 14.89
+79.22 \pm 41.81
+88.76 \pm 8.04
+9.49 \pm 6.16
+medium-expert
+halfcheetah
+25.91 \pm 3.30
+29.72 \pm 4.85
+35.72 \pm 6.05
+69.73 \pm 22.27
+medium-expert
+hopper
+31.52 \pm 19.68
+46.45 \pm 21.39
+76.87 \pm 29.94
+105.26 \pm 8.35
+medium-expert
+walker2d
+101.61 \pm 16.03
+109.62 \pm 1.29
+106.17 \pm 7.39
+108.31 \pm 0.75
+expert
+halfcheetah
+9.73 \pm 3.00
+9.90 \pm 5.86
+10.71 \pm 2.16
+75.79 \pm 24.55
+expert
+hopper
+11.51 \pm 12.58
+37.40 \pm 26.85
+69.05 \pm 10.55
+108.61 \pm 5.87
+expert
+walker2d
+51.41 \pm 27.97
+40.72 \pm 35.29
+98.75 \pm 19.89
+108.17 \pm 0.52
+full-replay
+halfcheetah
+78.28 \pm 0.28
+76.58 \pm 0.87
+75.62 \pm 1.44
+65.04 \pm 2.21
+full-replay
+hopper
+105.61 \pm 0.67
+105.78 \pm 0.80
+105.86 \pm 0.80
+104.42 \pm 0.92
+full-replay
+walker2d
+97.35 \pm 6.67
+100.56 \pm 3.81
+99.17 \pm 2.62
+69.59 \pm 13.45
+random
+halfcheetah
+24.25 \pm 7.02
+23.74 \pm 7.43
+16.76 \pm 4.99
+1.71 \pm 0.92
+random
+hopper
+8.78 \pm 0.43
+8.68 \pm 1.24
+9.04 \pm 0.50
+0.86 \pm 0.05
+random
+walker2d
+19.14 \pm 7.39
+19.41 \pm 6.36
+-0.11 \pm 0.00
+-0.21 \pm 0.00
+Average
+56.19
+59.23
+64.74
+58.12
+Table 13: Final performance of TD3-AN in AntMaze environments. Results are averaged over five training seeds with 100 trajectories per seed. Standard deviations are indicated by \pm , and the highest scores within 5% of the best per task are highlighted in bold.
+\alpha=0.3
+\alpha=0.5
+\alpha=1.0
+Dataset
+Environment
+-20.0
+-10.0
+-5.0
+-20.0
+-10.0
+-5.0
+-20.0
+-10.0
+-5.0
+-
+umaze
+90.80 \pm 3.27
+96.80 \pm 1.30
+93.80 \pm 2.77
+93.60 \pm 4.88
+97.20 \pm 2.95
+98.40 \pm 1.52
+98.40 \pm 1.14
+97.80 \pm 3.27
+98.40 \pm 1.52
+diverse
+umaze
+55.40 \pm 33.88
+31.20 \pm 26.44
+25.60 \pm 13.35
+64.20 \pm 15.96
+40.60 \pm 20.23
+27.80 \pm 6.10
+74.60 \pm 10.95
+50.00 \pm 23.61
+39.20 \pm 3.49
+play
+medium
+78.20 \pm 6.34
+77.20 \pm 4.32
+55.20 \pm 26.52
+65.80 \pm 9.42
+76.00 \pm 6.20
+75.40 \pm 5.86
+68.80 \pm 13.55
+83.80 \pm 6.06
+73.40 \pm 10.95
+diverse
+medium
+74.40 \pm 11.55
+82.00 \pm 9.62
+20.40 \pm 17.49
+61.00 \pm 25.50
+79.20 \pm 6.83
+11.80 \pm 13.66
+82.60 \pm 6.88
+85.80 \pm 2.59
+12.40 \pm 7.57
+play
+large
+62.00 \pm 17.13
+44.60 \pm 16.29
+17.00 \pm 11.29
+65.40 \pm 6.15
+52.20 \pm 10.78
+19.80 \pm 12.03
+57.80 \pm 9.98
+43.40 \pm 12.58
+14.00 \pm 9.27
+diverse
+large
+39.80 \pm 11.45
+45.40 \pm 11.89
+27.80 \pm 11.82
+42.20 \pm 21.50
+56.20 \pm 4.21
+35.80 \pm 19.23
+53.00 \pm 21.35
+58.00 \pm 11.38
+23.40 \pm 17.83
+Average
+66.77
+62.87
+39.97
+65.37
+66.90
+44.83
+72.53
+69.80
+43.47
+Table 14: Final performance of IQL-AN in AntMaze environments. Results are averaged over five training seeds with 100 trajectories per seed. Standard deviations are indicated by \pm , and the highest scores within 5% of the best per task are highlighted in bold.
+\alpha=0.3
+\alpha=0.5
+\alpha=1.0
+Dataset
+Environment
+-20.0
+-10.0
+-20.0
+-10.0
+-20.0
+-10.0
+-
+umaze
+89.40 \pm 1.52
+89.20 \pm 1.79
+90.00 \pm 3.32
+88.20 \pm 2.49
+89.80 \pm 1.30
+91.20 \pm 2.39
+diverse
+umaze
+61.60 \pm 2.97
+53.60 \pm 6.07
+62.60 \pm 2.79
+59.80 \pm 2.86
+68.00 \pm 7.18
+60.80 \pm 6.18
+play
+medium
+74.40 \pm 8.23
+73.00 \pm 3.46
+74.20 \pm 4.92
+70.40 \pm 4.62
+55.40 \pm 5.86
+50.00 \pm 4.69
+diverse
+medium
+68.50 \pm 5.97
+75.20 \pm 3.63
+70.80 \pm 4.15
+67.20 \pm 5.67
+49.40 \pm 3.36
+42.40 \pm 9.71
+play
+large
+49.40 \pm 6.73
+48.60 \pm 4.45
+38.80 \pm 2.77
+35.20 \pm 4.44
+2.60 \pm 3.13
+3.00 \pm 1.22
+diverse
+large
+52.80 \pm 5.89
+52.20 \pm 6.38
+43.00 \pm 10.61
+36.40 \pm 5.08
+3.40 \pm 2.51
+1.60 \pm 1.67
+Average
+66.02
+65.30
+63.23
+59.53
+44.77
+41.50
+C.6 Training Curves
+Figure 7: Training curves of TD3-AN with Gaussian Noise Distribution in Gym-MuJoCo.
+Figure 8: Training curves of TD3-AN with Laplace Noise Distribution in Gym-MuJoCo.
+Figure 9: Training curves of TD3-AN with hybrid noise distribution in Gym-MuJoCo.
+Figure 10: Training curves of TD3-AN with hybrid noise distribution in AntMaze.
+Figure 11: Training curves of IQL-AN with hybrid noise distribution in Gym-MuJoCo (\tau=0.7) .
+Figure 12: Training curves of IQL-AN with hybrid noise distribution in AntMaze.
+Appendix D Broader Impacts
+The proposed Penalized Action Noise Injection (PANI) has the potential to improve decision-making in domains where interaction with the environment is costly, unsafe, or impractical. Applications in areas such as healthcare, robotics, and autonomous driving could benefit from improved policy learning from limited offline data. By reducing reliance on computationally intensive generative models, PANI may help make reinforcement learning more accessible and applicable in real-world, resource-constrained scenarios.
+In addition, PANI provides practical guidelines for selecting noise scales based on dataset characteristics and demonstrates robust performance through the hybrid noise distribution, making it a promising solution for offline RL environments where hyperparameter tuning is often impractical. While our work carries practical relevance, we do not identify any immediate societal risks requiring special attention in this context.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

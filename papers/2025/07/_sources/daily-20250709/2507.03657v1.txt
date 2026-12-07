@@ -1,0 +1,931 @@
+Dynamic Multimodal Prototype Learning in Vision-Language Models
+
+Xingyu Zhu
+
+Affiliation: University of Science and Technology of China, Nanyang Technological University
+
+Email: xyzhuxyz@mail.ustc.edu.cn
+
+Shuo Wang
+
+Beier Zhu
+
+Affiliation: University of Science and Technology of China, Nanyang Technological University
+
+Miaoge Li
+
+Yunfan Li
+
+Affiliation: The Hong Kong Polytechnic University, Sichuan University
+
+Junfeng Fang
+
+Zhicai Wang
+
+Dongsheng Wang
+
+Affiliation: National University of Singapore, Shenzhen University
+
+Hanwang Zhang
+
+Affiliation: University of Science and Technology of China, Nanyang Technological University
+
+Abstract
+
+With the increasing attention to pre-trained vision-language models (VLMs), e.g., CLIP, substantial efforts have been devoted to many downstream tasks, especially in test-time adaptation (TTA). However, previous works focus on learning prototypes only in the textual modality while overlooking the ambiguous semantics in class names. These ambiguities lead to textual prototypes that are insufficient to capture visual concepts, resulting in limited performance. To address this issue, we introduce ProtoMM, a training-free framework that constructs multimodal prototypes to adapt VLMs during the test time. By viewing the prototype as a discrete distribution over the textual descriptions and visual particles, ProtoMM has the ability to combine the multimodal features for comprehensive prototype learning. More importantly, the visual particles are dynamically updated as the testing stream flows. This allows our multimodal prototypes to continually learn from the data, enhancing their generalizability in unseen scenarios. In addition, we quantify the importance of the prototypes and test images by formulating their semantic distance as an optimal transport problem. Extensive experiments on 15 zero-shot benchmarks demonstrate the effectiveness of our method, achieving a 1.03% average accuracy improvement over state-of-the-art methods on ImageNet and its variant datasets.
+
+†† *Corresponding author.
+
+1 Introduction
+
+Figure 1: Observations of ambiguities in class names from the Oxford Flowers [33] and ImageNet [9]: (a) The class names “sword lily” and “blackberry lily” both refer to flowers from the Iridaceae family and share the word “lily”. (b) The class names “laptop” and “desktop computer” denote different types of computers.
+
+Recent advances in vision-language models (VLMs) [1, 38, 19, 35, 51, 20] have shown remarkable success across a wide range of visual tasks. These foundation models, e.g., CLIP [38], are pre-trained on web-scale image-text pairs, achieving superior capabilities in addressing zero-shot classification [58, 41, 59, 60]. One key factor behind these successes is to find the optimal prototypes for each category. For example, CoOp [58] and CoCoOp [57] introduce learnable prompt vectors concatenated to textual prototypes. Another line of research, including TPT [41] and C-TPT [53], aims to tune class prompts during inference time for each testing sample, a strategy known as test-time adaptation.
+
+Despite the improvements brought by these methods, we empirically find that the ambiguities in class names result in textual prototypes struggling to differentiate the classes. As illustrated in Figure 1(a), the two different classes “sword lily” and “blackberry lily” exhibit high cosine similarity (0.67) in the CLIP space. This similarity arises not only from the common word “lily” but also because both flowers belong to the Iridaceae family. As a result, relying on the description-based prototypes makes it challenging to classify the images of “sword lily” and “blackberry lily” effectively (0.53 vs. 0.55 and 0.56 vs. 0.58). Furthermore, consider the class names “laptop” and “desktop computer” as depicted in Figure 1(b). Although they do not share any common same word, they still exhibit a high cosine similarity (0.69) because they both refer to different forms of computers. Consequently, test images of “laptop” and “desktop computer” have comparable similarities to both class names, making differentiation challenging (0.67 vs. 0.63 and 0.65 vs. 0.65). To this end, recent studies aim to construct high-quality prototypes in various ways, including multiple prompts generation [28], cache-based tuning [21], and diverse data augmentation with diffusions [11]. Unfortunately, all these models focus solely on the textual domain, overlooking the information from the visual aspect [27, 2].
+
+Figure 2: Illustration of multimodal prototype learning on the ImageNet dataset [9]. (a) Process of updating multimodal prototypes. (b) Comparisons of distribution metrics.
+
+As discussed in previous studies [2, 49, 64, 63, 37, 61], multimodal signals, such as vision and language, provide complementary knowledge that enhances the understanding of objects and class concepts. Although these class names are semantically similar, their visual characteristics provide crucial information for reducing ambiguities. In this paper, we proposed ProtoMM, a training-free multimodal prototype learning framework for adapting VLMs at test time. Moving beyond prototype learning within the single textual domain, ProtoMM aims to construct multimodal prototypes from both the textual descriptions and image stream. Specifically, for each class, we view its prototype as a discrete distribution over the corresponding label descriptions and visual particles. The visual particles collect the label-specific image features and are updated dynamically as the testing stream flows. This enables our multimodal prototype to accumulate more and more side information, improving the prediction performance. As illustrated in Figure 2(a), it is difficult to determine whether the test image belongs to the “desktop computer” or “laptop” class at time t1t_{1}. In contrast, with the help of our multimodal prototype learning, one can easily distinguish these two classes at time t5t_{5}. Furthermore, we compare the KL divergence [18] and Maximum Mean Discrepancy (MMD) [50] between our multimodal prototypes and ground truth. The results summarized in Figure 2(b) show that as time passes, the distribution discrepancy decreases significantly, e.g., KL divergence from 18.7 to 9.5 and MMD from 0.97 to 0.29.†† t1t_{1} and t2t_{2} denote the 50005000th and 1000010000th sample at the test-time scenario on the ImageNet dataset [9], respectively.
+
+The main contributions are summarized as follows:
+
+•
+
+We propose a training-free multimodal prototype learning framework to boost the generalization ability of VLMs in the test-time scenario.
+
+•
+
+We leverage informative visual knowledge to construct multimodal prototypes, and then update the multimodal prototypes by solving an OT problem.
+
+•
+
+We demonstrate the effectiveness of our method by conducting experiments on 15 datasets, showing consistent and significant improvements over existing baselines.
+
+2 Related Work
+
+In this section, we begin with a concise review of test-time adaptation with VLMs, followed by a discussion of optimal transport and its applications in VLMs.
+
+2.1 Test-time Adaptation
+
+Test-time adaptation [41, 53, 11] is an effective technique to address the distribution shift between testing and training datasets. Its core idea is to adjust the model using a streaming of unlabeled test samples. Early works [45] improve test-time adaptation performance by fine-tuning normalization layers. Motivated by the success of VLMs [38, 19], recent studies [41, 53] propose to optimize textual prompts via entropy minimization. While these methods require high computational costs due to the gradient backpropagation. To address this, another branch of works [21, 14, 56] adapting the VLMs in a non-parametric manner has emerged. Karmanov et al. [21] designs positive and negative caches to store high-confidence samples, improving the performance by calculating the similarity between the test sample and cached samples. Han et al. [14] proposes a method named DOTA [14], estimating the distribution of test samples progressively. Zhang et al. [56] extends the cache model to a dual memory network (DMN), which also works in test-time scenarios. Although these methods avoid gradient updates, they all need logit fusion for prediction, and their performance is sensitive to fusion hyperparameters.
+
+Our work aligns with the training-free paradigm. Unlike existing methods that primarily rely on unimodal information (class names), we demonstrate that incorporating multimodal information (test images and class names) facilitates the adaptation of VLMs more effectively. Moreover, we propose a dynamic multimodal prototype learning framework that utilizes visual knowledge from test samples to update the multimodal prototypes.
+
+2.2 Optimal Transport
+
+Optimal transport (OT) [32] is initially introduced to solve the problem of how to reduce the cost when moving several items simultaneously, and then it is applied to measure the distance between distributions in the deep learning areas [23, 5, 13, 4, 65, 26], including domain adaption [7], clustering[52, 40], image classification [62, 12, 46, 25]. For example, Lazarou et al. [23] directly aligns the distribution of two sets of feature embeddings to address the transductive few-shot task. Guo et al. [13] proposes hierarchical OT to transfer the statistics from the base classes to novel classes in distribution calibration. Chen et al. [4] aims to align the features of vision and language modalities by optimizing textual prompts via OT. Recently, AWT [65], a simple and effective method adapts VLMs in zero/few-shot scenarios, which is closely related to our work. AWT formulates the image-text distance calculation as an OT problem, and solving this problem reveals the semantic correlations in the vision-language space for prediction.
+
+While AWT and the above methods focus on aligning different sets or modalities, our approach leverages OT to enhance textual prototypes by incorporating visual knowledge, rather than aligning different sets or modalities. Specifically, we aim to accumulate informative visual knowledge into textual prototypes to reduce ambiguities. To achieve this, we utilize the transport plan to adjust each test sample’s contribution to different class prototypes, and then use the weighted test sample to update the prototypes.
+
+3 Method
+
+In this section, we first briefly review the preliminary knowledge of VLMs and OT [32]. Then we introduce the details of our multimodal prototype learning framework for adapting VLMs in test-time scenarios as illustrated in Figure 3.
+
+3.1 Preliminaries
+
+Vision-language models (VLMs). CLIP [38] as one of the well-known VLMs, consists of a vision encoder f⁡(⋅)f(\cdot) and a text encoder g⁡(⋅)g(\cdot). Given a set of CC class names {zc}c=1C\{z_{c}\}_{c=1}^{C}, CLIP first constructs the class description using a pre-defined prompt template Φ\Phi, e.g., Φ⁡(zc)\Phi(z_{c}) can be chosen as “a photo of a zcz_{c}” and then obtains the prototypes by feeding the class descriptions into gg: 𝐳c=g⁡(Φ⁡(zc))\mathbf{z}_{c}=g(\Phi(z_{c})). For the testing image xtx_{t} at time tt, let 𝐱t=f⁡(xt)\mathbf{x}_{t}=f(x_{t}) denotes the extracted visual feature. The zero-shot classification for xtx_{t} is computed as:
+
+yt=argmaxc∈{1,2,…,C}𝐳c⊤​𝐱t,y_{t}=\argmax_{c\in\{1,2,\dots,C\}}\mathbf{z}_{c}^{\top}\mathbf{x}_{t},
+
+(1)
+
+where 𝐳,𝐱∈ℝd\mathbf{z},\mathbf{x}\in\mathbb{R}^{d} share the same semantic embedding space. 𝐳c\mathbf{z}_{c} can be viewed as the prototype of cc-th class. To improve the quality of 𝐳c\mathbf{z}_{c}, previous studies focus on test prompt tuning of Φ\Phi or generating detailed class descriptions via large language models (LLMs) [31, 36].
+
+Optimal transport. Optimal Transport (OT) [32] is an efficient tool to measure the distance between two distributions. Specifically, consider two discrete distributions in the feature space: P=∑i=1|V|ai​δ𝐯iP=\sum_{i=1}^{|V|}{a}_{i}\delta_{\mathbf{v}_{i}} and Q=∑j=1|U|bj​δ𝐮jQ=\sum_{j=1}^{|U|}{b}_{j}\delta_{\mathbf{u}_{j}}, where δ\delta is the Dirac delta function and |V||V| and |U||U| denote the number of points in PP and QQ, respectively. Here, 𝐚=[a1,…,a|V|]⊤\mathbf{a}=[a_{1},\dots,a_{|V|}]^{\top} and 𝐛=[b1,…,b|U|]⊤\mathbf{b}=[b_{1},\dots,b_{|U|}]^{\top} denote the probability vectors that sum to 1. Given the cost matrix 𝐂∈ℝ|V|×|U|\mathbf{C}\in\mathbb{R}^{{|V|}\times{|U|}}, whose each element measures the transport cost between 𝐯i\mathbf{v}_{i} and 𝐮j\mathbf{u}_{j}, the OT distance between distributions PP and QQ is formulated as:
+
+dOT​(P,Q,𝐂)=min𝐓​⟨𝐓,𝐂⟩,s.t.𝐓​𝟙|U|=𝐚,𝐓⊤​𝟙|V|=𝐛,\begin{gathered}d_{\mathrm{OT}}(P,Q;\mathbf{C})=\underset{\mathbf{T}}{{\min}}\langle\mathbf{T},\mathbf{C}\rangle,\\ \mathrm{s.t.}\ \ \mathbf{T}\mathbbm{1}_{|U|}=\mathbf{a},\;\mathbf{T}^{\top}\mathbbm{1}_{|V|}=\mathbf{b},\end{gathered}
+
+(2)
+
+where 𝐓∈ℝ|V|×|U|\mathbf{T}\in\mathbb{R}^{|V|\times|U|} is the transport plan to be learned, which indicates the transport probability from source point in PP to target point in QQ. ⟨⋅,⋅⟩\langle\cdot,\cdot\rangle denotes the Frobenius dot-product and 𝟙|V|\mathbbm{1}_{|V|} refers to |V||V|-dimensional all-one vector. However, directly computing Eq. (2) is often computationally intensive. Following previous work [23, 4], we employ the Sinkhorn algorithm [8], which introduces an entropic regularization term to facilitate efficient optimization. The resulting objective is then given by:
+
+dOT​(P,Q,𝐂)=min𝐓​⟨𝐓,𝐂⟩−ϵ​h​(𝐓),d_{\mathrm{OT}}(P,Q;\mathbf{C})=\underset{\mathbf{T}}{{\min}}\langle\mathbf{T},\mathbf{C}\rangle-\epsilon h(\mathbf{T}),
+
+(3)
+
+where h⁡(⋅)h(\cdot) is entropy and ϵ≥0\epsilon\geq 0 is a coefficient.
+
+3.2 Distributed Feature Construction
+
+Moving beyond prototype learning within the textual domain, we introduce ProtoMM and explore the multimodal prototype discovery for zero-shot classification. As shown in Figure 3, ProtoMM consists of two main modules: distributed feature construction that models the multimodal prototype and testing image as discrete distributions, and multimodal prototype learning that updates multimodal prototypes by integrating visual information from history.
+
+Figure 3: An framework of the proposed method (ProtoMM), which consists of two modules, i.e., (a) Distributed Feature Construction: Expand the textual prototypes with visual features from testing samples. (b) Multimodal Prototype Learning: Updating the multimodal prototypes through the transport plan for the next prediction.
+
+To mimic how humans learn a new concept through different perspectives and obtain informative features, we follow strategies from previous works [65, 24, 30] and view the image and prototype as discrete distribution at the CLIP [38] space. Specifically, for each image xtx_{t}, we employ common augmentation techniques such as random crop, flip, and resize. This augments xtx_{t} into multiple views {xtn}n=1N\{x_{t}^{n}\}_{n=1}^{N}, including N−1N-1 augmentations and the original one. Simultaneously, we query large language models [31, 36] to generate descriptive sentences for each class name. As a result, each textual prototype zcz_{c} is enhanced with M−1M-1 additional descriptions, denoted as {zcm}m=1M\{z_{c}^{m}\}_{m=1}^{M}. Mathematically, the resulting distributions of the image and prototype are formulated as:
+
+Pt=∑n=1Natn​δ𝐱tn;Qc=∑m=1Mbcm​δ𝐳cm,P_{t}=\sum_{n=1}^{N}{a}_{t}^{n}\delta_{\mathbf{x}_{t}^{n}};\quad Q_{c}=\sum_{m=1}^{M}{b}_{c}^{m}\delta_{\mathbf{z}_{c}^{m}},
+
+(4)
+
+where 𝐱tn\mathbf{x}_{t}^{n} is the feature of the nn-th image view and it contributes detailed information about a specific region or angle. 𝐳cm\mathbf{z}_{c}^{m} is the feature of the mm-th prototype description from LLMs and it shares reasonable prior knowledge of class zcz_{c}. Instead of viewing the image and prototype as a single point in the feature space, Eq. (4) models them as discrete distributions in the feature space. This enables our ProtoMM to capture diverse details, leading to comprehensive representation learning. 𝐚t=[at1,⋯,atN]⊤\mathbf{a}_{t}=[a_{t}^{1},\cdots,a_{t}^{N}]^{\top} and 𝐛c=[bc1,⋯,bcM]⊤\mathbf{b}_{c}=[b_{c}^{1},\cdots,b_{c}^{M}]^{\top} denote the important weights of image and feature points, respectively, i.e., high-quality enhancements should be highly valued while uninformative enhancements should be ignored, which will be discussed later.
+
+As mentioned before, the prototype in Eq. (4) only considers the textual domain, which may not fully cover the visual details of class zcz_{c}, thereby we introduce the concept of multimodal prototype learning and aim to integrate the visual modality into QcQ_{c}. Specifically, we expand the prototype set {𝐳cm}m=1M\{\mathbf{z}_{c}^{m}\}_{m=1}^{M} by appending SS additional visual particles:{𝐞cs}s=1S\{\mathbf{e}_{c}^{s}\}_{s=1}^{S}, where 𝐞c∈ℝd\mathbf{e}_{c}\in\mathbb{R}^{d}. Then the multimodal prototype is formulated as (We still use QcQ_{c} for convenience):
+
+Qc=∑m=1Mwcm​δ𝐳cm+∑s=1SwcM+s​δ𝐞cs,{Q}_{c}=\sum_{m=1}^{M}w_{c}^{m}\delta_{\mathbf{z}_{c}^{m}}+\sum_{s=1}^{S}w_{c}^{M+s}\delta_{\mathbf{e}_{c}^{s}},
+
+(5)
+
+where 𝐰c=[wc1,⋯,wcM+S]⊤\mathbf{w}_{c}=[w_{c}^{1},\cdots,w_{c}^{M+S}]^{\top} denotes the important weights of M+SM+S points in the multimodal prototype. The first term comes from the knowledge of LLMs and the second term can be viewed as a cache that aims to complete the missing features of LLMs using historical images (Sec. 3.3). Combining these two modalities, Eq. (5) are expected to cover comprehensive characteristics of the cc-th class.
+
+Following previous works [21, 14], we evaluate test samples sequentially in a streaming manner and hope the visual cache learns from the history, providing valuable guidance for the following samples. Before testing, the visual cache and its importance weights must be properly initialized to complete the multimodal prototype in Eq. (5). Since images are unavailable at the start of testing, it is natural to construct all visual cache of prototype PcP_{c} by averaging corresponding textual descriptions: 𝐞cs=1M​∑m=1M𝐳cm.\mathbf{e}_{c}^{s}=\frac{1}{M}\sum_{m=1}^{M}\mathbf{z}_{c}^{m}. To determine the importance weights of each element in PP and QQ, we propose a novel calculating strategy based on the input image. For the arriving image xtx_{t}, we first calculate the important weights of its NN visual augments according to all prototypes:
+
+atn\displaystyle a_{t}^{n} =exp⁡(h⁡(𝐱tn))∑n′=1Nexp⁡(h⁡(𝐱tn′)),\displaystyle=\frac{\exp\left(h({\mathbf{x}_{t}^{n}})\right)}{\sum_{n^{\prime}=1}^{N}\exp\left(h({\mathbf{x}_{t}^{n^{\prime}}})\right)},
+
+(6)
+
+h⁡(𝐱tn)\displaystyle h({\mathbf{x}_{t}^{n}}) =∑c=1Cp⁡(𝐳¯c|𝐱tn)​log⁡p⁡(𝐳¯c|𝐱tn),\displaystyle=\sum_{c=1}^{C}p(\bar{\mathbf{z}}_{c}|{\mathbf{x}}_{t}^{n}){\log}p(\bar{\mathbf{z}}_{c}|{\mathbf{x}}_{t}^{n}),
+
+where 𝐳¯c=1M+S​(∑m=1M𝐳cm+∑s=1S𝐞cs)\bar{\mathbf{z}}_{c}=\frac{1}{M+S}(\sum_{m=1}^{M}\mathbf{z}_{c}^{m}+\sum_{s=1}^{S}\mathbf{e}_{c}^{s}) denotes the mean of cc-th multimodal prototype. atna_{t}^{n} becomes larger when the content of nn-th augment is semantically close to descriptions at the embedding space and the noise augments such as backgrounds will be ignored by a lower attention value.
+
+Similarly, the important weight 𝐰c\mathbf{w}_{c} for cc-th class is derived by considering its correlation with the visual features across all augmentations:
+
+wcm\displaystyle w_{c}^{m} =exp⁡(h⁡(𝐳cm))∑m′=1M+Sexp⁡(h⁡(𝐳cm′)),\displaystyle=\frac{\exp\left(h({\mathbf{z}}_{c}^{m})\right)}{\sum_{m^{\prime}=1}^{M+S}\exp\left(h({{\mathbf{z}}_{c}^{m^{\prime}}})\right)},
+
+(7)
+
+h⁡(𝐳cm)\displaystyle h({{\mathbf{z}}_{c}^{m}}) =∑n=1Np⁡(𝐳cm|𝐱tn)​log⁡p⁡(𝐳cm|𝐱tn),\displaystyle=\sum_{n=1}^{N}p({\mathbf{z}}_{c}^{m}|{\mathbf{x}}_{t}^{n}){\log}p({\mathbf{z}}_{c}^{m}|{\mathbf{x}}_{t}^{n}),
+
+{𝐳cm}m=M+1M+S={𝐞cs}s=1S\{\mathbf{z}_{c}^{m}\}_{m={M+1}}^{M+S}=\{\mathbf{e}_{c}^{s}\}_{s={1}}^{S}. Intuitively, we use the visual content to measure the importance of each point in QQ and expect to construct an instance-specific prototype, improving the generalizability of unseen scenarios.
+
+3.3 Multimodal Prototype Learning
+
+Once 𝐚t\mathbf{a}_{t} and 𝐰c\mathbf{w}_{c} are calculated, we construct the discrete distributions PtP_{t} and QcQ_{c} according to Eq. (4- 5). Specifying the cost matrix 𝐂t​c∈ℝN×(M+S){\bf C}_{tc}\in\mathbb{R}^{N\times(M+S)} as the cosine distance between the visual augmentations and multimodal prototypes, we reformulate Eq. (3) as:
+
+dOT​(Pt,Qc,𝐂t​c)=min𝐓t​c​⟨𝐓t​c,𝐂t​c⟩−ϵ​h​(𝐓t​c),s.t.𝐓t​c​𝟙M+S=𝐚t,𝐓t​c⊤​𝟙N=𝐰c,\begin{gathered}d_{\mathrm{OT}}(P_{t},Q_{c};\mathbf{C}_{tc})=\underset{\mathbf{T}_{tc}}{{\min}}\langle\mathbf{T}_{tc},\mathbf{C}_{tc}\rangle-\epsilon h(\mathbf{T}_{tc}),\\ \mathrm{s.t.}\ \ \mathbf{T}_{tc}\mathbbm{1}_{M+S}=\mathbf{a}_{t},\;\mathbf{T}_{tc}^{\top}\mathbbm{1}_{N}=\mathbf{w}_{c},\end{gathered}
+
+(8)
+
+where 𝐓t​c∈ℝN×(M+S)\mathbf{T}_{tc}\in\mathbb{R}^{N\times(M+S)}, whose each element denotes the transport probability from nn-th augmentation to mm-th prototype point in the feature space. After solving Eq. (8) using the Sinkhorn algorithm [8], we calculate the prediction probability of image xtx_{t} as:
+
+p⁡(yt=c|𝐱t)=exp​(−dOT​(Pt,Qc,𝐂t​c))∑c′=1Cexp​(−dOT​(Pt,Qc′,𝐂t​c′)).p(y_{t}=c|\mathbf{x}_{t})=\frac{\text{exp}(-d_{\mathrm{OT}}(P_{t},Q_{c};\mathbf{C}_{tc}))}{\sum_{c^{\prime}=1}^{C}\text{exp}(-d_{\mathrm{OT}}(P_{t},Q_{c^{\prime}};\mathbf{C}_{tc^{\prime}}))}.
+
+(9)
+
+The core idea of the visual cache is to collect high-quality samples for multimodal prototype learning. To this end, we first filter out samples whose highest prediction probability is less than a threshold: p⁡(yt=c|𝐱t)≥τp(y_{t}=c|\mathbf{x}_{t})\geq\tau. For the high-quality samples, we develop a score function and only choose the augmentations with high importance. Recalling that the transport plan measures the semantic similarity between the textual prototype and visual augmentations, the score of the augmentation of xtx_{t} thus can be calculated as 𝚯t=𝐓t​c​𝒘yt∈ℝN\bm{\Theta}_{t}={\bf T}_{tc}\bm{w}_{y_{t}}\in\mathbb{R}^{N}. We then select the top-SS candidates [𝐱t(1),⋯,𝐱t(S)]⊤∈ℝS×d[\mathbf{x}_{t}^{(1)},\cdots,\mathbf{x}_{t}^{(S)}]^{\top}\in\mathbb{R}^{S\times d} according to the decreasing value sequence [θt(1),⋯,θt(S)][{{\theta}}_{t}^{(1)},\cdots,\theta_{t}^{(S)}] in 𝚯t\bm{\Theta}_{t}. The visual cache in our multimodal prototype QcQ_{c} is updated using these selected high-quality candidates:
+
+𝐞cs←wtM+s​𝐞cs+θt(s)​𝐱t(s)wtM+s+θt(s),s∈[1,S],c∈[1,C],\begin{gathered}\mathbf{e}_{c}^{s}\leftarrow\frac{w_{t}^{M+s}\mathbf{e}_{c}^{s}+\theta_{t}^{(s)}\mathbf{x}_{t}^{(s)}}{w_{t}^{M+s}+\theta_{t}^{(s)}},\\ \end{gathered}\ \ s\in[1,S],\ c\in[1,C],
+
+(10)
+
+This weighting mechanism ensures that the model can dynamically adjust its focus based on the reliability and relevance of each sample.
+
+Algorithm 1 Pipeline of ProtoMM
+
+0: Augmented text prototypes {𝐳cm}m=1,c=1M,C\{\mathbf{z}_{c}^{m}\}_{m=1,c=1}^{M,C}.
+
+1: for t=1,2,…,t=1,2,\dots, do
+
+2: Augment the test image xtx_{t}, and then compute the image features {𝐱tn}n=1N\{\mathbf{x}_{t}^{n}\}_{n=1}^{N}.
+
+3: Construct multimodal features by Eq. (5).
+
+4: Calculate importance weights 𝐚t\mathbf{a}_{t} and 𝐰c\mathbf{w}_{c} using Eq. (6) and Eq. (7), respectively.
+
+5: Obtain transport plan 𝐓t​c\mathbf{T}_{tc} by solving Eq. (8).
+
+6: Calculate predicted label p⁡(yt=c|𝐱t)p(y_{t}=c|\mathbf{x}_{t}) by Eq. (9).
+
+7: Update multimodal prototypes {𝐞cs}s=1,c=1S,C\{\mathbf{e}_{c}^{s}\}_{s=1,c=1}^{S,C} via Eq. (10).
+
+8: end for
+
+4 Experiments
+
+We present the experimental results of our method on 15 classification datasets in the test-time scenario, including performance comparisons, ablation studies, and visualizations. More results are provided in the Supplementary Material.
+
+4.1 Setup
+
+Datesets. Following the previous works [21, 24], we cover 11 classification datasets including diverse range categories, generic objects (ImageNet [9], Caltech [10]), scenes (SUN [48]), textures (DTD [6]), satellite images (EuroSAT [15]), actions (UCF [42]) and fine-grained categories (Pets [34], Cars [22], Flowers [33], Food [3], Aircraft [29]). Additionally, we evaluate on 4 ImageNet distribution shifted datasets [9]: ImageNetV2 [39], ImageNet-Sketch [47], ImageNet-A [17], ImageNet-R [16].
+
+Implementation details. The experiments are built upon the pre-trained CLIP [38] model. We adapt ResNet50 (RN50) and ViT-B/16 backbones as the visual encoder, and the textual encoder is a Transformer [44]. We adhere to the same image augmentation strategies as AWT [65], including random cropping and resizing as well as flipping. For textual augmentation, we query GPT-3.5 to generate the class descriptions following the previous works [31, 65]. The total augmentation number MM and NN are both set as 50. Top-SS is set to 25, and threshold τ=0.8\tau=0.8. All experiments are conducted on one NVIDIA RTX 3090 GPU.
+
+Comparison methods. We compare our method with previous state-of-the-art (SOTA) test-time adaptation methods, including TPT [41], DiffTPT [11], TDA [21], DOTA [14], DPE [55] and AWT [65]. In these comparison methods, TDA [21], AWT [65], and DOTA [14] are designed in a training-free manner. TPT [41] and DiffTPT [11] are prompt tuning methods, and DPE [55] belongs to the adapter tuning method. The optimization process of there methods are happended during the inference stage. Additionally, we compare several prompt learning methods, such as CoOp [58] and CoCoOp [57], as well as augmentation-based methods, including CUPL [36], VisDescs [30], and MetaPrompting [31].
+
+Method
+
+Aircraft
+
+Caltech101
+
+Cars
+
+DTD
+
+EuroSAT
+
+Flower102
+
+Food101
+
+Pets
+
+SUN397
+
+UCF101
+
+ImageNet
+
+Average
+
+CLIP [38] 16.11 87.26 55.89 40.37 25.79 62.77 74.82 82.97 60.85 59.48 59.81 56.92
+
+CoOp [58] 15.12 86.53 55.32 37.29 26.20 61.55 75.59 87.00 58.15 59.05 63.33 56.83
+
+CoCoOp [57] 14.61 87.38 56.22 38.53 28.73 65.57 76.20 88.39 59.61 57.10 62.81 57.74
+
+CuPL [36] 19.59 89.29 57.28 48.64 38.38 65.44 76.94 84.84 62.55 58.97 61.45 60.31
+
+VisDesc [30] 16.26 88.11 54.76 41.96 37.60 65.37 76.80 82.39 59.84 58.47 59.68 58.29
+
+TPT [41] 17.58 87.02 58.46 40.84 28.33 62.69 74.88 84.49 61.46 60.82 60.74 57.93
+
+DiffTPT [11] 17.60 86.89 60.71 40.72 41.04 63.53 79.21 83.40 62.72 62.67 60.80 59.93
+
+TDA [21] 17.61 89.70 57.78 43.74 42.11 68.74 77.75 86.18 62.53 64.18 61.35 61.06
+
+DOTA [14] 18.06 88.84 58.72 45.80 47.15 68.53 78.61 87.33 63.89 65.08 61.82 62.16
+
+DPE [55] 19.80 90.83 59.26 50.18 41.67 67.60 77.83 85.97 64.23 61.98 63.41 62.06
+
+AWT∗ [65] 20.31 89.57 59.22 49.46 38.80 68.21 77.18 88.22 64.91 65.02 63.01 62.17
+
+RN50
+
+ProtoMM 21.21 89.94 60.10 50.53 42.35 69.95 77.31 87.92 65.74 65.34 63.76 63.10
+
+CLIP [38] 23.22 93.55 66.11 45.04 50.42 66.99 82.86 86.92 65.63 65.16 68.34 64.93
+
+CoOp [58] 18.47 93.70 64.51 41.92 46.39 68.71 85.30 89.14 64.15 66.55 71.51 64.57
+
+CoCoOp [57] 22.29 93.79 64.90 45.45 39.23 70.85 83.97 90.46 66.89 68.44 71.02 65.20
+
+CuPL [36] 24.90 92.98 65.29 44.56 47.84 71.30 86.11 89.13 62.59 66.83 69.62 65.55
+
+Visdesc [30] 24.30 94.60 64.08 44.98 54.84 70.85 85.05 88.85 67.99 67.12 68.55 66.47
+
+TPT [41] 24.78 94.16 66.87 47.75 42.44 68.98 84.67 87.79 65.50 68.04 68.98 65.45
+
+DiffTPT [11] 25.60 92.49 67.01 47.00 43.13 70.10 87.23 88.22 65.74 62.67 70.30 65.40
+
+TDA [21] 23.91 94.24 67.28 47.40 58.00 71.42 86.14 88.63 67.62 70.66 69.51 67.71
+
+DOTA [14] 25.59 94.32 69.48 47.87 57.65 74.67 87.02 91.69 69.70 72.06 70.68 69.15
+
+DPE [55] 28.95 94.81 67.31 54.20 55.79 75.07 86.17 91.14 70.07 70.44 71.91 69.62
+
+AWT∗ [65] 29.22 95.40 69.80 55.56 58.40 75.07 85.54 92.23 70.00 70.70 71.26 70.28
+
+ViT-B/16
+
+ProtoMM 31.02 95.70 69.92 56.38 56.11 77.40 85.89 91.90 70.78 71.76 72.01 70.70
+
+Table 1: Performance comparisons of accuracy (%\%) on the cross-domain benchmark. All the compared methods are built upon CLIP-RN50 or CLIP-ViT-B/16 backbone. The evaluation metric Average is calculated by taking the mean accuracy across all 11 datasets. The best and second best results are denoted in bold and underline, respectively. ∗ refers to our implementation using their publicly released code.
+
+Method ImageNet ImageNet-A ImageNet-V2 ImageNet-R ImageNet-S Average OODAverage
+
+CLIP [38] 59.81 23.24 52.91 60.72 35.48 46.43 43.09
+
+CoOp [58] 63.33 23.06 55.40 56.60 34.67 46.61 42.43
+
+CoCoOp [57] 62.81 23.32 55.72 57.74 34.48 46.81 42.82
+
+CuPL [36] 61.45 23.86 54.61 61.02 35.13 47.21 43.65
+
+VisDes [30] 59.68 21.17 52.36 57.16 33.78 44.83 41.11
+
+TPT [41] 60.74 26.67 54.70 59.11 35.09 47.26 43.89
+
+DiffTPT [11] 60.80 31.06 55.80 58.80 37.10 48.71 45.69
+
+TDA [21] 61.35 30.29 55.54 62.58 38.12 49.58 46.63
+
+DOTA [14] 61.82 30.81 55.27 62.81 37.52 49.64 46.60
+
+DPE [55] 63.41 30.15 56.72 63.72 40.03 50.80 47.65
+
+AWT∗ [65] 63.01 30.93 56.31 63.06 39.71 50.60 47.50
+
+RN50
+
+ProtoMM 63.76 30.56 57.28 63.95 41.05 51.32 48.21
+
+CLIP [38] 68.34 49.89 61.88 77.65 48.24 61.20 59.42
+
+CoOp [58] 71.51 49.71 64.20 75.21 47.99 61.72 59.28
+
+CoCoOp [57] 71.02 50.63 64.07 76.18 48.75 62.13 59.91
+
+CuPL [36] 69.62 50.72 63.27 77.05 49.02 61.93 60.01
+
+VisDes [30] 68.55 49.07 61.80 75.13 47.97 60.50 58.49
+
+TPT [41] 68.98 54.77 63.45 77.06 47.94 62.44 60.81
+
+DiffTPT [11] 70.30 55.68 65.10 75.00 46.80 62.28 60.52
+
+TDA [21] 69.51 60.11 64.67 80.24 50.54 65.01 63.89
+
+DOTA [14] 70.68 61.19 64.41 81.17 51.33 65.75 64.52
+
+DPE [55] 71.91 59.63 65.44 80.44 52.26 65.93 64.44
+
+AWT∗ [65] 71.26 60.33 65.05 80.38 51.60 65.72 64.34
+
+ViT-B/16
+
+ProtoMM 72.01 64.02 65.93 80.87 51.97 66.96 65.69
+
+Table 2: Performance comparison of accuracy (%\%) on the out-of-distribution benchmark. All the compared methods are built upon CLIP-RN50 or CLIP-ViT-B/16 backbone. The two evaluation metrics Average and OOD Average are calculated by taking the mean accuracy across all five datasets and four OOD datasets excluding ImageNet. The best and second best results are denoted in bold and underline, respectively. ∗ refers to our implementation using their publicly released code.
+
+4.2 Main Results
+
+We compare our methods with state-of-the-art (SOTA) methods across 11 widely used classification datasets, using RN50 and ViT-B/16 backbones. The results presented in Table 1 highlight the superior performance of our method which consistently outperforms AWT [65] across all datasets under RN50 excluding Pets, with an averaged accuracy gain of 0.93%. When compared to TDA [21] and DOTA [14] using RN50, our method achieves the 2.04% and 0.94% averaged accuracy improvements, which is significant in test-time scenarios. In the Caltech101 [10] dataset, DPE [55] exhibits the highest performance, which is due to tuning the adapters for each testing sample. However, this process is more computationally and time-costing. For the ViT-B/16 backbone, we observe similar results, with our method surpassing the existing methods across most datasets, showing an average accuracy improvement of 1.08% over DPE. Especially on the fine-grained Flowers102 [33] datasaet, our method outperforms the second-best AWT by over 2.3%. We also evaluate our method with SOTA methods on the ImageNet [9] and its 4 out-of-distribution (OOD) variants, as shown in Table 2. The experimental results demonstrate that our method exhibits competitive generalization performance across all methods. Specifically, our ProtoMM outperforms TDA by 2.58% and AWT by 0.71% on average when using the RN50 backbone. Moreover, with the ViT-B/16 backbone, our method surpasses the second-best method, DOTA, by an average of 1.17% on the OOD dataset. Even compared to the training-based DPE, it achieves an average improvement of 1.03%. These results demonstrate the adaptability of our method to varied distributions. Notably, this generalization is achieved without any test-time optimization or tuning.
+
+4.3 Ablation Study
+
+We conduct experiments to assess the effectiveness of each module and strategy designed in our method. Additionally, we evaluate its efficiency and present visualizations.
+
+Effectiveness of using multimodal prototypes. We examine the contributions of the distributed feature construction module and the multimodal prototype learning module, respectively. The results are summarized in Table 3. Row (1) presents the zero-shot CLIP [38] performance as a baseline. In Row (2), Eq. (5) stands for the distributed feature construction, which expands the textual prototypes by incorporating additional features with their importance weights, achieving 1% gains over CLIP on ImageNet with RN50. Row (3) shows the results of using both modules in our method, outperforming the variant that only uses Eq. (5) by over 1% on Caltech101 with ViT-B/16. These improvements indicate that dynamically incorporating multimodal prototypes leads to better representations and improved test-time adaptation.
+
+Eq. (5) Eq. (10) ImageNet Caltech101
+
+RN50 ViT-B/16 RN50 ViT-B/16
+
+(1) CLIP [38] 59.81 68.34 87.26 93.55
+
+(2) ✔
+
+60.82 68.98 88.16 94.65
+
+(3) ✔ ✔ 63.76 72.01 89.94 95.70
+
+Table 3: Performance of our method with different modules, where Eq.(5) and Eq.(10) denote the Distributed Feature Construction and Multimodal Prototype Learning in our method, respectively.
+
+Effectiveness of the Number of Augmentations. We evaluate the impact of the number of augmentations on images and class names for both RN50 and ViT-B/16 backbones, as illustrated in Figure 4(a) and Figure 4(b), respectively. For visual augmentations, the accuracy initially improves as the number of augmentations increases from 1 to 40, after which the performance stabilizes. This trend indicates that increasing the number of image augmentations can effectively improve the discriminability of multimodal prototypes up to a certain point. On the other hand, textual augmentations (Figure 4(b)) show similar results to visual augmentations. As the number of textual augmentations varies from 1 to 70, the accuracy initially increases and then converges. This implies that beyond a certain number, adding more descriptive sentences for class names does not improve the quality of prototypes. Based on these observations, we set the number of visual and textual augmentations both as L=K=50L=K=50, which is consistent with the setting in AWT.
+
+(a) Visual Augmentation.
+
+(b) Textual Augmentaion.
+
+Figure 4: Analysis of classification performance by varying the number of augmentations in the ImageNet dataset: (a) image augmentation, (b) class name augmentation.
+
+Figure 5: Analysis of classification performance by varying the threshold value on the ImageNet dataset.
+
+Figure 6: Analysis of classification performance by varying the selection number on the ImageNet dataset.
+
+Effectiveness of threshold τ\tau We set the threshold to ensure confident prediction for the test samples. A large value of τ\tau implies stricter criteria for selecting samples, which can increase the reliability of predictions. We vary τ\tau from 0.1 to 0.99. The results in Figure 6 show that as the threshold τ\tau increases, performance improves gradually. However, once the threshold exceeds 0.8, the performance begins to degrade. Without testing samples (τ\tau = 1) fail to establish the multimodal prototypes, leading to worse performance. Furthermore, using all test samples (τ\tau = 0) without any confidence-based filtering does not lead to optimal performance, as low-confidence predictions may introduce incorrect labels that provide limited useful information and potentially disrupt the structure of the multimodal prototypes.
+
+Effectiveness of top-SS selection. In our method, we select the top-SS confident samples for constructing multimodal prototypes. To assess the influence of the number of selected samples, we vary the selection number from 5 to 50 and analyze the results illustrated in Figure 6. The results indicate that performance improves as the number of selected samples increases, reaching a stable state when exceeding a certain number. Including too many augmented samples with high prediction confidence does not further boost performance, as the visual knowledge provided by each test sample to the textual prototypes is sufficient. Overall, our method shows robust performance across a typical range of top-SS values, maintaining stable classification accuracy.
+
+Visualization of transport plan. To intuitively demonstrate the effectiveness of our method, we visualize the heatmap of the transport plan 𝐓\mathbf{T} for the testing sample, as illustrated in Figure 7. We select four test images from the ImageNet dataset, such as “hamster,” “mountain bike,” “robin,” and “malamute,” where the transport plans primarily focus on the objects. This demonstrates that our method effectively transfers discriminative visual knowledge to textual prototypes, resulting in more representative multimodal prototypes.
+
+Figure 7: Visualization of heatmaps for the transport plans.
+
+Comparison of Inference Time Our method is training-free, unlike methods that require prompt tuning or adapter tuning, such as TPT, DiffTPT, and DPE, which involve backpropagating through an expensive encoder or adapter during optimization. We evaluate the inference time using a single NVIDIA 3090 GPU. The experimental results in Table 4 indicate that our method is faster than the tuning-based methods. Although our method takes slightly more time than TDA, we achieve a notable performance improvement, outperforming TDA by over 2.4%. It is worth noting that the Sinkhorn algorithm [8] supports efficient parallel computation, allowing the distance between one distribution and multiple others to be evaluated simultaneously, as demonstrated in prior works [4, 65]. This parallelism further contributes to the comparable runtime of our method relative to TDA.
+
+Method Testing Time Accuracy Gain
+
+CLIP [38] 13min 59.81 0
+
+TPT [41] 14h 30min 60.74 +0.93
+
+DiffTPT [11] 37h 25min 60.80 +0.99
+
+TDA [21] 17min 61.35 +1.54
+
+DOTA [14] 18min 61.82 +2.01
+
+DPE [55] 2h 40min 63.41 +3.60
+
+AWT [65] 21min 63.01 +3.20
+
+Proto 21min 63.76 +3.95
+
+Table 4: Comparisons of efficiency (Testing Time) and effectiveness (Accuracy) with the RN50 backbone.
+
+5 Conclusion
+
+In this work, we introduce a novel training-free multimodal prototype learning framework for adapting VLMs during test time. Our method models prototypes as a discrete distribution of class descriptions and visual particles, where the visual particles are dynamically updated from the testing streams. This process enables the multimodal prototypes to progressively accumulate visual knowledge, enhancing the prediction performance progressively. Extensive experiments demonstrate the effectiveness of our method. In the future, we aim to design a more efficient multimodal prototype learning framework, and apply it to more high-level downstream tasks, such as image/video understanding.
+
+References
+
+[1]
+
+Jean-Baptiste Alayrac, Jeff Donahue, Pauline Luc, Antoine Miech, Iain Barr, Yana Hasson, Karel Lenc, Arthur Mensch, Katherine Millican, Malcolm Reynolds, Roman Ring, Eliza Rutherford, Serkan Cabi, Tengda Han, Zhitao Gong, Sina Samangooei, Marianne Monteiro, Jacob L. Menick, Sebastian Borgeaud, Andy Brock, Aida Nematzadeh, Sahand Sharifzadeh, Mikolaj Binkowski, Ricardo Barreira, Oriol Vinyals, Andrew Zisserman, and Karén Simonyan.
+
+Flamingo: a visual language model for few-shot learning.
+
+In NeurIPS, 2022.
+
+[2]
+
+Zhaochong An, Guolei Sun, Yun Liu, Runjia Li, Min Wu, Ming-Ming Cheng, Ender Konukoglu, and Serge J. Belongie.
+
+Multimodality helps few-shot 3d point cloud semantic segmentation.
+
+CoRR, abs/2410.22489, 2024.
+
+[3]
+
+Lukas Bossard, Matthieu Guillaumin, and Luc Van Gool.
+
+Food-101 - mining discriminative components with random forests.
+
+In ECCV, 2014.
+
+[4]
+
+Guangyi Chen, Weiran Yao, Xiangchen Song, Xinyue Li, Yongming Rao, and Kun Zhang.
+
+PLOT: prompt learning with optimal transport for vision-language models.
+
+In ICLR, 2023.
+
+[5]
+
+Liqun Chen, Zhe Gan, Yu Cheng, Linjie Li, Lawrence Carin, and Jingjing Liu.
+
+Graph optimal transport for cross-domain alignment.
+
+In ICML, 2020.
+
+[6]
+
+Mircea Cimpoi, Subhransu Maji, Iasonas Kokkinos, Sammy Mohamed, and Andrea Vedaldi.
+
+Describing textures in the wild.
+
+In CVPR, 2014.
+
+[7]
+
+Nicolas Courty, Rémi Flamary, Devis Tuia, and Alain Rakotomamonjy.
+
+Optimal transport for domain adaptation.
+
+IEEE Trans. Pattern Anal. Mach. Intell., pages 1853–1865, 2017.
+
+[8]
+
+Marco Cuturi.
+
+Sinkhorn distances: Lightspeed computation of optimal transport.
+
+In NeurIPS, 2013.
+
+[9]
+
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei.
+
+Imagenet: A large-scale hierarchical image database.
+
+In CVPR, 2009.
+
+[10]
+
+Li Fei-Fei, Rob Fergus, and Pietro Perona.
+
+Learning generative visual models from few training examples: An incremental bayesian approach tested on 101 object categories.
+
+In CVPR Workshops, 2004.
+
+[11]
+
+Chun-Mei Feng, Kai Yu, Yong Liu, Salman Khan, and Wangmeng Zuo.
+
+Diverse data augmentation with diffusions for effective test-time prompt tuning.
+
+In ICCV, 2023.
+
+[12]
+
+Jintong Gao, He Zhao, Zhuo Li, and Dandan Guo.
+
+Enhancing minority classes by mixing: An adaptative optimal transport approach for long-tailed classification.
+
+In NeurIPS, 2023.
+
+[13]
+
+Dandan Guo, Long Tian, He Zhao, Mingyuan Zhou, and Hongyuan Zha.
+
+Adaptive distribution calibration for few-shot learning with hierarchical optimal transport.
+
+In NeurIPS, 2022.
+
+[14]
+
+Zongbo Han, Jialong Yang, Junfan Li, Qinghua Hu, Qianli Xu, Mike Zheng Shou, and Changqing Zhang.
+
+DOTA: distributional test-time adaptation of vision-language models.
+
+CoRR, abs/2409.19375, 2024.
+
+[15]
+
+Patrick Helber, Benjamin Bischke, Andreas Dengel, and Damian Borth.
+
+Eurosat: A novel dataset and deep learning benchmark for land use and land cover classification.
+
+IEEE J. Sel. Top. Appl. Earth Obs. Remote. Sens., pages 2217–2226, 2019.
+
+[16]
+
+Dan Hendrycks, Steven Basart, Norman Mu, Saurav Kadavath, Frank Wang, Evan Dorundo, Rahul Desai, Tyler Zhu, Samyak Parajuli, Mike Guo, Dawn Song, Jacob Steinhardt, and Justin Gilmer.
+
+The many faces of robustness: A critical analysis of out-of-distribution generalization.
+
+In ICCV, 2021a.
+
+[17]
+
+Dan Hendrycks, Kevin Zhao, Steven Basart, Jacob Steinhardt, and Dawn Song.
+
+Natural adversarial examples.
+
+In CVPR, 2021b.
+
+[18]
+
+John R. Hershey and Peder A. Olsen.
+
+Approximating the kullback leibler divergence between gaussian mixture models.
+
+In ICASSP, 2007.
+
+[19]
+
+Chao Jia, Yinfei Yang, Ye Xia, Yi-Ting Chen, Zarana Parekh, Hieu Pham, Quoc V. Le, Yun-Hsuan Sung, Zhen Li, and Tom Duerig.
+
+Scaling up visual and vision-language representation learning with noisy text supervision.
+
+In ICML, 2021.
+
+[20]
+
+Yuchu Jiang, Jiale Fu, Chenduo Hao, Xinting Hu, Yingzhe Peng, Xin Geng, and Xu Yang.
+
+Mimic in-context learning for multimodal tasks.
+
+CoRR, abs/2504.08851, 2025.
+
+[21]
+
+Adilbek Karmanov, Dayan Guan, Shijian Lu, Abdulmotaleb El Saddik, and Eric Xing.
+
+Efficient test-time adaptation of vision-language models.
+
+In CVPR, 2024.
+
+[22]
+
+Jonathan Krause, Michael Stark, Jia Deng, and Li Fei-Fei.
+
+3d object representations for fine-grained categorization.
+
+In ICCV Workshops, 2013.
+
+[23]
+
+Michalis Lazarou, Tania Stathaki, and Yannis Avrithis.
+
+Iterative label cleaning for transductive and semi-supervised few-shot learning.
+
+In ICCV, 2021.
+
+[24]
+
+Jinhao Li, Haopeng Li, Sarah Monazam Erfani, Lei Feng, James Bailey, and Feng Liu.
+
+Visual-text cross alignment: Refining the similarity score in vision-language models.
+
+In ICML, 2024.
+
+[25]
+
+Miaoge Li, Dongsheng Wang, Xinyang Liu, Zequn Zeng, Ruiying Lu, Bo Chen, and Mingyuan Zhou.
+
+Patchct: Aligning patch set and label set with conditional transport for multi-label image classification.
+
+In ICCV, 2023.
+
+[26]
+
+Miaoge Li, Jingcai Guo, Richard Yi Da Xu, Dongsheng Wang, Xiaofeng Cao, Zhijie Rao, and Song Guo.
+
+Tsca: On the semantic consistency alignment via conditional transport for compositional zero-shot learning.
+
+In AAAI, 2025.
+
+[27]
+
+Zhiqiu Lin, Samuel Yu, Zhiyi Kuang, Deepak Pathak, and Deva Ramanan.
+
+Multimodality helps unimodality: Cross-modal few-shot learning with multimodal models.
+
+In CVPR, 2023.
+
+[28]
+
+Xinyang Liu, Dongsheng Wang, Bowei Fang, Miaoge Li, Zhibin Duan, Yishi Xu, Bo Chen, and Mingyuan Zhou.
+
+Patch-prompt aligned bayesian prompt tuning for vision-language models.
+
+In UAI, 2024.
+
+[29]
+
+Subhransu Maji, Esa Rahtu, Juho Kannala, Matthew B. Blaschko, and Andrea Vedaldi.
+
+Fine-grained visual classification of aircraft.
+
+CoRR, abs/1306.5151, 2013.
+
+[30]
+
+Sachit Menon and Carl Vondrick.
+
+Visual classification via description from large language models.
+
+In ICLR, 2023.
+
+[31]
+
+Muhammad Jehanzeb Mirza, Leonid Karlinsky, Wei Lin, Sivan Doveh, Jakub Micorek, Mateusz Kozinski, Hilde Kuehne, and Horst Possegger.
+
+Meta-prompting for automating zero-shot visual recognition with llms.
+
+In ECCV, 2024.
+
+[32]
+
+Gaspard Monge.
+
+Mémoire sur la théorie des déblais et des remblais.
+
+Mem. Math. Phys. Acad. Royale Sci., pages 666–704, 1781.
+
+[33]
+
+Maria-Elena Nilsback and Andrew Zisserman.
+
+Automated flower classification over a large number of classes.
+
+In ICVGIP, 2008.
+
+[34]
+
+Omkar M. Parkhi, Andrea Vedaldi, Andrew Zisserman, and C. V. Jawahar.
+
+Cats and dogs.
+
+In CVPR, 2012.
+
+[35]
+
+Yingzhe Peng, Gongrui Zhang, Miaosen Zhang, Zhiyuan You, Jie Liu, Qipeng Zhu, Kai Yang, Xingzhong Xu, Xin Geng, and Xu Yang.
+
+LMM-R1: empowering 3b lmms with strong reasoning abilities through two-stage rule-based RL.
+
+CoRR, abs/2503.07536, 2025.
+
+[36]
+
+Sarah M. Pratt, Ian Covert, Rosanne Liu, and Ali Farhadi.
+
+What does a platypus look like? generating customized prompts for zero-shot image classification.
+
+In ICCV, 2023.
+
+[37]
+
+Junxiang Qiu, Jinda Lu, and Shuo Wang.
+
+Multimodal generation with consistency transferring.
+
+In NAACL (Findings), 2025.
+
+[38]
+
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, Gretchen Krueger, and Ilya Sutskever.
+
+Learning transferable visual models from natural language supervision.
+
+In ICML, 2021.
+
+[39]
+
+Benjamin Recht, Rebecca Roelofs, Ludwig Schmidt, and Vaishaal Shankar.
+
+Do imagenet classifiers generalize to imagenet?
+
+In ICML, 2019.
+
+[40]
+
+Liangliang Shi, Zhaoqi Shen, and Junchi Yan.
+
+Double-bounded optimal transport for advanced clustering and classification.
+
+In AAAI, 2024.
+
+[41]
+
+Manli Shu, Weili Nie, De-An Huang, Zhiding Yu, Tom Goldstein, Anima Anandkumar, and Chaowei Xiao.
+
+Test-time prompt tuning for zero-shot generalization in vision-language models.
+
+In NeurIPS, 2022.
+
+[42]
+
+Khurram Soomro, Amir Roshan Zamir, and Mubarak Shah.
+
+UCF101: A dataset of 101 human actions classes from videos in the wild.
+
+CoRR, 2012.
+
+[43]
+
+Quan Sun, Yuxin Fang, Ledell Wu, Xinlong Wang, and Yue Cao.
+
+EVA-CLIP: improved training techniques for CLIP at scale.
+
+CoRR, abs/2303.15389, 2023.
+
+[44]
+
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser, and Illia Polosukhin.
+
+Attention is all you need.
+
+In NeurIPS, 2017.
+
+[45]
+
+Dequan Wang, Evan Shelhamer, Shaoteng Liu, Bruno A. Olshausen, and Trevor Darrell.
+
+Tent: Fully test-time adaptation by entropy minimization.
+
+In ICLR, 2021.
+
+[46]
+
+Dongsheng Wang, Miaoge Li, Xinyang Liu, MingSheng Xu, Bo Chen, and Hanwang Zhang.
+
+Tuning multi-mode token-level prompt alignment across modalities.
+
+NeurIPS, 2023.
+
+[47]
+
+Haohan Wang, Songwei Ge, Zachary Lipton, and Eric P Xing.
+
+Learning robust global representations by penalizing local predictive power.
+
+In NeurIPS, 2019.
+
+[48]
+
+Jianxiong Xiao, James Hays, Krista A. Ehinger, Aude Oliva, and Antonio Torralba.
+
+SUN database: Large-scale scene recognition from abbey to zoo.
+
+In CVPR, 2010.
+
+[49]
+
+Yinghui Xing, Qirui Wu, De Cheng, Shizhou Zhang, Guoqiang Liang, Peng Wang, and Yanning Zhang.
+
+Dual modality prompt tuning for vision-language pre-trained model.
+
+IEEE Trans. Multim., pages 2056–2068, 2024.
+
+[50]
+
+Hongliang Yan, Yukang Ding, Peihua Li, Qilong Wang, Yong Xu, and Wangmeng Zuo.
+
+Mind the class weight bias: Weighted maximum mean discrepancy for unsupervised domain adaptation.
+
+In CVPR, 2017.
+
+[51]
+
+Xu Yang, Yongliang Wu, Mingzhuo Yang, Haokun Chen, and Xin Geng.
+
+Exploring diverse in-context configurations for image captioning.
+
+In NeurIPS, 2023.
+
+[52]
+
+Jianbo Ye, Panruo Wu, James Z. Wang, and Jia Li.
+
+Fast discrete distribution clustering using wasserstein barycenter with sparse support.
+
+IEEE Trans. Signal Process., pages 2317–2332, 2017.
+
+[53]
+
+Hee Suk Yoon, Eunseop Yoon, Joshua Tian Jin Tee, Mark A. Hasegawa-Johnson, Yingzhen Li, and Chang D. Yoo.
+
+C-TPT: calibrated test-time prompt tuning for vision-language models via text feature dispersion.
+
+In ICLR, 2024.
+
+[54]
+
+Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, and Lucas Beyer.
+
+Sigmoid loss for language image pre-training.
+
+In ICCV, 2023.
+
+[55]
+
+Ce Zhang, Simon Stepputtis, Katia P. Sycara, and Yaqi Xie.
+
+Dual prototype evolving for test-time generalization of vision-language models.
+
+In NeurIPS, 2024a.
+
+[56]
+
+Yabin Zhang, Wenjie Zhu, Hui Tang, Zhiyuan Ma, Kaiyang Zhou, and Lei Zhang.
+
+Dual memory networks: A versatile adaptation approach for vision-language models.
+
+In CVPR, 2024b.
+
+[57]
+
+Kaiyang Zhou, Jingkang Yang, Chen Change Loy, and Ziwei Liu.
+
+Conditional prompt learning for vision-language models.
+
+In CVPR, 2022a.
+
+[58]
+
+Kaiyang Zhou, Jingkang Yang, Chen Change Loy, and Ziwei Liu.
+
+Learning to prompt for vision-language models.
+
+IJCV, pages 2337–2348, 2022b.
+
+[59]
+
+Beier Zhu, Yulei Niu, Yucheng Han, Yue Wu, and Hanwang Zhang.
+
+Prompt-aligned gradient for prompt tuning.
+
+In ICCV, 2023.
+
+[60]
+
+Beier Zhu, Jiequan Cui, and Hanwang Zhang.
+
+Robust fine-tuning of zero-shot models via variance reduction.
+
+NeurIPS, 2025a.
+
+[61]
+
+Beier Zhu, Jiequan Cui, Hanwang Zhang, and Chi Zhang.
+
+Project-probe-aggregate: Efficient fine-tuning for group robustness.
+
+In CVPR, 2025b.
+
+[62]
+
+Hao Zhu and Piotr Koniusz.
+
+EASE: unsupervised discriminant subspace learning for transductive few-shot learning.
+
+In CVPR, 2022.
+
+[63]
+
+Xingyu Zhu, Beier Zhu, Yi Tan, Shuo Wang, Yanbin Hao, and Hanwang Zhang.
+
+Enhancing zero-shot vision models by label-free prompt distribution learning and bias correcting.
+
+NeurIPS, 2024a.
+
+[64]
+
+Xingyu Zhu, Beier Zhu, Yi Tan, Shuo Wang, Yanbin Hao, and Hanwang Zhang.
+
+Selective vision-language subspace projection for few-shot clip.
+
+In ACM MM, 2024b.
+
+[65]
+
+Yuhan Zhu, Yuyang Ji, Zhiyu Zhao, Gangshan Wu, and Limin Wang.
+
+AWT: transferring vision-language models via augmentation, weighting, and transportation.
+
+In NeurIPS, 2024c.

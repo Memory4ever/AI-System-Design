@@ -1,0 +1,1160 @@
+Point3R: Streaming 3D Reconstruction with Explicit Spatial Pointer Memory
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Proposed Approach
+3.1 Memory-Based Streaming 3D Reconstruction
+3.2 Pointer-Image Interaction
+3.3 Training Strategy
+4 Experiments
+4.1 3D Reconstruction
+4.2 Monocular and Video Depth Estimation
+4.3 Camera Pose Estimation
+4.4 Analysis and Discussion
+5 Conclusion and Discussions
+A More Method Details
+A.1 Memory Fusion Mechanism
+A.2 3D Hierarchical Position Embedding
+B More Implementation and Training Details
+C More Visualizations
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.02863v1 [cs.CV] 03 Jul 2025
+Point3R: Streaming 3D Reconstruction with
+Explicit Spatial Pointer Memory
+Yuqi Wu
+Wenzhao ZhengJie ZhouJiwen Lu
+Department of Automation, Tsinghua University, China
+https://ykiwu.github.io/Point3R/
+Abstract
+Dense 3D scene reconstruction from an ordered sequence or unordered image collections is a critical step when bringing research in computer vision into practical scenarios.
+Following the paradigm introduced by DUSt3R, which unifies an image pair densely into a shared coordinate system, subsequent methods maintain an implicit memory to achieve dense 3D reconstruction from more images.
+However, such implicit memory is limited in capacity and may suffer from information loss of earlier frames.
+We propose Point3R, an online framework targeting dense streaming 3D reconstruction.
+To be specific, we maintain an explicit spatial pointer memory directly associated with the 3D structure of the current scene.
+Each pointer in this memory is assigned a specific 3D position and aggregates scene information nearby in the global coordinate system into a changing spatial feature.
+Information extracted from the latest frame interacts explicitly with this pointer memory, enabling dense integration of the current observation into the global coordinate system.
+We design a 3D hierarchical position embedding to promote this interaction and design a simple yet effective fusion mechanism to ensure that our pointer memory is uniform and efficient.
+Our method achieves competitive or state-of-the-art performance on various tasks with low training costs.
+Code is available at: https://github.com/YkiWu/Point3R.
+1 Introduction
+Figure 1: Comparison between our explicit spatial pointer memory and other paradigms in dense 3D reconstruction.
+Methods that conduct all-to-all interaction among all inputs simultaneously [70, 59] can be considered as using other frames as memory (for one of the inputs).
+Methods that cache encoded features of processed frames and conduct token-image interaction [58] can be considered as using past frames as memory.
+Methods maintaining a fixed-length state memory and conducting state-image interaction [62] can be considered as using implicit state memory.
+We propose an explicit spatial pointer memory in which each pointer is assigned a 3D position and points to a changing spatial feature. We conduct a pointer-image interaction to integrate new observations into the global coordinate system and update our spatial pointer memory accordingly.
+Dense 3D reconstruction from image collections has long been a fundamental task in computer vision, with broad applications in fields such as autonomous driving [25, 77], medical modeling, and cultural heritage preservation.
+Conventional approaches [55, 1, 11, 67, 47, 66] first conduct a sequence of sub-tasks, including feature extraction and matching [33, 40], triangulation, and global alignment to get sparse geometry and camera poses.
+Multi-view stereo [20, 48, 22] is then used to obtain dense geometry.
+However, this tightly coupled pipeline is inefficient and tends to be vulnerable to noise.
+To address these challenges, DUSt3R [63] proposes a novel data-driven paradigm that directly aligns the input image pair and reconstructs it as point maps within a unified coordinate system.
+Due to the constraint of pair-wise input, DUSt3R requires an additional global alignment step when performing dense reconstruction from multiple images, which is inefficient in multi-view settings.
+To improve this, subsequent works [70, 59, 58, 62] can be categorized into two main paradigms.
+One category of these works [70, 59] takes all input images simultaneously and employs global attention to reconstruct them into a unified coordinate system, requiring substantial computational resources and is misaligned with the incremental nature of real-world reconstruction scenarios.
+The second category [58, 62] introduces an external memory mechanism to retain information from past frames, enabling each new input to be directly integrated into the global coordinate system.
+For instance, Spann3R [58] maintains a memory that essentially caches implicit features of processed frames.
+However, this implicit memory often contains redundant information, and a discard strategy must be employed once memory capacity is saturated.
+CUT3R [62] uses a fixed-length token-based memory mechanism and directly updates the memory through interactions with image features.
+Nonetheless, as the number of processed frames increases, this fixed-capacity memory inevitably leads to the loss of earlier information.
+Inspired by the human memory mechanism, we propose Point3R, an online framework equipped with a spatial pointer memory.
+Human memory of previously encountered environments is inherently related to spatial locations.
+For example, when we talk about a café or our bedroom, the images we recall are distinct.
+Similarly, each 3D pointer in our spatial pointer memory is assigned a 3D position in the global coordinate system.
+Each 3D pointer is directly linked to an explored spatial location and points to a dynamically updated spatial feature.
+Leveraging this 3D-aware structure, we introduce a 3D hierarchical position embedding, which is integrated into the interaction module between current image features and stored spatial features, enabling more efficient and structured memory querying.
+Furthermore, since the spatial pointer memory expands as the scene exploration progresses, we design a simple yet effective fusion mechanism to ensure that the memory remains spatially uniform and efficient.
+Our spatial pointer memory evolves in sync with the current scene, allowing our model to handle both static and dynamic scenes.
+We use Figure 1 to compare our spatial pointer memory with other paradigms mentioned before.
+Our method achieves competitive or state-of-the-art performance across various tasks: dense 3D reconstruction, monocular and video depth estimation, and camera pose estimation.
+It is worth mentioning that although trained on a variety of datasets, the training of our method has a low cost in time and computational resources.
+2 Related Work
+Conventional 3D Reconstruction:
+Classic approaches to 3D reconstruction from image collections are typically optimization-based and tailored to specific scenes.
+Structure-from-motion (SfM) [1, 11, 67, 66, 47, 55] follows a pipeline consisting of feature extraction [34, 45, 16], image matching [67, 31, 49, 9], triangulation to 3D, and bundle adjustment [2, 57] to obtain sparse geometry and estimated camera poses.
+Building upon this, subsequent methods such as Multi-view Stereo (MVS) [19, 48, 18, 64], Neural Radiance Fields (NeRF) [36, 8, 37, 61, 4], and 3D Gaussian Splatting (3DGS) [26] leverage known camera parameters to recover dense geometry or high-fidelity scene representation.
+These approaches rely on a sequential combination of multiple modules, which not only require considerable optimization time but are also vulnerable to noise.
+It is worth noting that Simultaneous Localization and Mapping (SLAM) [13, 17, 39, 27] can perform localization and reconstruction in an online manner.
+However, they often rely on specific camera motion assumptions [39, 13] (sometimes these motion assumptions may be misleading or restrictive) or require additional depth/LiDAR sensors [38] for better performance.
+Learning-Based 3D Reconstruction:
+To enhance accuracy and efficiency, the field of 3D reconstruction is gradually shifting toward learning-based and end-to-end paradigms.
+Some approaches utilize learnable modules to replace hand-crafted components [14, 46] during the traditional reconstruction pipeline.
+Some others try to optimize the overall pipeline in an end-to-end manner [56, 60, 71].
+DUSt3R [63] introduces a pointmap representation and directly learns to integrate an image pair into the same coordinate system, which unifies all sub-tasks we have mentioned above.
+MonST3R [74] extends this paradigm to dynamic scenes by fine-tuning it on dynamic datasets.
+The pair-wise formulation needs a global alignment to process more views.
+Subsequent works [58, 62, 70, 59] are exploring how to further replace the global optimization step with an end-to-end learning framework.
+These efforts can be broadly categorized into two main branches.
+The former [70, 59] feeds all images simultaneously and leverages global attention to reconstruct the scene within a unified coordinate system; the latter [58, 62] proposes a streaming paradigm, in which a memory module stores information from past frames, thereby enabling online incremental reconstruction from sequential inputs.
+The streaming paradigm aligns more closely with real-world applications, offering improved scalability without imposing excessive computational demands.
+Streaming Reconstruction and Memory Mechanism:
+The streaming reconstruction paradigm and the memory mechanism are inherently aligned with each other.
+Existing streaming reconstruction methods [17, 10, 75, 58, 62] universally incorporate a certain form of memory to store information from past frames.
+This memory can take on various forms, such as explicit scene representation (the most direct form of memory), recurrent neural network architectures [10], and encoded or learnable token features [58, 62].
+Explicit 3D scene representation is compact and efficient but tailored to a specific scene, limiting its generalizability.
+Spann3R [58] stores implicit features from previous frames in the memory, which may lead to redundancy.
+CUT3R [62] employs a fixed-length set of learnable token features as its memory module, which is continuously updated during sequential processing.
+However, its limited capacity can lead to information loss.
+In contrast, we propose a spatial pointer memory, in which each pointer is dynamically assigned a 3D position.
+This ensures that the total amount of stored information scales naturally with the extent of the explored scene.
+Furthermore, each pointer has a spatial feature that captures aggregated scene information nearby.
+3 Proposed Approach
+3.1 Memory-Based Streaming 3D Reconstruction
+To densely reconstruct image collections \mathbf{I}\in\mathbb{R}^{N\times H\times W\times 3} into a unified global coordinate system as per-frame pointmaps \mathbf{X}\in\mathbb{R}^{N\times H\times W\times 3} , existing methods can be categorized into three paradigms:
+(1) pair-wise reconstruction [63, 74, 29] with an optimization-based global alignment,
+(2) one-shot global reconstruction [70, 59] with all inputs,
+and (3) frame-by-frame input and reconstruction [62, 58] based on a memory mechanism.
+Pair-wise methods take only one image pair each time as input and reconstruct it into a local coordinate system.
+A global alignment is then conducted to merge all local outputs into a global coordinate system.
+This approach suffers from inefficiency due to the need for repeated pair-wise processing and a post-processing stage.
+The second category feeds all images into the model simultaneously and employs a global attention to reconstruct them directly in a shared coordinate system.
+However, this approach is computationally intensive and inherently mismatched with the core demands of embodied agents, which typically perform streaming perception of their surroundings and respond correspondingly in practical scenarios.
+In pursuit of a balance between practicality and efficiency, the key idea of memory-based methods is maintaining a memory that stores observed information and interacts with each incoming frame to enable streaming dense reconstruction.
+We formulate the memory-based pipeline as follows:
+{X_{t}}=\mathcal{F}(\mathcal{M}_{t-1},{I_{t}}),
+(1)
+where {I_{t}}\in\mathbb{R}^{H\times W\times 3} and {X_{t}}\in\mathbb{R}^{H\times W\times 3} are the current image input and pointmap output, \mathcal{F} is a certain approach and \mathcal{M}_{t-1} represents a memory with integrated information from the past frames.
+To elaborate, in Spann3R [58], \mathcal{M} is a growing set of key-value-pair features, where the features are encoded from the output of each previous frame.
+In CUT3R [62], \mathcal{M} takes the form of a fixed-length feature sequence that is iteratively updated as new frame comes.
+In this work, we propose an explicit spatial pointer memory \mathcal{M} that stores a set of 3D pointers corresponding to the explored regions of the current scene, along with their associated spatial features.
+We argue that this explicit memory enables compact and structured integration of information from past observations.
+Each pointer is indexed by a 3D position in the global coordinate system, rather than implicit features, making the interaction between the memory and the current frame more direct and efficient.
+Figure 2: Overview of Point3R.
+Given streaming image inputs, our method maintains an explicit spatial pointer memory to store the observed information of the current scene.
+We use a ViT [15, 63] encoder to encode the current input into image tokens and use ViT-based decoders to conduct interaction between image tokens and spatial features in the memory.
+We use two DPT [42] heads to decode local and global pointmaps from the output image tokens.
+Besides, a learnable pose token is added during this stage so we can directly decode the camera parameters of the current frame.
+Then we use a simple memory encoder to encode the current input and its integrated output into new pointers, and use a memory fusion mechanism to enrich and update our spatial pointer memory.
+3.2 Pointer-Image Interaction
+The core of our method is making the interaction between the current input and our spatial pointer memory more effective and efficient.
+We will elaborate on the overall model architecture, which is composed of an image encoder, interaction decoders, a memory encoder, and a memory fusion mechanism.
+We also incorporate a 3D hierarchical position embedding into the interaction decoders to promote our pointer-image interaction.
+Figure 2 shows the overview of our method.
+Image encoder.
+For each frame, we use a ViT [15] to encode the current input {I_{t}} into image tokens {F_{t}} :
+{F}_{t}=\mathrm{Encoder}({I}_{t}).
+(2)
+Interaction decoders.
+Our spatial pointer memory \mathcal{M} consists of a set of 3D pointers (3D positions {P} and spatial features {M} ).
+Before processing the first frame, the memory has not yet stored any global spatial features of the current scene.
+Therefore, we use a simple layer to embed the image tokens {F}_{0} of the first frame, and use the output {M}_{0} to initialize the features of our memory.
+It is worth noting that, since the precise spatial positions represented by these features are not yet known at this time, each feature has not been assigned a specific 3D position.
+Then we use two intertwined decoders [65, 63] to enable interaction between the current image tokens and the memory:
+\displaystyle{F^{\prime}_{0}},{z^{\prime}_{0}}
+\displaystyle=\mathrm{Decoders}(({F_{0}},{z_{0}}),{M_{0}}),
+(3)
+\displaystyle{F^{\prime}_{t}},{z^{\prime}_{t}}
+\displaystyle=\mathrm{Decoders}(({F_{t}},{z_{t}}),{M_{t-1}}),
+(4)
+where we use a learnable pose token {z} as a bridge between the current frame and the global coordinate system.
+After this interaction, we get the updated image tokens {F^{\prime}_{t}} and pose token {z^{\prime}_{t}} .
+Then we use {F^{\prime}_{t}} and {z^{\prime}_{t}} to predict two pointmaps ( {\hat{X}_{t}}^{self} in the local coordinate system of the current input and {\hat{X}_{t}}^{global} in the global coordinate system) with their own confidence maps ( {C_{t}}^{self} and {C_{t}}^{global} ), and a camera pose {\hat{T}_{t}} representing the rigid transformation between this two coordinate system:
+\displaystyle{\hat{T}_{t}}
+\displaystyle=\mathrm{Head}_{pose}({z^{\prime}_{t}}),
+(5)
+\displaystyle{\hat{X}_{t}}^{self},{C_{t}}^{self}
+\displaystyle=\mathrm{Head}_{self}({F^{\prime}_{t}}),
+(6)
+\displaystyle{\hat{X}_{t}}^{global},{C_{t}}^{global}
+\displaystyle=\mathrm{Head}_{global}({F^{\prime}_{t}},{z^{\prime}_{t}}),
+(7)
+where \mathrm{Head}_{pose} is an MLP network, \mathrm{Head}_{self} and \mathrm{Head}_{global} are DPT [42] heads. The global coordinate system is actually the first input’s own coordinate system.
+Memory encoder.
+After processing {I}_{t} , we use the current features {F_{t}},{F^{\prime}_{t}} and the predicted pointmap {\hat{X}_{t}}^{global} to obtain the new pointers:
+\displaystyle{P}_{new}(u,v)
+\displaystyle=\frac{1}{\left|{R}_{u,v}\right|}\sum_{(i,j)\in{R}_{u,v}}{\hat{X}_{t}}^{global}(i,j),
+(8)
+\displaystyle{M}_{new}
+\displaystyle=\mathrm{Encoder}_{f}({F_{t}},{F^{\prime}_{t}})+\mathrm{Encoder}_{geo}({\hat{X}_{t}}^{global}),
+(9)
+where {M}_{new} is the set of new spatial features and we compute the 3D location {P}_{new}(u,v) for each feature in the global coordinate system as its 3D position by averaging all 3D coordinates within the corresponding patch {R}_{u,v} .
+Besides, \mathrm{Encoder}_{f} is a MLP and \mathrm{Encoder}_{geo} is a lightweight ViT.
+Memory fusion mechanism.
+Apart from the first frame when we simply add all the obtained pointers into the memory, new pointers extracted from each subsequent frame {I}_{t} are integrated into the existing memory \mathcal{M}_{t-1} through a fusion mechanism.
+To elaborate, we compute the Euclidean distance between each new pointer and all existing pointers from the memory to identify its nearest neighbor.
+If the distance to its nearest neighbor in the memory is below a changing threshold \delta (we change \delta accordingly to make the distribution of memory units more uniform), we treat the neighbors as corresponding and perform the fusion.
+Otherwise, the new pointer is directly added to the memory.
+Notably, if a memory pointer is identified as the nearest neighbor by one or a few new pointers, we update the position p and spatial feature m of this pointer as follows:
+p^{\prime}=\frac{1}{K}\sum_{i=1}^{K}p_{i}^{new},m^{\prime}=\frac{1}{K}\sum_{i=1}^{K}m_{i}^{new},
+(10)
+where K is the total number of new neighbors of the target pointer.
+This fusion mechanism ensures that each pointer always stores the current spatial information at its location, thereby enabling the memory to deal with dynamic scenes.
+In this way, we obtain an enriched and updated memory \mathcal{M}_{t} .
+3D hierarchical position embedding.
+We expand the rotary position embedding (RoPE [53, 23], a method of relative position embedding usually used in transformers) to a 3D hierarchical position embedding and use this to conduct position embedding in continuous 3D space.
+In practical implementation, RoPE utilizes multiple frequencies \theta_{t} using channel dimensions d_{head} of key and query as
+\theta_{t}=10000^{-t/(d_{head}/2)},\mathrm{where}\ t\in\{0,1,...,d_{head}/2\}.
+(11)
+Then a rotation matrix \mathbf{R}\in\mathbb{C}^{N\times(d_{head}/2)} is defined as
+\mathbf{R}(n,t)=e^{i\theta_{t}n},
+(12)
+and applied to query and key with the Hadamard product \circ as
+\bar{\mathbf{q}}^{\prime}=\bar{\mathbf{q}}\circ\mathbf{R},\ \bar{\mathbf{k}}^{\prime}=\bar{\mathbf{k}}\circ\mathbf{R},\ \mathbf{A}^{\prime}=\mathrm{Re}[\bar{\mathbf{q}}^{\prime}\bar{\mathbf{k}}^{\prime*}].
+(13)
+Here, the attention matrix with RoPE \mathbf{A}^{\prime} implies relative position in rotation form e^{i(n-m)\theta_{t}} .
+Inspired by this, we formulate a 3D hierarchical position embedding.
+We need to change the 1D token index n in RoPE to a 3D token position {p}_{n}=({p}_{n}^{x},{p}_{n}^{y},{p}_{n}^{z}) where {p}_{n}^{x} , {p}_{n}^{y} and {p}_{n}^{z} correspond to the coordinates on three axes in a continuous 3D space.
+Thus, the rotation matrix \mathbf{R}\in\mathbb{C}^{N\times(d_{head}/2)} in Eq. 12 is changed accordingly as
+\mathbf{R}(n,3t)=e^{i\theta_{t}p_{n}^{x}},\ \mathbf{R}(n,3t+1)=e^{i\theta_{t}p_{n}^{y}},\ \mathbf{R}(n,3t+2)=e^{i\theta_{t}p_{n}^{z}}.
+(14)
+To accommodate spatial position inputs of varying scales, we use h different frequency bases (10000 in Eq. 11) to derive hierarchical rotation matrices and apply them to query and key as
+\bar{\mathbf{q}}^{\prime}=\frac{1}{h}\sum_{i=1}^{h}(\bar{\mathbf{q}}\circ\mathbf{R}_{i}),\ \bar{\mathbf{k}}^{\prime}=\frac{1}{h}\sum_{i=1}^{h}(\bar{\mathbf{k}}\circ\mathbf{R}_{i}),\ \mathbf{A}^{\prime}=\mathrm{Re}[\bar{\mathbf{q}}^{\prime}\bar{\mathbf{k}}^{\prime*}].
+(15)
+We use this hierarchical position embedding in our interaction decoders to inject relative position information into image tokens and memory features.
+When applying the rotation matrices in Eq. 15, the 3D token position of each memory feature is its 3D position.
+For image tokens from {I}_{t} , the 3D token position assigned to each of them is as follows:
+{p}(u,v)=\frac{1}{\left|{R}_{u,v}\right|}\sum_{(i,j)\in{R}_{u,v}}{\hat{X}}_{t-1}^{global}(i,j),
+(16)
+where {R}_{u,v} is the corresponding image patch and we use {\hat{X}}_{t-1}^{global} from t-1 because we assume that the image tokens of the current frame are more likely to be spatially close to those of the previous frame.
+Of course, even in cases of significant pose shifts or unordered inputs, this assumption will not introduce any adverse effects.
+This is because the image tokens of the current frame interact with all memory features in our interaction decoders, and our hierarchical position embedding merely provides a potential prior.
+Due to the space limit, we will add more details about the design and implementation of our 3D hierarchical position embedding in the supplementary material.
+3.3 Training Strategy
+Training objective.
+Following MASt3R [29] and CUT3R [62], we use the L2 norm loss for the poses and a confidence-aware loss for the pointmaps.
+In practical implementation, we parameterize the predicted pose {\hat{T}_{t}} as quaternion {\hat{q}_{t}} and translation {\hat{\tau}_{t}} .
+We use \hat{\mathcal{X}}=\{\hat{\mathcal{X}}^{self},\hat{\mathcal{X}}^{global}\} to denote the predicted pointmaps, where \hat{\mathcal{X}}^{self}=\{{\hat{X}}_{t}^{self}\}_{t=1}^{N} , \hat{\mathcal{X}}^{global}=\{{\hat{X}}_{t}^{global}\}_{t=1}^{N} and N is the number of images per sequence.
+Besides, \mathcal{C} is used to denote the set of confidence scores correspondingly.
+So the final expression of the loss we used is:
+\displaystyle\mathcal{L}_{pose}
+\displaystyle=\sum_{t=1}^{N}\left(\left\|{\hat{q}_{t}}-{{q}_{t}}\right\|_{2}+\left\|{\frac{\hat{\tau}_{t}}{\hat{s}}-\frac{{\tau}_{t}}{{s}}}\right\|_{2}\right),
+(17)
+\displaystyle\mathcal{L}_{conf}
+\displaystyle=\sum_{(\hat{x},c)\in(\hat{\mathcal{X}},\mathcal{C})}\left(c\ \cdot\left\|\frac{\hat{x}}{\hat{s}}-\frac{{x}}{{s}}\right\|_{2}-\alpha\log c\right),
+(18)
+where \hat{s} and s are scale normalization factors for \hat{\mathcal{X}} and \mathcal{X} . When the groundtruth pointmaps are metric, we set \hat{s}:=s to force the model to learn metric-scale results.
+Training datasets.
+During training, we use a combination of 14 datasets, including ARKitScenes [5], ScanNet [12], ScanNet++ [73], CO3Dv2 [43], WildRGBD [69], OmniObject3D [68], HyperSim (a subset of it) [44], BlendedMVS [72], MegaDepth [30], Waymo [54], VirtualKITTI2 [7], PointOdyssey [78], Spring [35], and MVS-Synth [24].
+These datasets exhibit highly diverse characteristics, encompassing both indoor and outdoor, static and dynamic, as well as real-world and synthetic scenes.
+See the supplementary material for more details.
+Training stages.
+Our model is trained in three stages.
+We train the model by sampling 5 frames per sequence in the first stage.
+The input here is 224 \times 224 resolution.
+Then we use input with different aspect ratios (set the maximum side to 512) in the second stage, following CUT3R [62].
+And finally, we freeze the encoder and fine-tune other parts on 8-frame sequences.
+Implementation details.
+We initialize our ViT-Large [63, 15] image encoder, ViT-Base interaction decoders [63, 65], and DPT [42] heads with pre-trained weights from DUSt3R [63].
+Our memory encoder is composed of a light-weight ViT (6 blocks) and a 2-layer MLP.
+Each memory feature has a dimensionality of 768.
+We use the AdamW optimizer [32] and the learning rate warms up to a maximum value of 5e-5 and decreases according to a cosine schedule.
+We train our model on 8 H100 NVIDIA GPUs for 7 days, which is a relatively low cost.
+4 Experiments
+Tasks and Baselines.
+We use various 3D/4D tasks (dense 3D reconstruction, monocular depth estimation, video depth estimation, and camera pose estimation) to evaluate our method.
+We choose DUSt3R [63], MASt3R [29], MonST3R [74], Spann3R [58], and CUT3R [62] as our primary baselines.
+Among these methods, DUSt3R, MASt3R, and MonST3R take an image pair as input, so an optimization-based global alignment (GA) stage is conducted when dealing with streaming inputs.
+Both Spann3R and CUT3R have a memory module so they can process an image sequence in an online manner, similar to our method.
+4.1 3D Reconstruction
+We evaluate the 3D reconstruction performance on the 7-scenes [50] and NRGBD [3] datasets in Table 1, and the metrics we used include accuracy (Acc), completion (Comp), and normal consistency (NC), following previous works [63, 58, 3].
+We use inputs with minimal overlap [62]: 3 to 5 frames per scene for the 7-scenes datasets and 2 to 4 frames per scene for the NRGBD dataset.
+Such sparsely sampled inputs can directly demonstrate the effectiveness of our proposed pointer memory, which is explicitly associated with 3D spatial locations and does not rely on similarity or continuity between input frames.
+As shown in Table 1, our method achieves comparable or better results than other memory-based online approaches or even DUSt3R-GA [63].
+We compare the reconstruction quality of our method with other memory-based online approaches, Spann3R [58] and CUT3R [62] in Figure 3, and our method achieves state-of-the-art reconstruction performance with sparse inputs from the 7-scenes and NRGBD datasets.
+Table 1: Quantitative 3D reconstruction results on 7-scenes and NRGBD datasets. We use “GA” to mark methods with global alignment, and use “Optim.” and “Onl.” to distinguish between optimization-based and online methods [62]. Our method achieves competitive or better performance than those optimization-based methods and current online methods.
+7-scenes
+NRGBD
+Acc \downarrow
+Comp \downarrow
+NC \uparrow
+Acc \downarrow
+Comp \downarrow
+NC \uparrow
+Method
+Optim.
+Onl.
+Mean
+Med.
+Mean
+Med.
+Mean
+Med.
+Mean
+Med.
+Mean
+Med.
+Mean
+Med.
+DUSt3R-GA [63]
+✓
+0.146
+0.077
+0.181
+0.067
+0.736
+0.839
+0.144
+0.019
+0.154
+0.018
+0.870
+0.982
+MASt3R-GA [29]
+✓
+0.185
+0.081
+0.180
+0.069
+0.701
+0.792
+0.085
+0.033
+0.063
+0.028
+0.794
+0.928
+MonST3R-GA [74]
+✓
+0.248
+0.185
+0.266
+0.167
+0.672
+0.759
+0.272
+0.114
+0.287
+0.110
+0.758
+0.843
+Spann3R [58]
+✓
+0.298
+0.226
+0.205
+0.112
+0.650
+0.730
+0.416
+0.323
+0.417
+0.285
+0.684
+0.789
+CUT3R [62]
+✓
+0.126
+0.047
+0.154
+0.031
+0.727
+0.834
+0.099
+0.031
+0.076
+0.026
+0.837
+0.971
+Ours
+✓
+0.124
+0.058
+0.139
+0.054
+0.725
+0.834
+0.079
+0.031
+0.073
+0.027
+0.824
+0.965
+Figure 3: Qualitative results on sparse inputs from the 7-scenes and NRGBD datasets. Our method achieves the best qualitative results among memory-based methods.
+4.2 Monocular and Video Depth Estimation
+Monocular Depth Estimation.
+We evaluate zero-shot monocular depth estimation [74, 62] performance on NYU-v2 [51] (static), Sintel [6], Bonn [41], and KITTI [21] datasets.
+We adopt per-frame median scaling following DUSt3R [63], and the evaluation metrics we used include absolute relative error (Abs Rel) and percentage of inlier points \delta<1.25 .
+As shown in Table 2, our method achieves state-of-the-art or competitive performance in both static and dynamic, indoor and outdoor scenes.
+Table 2: Monocular Depth Evaluation on NYU-v2 (static), Sintel, Bonn, and KITTI datasets.
+NYU-v2 (Static)
+Sintel
+Bonn
+KITTI
+Method
+Abs Rel \downarrow
+\delta < 1.25\uparrow
+Abs Rel \downarrow
+\delta < 1.25\uparrow
+Abs Rel \downarrow
+\delta < 1.25\uparrow
+Abs Rel \downarrow
+\delta < 1.25\uparrow
+DUSt3R [63]
+0.080
+90.7
+0.424
+58.7
+0.141
+82.5
+0.112
+86.3
+MASt3R [29]
+0.129
+84.9
+0.340
+60.4
+0.142
+82.0
+0.079
+94.7
+MonST3R [74]
+0.102
+88.0
+0.358
+54.8
+0.076
+93.9
+0.100
+89.3
+Spann3R [58]
+0.122
+84.9
+0.470
+53.9
+0.118
+85.9
+0.128
+84.6
+CUT3R [62]
+0.086
+90.9
+0.428
+55.4
+0.063
+96.2
+0.092
+91.3
+Ours
+0.079
+92.0
+0.395
+56.8
+0.061
+95.4
+0.087
+93.7
+Video Depth Estimation.
+We align predicted depth maps to ground truth using a per-sequence scale (Per-sequence alignment) to evaluate per-frame quality and inter-frame consistency.
+We also compare results without alignment with other metric pointmap methods like MASt3R [29] and CUT3R [62] (Metric-scale alignment).
+As shown in Table 3, with the per-sequence scale alignment, our method outperforms DUSt3R [63], MASt3R [29], and Spann3R [58] by a large margin.
+These methods have a static scene assumption and are trained only on static datasets.
+Our spatial pointer memory directly associates spatial features with their real-world positions and imposes no assumptions or dependencies on whether the scene is static or dynamic.
+Our method performs comparably, or even better than MonST3R-GA [74] and CUT3R [62] (methods trained on dynamic datasets).
+Besides, in the metric-scale setting, our method outperforms MASt3R-GA [29] and performs comparably with CUT3R [62], leading on Sintel and Bonn.
+Table 3: Video Depth Evaluation.
+We compare scale-invariant depth (per-sequence alignment) and metric depth (no alignment) results on Sintel, Bonn, and KITTI datasets.
+Sintel
+BONN
+KITTI
+Alignment
+Method
+Optim.
+Onl.
+Abs Rel \downarrow
+\delta < 1.25\uparrow
+Abs Rel \downarrow
+\delta < 1.25\uparrow
+Abs Rel \downarrow
+\delta < 1.25\uparrow
+Per-sequence
+DUSt3R-GA [63]
+✓
+0.656
+45.2
+0.155
+83.3
+0.144
+81.3
+MASt3R-GA [29]
+✓
+0.641
+43.9
+0.252
+70.1
+0.183
+74.5
+MonST3R-GA [74]
+✓
+0.378
+55.8
+0.067
+96.3
+0.168
+74.4
+Spann3R [58]
+✓
+0.622
+42.6
+0.144
+81.3
+0.198
+73.7
+CUT3R [62]
+✓
+0.421
+47.9
+0.078
+93.7
+0.118
+88.1
+Ours
+✓
+0.452
+48.9
+0.060
+96.0
+0.136
+84.2
+Metric-scale
+MASt3R-GA [29]
+✓
+1.022
+14.3
+0.272
+70.6
+0.467
+15.2
+CUT3R [62]
+✓
+1.029
+23.8
+0.103
+88.5
+0.122
+85.5
+Ours
+✓
+0.777
+17.1
+0.137
+94.7
+0.191
+73.8
+4.3 Camera Pose Estimation
+We evaluate the camera pose estimation performance on ScanNet [12] (static), Sintel [6], and TUM-dynamics [52] datasets following MonST3R [74] and CUT3R [62].
+We report Absolute Translation Error (ATE), Relative Translation Error (RPE trans), and Relative Rotation Error (RPE rot) after applying a Sim(3) Umeyama alignment with the ground truth [74].
+It is worth noting that prior approaches conduct additional optimization while our method does not require any post-processing.
+Results in Table 4 show that our method performs comparably with other online methods, but there persists a performance gap between those optimization-based baselines and our method.
+Table 4: Camera Pose Estimation Evaluation on ScanNet, Sintel, and TUM-dynamics datasets.
+ScanNet (Static)
+Sintel
+TUM-dynamics
+Method
+Optim.
+Onl.
+ATE \downarrow
+RPE trans \downarrow
+RPE rot \downarrow
+ATE \downarrow
+RPE trans \downarrow
+RPE rot \downarrow
+ATE \downarrow
+RPE trans \downarrow
+RPE rot \downarrow
+Robust-CVD [28]
+✓
+0.227
+0.064
+7.374
+0.360
+0.154
+3.443
+0.153
+0.026
+3.528
+CasualSAM [76]
+✓
+0.158
+0.034
+1.618
+0.141
+0.035
+0.615
+0.071
+0.010
+1.712
+DUSt3R-GA [63]
+✓
+0.081
+0.028
+0.784
+0.417
+0.250
+5.796
+0.083
+0.017
+3.567
+MASt3R-GA [29]
+✓
+0.078
+0.020
+0.475
+0.185
+0.060
+1.496
+0.038
+0.012
+0.448
+MonST3R-GA [74]
+✓
+0.077
+0.018
+0.529
+0.111
+0.044
+0.869
+0.098
+0.019
+0.935
+Spann3R [58]
+✓
+0.096
+0.023
+0.661
+0.329
+0.110
+4.471
+0.056
+0.021
+0.591
+CUT3R [62]
+✓
+0.099
+0.022
+0.600
+0.213
+0.066
+0.621
+0.046
+0.015
+0.473
+Ours
+✓
+0.106
+0.035
+1.946
+0.351
+0.128
+1.822
+0.075
+0.029
+0.642
+4.4 Analysis and Discussion
+Figure 4: Changes on the total number of pointers and per-frame runtime with memory fusion.
+Effect of the memory fusion mechanism and runtime analysis.
+We design the memory fusion mechanism to get a balance between efficiency and performance.
+Figure 4 shows the changes in the number of pointers \mathrm{N} in the memory (line graph) and per-frame runtime \mathrm{t} (histogram) with the increasing number of frames \mathrm{K} when processing Scene \mathit{WhiteRoom} (from NRGBD dataset).
+We can see that this memory fusion mechanism can control the total number of pointers and per-frame runtime within a reasonable range.
+We also report the 3D reconstruction results without the memory fusion mechanism on the 7-scenes and NRGBD datasets in Table 5.
+Although this fusion mechanism may result in a slight decrease in some metrics, we believe that the sacrifice made for efficiency improvement is worthwhile.
+Effect of the 3D hierarchical position embedding.
+We report the 3D reconstruction results without the 3D hierarchical position embedding in Table 5, which shows the effectiveness of the elaborate position embedding we proposed.
+Table 5: Effects of the 3D hierarchical position embedding and the memory fusion mechanism.
+7-scenes
+NRGBD
+Acc \downarrow
+Comp \downarrow
+NC \uparrow
+Acc \downarrow
+Comp \downarrow
+NC \uparrow
+Ours (w/o 3DHPE)
+0.180
+0.180
+0.683
+0.145
+0.123
+0.770
+Ours (w/o Mem-Fusion)
+0.118
+0.148
+0.721
+0.079
+0.074
+0.824
+Ours
+0.124
+0.139
+0.725
+0.079
+0.073
+0.824
+5 Conclusion and Discussions
+In this paper, we have presented an online streaming 3D reconstruction framework, Point3R, with a spatial pointer memory.
+When processing streaming inputs, our method maintains a growing spatial pointer memory in which each pointer is assigned a specific 3D position and aggregates scene information nearby with a changing spatial feature.
+Equipped with a 3D hierarchical position embedding and a simple yet effective memory fusion mechanism, our method imposes minimal constraints on the input, handling both static and dynamic scenes as well as ordered or unordered image collections.
+With a low training cost, our method achieves competitive or state-of-the-art performance on various 3D/4D tasks, which verifies the effectiveness of our method.
+Limitations.
+As the explored area expands, the positions where pointers are stored also grow progressively, which may introduce additional interference to camera pose estimation in subsequent frames.
+One of our future works is improving the pointer-image interaction to mitigate this issue.
+Broader Impacts.
+Our method facilitates scalable and efficient dense streaming 3D scene reconstruction, benefiting a wide range of applications.
+The explicit and interpretable design of our pointer memory makes our method more transparent and adaptable to different real-world scenarios.
+Appendix A More Method Details
+A.1 Memory Fusion Mechanism
+We use a changing threshold \delta to determine whether a new pointer and its nearest neighbor are sufficiently close.
+At time t , we have:
+\delta=\sqrt{(\frac{\max P_{t-1}^{x}-\min P_{t-1}^{x}}{l_{x}})^{2}+(\frac{\max P_{t-1}^{y}-\min P_{t-1}^{y}}{l_{y}})^{2}+(\frac{\max P_{t-1}^{z}-\min P_{t-1}^{z}}{l_{z}})^{2}},
+(19)
+where P_{t-1}^{x},P_{t-1}^{y},P_{t-1}^{z} are the set of X, Y, Z components of the coordinates of all memory pointers from \mathcal{M}_{t-1} , l_{x},l_{y},l_{z} are constants we use to control the distribution of memory pointers.
+In practical implementation, we set l_{x},l_{y},l_{z} to 20 .
+A.2 3D Hierarchical Position Embedding
+For n , m -th query and key \mathbf{q}_{n},\mathbf{k}_{m}\in\mathbb{R}^{1\times d_{head}} ,
+RoPE converts them to complex vector \bar{\mathbf{q}}_{n},\bar{\mathbf{k}}_{m}\in\mathbb{R}^{1\times(d_{head}/2)} by considering ( 2t )-th dim as real part and ( 2t+1 )-th dim as imaginary part.
+We follow this so \theta_{t} in Eq. 14 in the main text is
+\theta_{t}=b^{-t/(d_{head}/6)},\mathrm{where}\ t\in\{0,1,...,d_{head}/6\},b\in\{10,100,1000,10000\}.
+(20)
+We use different frequency bases b to accommodate spatial inputs of varying scales, and thus derive four ( h in Eq. 15 in the main text) different rotation matrices \mathbf{R}_{i}\ (i=0,1,2,3) .
+Then we can obtain the embedded query and key, and the corresponding attention matrix as follows:
+\bar{\mathbf{q}}^{\prime}=\frac{1}{4}\sum_{i=1}^{4}(\bar{\mathbf{q}}\circ\mathbf{R}_{i}),\ \bar{\mathbf{k}}^{\prime}=\frac{1}{4}\sum_{i=1}^{4}(\bar{\mathbf{k}}\circ\mathbf{R}_{i}),\ \mathbf{A}^{\prime}=\mathrm{Re}[\bar{\mathbf{q}}^{\prime}\bar{\mathbf{k}}^{\prime*}].
+(21)
+The rotation matrix (with our 3D hierarchical position embedding) \mathbf{A}^{\prime} implies relative position in rotation form, and thus boosts the performance.
+Dataset
+Scene Type
+Dynamic
+Real
+Metric
+ARKitScenes [5]
+Indoor
+Static
+Real
+Yes
+BlendedMVS [72]
+Mixed
+Static
+Synthetic
+No
+CO3Dv2 [43]
+Object-Centric
+Static
+Real
+No
+HyperSim [44]
+Indoor
+Static
+Synthetic
+Yes
+MegaDepth [30]
+Outdoor
+Static
+Real
+No
+OmniObject3D [68]
+Object-Centric
+Static
+Synthetic
+Yes
+ScanNet [12]
+Indoor
+Static
+Real
+Yes
+ScanNet++ [73]
+Indoor
+Static
+Real
+Yes
+WildRGBD [69]
+Object-Centric
+Static
+Real
+Yes
+MVS-Synth [24]
+Outdoor
+Dynamic
+Synthetic
+Yes
+PointOdyssey [78]
+Mixed
+Dynamic
+Synthetic
+Yes
+Spring [35]
+Mixed
+Dynamic
+Synthetic
+Yes
+VirtualKITTI2 [7]
+Outdoor
+Dynamic
+Synthetic
+Yes
+Waymo [54]
+Outdoor
+Dynamic
+Real
+Yes
+Table 6: Training Datasets.
+Appendix B More Implementation and Training Details
+In the forward pass of \mathrm{Head}_{global} , we first generate the pose-modulated tokens using an additional modulation function in CUT3R [62],
+and then feed them to the DPT architecture to generate the output {\hat{X}_{t}}^{global} .
+The modulation function uses two self-attention blocks and modulates the input tokens within the Layer Normalization layers using the pose token.
+Table 6 provides more details about the datasets we use to train our model.
+To be specific, we use ARKitScenes, BlendedMVS, CO3Dv2, HyperSim, MegaDepth, ScanNet, ScanNet++, WildRGBD, VirtualKITTI2 and Waymo datasets in the first stage which takes almost 2 days.
+We add other datasets and increase the input resolution in the second stage which takes almost 2 days.
+The final stage (longer input sequences) takes about 3 days.
+Besides, we do not use the memory fusion mechanism in the first stage to improve the stability of training.
+We dynamically adjust the usage ratio of each dataset at different stages during our training to improve the overall model performance.
+Appendix C More Visualizations
+We show qualitative results on sparse inputs in Figure 3 in the main text.
+In this section, we show more qualitative results on dense inputs from
+static (Figure 5) and dynamic (Figure 6) scenes.
+Figure 5: Qualitative results on dense inputs from static scenes.
+Figure 6: Qualitative results on dense inputs from dynamic scenes.
+References
+[1]
+Sameer Agarwal, Yasutaka Furukawa, Noah Snavely, Ian Simon, Brian Curless, Steven M Seitz, and Richard Szeliski.
+Building rome in a day.
+Communications of the ACM, 54(10):105–112, 2011.
+[2]
+Sameer Agarwal, Noah Snavely, Steven M Seitz, and Richard Szeliski.
+Bundle adjustment in the large.
+In CVPR, pages 29–42. Springer, 2010.
+[3]
+Dejan Azinović, Ricardo Martin-Brualla, Dan B Goldman, Matthias Nießner, and Justus Thies.
+Neural rgb-d surface reconstruction.
+In CVPR, pages 6290–6301, 2022.
+[4]
+Jonathan T Barron, Ben Mildenhall, Dor Verbin, Pratul P Srinivasan, and Peter Hedman.
+Mip-nerf 360: Unbounded anti-aliased neural radiance fields.
+In CVPR, pages 5470–5479, 2022.
+[5]
+Gilad Baruch, Zhuoyuan Chen, Afshin Dehghan, Tal Dimry, Yuri Feigin, Peter Fu, Thomas Gebauer, Brandon Joffe, Daniel Kurz, Arik Schwartz, et al.
+Arkitscenes: A diverse real-world dataset for 3d indoor scene understanding using mobile rgb-d data.
+arXiv preprint arXiv:2111.08897, 2021.
+[6]
+Daniel J Butler, Jonas Wulff, Garrett B Stanley, and Michael J Black.
+A naturalistic open source movie for optical flow evaluation.
+In ECCV, pages 611–625. Springer, 2012.
+[7]
+Yohann Cabon, Naila Murray, and Martin Humenberger.
+Virtual kitti 2.
+arXiv preprint arXiv:2001.10773, 2020.
+[8]
+Anpei Chen, Zexiang Xu, Andreas Geiger, Jingyi Yu, and Hao Su.
+Tensorf: Tensorial radiance fields.
+In ECCV, pages 333–350. Springer, 2022.
+[9]
+Hongkai Chen, Zixin Luo, Jiahui Zhang, Lei Zhou, Xuyang Bai, Zeyu Hu, Chiew-Lan Tai, and Long Quan.
+Learning to match features with seeded graph matching network.
+In ICCV, pages 6301–6310, 2021.
+[10]
+Christopher B Choy, Danfei Xu, JunYoung Gwak, Kevin Chen, and Silvio Savarese.
+3d-r2n2: A unified approach for single and multi-view 3d object reconstruction.
+In ECCV, pages 628–644. Springer, 2016.
+[11]
+David J Crandall, Andrew Owens, Noah Snavely, and Daniel P Huttenlocher.
+Sfm with mrfs: Discrete-continuous optimization for large-scale structure from motion.
+TPAMI, 35(12):2841–2853, 2012.
+[12]
+Angela Dai, Angel X Chang, Manolis Savva, Maciej Halber, Thomas Funkhouser, and Matthias Nießner.
+Scannet: Richly-annotated 3d reconstructions of indoor scenes.
+In CVPR, pages 5828–5839, 2017.
+[13]
+Andrew J Davison, Ian D Reid, Nicholas D Molton, and Olivier Stasse.
+Monoslam: Real-time single camera slam.
+TPAMI, 29(6):1052–1067, 2007.
+[14]
+Daniel DeTone, Tomasz Malisiewicz, and Andrew Rabinovich.
+Superpoint: Self-supervised interest point detection and description.
+In CVPRW, pages 224–236, 2018.
+[15]
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby.
+An image is worth 16x16 words: Transformers for image recognition at scale.
+In ICLR, 2021.
+[16]
+Mihai Dusmanu, Ignacio Rocco, Tomas Pajdla, Marc Pollefeys, Josef Sivic, Akihiko Torii, and Torsten Sattler.
+D2-net: A trainable cnn for joint description and detection of local features.
+In CVPR, pages 8092–8101, 2019.
+[17]
+Jakob Engel, Thomas Schöps, and Daniel Cremers.
+Lsd-slam: Large-scale direct monocular slam.
+In ECCV, pages 834–849. Springer, 2014.
+[18]
+Qiancheng Fu, Qingshan Xu, Yew Soon Ong, and Wenbing Tao.
+Geo-neus: Geometry-consistent neural implicit surfaces learning for multi-view reconstruction.
+NeurIPS, 35:3403–3416, 2022.
+[19]
+Yasutaka Furukawa, Carlos Hernández, et al.
+Multi-view stereo: A tutorial.
+Foundations and Trends® in Computer Graphics and Vision, 9(1-2):1–148, 2015.
+[20]
+Yasutaka Furukawa and Jean Ponce.
+Accurate, dense, and robust multiview stereopsis.
+TPAMI, 32(8):1362–1376, 2009.
+[21]
+Andreas Geiger, Philip Lenz, Christoph Stiller, and Raquel Urtasun.
+Vision meets robotics: The kitti dataset.
+The international journal of robotics research, 32(11):1231–1237, 2013.
+[22]
+Xiaodong Gu, Zhiwen Fan, Siyu Zhu, Zuozhuo Dai, Feitong Tan, and Ping Tan.
+Cascade cost volume for high-resolution multi-view stereo and stereo matching.
+In CVPR, pages 2495–2504, 2020.
+[23]
+Byeongho Heo, Song Park, Dongyoon Han, and Sangdoo Yun.
+Rotary position embedding for vision transformer.
+In ECCV, pages 289–305. Springer, 2024.
+[24]
+Po-Han Huang, Kevin Matzen, Johannes Kopf, Narendra Ahuja, and Jia-Bin Huang.
+Deepmvs: Learning multi-view stereopsis.
+In CVPR, 2018.
+[25]
+Yuanhui Huang, Wenzhao Zheng, Yunpeng Zhang, Jie Zhou, and Jiwen Lu.
+Tri-perspective view for vision-based 3d semantic occupancy prediction.
+In CVPR, pages 9223–9232, 2023.
+[26]
+Bernhard Kerbl, Georgios Kopanas, Thomas Leimkühler, and George Drettakis.
+3d gaussian splatting for real-time radiance field rendering.
+ACM Transactions on Graphics, 42(4), July 2023.
+[27]
+Georg Klein and David Murray.
+Parallel tracking and mapping for small ar workspaces.
+In 2007 6th IEEE and ACM international symposium on mixed and augmented reality, pages 225–234. IEEE, 2007.
+[28]
+Johannes Kopf, Xuejian Rong, and Jia-Bin Huang.
+Robust consistent video depth estimation.
+In CVPR, pages 1611–1621, 2021.
+[29]
+Vincent Leroy, Yohann Cabon, and Jérôme Revaud.
+Grounding image matching in 3d with mast3r.
+arXiv preprint arXiv:2406.09756, 2024.
+[30]
+Zhengqi Li and Noah Snavely.
+Megadepth: Learning single-view depth prediction from internet photos.
+In CVPR, pages 2041–2050, 2018.
+[31]
+Philipp Lindenberger, Paul-Edouard Sarlin, and Marc Pollefeys.
+Lightglue: Local feature matching at light speed.
+arXiv preprint arXiv:2306.13643, 2023.
+[32]
+Ilya Loshchilov and Frank Hutter.
+Decoupled weight decay regularization.
+arXiv preprint arXiv:1711.05101, 2017.
+[33]
+David G Lowe.
+Object recognition from local scale-invariant features.
+In ICCV, volume 2, pages 1150–1157. Ieee, 1999.
+[34]
+David G Lowe.
+Distinctive image features from scale-invariant keypoints.
+International journal of computer vision, 60:91–110, 2004.
+[35]
+Lukas Mehl, Jenny Schmalfuss, Azin Jahedi, Yaroslava Nalivayko, and Andrés Bruhn.
+Spring: A high-resolution high-detail dataset and benchmark for scene flow, optical flow and stereo.
+In CVPR, pages 4981–4991, 2023.
+[36]
+Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik, Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng.
+Nerf: Representing scenes as neural radiance fields for view synthesis.
+Communications of the ACM, 65(1):99–106, 2021.
+[37]
+Thomas Müller, Alex Evans, Christoph Schied, and Alexander Keller.
+Instant neural graphics primitives with a multiresolution hash encoding.
+ACM transactions on graphics (TOG), 41(4):1–15, 2022.
+[38]
+Richard A Newcombe, Shahram Izadi, Otmar Hilliges, David Molyneaux, David Kim, Andrew J Davison, Pushmeet Kohi, Jamie Shotton, Steve Hodges, and Andrew Fitzgibbon.
+Kinectfusion: Real-time dense surface mapping and tracking.
+In 2011 10th IEEE international symposium on mixed and augmented reality, pages 127–136. Ieee, 2011.
+[39]
+Richard A Newcombe, Steven J Lovegrove, and Andrew J Davison.
+Dtam: Dense tracking and mapping in real-time.
+In ICCV, pages 2320–2327. IEEE, 2011.
+[40]
+John Oliensis.
+A critique of structure-from-motion algorithms.
+Computer Vision and Image Understanding, 80(2):172–214, 2000.
+[41]
+Emanuele Palazzolo, Jens Behley, Philipp Lottes, Philippe Giguere, and Cyrill Stachniss.
+Refusion: 3d reconstruction in dynamic environments for rgb-d cameras exploiting residuals.
+In 2019 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pages 7855–7862. IEEE, 2019.
+[42]
+René Ranftl, Alexey Bochkovskiy, and Vladlen Koltun.
+Vision transformers for dense prediction.
+In ICCV, pages 12179–12188, 2021.
+[43]
+Jeremy Reizenstein, Roman Shapovalov, Philipp Henzler, Luca Sbordone, Patrick Labatut, and David Novotny.
+Common objects in 3d: Large-scale learning and evaluation of real-life 3d category reconstruction.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 10901–10911, 2021.
+[44]
+Mike Roberts, Jason Ramapuram, Anurag Ranjan, Atulit Kumar, Miguel Angel Bautista, Nathan Paczan, Russ Webb, and Joshua M. Susskind.
+Hypersim: A photorealistic synthetic dataset for holistic indoor scene understanding.
+In International Conference on Computer Vision (ICCV) 2021, 2021.
+[45]
+Ethan Rublee, Vincent Rabaud, Kurt Konolige, and Gary Bradski.
+Orb: An efficient alternative to sift or surf.
+In ICCV, pages 2564–2571. Ieee, 2011.
+[46]
+Paul-Edouard Sarlin, Daniel DeTone, Tomasz Malisiewicz, and Andrew Rabinovich.
+Superglue: Learning feature matching with graph neural networks.
+In CVPR, pages 4938–4947, 2020.
+[47]
+Johannes Lutz Schönberger and Jan-Michael Frahm.
+Structure-from-motion revisited.
+In Conference on Computer Vision and Pattern Recognition (CVPR), 2016.
+[48]
+Johannes Lutz Schönberger, Enliang Zheng, Marc Pollefeys, and Jan-Michael Frahm.
+Pixelwise view selection for unstructured multi-view stereo.
+In ECCV, 2016.
+[49]
+Yan Shi, Jun-Xiong Cai, Yoli Shavit, Tai-Jiang Mu, Wensen Feng, and Kai Zhang.
+Clustergnn: Cluster-based coarse-to-fine graph neural network for efficient feature matching.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 12517–12526, 2022.
+[50]
+Jamie Shotton, Ben Glocker, Christopher Zach, Shahram Izadi, Antonio Criminisi, and Andrew Fitzgibbon.
+Scene coordinate regression forests for camera relocalization in rgb-d images.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 2930–2937, 2013.
+[51]
+Nathan Silberman, Derek Hoiem, Pushmeet Kohli, and Rob Fergus.
+Indoor segmentation and support inference from rgbd images.
+In Computer Vision–ECCV 2012: 12th European Conference on Computer Vision, Florence, Italy, October 7-13, 2012, Proceedings, Part V 12, pages 746–760. Springer, 2012.
+[52]
+Jürgen Sturm, Nikolas Engelhard, Felix Endres, Wolfram Burgard, and Daniel Cremers.
+A benchmark for the evaluation of rgb-d slam systems.
+In 2012 IEEE/RSJ international conference on intelligent robots and systems, pages 573–580. IEEE, 2012.
+[53]
+Jianlin Su, Murtadha Ahmed, Yu Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu.
+Roformer: Enhanced transformer with rotary position embedding.
+Neurocomputing, 568:127063, 2024.
+[54]
+Pei Sun, Henrik Kretzschmar, Xerxes Dotiwalla, Aurelien Chouard, Vijaysai Patnaik, Paul Tsui, James Guo, Yin Zhou, Yuning Chai, Benjamin Caine, et al.
+Scalability in perception for autonomous driving: Waymo open dataset.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 2446–2454, 2020.
+[55]
+Chris Sweeney, Torsten Sattler, Tobias Hollerer, Matthew Turk, and Marc Pollefeys.
+Optimizing the viewing graph for structure-from-motion.
+In Proceedings of the IEEE international conference on computer vision, pages 801–809, 2015.
+[56]
+Chengzhou Tang and Ping Tan.
+Ba-net: Dense bundle adjustment network.
+arXiv preprint arXiv:1806.04807, 2018.
+[57]
+Bill Triggs, Philip F McLauchlan, Richard I Hartley, and Andrew W Fitzgibbon.
+Bundle adjustment—a modern synthesis.
+In International workshop on vision algorithms, pages 298–372. Springer, 1999.
+[58]
+Hengyi Wang and Lourdes Agapito.
+3d reconstruction with spatial memory.
+arXiv preprint arXiv:2408.16061, 2024.
+[59]
+Jianyuan Wang, Minghao Chen, Nikita Karaev, Andrea Vedaldi, Christian Rupprecht, and David Novotny.
+Vggt: Visual geometry grounded transformer, 2025.
+[60]
+Jianyuan Wang, Nikita Karaev, Christian Rupprecht, and David Novotny.
+Vggsfm: Visual geometry grounded deep structure from motion.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 21686–21697, 2024.
+[61]
+Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku Komura, and Wenping Wang.
+Neus: Learning neural implicit surfaces by volume rendering for multi-view reconstruction.
+arXiv preprint arXiv:2106.10689, 2021.
+[62]
+Qianqian Wang, Yifei Zhang, Aleksander Holynski, Alexei A. Efros, and Angjoo Kanazawa.
+Continuous 3d perception model with persistent state, 2025.
+[63]
+Shuzhe Wang, Vincent Leroy, Yohann Cabon, Boris Chidlovskii, and Jerome Revaud.
+Dust3r: Geometric 3d vision made easy.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 20697–20709, 2024.
+[64]
+Yi Wei, Shaohui Liu, Yongming Rao, Wang Zhao, Jiwen Lu, and Jie Zhou.
+Nerfingmvs: Guided optimization of neural radiance fields for indoor multi-view stereo.
+In ICCV, pages 5610–5619, October 2021.
+[65]
+Philippe Weinzaepfel, Vincent Leroy, Thomas Lucas, Romain Brégier, Yohann Cabon, Vaibhav Arora, Leonid Antsfeld, Boris Chidlovskii, Gabriela Csurka, and Jérôme Revaud.
+Croco: Self-supervised pre-training for 3d vision tasks by cross-view completion.
+Advances in Neural Information Processing Systems, 35:3502–3516, 2022.
+[66]
+Kyle Wilson and Noah Snavely.
+Robust global translations with 1dsfm.
+In Computer Vision–ECCV 2014: 13th European Conference, Zurich, Switzerland, September 6-12, 2014, Proceedings, Part III 13, pages 61–75. Springer, 2014.
+[67]
+Changchang Wu.
+Towards linear-time incremental structure from motion.
+In 2013 International Conference on 3D Vision-3DV 2013, pages 127–134. IEEE, 2013.
+[68]
+Tong Wu, Jiarui Zhang, Xiao Fu, Yuxin Wang, Jiawei Ren, Liang Pan, Wayne Wu, Lei Yang, Jiaqi Wang, Chen Qian, et al.
+Omniobject3d: Large-vocabulary 3d object dataset for realistic perception, reconstruction and generation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 803–814, 2023.
+[69]
+Hongchi Xia, Yang Fu, Sifei Liu, and Xiaolong Wang.
+Rgbd objects in the wild: scaling real-world 3d object learning from rgb-d videos.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 22378–22389, 2024.
+[70]
+Jianing Yang, Alexander Sax, Kevin J Liang, Mikael Henaff, Hao Tang, Ang Cao, Joyce Chai, Franziska Meier, and Matt Feiszli.
+Fast3r: Towards 3d reconstruction of 1000+ images in one forward pass.
+arXiv preprint arXiv:2501.13928, 2025.
+[71]
+Yao Yao, Zixin Luo, Shiwei Li, Tian Fang, and Long Quan.
+Mvsnet: Depth inference for unstructured multi-view stereo.
+In Proceedings of the European conference on computer vision (ECCV), pages 767–783, 2018.
+[72]
+Yao Yao, Zixin Luo, Shiwei Li, Jingyang Zhang, Yufan Ren, Lei Zhou, Tian Fang, and Long Quan.
+Blendedmvs: A large-scale dataset for generalized multi-view stereo networks.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 1790–1799, 2020.
+[73]
+Chandan Yeshwanth, Yueh-Cheng Liu, Matthias Nießner, and Angela Dai.
+Scannet++: A high-fidelity dataset of 3d indoor scenes.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 12–22, 2023.
+[74]
+Junyi Zhang, Charles Herrmann, Junhwa Hur, Varun Jampani, Trevor Darrell, Forrester Cole, Deqing Sun, and Ming-Hsuan Yang.
+Monst3r: A simple approach for estimating geometry in the presence of motion.
+arXiv preprint arXiv:2410.03825, 2024.
+[75]
+Xiaoshuai Zhang, Sai Bi, Kalyan Sunkavalli, Hao Su, and Zexiang Xu.
+Nerfusion: Fusing radiance fields for large-scale scene reconstruction.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5449–5458, 2022.
+[76]
+Zhoutong Zhang, Forrester Cole, Zhengqi Li, Michael Rubinstein, Noah Snavely, and William T Freeman.
+Structure and motion from casual videos.
+In European Conference on Computer Vision, pages 20–37. Springer, 2022.
+[77]
+Wenzhao Zheng, Weiliang Chen, Yuanhui Huang, Borui Zhang, Yueqi Duan, and Jiwen Lu.
+Occworld: Learning a 3d occupancy world model for autonomous driving.
+In European conference on computer vision, pages 55–72. Springer, 2024.
+[78]
+Yang Zheng, Adam W Harley, Bokui Shen, Gordon Wetzstein, and Leonidas J Guibas.
+Pointodyssey: A large-scale synthetic dataset for long-term point tracking.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 19855–19865, 2023.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

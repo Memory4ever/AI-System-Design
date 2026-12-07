@@ -1,0 +1,782 @@
+D-FCGS: Feedforward Compression of Dynamic Gaussian Splatting for Free-Viewpoint Videos
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 3D Gaussian Splatting Compression
+2.2 Dynamic GS and its Compression
+3 Preliminary
+4 Method
+4.1 Overview
+4.2 Sparse Motion Extraction via Control Points
+4.3 Feedforward Motion Compression
+End-to-End Motion Compression.
+Dual Prior-Aware Entropy Model.
+4.4 Motion Compensation and Refinement
+Control Point Guided Motion Compensation.
+Color Refinement.
+4.5 Training and Inference Pipeline of D-FCGS
+Training Process and Loss.
+Encoding and Decoding Process.
+5 Experiments
+5.1 Experimental Setup
+Datasets and Implementation Details.
+Evaluation Metrics.
+5.2 Benchmark Comparison
+Benchmark Methods.
+Quantitative Results.
+Qualitative Results.
+5.3 Robustness Test
+Robustness to Diverse Scenes.
+Robustness to Hyperparameter Settings.
+5.4 Ablation Study
+Effect of Control Points.
+Effect of Dual Prior-Aware Entropy Model.
+Effect of Color Refinement.
+6 Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.05859v4 [cs.CV] 29 Dec 2025
+D-FCGS: Feedforward Compression of Dynamic Gaussian Splatting for Free-Viewpoint Videos
+Wenkang Zhang
+Yan Zhao
+Qiang Wang
+Zhixin Xu
+Li Song
+Zhengxue Cheng
+††thanks: Corresponding Author
+Abstract
+Free-Viewpoint Video (FVV) enables immersive 3D experiences, but efficient compression of dynamic 3D representation remains a major challenge.
+Existing dynamic 3D Gaussian Splatting methods couple reconstruction with optimization-dependent compression and customized motion formats, limiting generalization and standardization.
+To address this, we propose D-FCGS, a novel Feedforward Compression framework for Dynamic Gaussian Splatting. Key innovations include: (1) a standardized Group-of-Frames (GoF) structure with I-P coding, leveraging sparse control points to extract inter-frame motion tensors; (2) a dual prior-aware entropy model that fuses hyperprior and spatial-temporal priors for accurate rate estimation; (3) a control-point-guided motion compensation mechanism and refinement network to enhance view-consistent fidelity.
+Trained on Gaussian frames derived from multi-view videos, D-FCGS generalizes across diverse scenes in a zero-shot fashion. Experiments show that it matches the rate-distortion performance of optimization-based methods, achieving over 17×\times compression compared to the baseline while preserving visual quality across viewpoints. This work advances feedforward compression of dynamic 3DGS, facilitating scalable FVV transmission and storage for immersive applications.
+1Shanghai Jiao Tong University
+2Zhiyuan College, Shanghai Jiao Tong University
+3Visionstar Information Technology (Shanghai) Co., Ltd
+{conquer.wkzhang, zhaoyanzy, zhixin.xu, song_li, zxcheng}@sjtu.edu.cn, wq@sightp.com
+Code — https://github.com/Mr-Zwkid/D-FCGS
+1 Introduction
+Our world is inherently dynamic, with 3D scenes evolving over time and observable from arbitrary viewpoints. Capturing and representing such 4D dynamics has long been a fundamental challenge in computer vision and graphics. Free-viewpoint video (FVV), which enables immersive 6-DoF experiences, has emerged as a promising solution with applications in virtual reality, telepresence, and remote education. However, realizing practical FVV systems demands efficient solutions for reconstruction, compression, transmission, and rendering. In this work, we focus on the critical problem of compression for dynamic 3D scenes.
+Recent advances of 3D Gaussian Splatting (3DGS) (Kerbl et al. 2023) have revolutionized 3D scene representation, offering unparalleled rendering quality and real-time performance. Extending to 4D, dynamic forms of 3DGS (Yang et al. 2024; Wu et al. 2024a; Li et al. 2024; Yang et al. 2023; Sun et al. 2024) gradually garner attention. Analogous to the temporal expansion of images facilitated by videos, frame-by-frame 3D Gaussians can naturally serve as a temporal expansion of 3DGS, forming the basis for FVV. Based on this per-frame idea, 3DGStream (Sun et al. 2024) pioneers dynamic scene reconstruction via on-the-fly training, while subsequent works improve compression efficiency through techniques like rate-aware training (Hu et al. 2025), vector-quantized residuals (Girish et al. 2024b), and static-dynamic decomposition (Wu et al. 2025).
+Figure 1: Left: Illustration of differences between previous optimization-based methods and our D-FCGS. Right: R-D curve and storage size comparison on N3V dataset.
+Despite these advances, existing methods remain constrained by their coupled optimization of reconstruction and compression. By representing frame-wise Gaussian motions through specialized formats (e.g., neural networks), these approaches require per-scene optimization and meticulous hyperparameter tuning. This optimization-dependent paradigm creates two critical barriers to practical deployment: (1) it severely limits generalization to unseen scenes; (2) it hinders the development of standardized compression schemes that could enable widespread adoption of FVV.
+To address these challenges, we propose D-FCGS, a novel feedforward compression framework for dynamic Gaussian Splatting. Our key insight is that temporal coherence in Gaussian point clouds can be efficiently modeled via the Group-of-Frames (GoF) representation, where inter-frame motions can be compressed in a feedforward and scene-agnostic manner. Specifically, we adopt the standard GS format as input and leverage sparse control points to efficiently extract motion tensors, optimal for both compression efficiency and computational performance. These motion tensors are then processed through our feedforward motion compression pipeline, which incorporates a tailored dual prior-aware entropy model to enhance probability estimation accuracy. Following decompression, the sparse motions are propagated across the entire Gaussian frame under the guidance of the control points. Finally, lightweight color refinement is applied to improve view-consistent fidelity.
+Our D-FCGS is trained end-to-end on frame-wise GS sequences constructed from both real-world and synthetic multi-view video datasets. Once trained, it serves as a general-purpose inter-frame compression codec, requiring no scene-specific optimization or access to multi-view images during zero-shot inference. Extensive experiments show that D-FCGS exhibits strong generalization across diverse dynamic scenes and achieves state-of-the-art rate-distortion performance, surpassing 17×\times compression over 3DGStream while maintaining comparable fidelity.
+Our contributions can be summarized as follows:
+•
+We present D-FCGS, a novel feedforward compression framework for dynamic 3DGS that enables zero-shot inter-frame coding of Gaussian sequences.
+•
+We propose a sparse motion representation with control points for I-P coding, coupled with a dual prior-aware entropy model for efficient compression, and develop a decoder with motion compensation and refinement for enhanced fidelity.
+•
+Experiments across various scenes show the effectiveness and robustness of D-FCGS, achieving over 17×\times compression over 3DGStream while preserving fidelity, outperforming most optimization-based methods.
+2 Related Work
+2.1 3D Gaussian Splatting Compression
+High storage demands of 3DGS have motivated compression efforts. Optimization-based compression methods include value-based and structure-based ones. The former involve the use of pruning (Girish et al. 2024a; Ali et al. 2024), masking (Lee et al. 2024a; Wang et al. 2024a), vector quantization (Niedermayr et al. 2024; Navaneet et al. 2023) and distillation (Fan et al. 2024) to reduce insignificant Gaussians or redundancy of Gaussian parameters. The latter utilize structural modeling such as anchors (Lu et al. 2024), tri-planes (Lee et al. 2025) and 2D grids (Morgenstern et al. 2024) to address the sparsity and unorganized nature of Gaussian Splatting. When combined with learned entropy models (Ballé et al. 2016; Cheng et al. 2020), they achieve excellent rate-distortion performance (Chen et al. 2024b; Chen et al. 2025; Zhan et al. 2025).
+However, these optimization-based methods require per-scene fine-tuning, limiting their generalization. Recent works have introduced feedforward pipelines (Chen et al. 2024a; Huang et al. 2025; Yang et al. 2025b) that decouples reconstruction and compression. These pre-trained codecs can directly compress arbitrary Gaussian clouds without multi-view supervision, offering greater practicality. We aim to extend this paradigm to dynamic GS compression.
+Figure 2: Overview of D-FCGS framework. Our feedforward pipeline processes sequential Gaussian frames in GoF through three stages: (1) sparse motion extraction (Section 4.2), (2) feedforward motion compression (Section 4.3), and (3) motion compensation and refinement (Section 4.4). Once trained with rate-distortion loss, D-FCGS can infer on brand-new GS sequences in a zero-shot manner.
+2.2 Dynamic GS and its Compression
+Dynamic GS methods can be categorized by their motion representation approaches. Implicit/explicit motion fields (Yang et al. 2024; Wu et al. 2024a; Li et al. 2024; Lin et al. 2024) and 4D Gaussian formulations (Duan et al. 2024; Lee et al. 2024b) often face challenges in real-time streaming, variable resolutions, or long durations. In contrast, per-frame approaches (Luiten et al. 2024; Sun et al. 2024; Wang et al. 2024b; Yan et al. 2025) demonstrate superior practicality through incremental frame updates, making them ideal for free-viewpoint video streaming. Our work focuses on this line of Per-Frame Gaussian methods.
+For compression of Per-Frame Gaussian, HiCoM (Gao et al. 2024) employs hierarchical grid-wise motion representation and QUEEN (Girish et al. 2024b) leverages a latent-decoder for quantization of attribute residuals. 4DGC (Hu et al. 2025) instills rate-aware training into frame reconstruction, achieving decent compression. While effective, they fundamentally couple reconstruction with compression, requiring scene-specific tuning. Our work breaks this constraint by introducing a novel optimization-free compression framework for dynamic GS, enabling zero-shot compression to arbitrary 4D scenes.
+3 Preliminary
+Our feedforward compression method takes frame-wise standard 3DGS as input, denoted as Gaussian frames, and each frame is pre-optimized from multi-view images at the respective timestamp. Within a given Gaussian frame, each Gaussian primitive is characterized by: (1) geometry parameters including position 𝝁∈ℝ3\boldsymbol{\mu}\in\mathbb{R}^{3} and covariance matrix 𝚺∈ℝ3×3\boldsymbol{\Sigma}\in\mathbb{R}^{3\times 3}; (2) appearance parameters including opacity o∈ℝ1o\in\mathbb{R}^{1} and SH-based color cS​H∈ℝ48c_{SH}\in\mathbb{R}^{48}. The covariance matrix can be further represented as 𝚺=𝑹​𝑺​𝑺T​𝑹T\boldsymbol{\Sigma}=\boldsymbol{R}\boldsymbol{S}\boldsymbol{S}^{T}\boldsymbol{R}^{T}, where 𝑹∈ℝ3×3\boldsymbol{R}\in\mathbb{R}^{3\times 3} is the rotation matrix parameterized by the quaternion 𝒒∈ℝ4\boldsymbol{q}\in\mathbb{R}^{4}, and the scale matrix 𝑺∈ℝ3×3\boldsymbol{S}\in\mathbb{R}^{3\times 3} is a diagonal matrix with elements 𝒔∈ℝ3\boldsymbol{s}\in\mathbb{R}^{3}. The geometry of a Gaussian primitive can be formulated as:
+G⁡(𝒙)=e−12​(𝒙−𝝁)T​𝚺−1​(𝒙−𝝁),G(\boldsymbol{x})=e^{-\frac{1}{2}(\boldsymbol{x}-\boldsymbol{\mu})^{T}\boldsymbol{\Sigma}^{-1}(\boldsymbol{x}-\boldsymbol{\mu})},
+(1)
+where 𝒙∈ℝ3\boldsymbol{x}\in\mathbb{R}^{3} is any random 3D location within the scene.
+Given a viewpoint, 3D Gaussians are projected into a 2D plane, and the color of a pixel C∈ℝ3C\in\mathbb{R}^{3} is derived by alpha-blending of overlapping 2D Gaussians:
+C=∑ici​αi​∏j=1i−1(1−αj),C=\sum_{i}c_{i}\alpha_{i}\prod_{j=1}^{i-1}(1-\alpha_{j}),
+(2)
+where ci∈ℝ3c_{i}\in\mathbb{R}^{3} is the view-dependent color calculated from SH-based color cS​Hc_{SH}, and αi∈ℝ1\alpha_{i}\in\mathbb{R}^{1} is the blending weight derived from opacity oo.
+With the differentiable rasterizer, training can be supervised by 2D images from varied views in an end-to-end way. The rendering loss of vanilla 3DGS is:
+Lrender=λ​LD-SSIM+(1−λ)​L1.L_{\text{render}}=\lambda L_{\text{D-SSIM}}+(1-\lambda)L_{1}.
+(3)
+4 Method
+4.1 Overview
+As shown in Fig. 2, our D-FCGS framework comprises three key components: (1) sparse motion extraction (Section 4.2), (2) feedforward motion compression (Section 4.3) and (3) motion compensation and refinement (Section 4.4). Training and inference procedures will be mentioned in Section 4.5.
+Given two adjacent Gaussian frames 𝒙𝒕\boldsymbol{x_{t}} and 𝒙^𝒕−𝟏\boldsymbol{\hat{x}_{t-1}}, we first sample sparse control points from dense Gaussians and extract motion features. These motion tensors are compressed using our dual prior-aware entropy model for efficient rate estimation. During decoding, we reconstruct 𝒙^𝒕\boldsymbol{\hat{x}_{t}} via control-point-guided motion compensation and color refinement, while storing it into the buffer for future reference.
+4.2 Sparse Motion Extraction via Control Points
+Building on observations that most Gaussians exhibit local motion coherence, we propose an efficient sparse representation. Inspired by previous optimization-based 4D reconstruction methods (He et al. 2024; Yan et al. 2025; Huang et al. 2024), we employ Farthest Point Sampling (FPS) to select Nc=NMN^{c}=\frac{N}{M} control points from the NN Gaussian primitives, and derive corresponding geometry parameters, formulated as:
+𝝁𝒄=F​P​S​({μi}i∈N,NM),\boldsymbol{\mu^{c}}=FPS(\{\mu_{i}\}_{i\in N},\frac{N}{M}),
+(4)
+𝒙𝒄=I​n​d​e​x​(𝒙,𝝁𝒄),\boldsymbol{x^{c}}=Index(\boldsymbol{x},\boldsymbol{\mu^{c}}),
+(5)
+where MM denotes the downscale factor, and 𝒙𝒄\boldsymbol{x^{c}} (𝒙𝒄={𝝁𝒄,𝒒𝒄}\boldsymbol{x^{c}}=\{\boldsymbol{\mu^{c}},\boldsymbol{q^{c}}\}) represent geometry parameters of control points. This process efficiently reduces storage demand and processing costs, while preserving motion characteristics.
+After control point sampling, we derive the native sparse geometry attributes of the current frame and reference Gaussian frame, denoted as 𝒙𝒕𝒄\boldsymbol{x^{c}_{t}} and 𝒙^𝒕−𝟏𝒄\boldsymbol{\hat{x}^{c}_{t-1}}. We encode these attributes using frequency encoding (Mildenhall et al. 2021) and MLP projection:
+𝒚𝒕𝒄=M​L​P​(F​r​e​q​E​n​c​{𝒙𝒕𝒄}),\boldsymbol{y^{c}_{t}}=MLP(FreqEnc\{\boldsymbol{x^{c}_{t}}\}),
+(6)
+𝒚^𝒕−𝟏𝒄=M​L​P​(F​r​e​q​E​n​c​{𝒙^𝒕−𝟏𝒄}).\boldsymbol{\hat{y}^{c}_{t-1}}=MLP(FreqEnc\{\boldsymbol{\hat{x}^{c}_{t-1}}\}).
+(7)
+Motion tensors are then derived in the feature domain:
+𝒎𝒕𝒄=C​o​n​v​e​r​t​e​r​(𝒚𝒕𝒄−𝒚^𝒕−𝟏𝒄),\boldsymbol{m^{c}_{t}}=Converter(\boldsymbol{y^{c}_{t}}-\boldsymbol{\hat{y}^{c}_{t-1})},
+(8)
+where 𝒎𝒕𝒄\boldsymbol{m^{c}_{t}} denotes the motion tensors at time tt, which keeps the same dimension as 𝒙𝒕𝒄\boldsymbol{x^{c}_{t}} and 𝒙^𝒕−𝟏𝒄\boldsymbol{\hat{x}^{c}_{t-1}}. C​o​n​v​e​r​t​e​rConverter is realized by MLP at the feature level.
+4.3 Feedforward Motion Compression
+End-to-End Motion Compression.
+The obtained sparse motion tensors 𝒎𝒕𝒄\boldsymbol{m^{c}_{t}} are then fed into our end-to-end compression module. This process begins with data encoding, followed by differentiable quantization simulated by additive uniform noise (Ballé et al. 2016) to enable gradient backpropagation :
+𝒚^𝒕𝒎=Q⁡(𝒚𝒕𝒎)\displaystyle\boldsymbol{\hat{y}^{m}_{t}}=Q(\boldsymbol{y^{m}_{t}})
+=𝒚𝒕𝒎+𝒰⁡(−q′2,q′2), for training\displaystyle=\boldsymbol{y^{m}_{t}}+\mathcal{U}(-\frac{q^{\prime}}{2},\frac{q^{\prime}}{2}),\text{ for training}
+(9)
+=R​o​u​n​d​(𝒚𝒕𝒎q′)⋅q′, for testing\displaystyle=Round(\frac{\boldsymbol{y^{m}_{t}}}{q^{\prime}})\cdot q^{\prime},\text{ for testing}
+where q′∈ℝ1q^{\prime}\in\mathbb{R}^{1} is the quantization step size, and 𝒚𝒕𝒎\boldsymbol{y^{m}_{t}}, 𝒚^𝒕𝒎\boldsymbol{\hat{y}^{m}_{t}} denote the encoded latent motion before and after quantization, respectively. Next to that, arithmetic coding (AC) converts the quantized data into a compact bitstream for efficient transmission and storage. On the decoder side, the bitstream is decompressed back into motion tensors using arithmetic decoding (AD) for frame reconstruction.
+Dual Prior-Aware Entropy Model.
+According to Shannon’s theory (Shannon 1948), the cross-entropy between the estimated and true latent distributions provides a tight lower bound on the achievable bitrate:
+R⁡(𝒚^𝒕𝒎)≥𝔼𝒚^𝒕𝒎∼q𝒚^𝒕𝒎​[−log2⁡p𝒚^𝒕𝒎​(𝒚^𝒕𝒎)],R(\boldsymbol{\hat{y}^{m}_{t}})\geq\mathbb{E}_{\boldsymbol{\hat{y}^{m}_{t}}\sim q_{\boldsymbol{\hat{y}^{m}_{t}}}}[-\log_{2}p_{\boldsymbol{\hat{y}^{m}_{t}}}(\boldsymbol{\hat{y}^{m}_{t}})],
+(10)
+where p𝒚^𝒕𝒎p_{\boldsymbol{\hat{y}^{m}_{t}}} and q𝒚^𝒕𝒎q_{\boldsymbol{\hat{y}^{m}_{t}}} are respectively estimated and true probability mass functions (PMFs) of the quantized latent codes 𝒚^𝒕𝒎\boldsymbol{\hat{y}^{m}_{t}}. Since arithmetic coding can achieve a bitrate close to this bound, our goal is to devise an entropy model that accurately estimates p𝒚^𝒕𝒎p_{\boldsymbol{\hat{y}^{m}_{t}}}.
+Figure 3: Illustration of the dual prior-aware entropy model. Spatial-temporal context priors extracted via multi-scale hashgrids and hyperpriors generated through the factorized model are fused by a lightweight fusion network for bitrate estimation.
+Fig. 3 shows the proposed dual prior-aware entropy model that combines hyperprior and spatial-temporal context prior for precise distribution estimation.
+Following (Ballé et al. 2018), we use a factorized model to learn the hyperprior and estimate its PMF p⁡(𝒛^𝒕𝒎)p(\boldsymbol{\hat{z}^{m}_{t}}), which is common in deep image and video compression. However, for GS-based FVV, the latent codes also exhibit strong 3D-spatial and temporal correlations.
+Assuming adjacent Gaussian frames share similar features, we strive to extract spatial-temporal priors from the reference frame 𝒙^𝒕−𝟏\boldsymbol{\hat{x}_{t-1}} through a multi-resolution hash grid encoding scheme. Specifically, at each grid intersection, we store learnable feature vectors that capture position-specific information. For each Gaussian positioned at 𝝁𝒕\boldsymbol{\mu_{t}}, we retrieve multi-scale features by performing tri-linear interpolation across different levels GlG^{l} of the voxel grid, where ll indicates the resolution level. The interpolated features from all levels are then concatenated and processed by a lightweight MLP to generate comprehensive positional contexts:
+c​o​n​t​e​x​t=M​L​P​(⋃l=1LI​n​t​e​r​p​(𝝁𝒕,Gl)),context=MLP(\bigcup_{l=1}^{L}Interp(\boldsymbol{\mu_{t}},G^{l})),
+(11)
+where I​n​t​e​r​p​(⋅)Interp(\cdot) denotes the grid interpolation operation. These positional contexts are subsequently combined with the transformed appearance parameters as the final spatial-temporal priors. The prior fusion network is then to integrate these spatial-temporal priors with the hyperpriors, estimating the mean 𝝁𝒕𝒎\boldsymbol{\mu^{m}_{t}} and scale 𝝈𝒕𝒎\boldsymbol{\sigma^{m}_{t}} of the latent code distribution (assumed as normal distribution). The probability mass for each quantized latent value y^t,im\hat{y}^{m}_{t,i} is computed by integrating the PMF over the quantization bin:
+p⁡(y^t,im)=∫y^t,im−q′2y^t,im+q′2𝒩⁡(y|μt,im,σt,im)​𝑑y,p(\hat{y}^{m}_{t,i})=\int_{\hat{y}^{m}_{t,i}-\frac{q^{\prime}}{2}}^{\hat{y}^{m}_{t,i}+\frac{q^{\prime}}{2}}\mathcal{N}(y|\mu^{m}_{t,i},\sigma^{m}_{t,i})dy,
+(12)
+where ii corresponds to the index of a certain control point. The rate loss combines contributions from both the motion and hyper latent distributions:
+Lrate=1Nc​∑i=1Nc(−log2⁡(p⁡(y^t,im))−log2⁡(p⁡(z^t,im))),L_{\text{rate}}=\frac{1}{N^{c}}\sum_{i=1}^{N^{c}}(-\log_{2}(p(\hat{y}^{m}_{t,i}))-\log_{2}(p(\hat{z}^{m}_{t,i}))),
+(13)
+where Nc=NMN^{c}=\frac{N}{M} is the total number of control points.
+4.4 Motion Compensation and Refinement
+Control Point Guided Motion Compensation.
+The decoded control point motions 𝒎^𝒕𝒄\boldsymbol{\hat{m}^{c}_{t}} are propagated to the entire Gaussian set in a distance-aware compensation way. For the it​hi^{th} control point, we first identify its KK-nearest Gaussians 𝒦⁡(i)\mathcal{K}(i) via KNN search. The motion vectors are then distributed to neighboring Gaussians using an exponentially decaying weight function based on spatial distance. The closer the distance is, the more influence we consider the control point can exert on the motion of this neighboring point. The motion that it​hi^{th} control point assigns to its jt​hj^{th} neighbor can be written as:
+mi,j=e−di,j​mi∑k∈𝒦⁡(i)e−di,k,m_{i,j}=\frac{e^{-d_{i,j}}m_{i}}{\sum_{k\in\mathcal{K}(i)}e^{-d_{i,k}}},
+(14)
+where di,jd_{i,j} represents the Euclidean distance between the it​hi^{th} control point and its jt​hj^{th} neighbor. The aggregated motion vectors are finally applied to adjust the geometry parameters of the reference frame via addition.
+This approach provides two key benefits: (1) enhanced motion estimation accuracy through localized correlation modeling that suppresses error propagation, and (2) inherent parallelizability due to the independent processing of control points, ensuring computational efficiency. More discussions on frame matching during motion compensation can be seen in the supplementary.
+Color Refinement.
+For image and video compression, post-compression refinement plays a critical role in mitigating visual artifacts such as color banding and blurring.
+In our GS-based framework, we specifically target refinement at SH coefficients cS​Hc_{SH} while preserving sensitive geometry and opacity parameters (Chen et al. 2024a; Girish et al. 2024b; Papantonakis et al. 2024).
+The spatial-temporal priors from the entropy model module are repurposed to predict color residuals Δ​cS​H\Delta c_{SH}, which are dynamically added to cS​Hc_{SH} during decoding without additional storage. This on-the-fly refinement is fully differentiable, allowing gradient backpropagation through the entropy model for joint rate-distortion optimization.
+4.5 Training and Inference Pipeline of D-FCGS
+Training Process and Loss.
+Following established practices (Wang et al. 2023; Zheng et al. 2024a; Zheng et al. 2024b), we adopt a Group-of-Frames (GoF) paradigm with the structure:
+(I−P−⋯−P)⏟GoF1​(L)(I−P−⋯−P)⏟GoF2​(L)⋯(I−P−⋯−P)⏟GoFk​(L),\scriptstyle\underbrace{(I-P\!-\!\cdots\!-P)}_{\text{GoF}_{1}(L)}\hskip 8.19447pt\underbrace{(I-P\!-\!\cdots\!-P)}_{\text{GoF}_{2}(L)}\hskip 8.19447pt\cdots\hskip 8.19447pt\underbrace{(I-P\!-\!\cdots\!-P)}_{\text{GoF}_{k}(L)},
+(15)
+where GoFk​(L)\text{GoF}_{k}(L) denotes the kt​hk^{th} group containing one intra-coded (I) frame followed by L−1L-1 predictively-coded (P) frames. The model is trained end-to-end with a composite loss function:
+Ltotal=Lrender+λsize​Lrate,L_{\text{total}}=L_{\text{render}}+\lambda_{\text{size}}L_{\text{rate}},
+(16)
+where LrenderL_{\text{render}} replicates the original 3D Gaussian Splatting objective, and λsize\lambda_{\text{size}} controls the rate-distortion trade-off.
+Encoding and Decoding Process.
+The encoder extracts sparse motion from control points and compresses motion tensors 𝒚^𝒕𝒎\boldsymbol{\hat{y}^{m}_{t}} and hyperpriors 𝒛^𝒕𝒎\boldsymbol{\hat{z}^{m}_{t}} via arithmetic coding. During decoding, the system first reconstructs 𝒛^𝒕𝒎\boldsymbol{\hat{z}^{m}_{t}}, then combines it with spatial-temporal priors to estimate distribution parameters (𝝈𝒕𝒎\boldsymbol{\sigma^{m}_{t}}, 𝝁𝒕𝒎\boldsymbol{\mu^{m}_{t}}) for decoding 𝒚^𝒕𝒎\boldsymbol{\hat{y}^{m}_{t}}. These decoded motion features enable subsequent motion compensation.
+5 Experiments
+We rigorously evaluate our D-FCGS model by addressing three critical research questions:
+•
+Generalization and Effectiveness: Can D-FCGS generalize across new scenes from widely used datasets while achieving competitive rate-distortion performance compared to optimization-based methods? (Section 5.2)
+•
+Robustness and Stability: How does D-FCGS perform under diverse and high-dynamic scenes, and is the system stable under varying hyperparameters? (Section 5.3)
+•
+Module Efficacy: Do individual modules (e.g. control points) contribute meaningfully? (Section 5.4)
+5.1 Experimental Setup
+Datasets and Implementation Details.
+We derive sequential Gaussian frames from six multi-view video datasets: (1) N3V (Li et al. 2022b) (2) MeetRoom (Li et al. 2022a) (3) WideRange4D (Yang et al. 2025a) (4) Google Immersive (Broxton et al. 2020) (5) Self-Cap (Xu et al. 2024) (6) VRU (Wu et al. 2025). For training, we use 3 scenes from MeetRoom and 28 scenes from WideRange4D. For evaluation, we reserve the ”discussion” scene from MeetRoom for in-domain testing and six scenes from N3V for out-of-domain benchmarking. Additional robustness tests are performed on diverse and high-dynamic scenes (see Section 5.3). All experiments are conducted on NVIDIA RTX 4090 GPU. Key hyperparameters include: (1) the downscale factor MM = 70, (2) KK = 30 for KNN, (3) quantization step q′q^{\prime} = 1, (4) GoF size L=10L=10 during inference, and (4) λsize\lambda_{\text{size}} = 1e-3. Further details of datasets and implementation are provided in the supplementary material.
+Figure 4: Qualitative comparison of rendering results. Visual comparisons between (1) Ground Truth, (2) 3DGStream, and (3) our D-FCGS. D-FCGS significantly reduces storage size while maintaining comparable high fidelity to 3DGStream.
+Evaluation Metrics.
+We evaluate D-FCGS using three kinds of metrics: (1) PSNR and SSIM (Wang et al. 2004) for reconstruction quality, (2) compressed size (MB/frame) for rate efficiency, and (3) rendering speed (FPS) plus encoding/decoding time (sec) for computational performance.
+Method
+PSNR
+(dB) ↑
+SSIM ↑
+Size
+(MB) ↓
+Render
+(FPS) ↑
+Feedforward
+Compression
+K-Planes
+31.63
+0.920
+1.0
+0.15
+✗
+HyperReel
+31.10
+0.931
+1.7
+16.7
+✗
+NeRFPlayer
+30.69
+0.931
+18.4
+0.05
+✗
+StreamRF
+30.61
+0.930
+7.6
+8.3
+✗
+ReRF
+29.71
+0.918
+0.77
+2.0
+✗
+TeTriRF
+30.65
+0.931
+0.76
+2.7
+✗
+D-3DG
+30.67
+0.931
+9.2
+460
+✗
+3DGStream*
+32.20
+0.953
+7.75
+215
+✗
+HiCoM
+31.17
+-
+0.70
+274
+✗
+QUEEN
+32.19
+0.946
+0.75
+248
+✗
+4DGC
+31.58
+0.943
+0.49
+168
+✗
+D-FCGS (ours)
+31.91
+0.952
+0.46
+215
+✓
+Table 1:
+Quantitative results on N3V (Li et al. 2022b) dataset, averaged over 300 frames across six scenes. * denotes results reproduced by our implementation. Bold and underlined values indicate the best and second-best performance, respectively. Detailed per-scene results are reported in supplementary material.
+Method
+PSNR
+(dB) ↑
+SSIM ↑
+Size
+(MB) ↓
+Render
+(FPS) ↑
+StreamRF
+26.71
+0.913
+8.23
+10
+ReRF
+26.43
+0.911
+0.63
+2.9
+TeTriRF
+27.37
+0.917
+0.61
+3.8
+3DGStream*
+31.74
+0.957
+7.66
+288
+HiCoM
+29.61
+-
+0.40
+284
+4DGC
+28.08
+0.922
+0.42
+213
+D-FCGS (ours)
+30.97
+0.950
+0.38
+288
+Table 2:
+Quantitative results on MeetRoom (Li et al. 2022a) dataset, averaged over 300 frames.
+Google Immersive
+Self-Cap
+VRU
+Method
+PSNR(dB)↑
+SSIM↑
+Size(MB)↓
+PSNR(dB)↑
+SSIM↑
+Size(MB)↓
+PSNR(dB)↑
+SSIM↑
+Size(MB)↓
+3DGStream*
+25.84
+0.872
+7.6
+26.43
+0.858
+7.6
+26.18
+0.892
+7.6
+D-FCGS(ours)
+25.58
+0.879
+0.34
+26.00
+0.854
+0.90
+25.13
+0.876
+0.43
+Table 3: Robustness test on diverse scenes from extensive datasets. Averaged PSNR, SSIM and P-frame size are reported. Per-scene results are provided in the appendix.
+KK
+30
+60
+120
+30
+30
+30
+30
+MM
+70
+70
+70
+140
+280
+70
+70
+LL
+300
+300
+300
+300
+300
+32
+4
+Size↓
+8.9
+9.0
+9.0
+4.0
+2.0
+9.0
+9.2
+PSNR↑
+33.596
+33.596
+33.596
+33.599
+33.599
+33.604
+33.598
+Table 4: Robustness test on hyperparameter settings (KK for KNN, downscale factor MM, and GoF size LL). Averaged P-frame size (×\times0.1 MB) and PSNR (dB) are reported on ”cut_beef” scene.
+Method
+Encoding(sec)
+Decoding(sec)
+Total(sec)
+proposed
+0.61
+0.72
+1.33
+w/o control points
+1.33
+2.88
+4.21
+Table 5: Average encoding and decoding time for P-frames.
+5.2 Benchmark Comparison
+Benchmark Methods.
+As the first feedforward inter-frame codec for Gaussian point clouds (to our knowledge), D-FCGS faces unique evaluation challenges due to the absence of directly comparable optimization-free approaches. Our analysis therefore encompasses two categories of benchmark methods in optimization-based dynamic scene reconstruction: (1) NeRF-based techniques including K-Planes (Fridovich-Keil et al. 2023), HyperReel (Attal et al. 2023), NeRFPlayer (Song et al. 2023), StreamRF (Li et al. 2022a), ReRF (Wang et al. 2023), and TeTriRF (Wu et al. 2024b); and (2) Per-Frame Gaussian methods including D-3DG (Luiten et al. 2024), 3DGStream (Sun et al. 2024), HiCoM (Gao et al. 2024), QUEEN (Girish et al. 2024b), and 4DGC (Hu et al. 2025). While this comparison inherently favors optimization-based approaches that benefit from scene-specific tuning, it provides critical insights into D-FCGS’s performance relative to current paradigms in dynamic scene compression.
+Figure 5: Rate-Distortion comparison of the proposed method and ablations.
+Quantitative Results.
+Our compression results demonstrate significant improvements over existing methods. As shown in Table. 1 and Table. 2, D-FCGS achieves remarkable average sizes of 0.46MB (N3V) and 0.38MB (MeetRoom) per frame, namely a 17× reduction compared to 3DGStream’s 7.75MB and 7.66MB. Note that our codec is designed for inter-frame compression, and our P-frame compression ratio exceeds 32× in most cases (Fig. 1). While I-frames could be further compressed using existing static methods (e.g., FCGS (Chen et al. 2024a)), we maintain their original size for fair comparison. Additionally, the entire encoding/decoding pipeline operates efficiently, with both processes completing in under 1 second (Table. 5).
+Qualitative Results.
+We visualize the qualitative comparisons with 3DGStream (Sun et al. 2024) in Fig. 4, presenting results on ”flame steak”, ”flame salmon” (N3V dataset) and ”discussion” (MeetRoom dataset). From scene details, we can tell that D-FCGS achieves comparable fidelity to 3DGStream, even better in some cases.
+5.3 Robustness Test
+Robustness to Diverse Scenes.
+We evaluate D-FCGS on three additional datasets: Google Immersive, Self-Cap, and VRU, covering scenarios such as indoor painting, cave exploration, and basketball games. As summarized in Table. 3, for Gaussian sequences reconstructed by 3DGStream, our approach achieves unprecedented P-frame compression while maintaining near-identical SSIM and small PSNR drop (<< 0.5 dB for Google Immersive and Self-Cap). While PSNR gaps exist for VRU (full of blurry motions), our method offers a more practical and efficient pipeline for real-world applications, sacrificing acceptable visual fidelity for great improvements in bitrates. Fig. 4 highlights visual results on the outdoor ”cave” (Google Immersive) and high-dynamic ”bar” (Self-Cap).
+Robustness to Hyperparameter Settings.
+Here, we apply varied parameter configurations (KNN neighborhood size KK, downscale factor MM, and GoF size LL) to the ”cut beef” scene (N3V). As presented in Table. 4, D-FCGS maintains stable rendering quality across most parameter combinations, showing strong parametric robustness. Notably, increasing the downscale factor MM effectively reduces control point counts, leading to a linear decrease in P-frame compression size, which aligns with expectations.
+5.4 Ablation Study
+In this section, we evaluate key components of D-FCGS through systematic ablation studies.
+Effect of Control Points.
+The sparse motion representation via control points forms the foundation of our efficient compression pipeline. Removing control points and predicting motions for all Gaussians increases storage substantially (Fig. 5) and slows encoding/decoding by 3.2× (Table. 5). This validates our sparse motion representation’s efficiency in rate saving and computational cost.
+Effect of Dual Prior-Aware Entropy Model.
+Our entropy model employs a novel dual-prior architecture. While hyperpriors effectively capture global dependencies (Ballé et al. 2018), our key innovation lies in the hash-grid-based spatial-temporal prior that models local correlations. Removing the spatial-temporal prior branch leads to noticeable R-D performance degradation (Fig. 5), confirming its importance to optimal compression.
+Effect of Color Refinement.
+Our online color refinement module improves rendering quality (PSNR) by 0.1 ∼\sim 0.5 dB (Fig. 5), while requiring no additional storage and negligible decoding overhead. Per-scene results on N3V dataset are shown in the supplementary.
+6 Conclusion
+In this paper, we propose Feedforward Compression of Dynamic Gaussian Splatting (D-FCGS), a novel feedforward framework for zero-shot dynamic Gaussian sequence compression.
+Our contributions are threefold.
+First, we adopt the I-P coding profile for standard GS compression and introduce sparse inter-frame motion extraction via control points.
+Second, we present an end-to-end motion compression framework with a dual prior-aware entropy model, fully leveraging hyperpriors and spatial-temporal context to improve rate estimation.
+Third, control-point-guided motion compensation is combined with a color refinement network to guarantee high-fidelity and view-consistent reconstruction.
+Experimental results show that D-FCGS achieves superior compression efficiency (over 17× compression) on two benchmark datasets (MeetRoom and N3V) and remarkable robustness across diverse scenes from extensive datasets, significantly enhancing transmission and storage efficiency for free-viewpoint video applications.
+Acknowledgments
+This work was partly supported by the NSFC62431015, Science and Technology Commission of Shanghai Municipality No.24511106200, the Fundamental Research Funds for the Central Universities, Shanghai Key Laboratory of Digital Media Processing and Transmission under Grant 22DZ2229005, 111 project BP0719010, Okawa Research Grant and Explore-X Research Fund.
+References
+Ali et al. (2024)
+M. S. Ali, M. Qamar, S. Bae, and E. Tartaglione
+Trimming the fat: efficient compression of 3d gaussian splats through pruning.
+arXiv preprint arXiv:2406.18214.
+Cited by: §2.1.
+Attal et al. (2023)
+B. Attal, J. Huang, C. Richardt, M. Zollhoefer, J. Kopf, M. O’Toole, and C. Kim
+HyperReel: high-fidelity 6-dof video with ray-conditioned sampling.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 16610–16620.
+Cited by: §5.2.
+Ballé et al. (2016)
+J. Ballé, V. Laparra, and E. P. Simoncelli
+End-to-end optimized image compression.
+arXiv preprint arXiv:1611.01704.
+Cited by: §2.1,
+§4.3.
+Ballé et al. (2018)
+J. Ballé, D. Minnen, S. Singh, S. J. Hwang, and N. Johnston
+Variational image compression with a scale hyperprior.
+arXiv preprint arXiv:1802.01436.
+Cited by: §4.3,
+§5.4.
+Broxton et al. (2020)
+M. Broxton, J. Flynn, R. Overbeck, D. Erickson, P. Hedman, M. Duvall, J. Dourgarian, J. Busch, M. Whalen, and P. Debevec
+Immersive light field video with a layered mesh representation.
+ACM Transactions on Graphics (TOG) 39 (4), pp. 86–1.
+Cited by: §5.1.
+Chen et al. (2024a)
+Y. Chen, Q. Wu, M. Li, W. Lin, M. Harandi, and J. Cai
+Fast feedforward 3d gaussian splatting compression.
+arXiv preprint arXiv:2410.08017.
+Cited by: §2.1,
+§4.4,
+§5.2.
+Chen et al. (2024b)
+Y. Chen, Q. Wu, W. Lin, M. Harandi, and J. Cai
+Hac: hash-grid assisted context for 3d gaussian splatting compression.
+In European Conference on Computer Vision,
+pp. 422–438.
+Cited by: §2.1.
+Chen et al. (2025)
+Y. Chen, Q. Wu, W. Lin, M. Harandi, and J. Cai
+HAC++: towards 100x compression of 3d gaussian splatting.
+arXiv preprint arXiv:2501.12255.
+Cited by: §2.1.
+Cheng et al. (2020)
+Z. Cheng, H. Sun, M. Takeuchi, and J. Katto
+Learned image compression with discretized gaussian mixture likelihoods and attention modules.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 7939–7948.
+Cited by: §2.1.
+Duan et al. (2024)
+Y. Duan, F. Wei, Q. Dai, Y. He, W. Chen, and B. Chen
+4d-rotor gaussian splatting: towards efficient novel view synthesis for dynamic scenes.
+In ACM SIGGRAPH 2024 Conference Papers,
+pp. 1–11.
+Cited by: §2.2.
+Fan et al. (2024)
+Z. Fan, K. Wang, K. Wen, Z. Zhu, D. Xu, Z. Wang, et al.
+Lightgaussian: unbounded 3d gaussian compression with 15x reduction and 200+ fps.
+Advances in neural information processing systems 37, pp. 140138–140158.
+Cited by: §2.1.
+Fridovich-Keil et al. (2023)
+S. Fridovich-Keil, G. Meanti, F. R. Warburg, B. Recht, and A. Kanazawa
+K-planes: explicit radiance fields in space, time, and appearance.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 12479–12488.
+Cited by: §5.2.
+Gao et al. (2024)
+Q. Gao, J. Meng, C. Wen, J. Chen, and J. Zhang
+Hicom: hierarchical coherent motion for dynamic streamable scenes with 3d gaussian splatting.
+Advances in Neural Information Processing Systems 37, pp. 80609–80633.
+Cited by: §2.2,
+§5.2.
+Girish et al. (2024a)
+S. Girish, K. Gupta, and A. Shrivastava
+Eagles: efficient accelerated 3d gaussians with lightweight encodings.
+In European Conference on Computer Vision,
+pp. 54–71.
+Cited by: §2.1.
+Girish et al. (2024b)
+S. Girish, T. Li, A. Mazumdar, A. Shrivastava, S. De Mello, et al.
+QUEEN: quantized efficient encoding of dynamic gaussians for streaming free-viewpoint videos.
+Advances in Neural Information Processing Systems 37, pp. 43435–43467.
+Cited by: §1,
+§2.2,
+§4.4,
+§5.2.
+He et al. (2024)
+B. He, Y. Chen, G. Lu, Q. Wang, Q. Gu, R. Xie, L. Song, and W. Zhang
+S4d: streaming 4d real-world reconstruction with gaussians and 3d control points.
+arXiv preprint arXiv:2408.13036.
+Cited by: §4.2.
+Hu et al. (2025)
+Q. Hu, Z. Zheng, H. Zhong, S. Fu, L. Song, XiaoyunZhang, G. Zhai, and Y. Wang
+4DGC: rate-aware 4d gaussian compression for efficient streamable free-viewpoint video.
+External Links: 2503.18421,
+Link
+Cited by: §1,
+§2.2,
+§5.2.
+Huang et al. (2025)
+H. Huang, W. Huang, Q. Yang, Y. Xu, and Z. Li
+A hierarchical compression technique for 3d gaussian splatting compression.
+In ICASSP 2025-2025 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP),
+pp. 1–5.
+Cited by: §2.1.
+Huang et al. (2024)
+Y. Huang, Y. Sun, Z. Yang, X. Lyu, Y. Cao, and X. Qi
+Sc-gs: sparse-controlled gaussian splatting for editable dynamic scenes.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 4220–4230.
+Cited by: §4.2.
+Kerbl et al. (2023)
+B. Kerbl, G. Kopanas, T. Leimkühler, and G. Drettakis
+3d gaussian splatting for real-time radiance field rendering..
+ACM Trans. Graph. 42 (4), pp. 139–1.
+Cited by: §1.
+Lee et al. (2024a)
+J. C. Lee, D. Rho, X. Sun, J. H. Ko, and E. Park
+Compact 3d gaussian representation for radiance field.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 21719–21728.
+Cited by: §2.1.
+Lee et al. (2024b)
+J. Lee, C. Won, H. Jung, I. Bae, and H. Jeon
+Fully explicit dynamic gaussian splatting.
+Advances in Neural Information Processing Systems 37, pp. 5384–5409.
+Cited by: §2.2.
+Lee et al. (2025)
+S. Lee, F. Shu, Y. Sanchez, T. Schierl, and C. Hellge
+Compression of 3d gaussian splatting with optimized feature planes and standard video codecs.
+arXiv preprint arXiv:2501.03399.
+Cited by: §2.1.
+Li et al. (2022a)
+L. Li, Z. Shen, Z. Wang, L. Shen, and P. Tan
+Streaming radiance fields for 3d video synthesis.
+Advances in Neural Information Processing Systems 35, pp. 13485–13498.
+Cited by: §5.1,
+§5.2,
+Table 2.
+Li et al. (2022b)
+T. Li, M. Slavcheva, M. Zollhoefer, S. Green, C. Lassner, C. Kim, T. Schmidt, S. Lovegrove, M. Goesele, R. Newcombe, et al.
+Neural 3d video synthesis from multi-view video.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 5521–5531.
+Cited by: §5.1,
+Table 1.
+Li et al. (2024)
+Z. Li, Z. Chen, Z. Li, and Y. Xu
+Spacetime gaussian feature splatting for real-time dynamic view synthesis.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 8508–8520.
+Cited by: §1,
+§2.2.
+Lin et al. (2024)
+Y. Lin, Z. Dai, S. Zhu, and Y. Yao
+Gaussian-flow: 4d reconstruction with dynamic 3d gaussian particle.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 21136–21145.
+Cited by: §2.2.
+Lu et al. (2024)
+T. Lu, M. Yu, L. Xu, Y. Xiangli, L. Wang, D. Lin, and B. Dai
+Scaffold-gs: structured 3d gaussians for view-adaptive rendering.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 20654–20664.
+Cited by: §2.1.
+Luiten et al. (2024)
+J. Luiten, G. Kopanas, B. Leibe, and D. Ramanan
+Dynamic 3d gaussians: tracking by persistent dynamic view synthesis.
+In 2024 International Conference on 3D Vision (3DV),
+pp. 800–809.
+Cited by: §2.2,
+§5.2.
+Mildenhall et al. (2021)
+B. Mildenhall, P. P. Srinivasan, M. Tancik, J. T. Barron, R. Ramamoorthi, and R. Ng
+Nerf: representing scenes as neural radiance fields for view synthesis.
+Communications of the ACM 65 (1), pp. 99–106.
+Cited by: §4.2.
+Morgenstern et al. (2024)
+W. Morgenstern, F. Barthel, A. Hilsmann, and P. Eisert
+Compact 3d scene representation via self-organizing gaussian grids.
+In European Conference on Computer Vision,
+pp. 18–34.
+Cited by: §2.1.
+Navaneet et al. (2023)
+K. Navaneet, K. P. Meibodi, S. A. Koohpayegani, and H. Pirsiavash
+Compact3d: compressing gaussian splat radiance field models with vector quantization.
+arXiv preprint arXiv:2311.18159 4.
+Cited by: §2.1.
+Niedermayr et al. (2024)
+S. Niedermayr, J. Stumpfegger, and R. Westermann
+Compressed 3d gaussian splatting for accelerated novel view synthesis.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 10349–10358.
+Cited by: §2.1.
+Papantonakis et al. (2024)
+P. Papantonakis, G. Kopanas, B. Kerbl, A. Lanvin, and G. Drettakis
+Reducing the memory footprint of 3d gaussian splatting.
+Proceedings of the ACM on Computer Graphics and Interactive Techniques 7 (1), pp. 1–17.
+Cited by: §4.4.
+Shannon (1948)
+C. E. Shannon
+A mathematical theory of communication.
+The Bell system technical journal 27 (3), pp. 379–423.
+Cited by: §4.3.
+Song et al. (2023)
+L. Song, A. Chen, Z. Li, Z. Chen, L. Chen, J. Yuan, Y. Xu, and A. Geiger
+Nerfplayer: a streamable dynamic scene representation with decomposed neural radiance fields.
+IEEE Transactions on Visualization and Computer Graphics 29 (5), pp. 2732–2742.
+Cited by: §5.2.
+Sun et al. (2024)
+J. Sun, H. Jiao, G. Li, Z. Zhang, L. Zhao, and W. Xing
+3dgstream: on-the-fly training of 3d gaussians for efficient streaming of photo-realistic free-viewpoint videos.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 20675–20685.
+Cited by: §1,
+§2.2,
+§5.2,
+§5.2.
+Wang et al. (2024a)
+H. Wang, H. Zhu, T. He, R. Feng, J. Deng, J. Bian, and Z. Chen
+End-to-end rate-distortion optimized 3d gaussian representation.
+In European Conference on Computer Vision,
+pp. 76–92.
+Cited by: §2.1.
+Wang et al. (2023)
+L. Wang, Q. Hu, Q. He, Z. Wang, J. Yu, T. Tuytelaars, L. Xu, and M. Wu
+Neural residual radiance fields for streamably free-viewpoint videos.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 76–87.
+Cited by: §4.5,
+§5.2.
+Wang et al. (2024b)
+P. Wang, Z. Zhang, L. Wang, K. Yao, S. Xie, J. Yu, M. Wu, and L. Xu
+Vˆ 3: viewing volumetric videos on mobiles via streamable 2d dynamic gaussians.
+ACM Transactions on Graphics (TOG) 43 (6), pp. 1–13.
+Cited by: §2.2.
+Wang et al. (2004)
+Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli
+Image quality assessment: from error visibility to structural similarity.
+IEEE transactions on image processing 13 (4), pp. 600–612.
+Cited by: §5.1.
+Wu et al. (2024a)
+G. Wu, T. Yi, J. Fang, L. Xie, X. Zhang, W. Wei, W. Liu, Q. Tian, and X. Wang
+4d gaussian splatting for real-time dynamic scene rendering.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 20310–20320.
+Cited by: §1,
+§2.2.
+Wu et al. (2025)
+J. Wu, R. Peng, Z. Wang, L. Xiao, L. Tang, J. Yan, K. Xiong, and R. Wang
+Swift4D: adaptive divide-and-conquer gaussian splatting for compact and efficient reconstruction of dynamic scene.
+arXiv preprint arXiv:2503.12307.
+Cited by: §1,
+§5.1.
+Wu et al. (2024b)
+M. Wu, Z. Wang, G. Kouros, and T. Tuytelaars
+Tetrirf: temporal tri-plane radiance fields for efficient free-viewpoint video.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 6487–6496.
+Cited by: §5.2.
+Xu et al. (2024)
+Z. Xu, Y. Xu, Z. Yu, S. Peng, J. Sun, H. Bao, and X. Zhou
+Representing long volumetric video with temporal gaussian hierarchy.
+ACM Transactions on Graphics 43 (6).
+External Links: Link
+Cited by: §5.1.
+Yan et al. (2025)
+J. Yan, R. Peng, Z. Wang, L. Tang, J. Yang, J. Liang, J. Wu, and R. Wang
+Instant gaussian stream: fast and generalizable streaming of dynamic scene reconstruction via gaussian splatting.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 16520–16531.
+Cited by: §2.2,
+§4.2.
+Yang et al. (2025a)
+L. Yang, K. Zhu, J. Tian, B. Zeng, M. Lin, H. Pei, W. Zhang, and S. Yan
+WideRange4D: enabling high-quality 4d reconstruction with wide-range movements and scenes.
+arXiv preprint arXiv:2503.13435.
+Cited by: §5.1.
+Yang et al. (2025b)
+Q. Yang, L. Yang, G. Van Der Auwera, and Z. Li
+HybridGS: high-efficiency gaussian splatting data compression using dual-channel sparse representation and point cloud encoder.
+arXiv preprint arXiv:2505.01938.
+Cited by: §2.1.
+Yang et al. (2023)
+Z. Yang, H. Yang, Z. Pan, and L. Zhang
+Real-time photorealistic dynamic scene representation and rendering with 4d gaussian splatting.
+arXiv preprint arXiv:2310.10642.
+Cited by: §1.
+Yang et al. (2024)
+Z. Yang, X. Gao, W. Zhou, S. Jiao, Y. Zhang, and X. Jin
+Deformable 3d gaussians for high-fidelity monocular dynamic scene reconstruction.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 20331–20341.
+Cited by: §1,
+§2.2.
+Zhan et al. (2025)
+Y. Zhan, C. Ho, H. Yang, Y. Chen, J. C. Chiang, Y. Liu, and W. Peng
+CAT-3dgs: a context-adaptive triplane approach to rate-distortion-optimized 3dgs compression.
+arXiv preprint arXiv:2503.00357.
+Cited by: §2.1.
+Zheng et al. (2024a)
+Z. Zheng, H. Zhong, Q. Hu, X. Zhang, L. Song, Y. Zhang, and Y. Wang
+HPC: hierarchical progressive coding framework for volumetric video.
+In Proceedings of the 32nd ACM International Conference on Multimedia,
+pp. 7937–7946.
+Cited by: §4.5.
+Zheng et al. (2024b)
+Z. Zheng, H. Zhong, Q. Hu, X. Zhang, L. Song, Y. Zhang, and Y. Wang
+JointRF: end-to-end joint optimization for dynamic neural radiance field representation and compression.
+In 2024 IEEE International Conference on Image Processing (ICIP),
+pp. 3292–3298.
+Cited by: §4.5.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

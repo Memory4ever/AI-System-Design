@@ -1,0 +1,656 @@
+Navigating Sparse Molecular Data with Stein Diffusion Guidance
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+2.1 Diffusion models
+2.2 Stein variational inference
+2.3 Stochastic optimal control
+3 Stein diffusion guidance
+3.1 Low density diffusion sampling as a stochastic control problem
+3.2 Value function variational bound
+3.3 Stein meets Tweedie for surrogate stochastic optimal control
+3.4 Sampling graph permutation-invariant distributions
+4 Results
+4.1 Experimental setup
+Data
+Metrics
+Model and baselines
+4.2 Sampling novel molecular hits
+4.3 Reward estimation and off-manifold sampling issues
+4.4 Sampling in extremely low density settings
+5 Conclusion
+References
+A Broader impacts and limitations
+B Theoretical proofs
+Proposition 3.1
+Proposition 3.2
+Proposition 3.2
+C Experimental details
+C.1 Metric value normalization
+C.2 Stepsize and annealing schedules
+Stein correction stepsize
+Annealing schedules
+C.3 Pretrained molecular graph models
+C.4 Regressor pretraining on clean data
+C.5 Hardware usage
+C.6 Additional results
+C.6.1 Hyperparameter search
+C.6.2 Novel top 5% docking scores
+C.6.3 Radar plots of performance metrics for fa7 and jak2 proteins
+C.6.4 Controlled sampling dynamics for fa7 and jak2 proteins
+C.6.5 Visualization of ligand-protein docking poses
+License: CC BY 4.0
+arXiv:2507.05482v1 [cs.LG] 07 Jul 2025
+Navigating Sparse Molecular Data with
+Stein Diffusion Guidance
+Van Khoa Nguyen
+Affiliation: HES-SO Geneva
+Affiliation: University of Geneva
+Email: van-khoa.nguyen@etu.unige.ch
+Lionel Blondé
+Affiliation: HES-SO Geneva
+Email: lionel.blonde@hesge.ch
+Alexandros Kalousis
+Affiliation: HES-SO Geneva
+Email: alexandros.kalousis@hesge.ch
+Abstract
+Stochastic optimal control (SOC) has recently emerged as a principled framework for fine-tuning diffusion models. However, its dependence on computationally intensive simulations makes it impractical for fast sampling. In parallel, a class of training-free approaches has been developed that guides diffusion models using off-the-shelf classifiers on predicted clean samples, bypassing the need to train classifiers on noisy data. These methods can be interpreted as approximate SOC schemes, using Tweedie’s formula to estimate diffusion posteriors. In practice, however, such direct approximations can introduce significant errors, leading to unreliable guidance. In this work, we unify the strengths of both paradigms by proposing a novel training-free diffusion guidance framework based on a surrogate stochastic optimal control objective. We derive a new theoretical bound on the value function that reveals the necessity of correcting the approximate posteriors to remain faithful to the true diffusion posterior. To this end, we connect the problem with Stein variational inference, which seeks the steepest descent direction that minimizes the Kullback-Leibler discrepancy between the two posteriors. Our method, which we refer to as Stein Diffusion Guidance (SDG), introduces a principled correction mechanism and incorporates a novel running cost functional to enable effective guidance in low-density regions. Experiments on challenging molecular generation tasks demonstrate that SDG significantly outperforms standard training-free guidance methods, highlighting its potential for broader applications.
+1 Introduction
+In many scientific disciplines, important discoveries hinge on identifying rare data points hidden within vast, redundant distributions. For instance, in chemistry, there are billions of possible molecules [32, 46]; yet only a small fraction exhibits properties relevant to drug discovery. We hypothesize that these high-interest samples reside in low-density regions, making their discovery challenging and error-prone. As a result, there is growing interest in methods that can accelerate searching for such rare, property-rich samples.
+Generative methods, particularly diffusion/score-based models [38, 13, 42, 39], have demonstrated strong performance in modeling complex, high-dimensional distributions. However, when trained on unlabeled data, diffusion models predominantly sample from high-density data regions, thereby overlooking the low-density areas where high-value samples are likely to reside. This limitation hinders their effectiveness in tasks that require discovery beyond the data majority.
+Numerous studies have been proposed to address this challenge. A particularly influential class of methods leverages an auxiliary classifier, [5, 36, 22, 45], to guide pretrained diffusion models toward regions of interest.
+However, the classifier-based guidance methods introduce additional complexity by requiring classifiers trained with noisy data on multiple noise levels. Moreover, recent studies also suggested that the classifier’s noisy gradients can misguide samples, causing them to fall off generative manifolds [3, 10]. This issue can be even more severe in low-data regimes, where diffusion models are already less accurate and gradients tend to be less reliable [36].
+Figure 1: (Left) The SOC solution can be approximated by consecutively applying Tweedie’s formula estimating the diffusion posterior mean of the controlled sampling process, evolving from the noisy diffusion manifold ℳt\mathcal{M}_{t} to the clean one ℳT\mathcal{M}_{T}, and our Stein correction guaranteeing the resulting posterior remains consistent with the true posterior. Lower-density regions contain molecular samples with highly complex novel structures that exhibit strong binding affinity to target proteins. (Right) Naive training-free methods often misguide noisy samples off diffusion manifolds due to the inaccurate endpoint approximation on ℳT\mathcal{M}_{T} that relies solely on Tweedie’s approximation (Top). In contrast, our Stein diffusion guidance employs a back-and-forth correction trick to ensure the updated endpoint predictions remain close to desired targets before guiding the corresponding noisy samples on ℳt\mathcal{M}_{t} (Bottom).
+Stochastic optimal control (SOC) methods [29, 14, 7] have recently been explored to fine-tune pretrained diffusion models for a variety of downstream tasks [44, 2, 47, 8]. These approaches steer the diffusion sampling process towards desired target rewards by incorporating an auxiliary stochastic controller into the drift term of the stochastic differential equation (SDE) governing the generative/reverse diffusion dynamics. Uehara et al. [44] further established a connection with classifier-based guidance, where SOC reward functions are defined by classifiers trained on clean data resources, which are often readily available across many domains. It thus enables SOC-guided sampling to be more advantageous when leveraging off-the-shelf classifiers directly. However, computing the optimal control value requires backpropagating reward signals through entire neural-SDE sampling trajectories [43, 44], which presents a significant drawback restricting the scalability and practicality of SOC-based methods.
+To circumvent the computational bottleneck, some recent works have proposed directly approximating the diffusion posterior through Tweedie’s formula [34]. This avenue has been primarily explored in the context of general inverse problems [3, 28], and image diffusion finetuning applications [49, 27, 35, 17, 6]. These methods are also often referred to as training-free diffusion guidance, as they rely solely on off-the-shelf classifiers rather than additional training. In addition, they alleviate the reliance on expensive SOC simulation-based inference for each step of the reverse diffusion process.
+However, our work demonstrates that the direct posterior approximation via Tweedie’s formula is inherently suboptimal. By deriving a new variational lower bound on the value function of the SOC problem, our theoretical analysis reveals that the approximate posterior needs additional correction steps to remain aligned with the true distribution.
+Here, we summarize our contributions: i) we propose a novel low-density diffusion guidance approach formulated under stochastic optimal controls by introducing a novel cost-to-go function, ii) we theoretically prove that approximating the diffusion posterior by the Tweedie-based proposal distribution is inferior and requires further correction steps, iii) we introduce a novel Stein correction mechanism for SOC-augmented diffusion sampling, which utilizes Stein variational inference tools [24, 23] to iteratively minimize the Kullback-Leibler (KL) divergence between the approximate and true posterior distributions. Our experimental results suggest that the proposed Stein correction mechanism is crucial in improving training-free diffusion guidance for molecular sampling problems in low-density regions, leading to the discovery of molecules with higher binding affinities to target proteins.
+2 Preliminaries
+2.1 Diffusion models
+Song et al. [42] proposed a unified diffusion-model framework over continuous-time, ∀t∈[0,T]\forall t\in[0,T], and continuous-state space, 𝐱∈ℝd\mathbf{x}\in\mathbb{R}^{d}, utilizing a pair of forward and backward stochastic differential equations (SDEs). The forward process perturbs clean i.i.d data samples, 𝐱T∼pT\mathbf{x}_{T}\sim p_{T}, towards a predefined prior, 𝐱0∼p0\mathbf{x}_{0}\sim p_{0}. Its dynamic is the solution to an Itô SDE: d​𝐱t=𝐛⁡(𝐱t,t)​d​t+σ⁡(t)​d​𝐰d\mathbf{x}_{t}=\mathbf{b}(\mathbf{x}_{t},t)dt+\sigma(t)d\mathbf{w}, where d​t<0dt<0 is an infinitesimal timestep, 𝐰\mathbf{w} is the Weiner process, and 𝐛⁡(𝐱t,t),σ⁡(t)\mathbf{b}(\mathbf{x}_{t},t),\sigma(t) denote the drift and diffusion coefficients, respectively. Specific noise schedules 𝐛,σ\mathbf{b},\sigma can recover standard discrete-time diffusion frameworks, termed as variance-exploding [40] and variance-preserving [13] SDEs. A backward process gradually denoises samples from the prior p0p_{0} and back to the data distribution pTp_{T}; the reverse dynamic corresponds to another Itô SDE of the form:
+ℙ:d​𝐱t=(−𝐛⁡(𝐱t,t)+σ​(t)2​∇𝐱t​log⁡pt​(𝐱t))​d​t+σ⁡(t)​d​𝐰\displaystyle\mathbb{P}:\;\;\;d\mathbf{x}_{t}=\left(-\mathbf{b}(\mathbf{x}_{t},t)+\sigma(t)^{2}\nabla_{\mathbf{x}_{t}}\log p_{t}(\mathbf{x}_{t})\right)dt+\sigma(t)d\mathbf{w}
+(1)
+where the marginal data score, ∇𝐱t​log​pt​(𝐱t)\nabla_{\mathbf{x}_{t}}\log p_{t}(\mathbf{x}_{t}), can be estimated by the score-matching technique [15] via a time-dependent score-based network, 𝐬θ​(𝐱t)≈∇𝐱t​log​pt​(𝐱t)\mathbf{s}_{\theta}\left(\mathbf{x}_{t}\right)\approx\nabla_{\mathbf{x}_{t}}\log p_{t}(\mathbf{x}_{t}); for simplicity, we omit the explicit tt-dependence in the score model notation. Unlike Song et al. [42], we employ a positive infinitesimal reverse timestep to facilitate our theoretical development of novel diffusion guidance in subsequent sections.
+In sampling, diffusion models can incorporate a classifier r⁡(⋅)r(\cdot) to guide samples toward regions with desired properties, a technique known as classifier-based diffusion guidance [5]. The conditional score can be factorized into ∇𝐱t​log​pt​(𝐱t|y)∝∇𝐱t​log​pt​(𝐱t)+∇𝐱tr​(y|𝐱t)\nabla_{\mathbf{x}_{t}}\log p_{t}(\mathbf{x}_{t}|y)\propto\nabla_{\mathbf{x}_{t}}\log p_{t}(\mathbf{x}_{t})+\nabla_{\mathbf{x}_{t}}r(y|\mathbf{x}_{t}), which requires training the classifier r⁡(⋅)r(\cdot) on noisy data of multiple noise levels, 𝐱t∼pt​(𝐱t|𝐱T),∀t∈[0,T]\mathbf{x}_{t}\sim p_{t}(\mathbf{x}_{t}|\mathbf{x}_{T}),\forall t\in[0,T].
+2.2 Stein variational inference
+Variational inference methods approximate a complex target distribution pp using a simpler distribution q∈𝒬q\in\mathcal{Q}, a set of tractable distributions, by solving the KL divergence minimization problem, argminqDK​L(q∥p)\arg\min_{q}D_{KL}\left(q\|p\right). Stein variational gradient descent (SVGD) [24, 23] is a nonparametric method that finds qq as a set of interacting particles and deterministically evolves them along a direction ϕ\phi, which most efficiently decreases the KL divergence.
+By leveraging on Stein’s identity and kernelized Stein discrepancy (KSD), Liu and Wang [24] proved that the steepest gradient descent direction problem can be solved in the unit ball of a reproducing kernel Hilbert space (RKHS) ℋ\mathcal{H}; the lemma below summarizes their core result:
+Lemma 2.1
+−∇𝐱DK​L(q∥p)-\nabla_{\mathbf{x}}D_{KL}\left(q\|p\right) steepest direction maximizes Stein discrepancy in the RKHS unit ball:
+ϕ∗=arg⁡maxϕ∈ℋ​𝔼𝐱∼q​[trace​(𝒜p​ϕ​(𝐱))]​st​‖ϕ‖ℋ≤1\displaystyle\phi^{*}=\arg\max_{\phi\in\mathcal{H}}\mathbb{E}_{\mathbf{x}\sim q}\left[\text{trace}\left(\mathcal{A}_{p}\phi\left(\mathbf{x}\right)\right)\right]\;\;\text{st}\;\;\|\phi\|_{\mathcal{H}}\leq 1
+with​𝒜p​ϕ​(𝐱)=∇𝐱​log​p​(𝐱)​ϕ​(𝐱)+∇𝐱ϕ​(𝐱)\displaystyle\text{with}\;\;\mathcal{A}_{p}\phi(\mathbf{\mathbf{x}})=\nabla_{\mathbf{x}}\log p(\mathbf{x})\phi(\mathbf{\mathbf{x}})+\nabla_{\mathbf{x}}\phi(\mathbf{\mathbf{x}})
+(2)
+where 𝒜p\mathcal{A}_{p} is the Stein operator, ϕ\phi is the Stein class of the target density pp. Liu et al. [25] solved the problem (2) as KSD that yields ϕ∗​(𝐱i)=𝔼𝐱j∼q⁡(𝐱)​[∇𝐱j​log​p​(𝐱j)​k​(𝐱i,𝐱j)+∇𝐱jk​(𝐱i,𝐱j)]\phi^{*}(\mathbf{x}^{i})=\mathbb{E}_{\mathbf{x}^{j}\sim q(\mathbf{x})}\left[\nabla_{\mathbf{x}^{j}}\log p(\mathbf{x}^{j})k(\mathbf{x}^{i},\mathbf{x}^{j})+\nabla_{\mathbf{x}^{j}}k(\mathbf{x}^{i},\mathbf{x}^{j})\right], where k⁡(𝐱i,𝐱j)k(\mathbf{x}^{i},\mathbf{x}^{j}) is a RKHS kernel, e.g. Radial Basic Function (RBF) k⁡(𝐱i,𝐱j)=exp⁡(−1h​‖𝐱i−𝐱j‖22)k(\mathbf{x}^{i},\mathbf{x}^{j})=\exp{\left(-\frac{1}{h}\|\mathbf{x}^{i}-\mathbf{x}^{j}\|_{2}^{2}\right)}. SVGD can approximate the intractable target density pp by gradually transporting a set of NN initial particles {𝐱0i}i=0N∼q0\{\mathbf{x}_{0}^{i}\}_{i=0}^{N}\sim q_{0} along the direction ϕ∗\phi^{*}, which relies on the computable score ∇𝐱​log​p​(𝐱)\nabla_{\mathbf{x}}\log p(\mathbf{x}). The first term of ϕ∗\phi^{*} represents a kernel-weighted gradient ascent direction that pushes the particles toward the high-density regions of the target p⁡(𝐱)p(\mathcal{\mathbf{x}}). The second term denotes the repulsive force that prevents the particles from collapsing into the local models of p⁡(𝐱)p(\mathbf{x}). In practice, the set of initial particles can be set arbitrarily, and the convergence of particles to their actual density can be guaranteed ∑i=1Nh⁡(𝐱i)/N−𝔼q⁡(𝐱)​[h⁡(𝐱)]=𝒪⁡(1/N)\sum_{i=1}^{N}h(\mathbf{x}^{i})/N-\mathbb{E}_{q(\mathbf{x})}[h(\mathbf{x})]=\mathcal{O}(1/\sqrt{N}) for bounded testing functions hh [4].
+2.3 Stochastic optimal control
+In general, the stochastic optimal control problem[29, 7] seeks an optimal controller that steers the behavior of a given stochastic system to minimize a pre-specified cost function. For the dynamical system of reverse diffusion process in Equation 1, we formalize an affine-control problem as below:
+inf𝐮∈𝒰𝔼⁡[∫tT(12​‖𝐮⁡(𝐱t𝐮,t)‖2+f⁡(𝐱t𝐮,t))​𝑑t+g⁡(𝐱T𝐮)]\displaystyle\inf_{\mathbf{u}\in\mathcal{U}}\mathbb{E}\left[\int_{t}^{T}\left(\frac{1}{2}\|\mathbf{u}\left(\mathbf{x}_{t}^{\mathbf{u}},t\right)\|^{2}+f\left(\mathbf{x}_{t}^{\mathbf{u}},t\right)\right)dt+g(\mathbf{x}_{T}^{\mathbf{u}})\right]
+s.t.ℙ𝐮:d​𝐱t𝐮=(−𝐛⁡(𝐱t𝐮,t)+σ​(t)2​∇𝐱t𝐮​log⁡pt​(𝐱t𝐮)+σ⁡(t)​𝐮​(𝐱t𝐮,t))​d​t+σ⁡(t)​d​𝐰\displaystyle s.t.\;\;\;\mathbb{P}^{\mathbf{u}}:\;\;\;d\mathbf{x}_{t}^{\mathbf{u}}=\left(-\mathbf{b}(\mathbf{x}_{t}^{\mathbf{u}},t)+\sigma(t)^{2}\nabla_{\mathbf{x}_{t}^{\mathbf{u}}}\log p_{t}(\mathbf{x}_{t}^{\mathbf{u}})+\sigma(t)\mathbf{u}\left(\mathbf{x}_{t}^{\mathbf{u}},t\right)\right)dt+\sigma(t)d\mathbf{w}
+(3)
+where 𝐮:ℝd×[0,T]↦ℝd\mathbf{u}:\mathbb{R}^{d}\times[0,T]\mapsto\mathbb{R}^{d} denotes the feedback control that drives the system dynamics and takes the values from a set of admissible controls 𝒰\mathcal{U}, f:ℝd×[t,T]↦[0,∞)f:\mathbb{R}^{d}\times[t,T]\mapsto[0,\infty) specifies the intermediate state cost, g:ℝd↦[0,∞)g:\mathbb{R}^{d}\mapsto[0,\infty) is the terminal cost, and ℙu\mathbb{P}^{u} denotes the controlled probability path measures from ℙ\mathbb{P}.
+The control objective finds an optimal feedback that can minimize the cost functional: J⁡(𝐮,𝐱,t)=𝔼ℙ𝐮​[∫tT(12​‖𝐮⁡(𝐱s𝐮,s)‖2+f⁡(𝐱s𝐮,s))​𝑑s+g⁡(𝐱T𝐮)|𝐱t=𝐱]J\left(\mathbf{u},\mathbf{x},t\right)=\mathbb{E}_{\mathbb{P}^{\mathbf{u}}}\left[\int_{t}^{T}\left(\frac{1}{2}\|\mathbf{u}\left(\mathbf{x}_{s}^{\mathbf{u}},s\right)\|^{2}+f\left(\mathbf{x}_{s}^{\mathbf{u}},s\right)\right)ds+g(\mathbf{x}_{T}^{\mathbf{u}})|\mathbf{x}_{t}=\mathbf{x}\right]. The minimum cost functional defines the value function or optimal cost-to-go [9]: V⁡(𝐱,t)=inf𝐮∈𝒰J⁡(𝐮,𝐱,t)V\left(\mathbf{x},t\right)=\inf_{\mathbf{u}\in\mathcal{U}}J\left(\mathbf{u},\mathbf{x},t\right).
+Moreover, the verification theorem [9, 31] proves that the optimal control and value function relate to each other, 𝐮∗=−σ​∇𝐱V\mathbf{u}^{*}=-\sigma\nabla_{\mathbf{x}}V. The affine stochastic control problem with a quadratic cost on the control can be closely connected to an iterative diffusion optimization (IDO) technique with a relative entropy (or KL divergence) loss [33, 21, 11], which involves simulating multiple controlled trajectories, computing their cumulative costs, and backpropagating through the trajectories to update a parameterized controller. The value function then satisfies a Hamilton-Jacobi-Bellman partial differential equation (HJBPDE) [30] associated with the uncontrolled reverse SDE (1), which can be solved by means of the celebrated Feynman-Kac formula [31]; a more extensive treatment of SOC problem can be found in [29, 7]. Here, we summarize the essential results in the following lemma:
+Lemma 2.2
+Optimal controller and value function for the control problem in Equation 3:
+𝐮∗​(𝐱,t)=−σ⁡(t)​∇𝐱V​(𝐱,t)\displaystyle\mathbf{u}^{*}\left(\mathbf{x},t\right)=-\sigma(t)\nabla_{\mathbf{x}}V(\mathbf{x},t)
+V(𝐱,t)=−log𝔼ℙ[exp(−∫tTf(𝐱s,s)ds−g(𝐱T))|𝐱t=𝐱]\displaystyle V(\mathbf{x},t)=-\log\mathbb{E}_{\mathbb{P}}\left[\exp\left(-\int_{t}^{T}f\left(\mathbf{x}_{s},s\right)ds-g\left(\mathbf{x}_{T}\right)\right)|\mathbf{x}_{t}=\mathbf{x}\right]
+(4)
+where 𝐱\mathbf{x} refers to the solution of the uncontrolled problem (1). As we observe, at each state, we need to integrate through the diffusion trajectories from 𝐱t=𝐱\mathbf{x}_{t}=\mathbf{x} under ℙ\mathbb{P} to get the value function, and compute the gradients ∇𝐱V​(𝐱,t)\nabla_{\mathbf{x}}V(\mathbf{x},t) within the simulation trajectories to output the optimal controller. These operations are very costly and significantly slow for practical applications.
+In some cases, the state cost is often being ignored f⁡(𝐱t,t)=0​∀tf(\mathbf{x}_{t},t)=0\;\forall t, in which Uehara et al. [44] established the connection between SOC-based diffusion finetuning and classifier guidance. By using the single sample estimation, the optimal controller can be shown to be equivalent to 𝐮∗=σ⁡(t)​∇𝐱​log⁡𝔼ℙ​[exp⁡(−g⁡(𝐱T))|𝐱t=𝐱]∝∇𝐱𝔼ℙ​[r⁡(𝐱T)|𝐱t=𝐱]\mathbf{u}^{*}=\sigma(t)\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[\exp\left(-g\left(\mathbf{x}_{T}\right)\right)|\mathbf{x}_{t}=\mathbf{x}\right]\propto\nabla_{\mathbf{x}}\mathbb{E}_{\mathbb{P}}\left[r(\mathbf{x}_{T})|\mathbf{x}_{t}=\mathbf{x}\right]
+, wherein r=−gr=-g, due to the minimization problem, is an off-the-shelf classifier, which was trained from clean data, or a differential reward function.
+3 Stein diffusion guidance
+We present a surrogate control objective to the original SOC problem. We begin discussing a novel SOC cost functional that enables low-density sampling with guided diffusion models. We then introduce a variational bound on the SOC’s value function, by which we show that standard training-free guidance methods need additional correction steps on the clean diffusion manifold. We propose the Stein correction mechanism that relates to the optimal controller of the surrogate value function. Given the varying terminology in the existing literature, we use the terms classifier and reward function interchangeably throughout the sections below. We provide the detailed proofs in Appendix.
+3.1 Low density diffusion sampling as a stochastic control problem
+We consider the controlled reverse SDE (3) and its associated probability path measure ℙ𝐮\mathbb{P}^{\mathbf{u}}. We then propose a novel cost functional J⁡(𝐮,𝐱,t)J(\mathbf{u},\mathbf{x},t) that progressively anneals the marginal density pt​(𝐱t)p_{t}(\mathbf{x}_{t}) of the uncontrolled diffusion process (1) under ℙ\mathbb{P} to low-density regions. Following Lemma 2.2, we formulate the low-density diffusion guidance problem as a stochastic optimal control task:
+Proposition 3.1
+Let the cost functional of the control problem in Equation 3 be J⁡(𝐮,𝐱,t)=𝔼ℙ𝐮​[∫tT(12​‖𝐮⁡(𝐱s𝐮,s)‖2+α⁡(s)​log⁡ps​(𝐱s𝐮)​δ​(s−t))​𝑑s−β⁡(t)​r​(𝐱T𝐮)|𝐱t=𝐱]J\left(\mathbf{u},\mathbf{x},t\right)=\mathbb{E}_{\mathbb{P}^{\mathbf{u}}}\left[\int_{t}^{T}\left(\frac{1}{2}\|\mathbf{u}\left(\mathbf{x}_{s}^{\mathbf{u}},s\right)\|^{2}+\alpha(s)\log p_{s}\left(\mathbf{x}_{s}^{\mathbf{u}}\right)\delta(s-t)\right)ds-\beta(t)r(\mathbf{x}_{T}^{\mathbf{u}})|\mathbf{x}_{t}=\mathbf{x}\right], then the annealed reward-guided marginal density pt𝐮​(𝐱t)p_{t}^{\mathbf{u}}(\mathbf{x}_{t}), the value function V⁡(𝐱,t)V\left(\mathbf{x},t\right), and the optimal control 𝐮∗​(𝐱,t)\mathbf{u}^{*}\left(\mathbf{x},t\right) corresponding to the controlled-reverse SDE under ℙ𝐮\mathbb{P}^{\mathbf{u}} can be derived as follows:
+pt𝐮​(𝐱t)=pt1−α⁡(t)​(𝐱t)​exp⁡(β⁡(t)​r​(𝐱T))\displaystyle p_{t}^{\mathbf{u}}(\mathbf{x}_{t})=p_{t}^{1-\alpha(t)}(\mathbf{x}_{t})\exp(\beta(t)r(\mathbf{x}_{T}))
+𝐮∗​(𝐱,t)=σ⁡(t)​∇𝐱​log⁡𝔼ℙ​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]​and​V​(𝐱,t)=−log⁡𝔼ℙ​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]\displaystyle\mathbf{u}^{*}\left(\mathbf{x},t\right)=\sigma(t)\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]\;\;\text{and}\;\;V\left(\mathbf{x},t\right)=-\log\mathbb{E}_{\mathbb{P}}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]
+(5)
+where α⁡(t)\alpha(t) and β⁡(t)\beta(t) denote the annealing schedules controlling low-density weighting and guidance strength, respectively, r⁡(⋅)r(\cdot) is an off-the-shelf classifier, which was priorly trained on clean data samples, or a differential reward function. The induced marginal density is the product of the annealed density term pt1−α⁡(t)p_{t}^{1-\alpha(t)} and the guidance term exp⁡(β⁡(t)​r​(𝐱T))\exp(\beta(t)r(\mathbf{x}_{T})), which can be interpreted as an un-normalized energy density with the energy function −β⁡(t)​r​(𝐱T)-\beta(t)r(\mathbf{x}_{T}).
+As discussed previously, getting the SOC solutions is computationally expensive as one have to simulate at each reverse diffusion step 𝐱t=𝐱\mathbf{x}_{t}=\mathbf{x}, following the uncontrolled reverse process ℙ\mathbb{P}, to obtain the endpoint samples 𝐱T\mathbf{x}_{T} on the clean diffusion manifold ℳT\mathcal{M}_{T}, which are then evaluated by the differential classifier/ reward function r⁡(𝐱T)r(\mathbf{x}_{T}). Notably, one also needs to backpropagate through the sampling trajectories to get the optimal control 𝐮∗​(𝐱,t)\mathbf{u}^{*}\left(\mathbf{x},t\right) [44, 47]. As a remedy to the expensive SOC simulation, we can approximate the diffusion posterior by a proposal distribution qT|t​(𝐱T|𝐱t)≈pT|t​(𝐱T|𝐱t)q_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t})\approx p_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t}), whose mean value can be estimated via Tweedie’s formula 𝐱t+γ2​(t)​𝐬θ​(𝐱t,t)η⁡(t)\frac{\mathbf{x}_{t}+\gamma^{2}(t)\mathbf{s}_{\theta}(\mathbf{x}_{t},t)}{\eta(t)}, assuming a forward perturbing kernel pt|T​(𝐱t|𝐱T)=𝒩⁡(η⁡(t)​𝐱T,γ2​(t)​I)p_{t|T}(\mathbf{x}_{t}|\mathbf{x}_{T})=\mathcal{N}(\eta(t)\mathbf{x}_{T},\gamma^{2}(t)I).
+This one-step posterior approximation has been previously explored in many prior works. However, in this study, we argue that the Tweedie-based proposal distribution is inherently suboptimal. As illustrated in Figure 1, the approximate solution can significantly deviate from the endpoint sample given by the SOC simulation. In the following sections, we present an upper variational bound on the SOC value function, analyze the sub-optimality of the Tweedie-based approximation, and propose the Stein correction mechanism.
+3.2 Value function variational bound
+We recall the diffusion posterior pT|t​(𝐱T|𝐱t)p_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t}), which is the terminal distribution evolving from the state 𝐱t\mathbf{x}_{t} under the uncontrolled reverse process ℙ\mathbb{P}. According to Proposition 3.1, we can rewrite the low-density guidance value function as V⁡(𝐱,t)=−log⁡𝔼𝐱T∼pT|t​(𝐱T|𝐱)​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]V\left(\mathbf{x},t\right)=-\log\mathbb{E}_{\mathbf{x}_{T}\sim p_{T|t}(\mathbf{x}_{T}|\mathbf{x})}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right], where pt𝐮​(𝐱)=pt1−α⁡(t)​(𝐱)​exp⁡(β⁡(t)​r​(𝐱T))p_{t}^{\mathbf{u}}(\mathbf{x})=p_{t}^{1-\alpha(t)}(\mathbf{x})\exp(\beta(t)r(\mathbf{x}_{T})). To make optimization more computationally tractable, we introduce a surrogate objective V~​(𝐱,t,q)\widetilde{V}(\mathbf{x},t,q) with q∈𝒬q\in\mathcal{Q}, which is the upper bound of the value function:
+Proposition 3.2
+Given a traceable family of distributions q∈𝒬q\in\mathcal{Q}, the value function in Proposition 3.1 can be upper bounded:
+V⁡(𝐱,t)\displaystyle V(\mathbf{x},t)
+≤V~​(𝐱,t,q)\displaystyle\leq\widetilde{V}(\mathbf{x},t,q)
+=−𝔼𝐱T∼qT|t​(𝐱T|𝐱)[log(pt𝐮​(𝐱)pt​(𝐱))|𝐱t=𝐱]+DK​L(q(𝐱T|𝐱t)∥p(𝐱T|𝐱t))|𝐱t=𝐱\displaystyle=-\mathbb{E}_{\mathbf{x}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x})}\left[\log\left(\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}\right)|\mathbf{x}_{t}=\mathbf{x}\right]+D_{KL}\left(q(\mathbf{x}_{T}|\mathbf{x}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right)|_{\mathbf{x}_{t}=\mathbf{x}}
+=α⁡(t)​log⁡pt​(𝐱)−β⁡(t)​𝔼𝐱T∼qT|t​(𝐱T|𝐱)​[r⁡(𝐱T)|𝐱t=𝐱]\displaystyle=\alpha(t)\log p_{t}(\mathbf{x})-\beta(t)\mathbb{E}_{\mathbf{x}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x})}\left[r(\mathbf{x}_{T})|\mathbf{x}_{t}=\mathbf{x}\right]
++DK​L(q(𝐱T|𝐱t)∥p(𝐱T|𝐱t))|𝐱t=𝐱\displaystyle\qquad\qquad\qquad\qquad\qquad\qquad\qquad\qquad\qquad+D_{KL}\left(q(\mathbf{x}_{T}|\mathbf{x}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right)|_{\mathbf{x}_{t}=\mathbf{x}}
+(6)
+The first RHS term corresponds to the part driving samples toward low-density regions. The second term guides samples toward regions with desired properties. When estimating the proposal distribution mean by Tweedie’s formula, we recover exactly the training-free diffusion guidance explored in the previous works [3, 28, 49, 27, 37, 35, 17, 6], indicating no additional classifier training r⁡(⋅)r(\cdot) on noisy data inputs 𝐱t\mathbf{x}_{t} required as in the standard classifier-based guidance approaches. The last term serves as a KL regularization that minimizes the divergence between the proposal posterior q⁡(𝐱T|𝐱t)q(\mathbf{x}_{T}|\mathbf{x}_{t}) and the true posterior p⁡(𝐱T|𝐱t)p(\mathbf{x}_{T}|\mathbf{x}_{t}). This formulation shows that using the Tweedie-based approximate posterior alone is suboptimal, as it ignores the KL regularization and thus fails to ensure proximity to the true diffusion posterior. To address this, we propose a novel diffusion correction mechanism that refines the approximate posterior before drawing samples for guidance.
+3.3 Stein meets Tweedie for surrogate stochastic optimal control
+We consider a set of samples (or particles) residing on a noisy diffusion manifold ℳt\mathcal{M}_{t}. The optimal control for the surrogate value function V~​(𝐱,t,q)\widetilde{V}(\mathbf{x},t,q) involves one part of minimizing the KL divergence DK​L(q(𝐱T|𝐱t)∥p(𝐱T|𝐱t))D_{KL}\left(q(\mathbf{x}_{T}|\mathbf{x}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right). Following the result of Lemma 2.1, this corresponds to evolving the particle set along the KSD’s direction on ℳt\mathcal{M}_{t}, given as ϕ∗​(𝐱ti)=𝔼𝐱Tj∼qT|t​(𝐱T|𝐱t)​[∇𝐱tj​log​p​(𝐱Tj|𝐱tj)​k​(𝐱Ti,𝐱Tj)+∇𝐱tjk​(𝐱Ti,𝐱Tj)]\phi^{*}(\mathbf{x}^{i}_{t})=\mathbb{E}_{\mathbf{x}^{j}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t})}[\nabla_{\mathbf{x}^{j}_{t}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}_{t}^{j})k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{t}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})]. However, directly computing this direction is memory-intensive, as it requires evaluating numerous Jacobian-vector products on ∂𝐱Tj/∂𝐱tj\partial\mathbf{x}_{T}^{j}/\partial\mathbf{x}_{t}^{j} terms. To address this computation burden, we propose a back-and-forth correction trick: first, mapping noisy particles backward to the clean diffusion manifold ℳT\mathcal{M}_{T}, applying the Stein correction step there, and then mapping the corrected particles forward to the noisy manifold ℳt\mathcal{M}_{t}. Figure 1 illustrates the key steps involved in this back-and-forth correction process. In the next proposition, we formally present the optimal controller for the surrogate value function:
+Algorithm 1 Stein Diffusion Guidance Algorithm
+Input: Score model sθ​(𝐱t)s_{\theta}(\mathbf{x}_{t}), batch size NN, off-the-shelf classifier/ differentiable reward function r⁡(𝐱T)r(\mathbf{x}_{T}), stepsize schedule ϵ⁡(t)\epsilon(t), annealing schedules α⁡(t)\alpha(t) β⁡(t)\beta(t), number diffusion steps TT, forward noising kernel pt|T​(𝐱t|𝐱T)=𝒩⁡(η⁡(t)​𝐱T,γ2​(t)​I)p_{t|T}(\mathbf{x}_{t}|\mathbf{x}_{T})=\mathcal{N}(\eta(t)\mathbf{x}_{T},\gamma^{2}(t)I), diffusion prior p0p_{0}, diffusion drift 𝐛⁡(𝐱t,t)\mathbf{b}(\mathbf{x}_{t},t), diffusion coefficient σ⁡(t)\mathbf{\sigma}(t).
+Output: Endpoint samples. 𝒟0←{𝐱0i|𝐱0i∼p0,1⩽i⩽N}\mathcal{D}_{0}\leftarrow\left\{\mathbf{x}_{0}^{i}|\mathbf{x}_{0}^{i}\sim p_{0},1\leqslant i\leqslant N\right\} {initial particle set}
+for tin[0,T)t\;\;\text{in}\;\;[0,T): /* Stein correction */
+𝒟T←{𝐱Ti|𝐱Ti=𝐱ti+γ2​(t)​𝐬θ​(𝐱ti)η⁡(t),∀𝐱ti∈𝒟t}\mathcal{D}_{T}\leftarrow\left\{\mathbf{x}_{T}^{i}|\mathbf{x}_{T}^{i}=\frac{\mathbf{x}_{t}^{i}+\gamma^{2}(t)\mathbf{s}_{\theta}(\mathbf{x}_{t}^{i})}{\eta(t)},\forall\mathbf{x}_{t}^{i}\in\mathcal{D}_{t}\right\} {one-step clean data prediction}
+𝐱Ti=𝐱Ti+ϵ⁡(t)​1N​∑𝐱tj,𝐱Tj∈𝒟t​⋃𝒟T((sθ​(𝐱Tj)−η⁡(t)​sθ​(𝐱tj))​k​(𝐱Ti,𝐱Tj)+∇𝐱Tjk​(𝐱Ti,𝐱Tj))\mathbf{x}_{T}^{i}=\mathbf{x}_{T}^{i}+\epsilon(t)\frac{1}{N}\sum_{\mathbf{x}_{t}^{j},\mathbf{x}_{T}^{j}\in\mathcal{D}_{t}\bigcup\mathcal{D}_{T}}\left((s_{\theta}(\mathbf{x}_{T}^{j})-\eta(t)s_{\theta}(\mathbf{x}_{t}^{j}))k(\mathbf{x}_{T}^{i},\mathbf{x}_{T}^{j})+\nabla_{\mathbf{x}^{j}_{T}}k(\mathbf{x}_{T}^{i},\mathbf{x}_{T}^{j})\right)
+𝒟t←{𝐱it|𝐱it∼𝒩(η(t)𝐱Ti,γ2(t)I),∀𝐱Ti∈𝒟T}\mathcal{D}_{t}\leftarrow\left\{\mathbf{x}_{i}^{t}|\mathbf{x}_{i}^{t}\sim\mathcal{N}(\eta(t)\mathbf{x}_{T}^{i},\gamma^{2}(t)I),\forall\mathbf{x}_{T}^{i}\in\mathcal{D}_{T}\right\} {updated particle set} /* Low density diffusion guidance */
+𝐱Ti=𝐱ti+γ2​(t)​𝐬θ​(𝐱ti)η⁡(t)\mathbf{x}_{T}^{i}=\frac{\mathbf{x}_{t}^{i}+\gamma^{2}(t)\mathbf{s}_{\theta}(\mathbf{x}_{t}^{i})}{\eta(t)}
+𝐱t+1i=𝐱ti−𝐛⁡(𝐱ti,t)+σ​(t)2​((1−α⁡(t))​sθ​(𝐱ti)+β⁡(t)​∇𝐱tir​(𝐱Ti))+σ⁡(t)​𝐳,𝐳∼𝒩⁡(0,I)\mathbf{x}_{t+1}^{i}=\mathbf{x}_{t}^{i}-\mathbf{b}(\mathbf{x}_{t}^{i},t)+\sigma(t)^{2}\left((1-\alpha(t))s_{\theta}(\mathbf{x}_{t}^{i})+\beta(t)\nabla_{\mathbf{x}_{t}^{i}}r(\mathbf{x}_{T}^{i})\right)+\sigma(t)\mathbf{z},\;\;\mathbf{z}\sim\mathcal{N}(0,I)
+return: {𝐱Ti,∀1⩽i⩽N}\left\{\mathbf{x}_{T}^{i},\;\;\forall 1\leqslant i\leqslant N\right\}
+Proposition 3.3
+Let pt|T​(𝐱t|𝐱T)=𝒩⁡(η⁡(t)​𝐱T,γ2​(t)​I)p_{t|T}(\mathbf{x}_{t}|\mathbf{x}_{T})=\mathcal{N}(\eta(t)\mathbf{x}_{T},\gamma^{2}(t)I) denote the forward noising kernel, pT|t​(𝐱T|𝐱t)p_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t}) the diffusion posterior, 𝐬θ​(𝐱t)\mathbf{s}_{\theta}\left(\mathbf{x}_{t}\right) the score model, 𝒟t={𝐱ti}i=0N\mathcal{D}_{t}=\{\mathbf{x}_{t}^{i}\}_{i=0}^{N} the N-sample batch at the ttht^{\text{th}} reverse timestep, qT|t​(𝐱T|𝒟t)q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t}) the Tweedie-based proposal distribution conditioned on 𝒟t\mathcal{D}_{t}, and qT|tϵ​(𝐱T|𝒟t)q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t}) its update under a particle-based transform with stepsize ϵ⁡(t)\epsilon(t). Then, the optimal control 𝐮~∗​(𝐱,t)\widetilde{\mathbf{u}}^{*}(\mathbf{x},t) for the surrogate value function V~​(𝐱,t,q)\widetilde{V}(\mathbf{x},t,q) decomposes as:
+𝐮~∗​(𝐱ti,t)σ⁡(t)\displaystyle\frac{\widetilde{\mathbf{u}}^{*}(\mathbf{x}^{i}_{t},t)}{\sigma(t)}
+=𝔼𝐱Tj∼qT|t​(𝐱T|𝒟t)​[(𝐬θ​(𝐱Tj)−η⁡(t)​𝐬θ​(𝐱tj))​k​(𝐱Ti,𝐱Tj)+∇𝐱Tjk​(𝐱Ti,𝐱Tj)|𝒟t]⏟Stein correction on ​ℳT\displaystyle=\underbrace{\mathbb{E}_{\mathbf{x}^{j}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}\left[\left(\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{T}\right)-\eta(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{t}\right)\right)k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{T}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})|\mathcal{D}_{t}\right]}_{\textbf{Stein correction on }\mathcal{M}_{T}}
+⊕−α⁡(t)​𝐬θ​(𝐱ti)+β⁡(t)​∇𝐱ti𝔼𝐱Ti∼qT|tϵ​(𝐱T|𝒟t)​[r⁡(𝐱Ti)|𝐱ti]⏟low-density guidance on ​ℳt\displaystyle\oplus\quad\underbrace{-\alpha(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{i}_{t}\right)+\beta(t)\nabla_{\mathbf{x}^{i}_{t}}\mathbb{E}_{\mathbf{x}^{i}_{T}\sim q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}\left[r(\mathbf{x}^{i}_{T})|\mathbf{x}^{i}_{t}\right]}_{\textbf{low-density guidance on }\mathcal{M}_{t}}
+(7)
+where ⊕\oplus denotes the concatenation of the two consecutive steps, and kk is an RKHS kernel (e.g. RBF kernel). The first term corresponds to the Stein correction on ℳT\mathcal{M}_{T}, which refines the initial proposal distribution qT|t​(𝐱T|𝒟t)q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t}) toward the true diffusion posterior, resulting in an updated distribution qT|tϵ​(𝐱T|𝒟t)≈pT|t​(𝐱T|𝐱t)q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})\approx p_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t}). Optimising −∇𝐱TDK​L(q(𝐱T|𝒟t)∥p(𝐱T|𝐱t))-\nabla_{\mathbf{x}_{T}}D_{KL}\left(q(\mathbf{x}_{T}|\mathcal{D}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right) with Lemma 2.1, the KSD’s direction can be derived as ϕ∗​(𝐱Ti)=𝔼𝐱Tj∼qT|t​(𝐱T|𝒟t)​[∇𝐱Tj​log​p​(𝐱Tj|𝐱tj)​k​(𝐱Ti,𝐱Tj)+∇𝐱Tjk​(𝐱Ti,𝐱Tj)|𝒟t]\phi^{*}(\mathbf{x}^{i}_{T})=\mathbb{E}_{\mathbf{x}^{j}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}[\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}^{j}_{t})k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{T}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})|\mathcal{D}_{t}], with ∇𝐱Tj​log​p​(𝐱Tj|𝐱tj)=𝐬θ​(𝐱Tj)−η⁡(t)​𝐬θ​(𝐱tj)\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}^{j}_{t})=\mathbf{s}_{\theta}(\mathbf{x}^{j}_{T})-\eta(t)\mathbf{s}_{\theta}(\mathbf{x}^{j}_{t}).
+The Stein correction operates via non-parametric updates, representing a distribution as a set of particles and iteratively transforming them into a new particle set that reflects the updated distribution. After mapping the corrected particles forward to the noisy manifold ℳt\mathcal{M}_{t}, the second term performs the guidance step by directing the particles toward low-density regions associated with desired properties. Crucially, our Stein correction ensures robust and accurate guidance even when leveraging off-the-shelf classifiers on samples drawn from approximate posteriors, thereby improving the method’s robustness across a wide range of tasks. We summarize our Stein diffusion guidance in Algorithm 1.
+3.4 Sampling graph permutation-invariant distributions
+We apply SDG to sample from structured data distributions such as graphs. Given a graph representation 𝒢=(𝐗,𝐄)\mathcal{G}=(\mathbf{X},\mathbf{E}), where 𝐗\mathbf{X} and 𝐄\mathbf{E} denote the node feature matrix and edge matrix, respectively, Jo et al. [20] models the graph distribution using a system of score-based networks: sθ​(𝐗t,𝐄t)≈∇𝐗t​log​p​(𝐗t,𝐄t)s_{\theta}(\mathbf{X}_{t},\mathbf{E}_{t})\approx\nabla_{\mathbf{X}_{t}}\log p(\mathbf{X}_{t},\mathbf{E}_{t}) and sϕ​(𝐗t,𝐄t)≈∇𝐄t​log​p​(𝐗t,𝐄t)s_{\phi}(\mathbf{X}_{t},\mathbf{E}_{t})\approx\nabla_{\mathbf{E}_{t}}\log p(\mathbf{X}_{t},\mathbf{E}_{t}). Here, sθ​(⋅)s_{\theta}(\cdot) and sϕ​(⋅)s_{\phi}(\cdot) are permutation-equivariant models that respect the inherent symmetry of graph data. Based on Algorithm 1, we extend the Stein correction on the clean manifold ℳT\mathcal{M}_{T} to handle both node and edge components as follows:
+𝐗Ti=𝐗Ti+ϵ𝐗​(t)​1N​∑𝐗tj,𝐗Tj∈𝒟t​⋃𝒟T((sθ​(𝐗Tj,𝐄Tj)−η𝐗​(t)​sθ​(𝐗tj,𝐄tj))​k​(𝐗Ti,𝐗Tj)+∇𝐗Tjk​(𝐗Ti,𝐗Tj))\displaystyle\mathbf{X}_{T}^{i}=\mathbf{X}_{T}^{i}+\epsilon_{\mathbf{X}}(t)\frac{1}{N}\sum_{\mathbf{X}_{t}^{j},\mathbf{X}_{T}^{j}\in\mathcal{D}_{t}\bigcup\mathcal{D}_{T}}\left((s_{\theta}(\mathbf{X}_{T}^{j},\mathbf{E}_{T}^{j})-\eta_{\mathbf{X}}(t)s_{\theta}(\mathbf{X}_{t}^{j},\mathbf{E}_{t}^{j}))k(\mathbf{X}_{T}^{i},\mathbf{X}_{T}^{j})+\nabla_{\mathbf{X}^{j}_{T}}k(\mathbf{X}_{T}^{i},\mathbf{X}_{T}^{j})\right)
+𝐄Ti=𝐄Ti+ϵ𝐄​(t)​1N​∑𝐄tj,𝐄Tj∈𝒟t​⋃𝒟T((sϕ​(𝐗Tj,𝐄Tj)−η𝐄​(t)​sϕ​(𝐗tj,𝐄tj))​k​(𝐄Ti,𝐄Tj)+∇𝐄Tjk​(𝐄Ti,𝐄Tj))\displaystyle\mathbf{E}_{T}^{i}=\mathbf{E}_{T}^{i}+\epsilon_{\mathbf{E}}(t)\frac{1}{N}\sum_{\mathbf{E}_{t}^{j},\mathbf{E}_{T}^{j}\in\mathcal{D}_{t}\bigcup\mathcal{D}_{T}}\left((s_{\phi}(\mathbf{X}_{T}^{j},\mathbf{E}_{T}^{j})-\eta_{\mathbf{E}}(t)s_{\phi}(\mathbf{X}_{t}^{j},\mathbf{E}_{t}^{j}))k(\mathbf{E}_{T}^{i},\mathbf{E}_{T}^{j})+\nabla_{\mathbf{E}^{j}_{T}}k(\mathbf{E}_{T}^{i},\mathbf{E}_{T}^{j})\right)
+(8)
+, and then perform low-density guidance on the noisy diffusion manifold ℳt\mathcal{M}_{t}:
+𝐗t+1i=𝐗ti−𝐛𝐗​(𝐗ti,t)+σ𝐗​(t)2​((1−α𝐗​(t))​sθ​(𝐗ti,𝐄ti)+β𝐗​(t)​∇𝐗tir​(𝐗Ti,𝐄Ti))+σ𝐗​(t)​𝐙\displaystyle\mathbf{X}_{t+1}^{i}=\mathbf{X}_{t}^{i}-\mathbf{b}_{\mathbf{X}}(\mathbf{X}_{t}^{i},t)+\sigma_{\mathbf{X}}(t)^{2}\left((1-\alpha_{\mathbf{X}}(t))s_{\theta}(\mathbf{X}_{t}^{i},\mathbf{E}_{t}^{i})+\beta_{\mathbf{X}}(t)\nabla_{\mathbf{X}_{t}^{i}}r(\mathbf{X}_{T}^{i},\mathbf{E}_{T}^{i})\right)+\sigma_{\mathbf{X}}(t)\mathbf{Z}
+𝐄t+1i=𝐄ti−𝐛𝐄​(𝐄ti,t)+σ𝐄​(t)2​((1−α𝐄​(t))​sϕ​(𝐗ti,𝐄ti)+β𝐄​(t)​∇𝐄tir​(𝐗Ti,𝐄Ti))+σ𝐄​(t)​𝐙\displaystyle\mathbf{E}_{t+1}^{i}=\mathbf{E}_{t}^{i}-\mathbf{b}_{\mathbf{E}}(\mathbf{E}_{t}^{i},t)+\sigma_{\mathbf{E}}(t)^{2}\left((1-\alpha_{\mathbf{E}}(t))s_{\phi}(\mathbf{X}_{t}^{i},\mathbf{E}_{t}^{i})+\beta_{\mathbf{E}}(t)\nabla_{\mathbf{E}_{t}^{i}}r(\mathbf{X}_{T}^{i},\mathbf{E}_{T}^{i})\right)+\sigma_{\mathbf{E}}(t)\mathbf{Z}
+(9)
+Here, 𝐗Ti\mathbf{X}_{T}^{i} and 𝐄Ti\mathbf{E}_{T}^{i} are Tweedie-based estimates of the clean node and edge features, given by 𝐗Ti=(𝐗ti+γ𝐗​(t)​sθ​(𝐗ti,𝐄ti))/η𝐗​(t)\mathbf{X}_{T}^{i}=(\mathbf{X}_{t}^{i}+\gamma_{\mathbf{X}}(t)s_{\theta}(\mathbf{X}_{t}^{i},\mathbf{E}_{t}^{i}))/\eta_{\mathbf{X}}(t) and 𝐄Ti=(𝐄ti+γ𝐄​(t)​sϕ​(𝐗ti,𝐄ti))/η𝐄​(t)\mathbf{E}_{T}^{i}=(\mathbf{E}_{t}^{i}+\gamma_{\mathbf{E}}(t)s_{\phi}(\mathbf{X}_{t}^{i},\mathbf{E}_{t}^{i}))/\eta_{\mathbf{E}}(t), respectively.
+4 Results
+4.1 Experimental setup
+Data
+We benchmark SDG on molecular generation tasks aimed at sampling novel molecules (ligands) capable of binding to specific protein targets. Following Lee et al. [22], we evaluate performance on three protein receptors: fa7 (Coagulation factor VII), 5ht1b (5-hydroxytryptamine receptor 1B), and jak2 (Tyrosine-protein kinase JAK2). Ligand candidates are sampled from the learned distribution over the ZINC250k dataset [16]. To assess binding affinity, we compute docking scores using AutoDock Vina.
+Metrics
+We assess ligand-protein binding based on four criteria: (1) Tanimoto similarity (SIM) with the closest ZINC250k training sample is below 0.4 to ensure novelty (Nov.); (2) synthetic accessibility score (SA) is below 5, indicating ease of synthesis; (3) drug-likeness score (QED) exceeds 0.5; and (4) docking score (DS) is lower than the median DS of known actives. For consistent comparison and training, each raw score is normalized to lie within the range, 0≤𝐒𝐀^,𝐃𝐒^≤10\leq\hat{\mathbf{SA}},\hat{\mathbf{DS}}\leq 1, where higher values indicate better performance. The overall evaluation metric, novel hit ratio (%), is the percentage of unique (Uniq.) molecules among 3,000 samples that satisfy these criteria.
+Model and baselines
+We adopt the pretrained score-based generative model GDSS [20] and its classifier-guided variant MOOD [22] as baselines. Our property regressors, trained independently on clean molecular data, predict normalized objectives (SA^×DS^\hat{\text{SA}}\times\hat{\text{DS}}) and are decoupled from the generative model. We also compare SDG with several non-diffusion baselines: FREED [48], a fragment-based reinforcement learning method; HierVAE [19], a VAE model with a hierarchical molecular representation; and MORLD [18], a reinforcement learning approach that incorporates QED, SA, and DS at different optimisation stages. Additionally, we include an ablation of SDG without the Stein correction mechanism, equivalent to standard training-free approaches. Full experimental details are provided in the Appendix.
+Table 1: Mean and standard deviation of novel hit ratio (%) over three sampling runs. Baseline results are taken from Lee et al. [22].
+Method
+Target Protein
+fa7
+5ht1b
+jak2
+HierVAE [19]
+0.007​(±0.013)0.007\,\text{\tiny{($\pm$0.013)}}
+0.507​(± 0.278)0.507\,\text{\tiny{($\pm$ 0.278)}}
+0.227​(±0.127)0.227\,\text{\tiny{($\pm$0.127)}}
+MORLD [18]
+0.007​(±0.013)0.007\,\text{\tiny{($\pm$0.013)}}
+0.880​(± 0.735)0.880\,\text{\tiny{($\pm$ 0.735)}}
+0.227​(±0.118)0.227\,\text{\tiny{($\pm$0.118)}}
+FREED [48]
+1.107 (±\pm0.209)
+10.187​(± 3.306)10.187\,\text{\tiny{($\pm$ 3.306)}}
+4.520​(±0.673)4.520\,\text{\tiny{($\pm$0.673)}}
+GDSS [20]
+0.368​(±0.103)0.368\,\text{\tiny{($\pm$0.103)}}
+4.667​(± 0.306)4.667\,\text{\tiny{($\pm$ 0.306)}}
+1.167​(±0.281)1.167\,\text{\tiny{($\pm$0.281)}}
+MOOD [22]
+0.733​(±0.141)0.733\,\text{\tiny{($\pm$0.141)}}
+18.673​(±0.423)18.673\,\text{\tiny{($\pm$0.423)}}
+9.200​(±0.524)9.200\,\text{\tiny{($\pm$0.524)}}
+SDG w/o Stein correction
+0.333​(±0.047)0.333\,\text{\tiny{($\pm$0.047)}}
+2.933​(±0.170)2.933\,\text{\tiny{($\pm$0.170)}}
+0.000​(±0.000)0.000\,\text{\tiny{($\pm$0.000)}}
+SDG
+1.011​(±0.166)1.011\,\text{\tiny{($\pm$0.166)}}
+25.744 (±\pm0.408)
+9.367 (±\pm0.233)
+Figure 2: Docking pose of a generated ligand bound to the fa7 protein receptor.
+Figure 3: Distribution of docking scores (lower is better). Black dashed lines indicate the thresholds for identifying hit compounds.
+4.2 Sampling novel molecular hits
+As shown in Table 1, SDG without the Stein correction performs poorly, suggesting that naively applying Tweedie’s formula to approximate diffusion posteriors does not yield accurate representations of the true posterior. As a result, samples drawn from these approximations fail to provide reliable guidance, particularly in low-density regions where score-based models struggle to estimate data scores due to sparse training data. In contrast, SDG substantially enhances guidance by leveraging Stein-corrected samples, leading to improvements of several orders of magnitude. This demonstrates both theoretical and empirical support for our Stein correction mechanism. Moreover, SDG further boosts the performance of the pretrained GDSS model and its classifier-guided variant, MOOD, across different protein targets. Compared to non-diffusion methods, SDG generates more hit compounds for two out of the three target proteins. Figure 3 compares the docking score distributions on the target proteins. SDG without the Stein correction fails to accurately capture the docking score distributions of the data. In contrast, SDG more effectively guides molecular samples through low-density regions, shifting the docking-score distributions in the desired direction and enabling the generation of more potential hit compounds. We visualize the docking pose of a novel hit compound example on the fa7 target protein in Figure 2.
+4.3 Reward estimation and off-manifold sampling issues
+Figure 4: Radar plot showing performance metrics on the 5ht1b target.
+Figure 5: Sampling dynamics on the 5ht1b protein target. (a) Percentage of molecules satisfying the QED and SA hit conditions; (b) Classifier (reward) scores of predicted clean samples on ℳT\mathcal{M}_{T}; (c) Node’s model scores on ℳT\mathcal{M}_{T}; (d) Edge’s model scores on ℳT\mathcal{M}_{T}.
+We study the problem of approximating ground-truth (genuine) rewards using parametric classifier/reward models. In many applications, genuine rewards are computed by non-differentiable oracle functions, which cannot be directly used in standard diffusion guidance methods. Classifiers are trained to learn these genuine rewards and produce approximate (nominal) rewards, serving as differentiable proxies for classifier-based diffusion. However, due to the finite number of training samples, classifiers tend to provide reliable nominal rewards only within the support of the training data distribution. This limitation becomes more severe in low-density sampling problems. Uehara et al. [44] first formulated this issue and proposed an entropy-regularized control approach, which is equivalent to solving a costly stochastic optimal control problem.
+In our case study, the absence of regularization leads the reward model to produce highly unreliable estimates of the true reward during the early stages of the sampling process (Figure 5.b), resulting in the generation of novel molecular structures that lack drug-likeness and are difficult to synthesize (Figure 5.a and Figure 4). Additionally, the score models are often misdirected away from the generative manifold (Figure 5.c and 5.d). On the generative manifold ℳT\mathcal{M}_{T}, high-density regions are typically associated with low data scores; in non-low-density settings, the score models for predicted clean (denoised) samples tend to move from high-score to low-score regions during the sampling process.
+SDG provides an efficient regularization strategy via the Stein correction mechanism, which improves reward estimation accuracy (Figure 5.b), promotes the generation of more realistic and synthesizable molecules (Figure 5.a and Figure 4), and preserves sampling within the generative manifold (Figure 5.c and 5.d), particularly in challenging low-density problems.
+4.4 Sampling in extremely low density settings
+Figure 6: Valid molecule ratio at different low-density levels.
+We evaluate SDG under extremely low-density sampling conditions by fixing the low-density level for the node component at α𝐗=0.1\alpha_{\mathbf{X}}=0.1 and varying the low-density levels of the edge component α𝐄\alpha_{\mathbf{E}}. Figure 6 shows the validity of generated molecules without any post-hoc processing. At α𝐄=0.5\alpha_{\mathbf{E}}=0.5, SDG continues to guide samples within generative manifolds, producing significantly more valid structures than the standard training-free approach (without Stein correction). Under the extreme setting of α𝐄=0.7\alpha_{\mathbf{E}}=0.7, where the baseline yields zero valid samples, SDG still achieves up to 40% validity, highlighting the strength of our Stein-based regularization in low-density sampling problems.
+5 Conclusion
+Tweedie’s formula has emerged as a widely adopted method for estimating diffusion posteriors in many training-free diffusion guidance schemes, as it circumvents the need for training additional classifiers on noisy data. In this work, we prove that this approach is inherently suboptimal through the lens of stochastic optimal control. To address this limitation, we propose a plug-and-play Stein correction mechanism that aligns approximate posteriors with the true posterior before drawing samples for guidance. Moreover, our Stein correction acts as an efficient low-cost regularization technique, ensuring samples remain within generative manifolds and thereby enabling classifier or reward models to yield more reliable estimates of genuine rewards and guidance signals. Our experimental results demonstrate that Stein Diffusion Guidance significantly improves the standard training-free diffusion guidance framework on the challenging low-density molecular sampling problem, highlighting its potential for broader applications in conditional sampling with diffusion guidance that directly leverage off-the-shelf classifiers or reward models across various domains.
+References
+[1]
+Amr Alhossary, Stephanus Daniel Handoko, Yuguang Mu, and Chee-Keong Kwoh.
+Fast, accurate, and reliable molecular docking with quickvina 2.
+Bioinformatics, 31(13):2214–2216, 2015.
+[2]
+Julius Berner, Lorenz Richter, and Karen Ullrich.
+An optimal control perspective on diffusion-based generative modeling.
+Transactions on Machine Learning Research, 2024.
+ISSN 2835-8856.
+URL https://openreview.net/forum?id=oYIjw37pTP.
+[3]
+Hyungjin Chung, Jeongsol Kim, Michael Thompson Mccann, Marc Louis Klasky, and Jong Chul Ye.
+Diffusion posterior sampling for general noisy inverse problems.
+In The Eleventh International Conference on Learning Representations, 2023.
+URL https://openreview.net/forum?id=OnD9zGAGT0k.
+[4]
+Pierre Del Moral.
+Mean field simulation for monte carlo integration.
+Monographs on Statistics and Applied Probability, 126(26):6, 2013.
+[5]
+Prafulla Dhariwal and Alexander Nichol.
+Diffusion models beat gans on image synthesis.
+Advances in neural information processing systems, 34:8780–8794, 2021.
+[6]
+Anh-Dung Dinh, Daochang Liu, and Chang Xu.
+Representative guidance: Diffusion model sampling with coherence.
+In The Thirteenth International Conference on Learning Representations, 2025.
+URL https://openreview.net/forum?id=gWgaypDBs8.
+[7]
+Carles Domingo-Enrich, Jiequn Han, Brandon Amos, Joan Bruna, and Ricky T. Q. Chen.
+Stochastic optimal control matching.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+URL https://openreview.net/forum?id=wfU2CdgmWt.
+[8]
+Carles Domingo-Enrich, Michal Drozdzal, Brian Karrer, and Ricky T. Q. Chen.
+Adjoint matching: Fine-tuning flow and diffusion generative models with memoryless stochastic optimal control.
+In The Thirteenth International Conference on Learning Representations, 2025.
+URL https://openreview.net/forum?id=xQBRrtQM8u.
+[9]
+Wendell H Fleming and Halil Mete Soner.
+Controlled Markov processes and viscosity solutions, volume 25.
+Springer Science & Business Media, 2006.
+[10]
+Yingqing Guo, Hui Yuan, Yukang Yang, Minshuo Chen, and Mengdi Wang.
+Gradient guidance for diffusion models: An optimization perspective.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+URL https://openreview.net/forum?id=X1QeUYBXke.
+[11]
+Carsten Hartmann and Christof Schütte.
+Efficient rare event simulation by optimal nonequilibrium forcing.
+Journal of Statistical Mechanics: Theory and Experiment, 2012(11):P11004, 2012.
+[12]
+Elad Hazan and Sham Kakade.
+Revisiting the polyak step size.
+arXiv preprint arXiv:1905.00313, 2019.
+[13]
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems, 33:6840–6851, 2020.
+[14]
+Mengjian Hua, Matthieu Laurière, and Eric Vanden-Eijnden.
+A simulation-free deep learning approach to stochastic optimal control.
+arXiv preprint arXiv:2410.05163, 2024.
+[15]
+Aapo Hyvärinen and Peter Dayan.
+Estimation of non-normalized statistical models by score matching.
+Journal of Machine Learning Research, 6(4), 2005.
+[16]
+John J Irwin, Teague Sterling, Michael M Mysinger, Erin S Bolstad, and Ryan G Coleman.
+Zinc: a free tool to discover chemistry for biology.
+Journal of chemical information and modeling, 52(7):1757–1768, 2012.
+[17]
+Yazid Janati, Badr Moufad, Mehdi Abou El Qassime, Alain Durmus, Eric Moulines, and Jimmy Olsson.
+A mixture-based framework for guiding diffusion models.
+arXiv preprint arXiv:2502.03332, 2025.
+[18]
+Woosung Jeon and Dongsup Kim.
+Autonomous molecule generation using reinforcement learning and docking to develop potential novel inhibitors.
+Scientific reports, 10(1):22104, 2020.
+[19]
+Wengong Jin, Regina Barzilay, and Tommi Jaakkola.
+Hierarchical generation of molecular graphs using structural motifs.
+In International conference on machine learning, pages 4839–4848. PMLR, 2020.
+[20]
+Jaehyeong Jo, Seul Lee, and Sung Ju Hwang.
+Score-based generative modeling of graphs via the system of stochastic differential equations.
+In International conference on machine learning, pages 10362–10383. PMLR, 2022.
+[21]
+Hilbert J Kappen, Vicenç Gómez, and Manfred Opper.
+Optimal control as a graphical model inference problem.
+Machine learning, 87:159–182, 2012.
+[22]
+Seul Lee, Jaehyeong Jo, and Sung Ju Hwang.
+Exploring chemical space with score-based out-of-distribution generation.
+In International Conference on Machine Learning, pages 18872–18892. PMLR, 2023.
+[23]
+Qiang Liu.
+Stein variational gradient descent as gradient flow.
+Advances in neural information processing systems, 30, 2017.
+[24]
+Qiang Liu and Dilin Wang.
+Stein variational gradient descent: A general purpose bayesian inference algorithm.
+Advances in neural information processing systems, 29, 2016.
+[25]
+Qiang Liu, Jason Lee, and Michael Jordan.
+A kernelized stein discrepancy for goodness-of-fit tests.
+In International conference on machine learning, pages 276–284. PMLR, 2016.
+[26]
+Ilya Loshchilov and Frank Hutter.
+Decoupled weight decay regularization.
+In International Conference on Learning Representations, 2019.
+URL https://openreview.net/forum?id=Bkg6RiCqY7.
+[27]
+Jiajun Ma, Tianyang Hu, Wenjia Wang, and Jiacheng Sun.
+Elucidating the design space of classifier-guided diffusion generation.
+In The Twelfth International Conference on Learning Representations, 2024.
+URL https://openreview.net/forum?id=9DXXMXnIGm.
+[28]
+Badr MOUFAD, Yazid Janati, Lisa Bedin, Alain Oliviero Durmus, randal douc, Eric Moulines, and Jimmy Olsson.
+Variational diffusion posterior sampling with midpoint guidance.
+In The Thirteenth International Conference on Learning Representations, 2025.
+URL https://openreview.net/forum?id=6EUtjXAvmj.
+[29]
+Nikolas Nüsken and Lorenz Richter.
+Solving high-dimensional hamilton–jacobi–bellman pdes using neural networks: perspectives from the theory of controlled diffusions and measures on path space.
+Partial differential equations and applications, 2(4):48, 2021.
+[30]
+Grigorios A Pavliotis.
+Stochastic processes and applications.
+Texts in applied mathematics, 60, 2014.
+[31]
+Huyên Pham.
+Continuous-time stochastic control and optimization with financial applications, volume 61.
+Springer Science & Business Media, 2009.
+[32]
+Pavel G Polishchuk, Timur I Madzhidov, and Alexandre Varnek.
+Estimation of the size of drug-like chemical space based on gdb-17 data.
+Journal of computer-aided molecular design, 27:675–679, 2013.
+[33]
+Warren B Powell.
+From reinforcement learning to optimal control: A unified framework for sequential decisions.
+In Handbook of Reinforcement Learning and Control, pages 29–74. Springer, 2021.
+[34]
+Herbert E Robbins.
+An empirical bayes approach to statistics.
+In Breakthroughs in Statistics: Foundations and basic theory, pages 388–394. Springer, 1992.
+[35]
+Litu Rout, Yujia Chen, Nataniel Ruiz, Abhishek Kumar, Constantine Caramanis, Sanjay Shakkottai, and Wen-Sheng Chu.
+RB-modulation: Training-free stylization using reference-based modulation.
+In The Thirteenth International Conference on Learning Representations, 2025.
+URL https://openreview.net/forum?id=bnINPG5A32.
+[36]
+Vikash Sehwag, Caner Hazirbas, Albert Gordo, Firat Ozgenel, and Cristian Canton.
+Generating high fidelity data from low-density regions using diffusion models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 11492–11501, 2022.
+[37]
+Yifei Shen, Xinyang Jiang, Yifan Yang, Yezhen Wang, Dongqi Han, and Dongsheng Li.
+Understanding and improving training-free loss-based diffusion guidance.
+Advances in Neural Information Processing Systems, 37:108974–109002, 2024.
+[38]
+Jascha Sohl-Dickstein, Eric Weiss, Niru Maheswaranathan, and Surya Ganguli.
+Deep unsupervised learning using nonequilibrium thermodynamics.
+In International conference on machine learning, pages 2256–2265. pmlr, 2015.
+[39]
+Jiaming Song, Chenlin Meng, and Stefano Ermon.
+Denoising diffusion implicit models.
+arXiv preprint arXiv:2010.02502, 2020a.
+[40]
+Yang Song and Stefano Ermon.
+Generative modeling by estimating gradients of the data distribution.
+Advances in neural information processing systems, 32, 2019.
+[41]
+Yang Song, Jascha Sohl-Dickstein, Diederik P Kingma, Abhishek Kumar, Stefano Ermon, and Ben Poole.
+Score-based generative modeling through stochastic differential equations.
+arXiv preprint arXiv:2011.13456, 2020b.
+[42]
+Yang Song, Conor Durkan, Iain Murray, and Stefano Ermon.
+Maximum likelihood training of score-based diffusion models.
+Advances in neural information processing systems, 34:1415–1428, 2021.
+[43]
+Belinda Tzen and Maxim Raginsky.
+Neural stochastic differential equations: Deep latent gaussian models in the diffusion limit.
+arXiv preprint arXiv:1905.09883, 2019.
+[44]
+Masatoshi Uehara, Yulai Zhao, Kevin Black, Ehsan Hajiramezanali, Gabriele Scalia, Nathaniel Lee Diamant, Alex M Tseng, Tommaso Biancalani, and Sergey Levine.
+Fine-tuning of continuous-time diffusion models as entropy-regularized control.
+arXiv preprint arXiv:2402.15194, 2024.
+[45]
+Soobin Um, Suhyeon Lee, and Jong Chul Ye.
+Don’t play favorites: Minority guidance for diffusion models.
+In The Twelfth International Conference on Learning Representations, 2024.
+URL https://openreview.net/forum?id=3NmO9lY4Jn.
+[46]
+Aaron M Virshup, Julia Contreras-García, Peter Wipf, Weitao Yang, and David N Beratan.
+Stochastic voyages into uncharted chemical space produce a representative library of all possible drug-like compounds.
+Journal of the American Chemical Society, 135(19):7296–7303, 2013.
+[47]
+Chenyu Wang, Masatoshi Uehara, Yichun He, Amy Wang, Avantika Lal, Tommi Jaakkola, Sergey Levine, Aviv Regev, Hanchen, and Tommaso Biancalani.
+Fine-tuning discrete diffusion models via reward optimization with applications to DNA and protein design.
+In The Thirteenth International Conference on Learning Representations, 2025.
+URL https://openreview.net/forum?id=G328D1xt4W.
+[48]
+Soojung Yang, Doyeong Hwang, Seul Lee, Seongok Ryu, and Sung Ju Hwang.
+Hit and lead discovery with explorative rl and fragment-based molecule generation.
+Advances in Neural Information Processing Systems, 34:7924–7936, 2021.
+[49]
+Jiwen Yu, Yinhuai Wang, Chen Zhao, Bernard Ghanem, and Jian Zhang.
+Freedom: Training-free energy-guided conditional diffusion model.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 23174–23184, 2023.
+Appendix A Broader impacts and limitations
+Our work presents a novel, generic approach to training-free diffusion guidance by connecting with stochastic optimal control theory. The proposed application is for low-density molecular sampling, with the potential to advance drug discovery finding effective drug candidates for cancer treatments. However, in the wrong hands, it could be misused to illicitly design harmful or addictive substances. Ensuring responsible usage is, therefore, critical to maximizing its positive societal impact. The main limitation of our study is that it has only been validated on molecular generation tasks. Nonetheless, we believe that the SDG framework can be extended to other controlled generation settings across different data modalities.
+Appendix B Theoretical proofs
+Proposition 3.1
+Let the cost functional of the control problem in Equation 3 be J⁡(𝐮,𝐱,t)=𝔼ℙ𝐮​[∫tT(12​‖𝐮⁡(𝐱s𝐮,s)‖2+α⁡(s)​log⁡ps​(𝐱s𝐮)​δ​(s−t))​𝑑s−β⁡(t)​r​(𝐱T𝐮)|𝐱t=𝐱]J\left(\mathbf{u},\mathbf{x},t\right)=\mathbb{E}_{\mathbb{P}^{\mathbf{u}}}\left[\int_{t}^{T}\left(\frac{1}{2}\|\mathbf{u}\left(\mathbf{x}_{s}^{\mathbf{u}},s\right)\|^{2}+\alpha(s)\log p_{s}\left(\mathbf{x}_{s}^{\mathbf{u}}\right)\delta(s-t)\right)ds-\beta(t)r(\mathbf{x}_{T}^{\mathbf{u}})|\mathbf{x}_{t}=\mathbf{x}\right], then the annealed reward-guided marginal density pt𝐮​(𝐱t)p_{t}^{\mathbf{u}}(\mathbf{x}_{t}), the value function V⁡(𝐱,t)V\left(\mathbf{x},t\right), and the optimal control 𝐮∗​(𝐱,t)\mathbf{u}^{*}\left(\mathbf{x},t\right) corresponding to the controlled-reverse SDE under ℙ𝐮\mathbb{P}^{\mathbf{u}} can be derived as follows:
+pt𝐮​(𝐱t)=pt1−α⁡(t)​(𝐱t)​exp⁡(β⁡(t)​r​(𝐱T))\displaystyle p_{t}^{\mathbf{u}}(\mathbf{x}_{t})=p_{t}^{1-\alpha(t)}(\mathbf{x}_{t})\exp(\beta(t)r(\mathbf{x}_{T}))
+𝐮∗​(𝐱,t)=σ⁡(t)​∇𝐱​log⁡𝔼ℙ​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]​and​V​(𝐱,t)=−log⁡𝔼ℙ​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]\displaystyle\mathbf{u}^{*}\left(\mathbf{x},t\right)=\sigma(t)\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]\;\;\text{and}\;\;V\left(\mathbf{x},t\right)=-\log\mathbb{E}_{\mathbb{P}}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]
+Proof: We aim to minimize the cost functional of the control problem in Equation 3. For low-density sampling, we introduce a state cost that penalizes the density of the current state, expressed as f⁡(𝐱s,s)=α⁡(s)​log⁡ps​(𝐱s)​δ​(s−t)f\left(\mathbf{x}_{s},s\right)=\alpha(s)\log p_{s}\left(\mathbf{x}_{s}\right)\delta(s-t), where α⁡(s)\alpha(s) controls the density annealing schedule. To incorporate reward maximization into the minimization framework, we define the terminal cost as g⁡(𝐱T)=−β⁡(t)​r​(𝐱T)g\left(\mathbf{x}_{T}\right)=-\beta(t)r(\mathbf{x}_{T}). where r⁡(⋅)r(\cdot) is the reward function and β⁡(t)\beta(t) modulates the guidance strength. Substituting these expressions into the solutions from Lemma 2.2, we obtain the value function:
+V⁡(𝐱,t)\displaystyle V(\mathbf{x},t)
+=−log𝔼ℙ[exp(−∫tTα(s)logps(𝐱s)δ(s−t)ds+β(t)r(𝐱T))|𝐱t=𝐱]\displaystyle=-\log\mathbb{E}_{\mathbb{P}}\left[\exp\left(-\int_{t}^{T}\alpha(s)\log p_{s}\left(\mathbf{x}_{s}\right)\delta(s-t)ds+\beta(t)r(\mathbf{x}_{T})\right)|\mathbf{x}_{t}=\mathbf{x}\right]
+=−log⁡𝔼ℙ​[exp⁡(−α⁡(t)​log⁡pt​(𝐱)+β⁡(t)​r​(𝐱T))|𝐱t=𝐱]\displaystyle=-\log\mathbb{E}_{\mathbb{P}}\left[\exp\left(-\alpha(t)\log p_{t}\left(\mathbf{x}\right)+\beta(t)r(\mathbf{x}_{T})\right)|\mathbf{x}_{t}=\mathbf{x}\right]
+=−log⁡𝔼ℙ​[pt−α⁡(t)​(𝐱)​exp⁡(β⁡(t)​r​(𝐱T))|𝐱t=𝐱]\displaystyle=-\log\mathbb{E}_{\mathbb{P}}\left[p^{-\alpha(t)}_{t}\left(\mathbf{x}\right)\exp\left(\beta(t)r(\mathbf{x}_{T})\right)|\mathbf{x}_{t}=\mathbf{x}\right]
+(10)
+and the optimal control:
+𝐮∗​(𝐱,t)=σ⁡(t)​∇𝐱​log⁡𝔼ℙ​[pt−α⁡(t)​(𝐱)​exp⁡(β⁡(t)​r​(𝐱T))|𝐱t=𝐱]\displaystyle\mathbf{u}^{*}\left(\mathbf{x},t\right)=\sigma(t)\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[p^{-\alpha(t)}_{t}\left(\mathbf{x}\right)\exp\left(\beta(t)r(\mathbf{x}_{T})\right)|\mathbf{x}_{t}=\mathbf{x}\right]
+(11)
+We substitute the optimal control into the control problem in Equation 3, resulting in the controlled SDE under ℙ𝐮\mathbb{P}^{\mathbf{u}}:
+d​𝐱t𝐮=(−𝐛⁡(𝐱t𝐮,t)+σ​(t)2​∇𝐱t𝐮​log⁡pt​(𝐱t𝐮)+σ⁡(t)​𝐮​(𝐱t𝐮,t))​d​t+σ⁡(t)​d​𝐰\displaystyle d\mathbf{x}_{t}^{\mathbf{u}}=\left(-\mathbf{b}(\mathbf{x}_{t}^{\mathbf{u}},t)+\sigma(t)^{2}\nabla_{\mathbf{x}_{t}^{\mathbf{u}}}\log p_{t}(\mathbf{x}_{t}^{\mathbf{u}})+\sigma(t)\mathbf{u}\left(\mathbf{x}_{t}^{\mathbf{u}},t\right)\right)dt+\sigma(t)d\mathbf{w}
+=(−𝐛⁡(𝐱t𝐮,t)+σ​(t)2​∇𝐱t𝐮​log⁡pt​(𝐱t𝐮)+σ​(t)2​∇𝐱​log⁡𝔼ℙ​[pt−α⁡(t)​(𝐱)​exp⁡(β⁡(t)​r​(𝐱T))|𝐱t𝐮=𝐱])​d​t+σ⁡(t)​d​𝐰\displaystyle=\left(-\mathbf{b}(\mathbf{x}_{t}^{\mathbf{u}},t)+\sigma(t)^{2}\nabla_{\mathbf{x}_{t}^{\mathbf{u}}}\log p_{t}(\mathbf{x}_{t}^{\mathbf{u}})+\sigma(t)^{2}\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[p^{-\alpha(t)}_{t}\left(\mathbf{x}\right)\exp\left(\beta(t)r(\mathbf{x}_{T})\right)|\mathbf{x}_{t}^{\mathbf{u}}=\mathbf{x}\right]\right)dt+\sigma(t)d\mathbf{w}
+=(−𝐛⁡(𝐱t𝐮,t)+σ​(t)2​∇𝐱​log⁡𝔼ℙ​[pt1−α⁡(t)​(𝐱)​exp⁡(β⁡(t)​r​(𝐱T))|𝐱t𝐮=𝐱])​d​t+σ⁡(t)​d​𝐰\displaystyle=\left(-\mathbf{b}(\mathbf{x}_{t}^{\mathbf{u}},t)+\sigma(t)^{2}\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[p^{1-\alpha(t)}_{t}\left(\mathbf{x}\right)\exp\left(\beta(t)r(\mathbf{x}_{T})\right)|\mathbf{x}_{t}^{\mathbf{u}}=\mathbf{x}\right]\right)dt+\sigma(t)d\mathbf{w}
+=(−𝐛⁡(𝐱t𝐮,t)+σ​(t)2​∇𝐱​log⁡𝔼ℙ​[pt𝐮​(𝐱)|𝐱t𝐮=𝐱])​d​t+σ⁡(t)​d​𝐰\displaystyle=\left(-\mathbf{b}(\mathbf{x}_{t}^{\mathbf{u}},t)+\sigma(t)^{2}\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[p_{t}^{\mathbf{u}}(\mathbf{x})|\mathbf{x}_{t}^{\mathbf{u}}=\mathbf{x}\right]\right)dt+\sigma(t)d\mathbf{w}
+where pt𝐮​(𝐱t)p_{t}^{\mathbf{u}}(\mathbf{x}_{t}) denotes the annealed, reward-guided marginal density under ℙ𝐮\mathbb{P}^{\mathbf{u}}: pt𝐮​(𝐱t)=pt1−α⁡(t)​(𝐱t)​exp⁡(β⁡(t)​r​(𝐱T))p_{t}^{\mathbf{u}}(\mathbf{x}_{t})=p_{t}^{1-\alpha(t)}(\mathbf{x}_{t})\exp(\beta(t)r(\mathbf{x}_{T})). Substituting this expression into the value function and optimal control above, we obtain:
+𝐮∗​(𝐱,t)=σ⁡(t)​∇𝐱​log⁡𝔼ℙ​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]​and​V​(𝐱,t)=−log⁡𝔼ℙ​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]\displaystyle\mathbf{u}^{*}\left(\mathbf{x},t\right)=\sigma(t)\nabla_{\mathbf{x}}\log\mathbb{E}_{\mathbb{P}}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]\;\;\text{and}\;\;V\left(\mathbf{x},t\right)=-\log\mathbb{E}_{\mathbb{P}}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]
+(13)
+Proof completed.
+Proposition 3.2
+Given a traceable family of distributions q∈𝒬q\in\mathcal{Q}, the value function in Proposition 3.1 can be upper bounded:
+V⁡(𝐱,t)\displaystyle V(\mathbf{x},t)
+≤V~​(𝐱,t,q)\displaystyle\leq\widetilde{V}(\mathbf{x},t,q)
+=−𝔼𝐱T∼qT|t​(𝐱T|𝐱)[log(pt𝐮​(𝐱)pt​(𝐱))|𝐱t=𝐱]+DK​L(q(𝐱T|𝐱t)∥p(𝐱T|𝐱t))|𝐱t=𝐱\displaystyle=-\mathbb{E}_{\mathbf{x}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x})}\left[\log\left(\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}\right)|\mathbf{x}_{t}=\mathbf{x}\right]+D_{KL}\left(q(\mathbf{x}_{T}|\mathbf{x}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right)|_{\mathbf{x}_{t}=\mathbf{x}}
+=α⁡(t)​log⁡pt​(𝐱)−β⁡(t)​𝔼𝐱T∼qT|t​(𝐱T|𝐱)​[r⁡(𝐱T)|𝐱t=𝐱]\displaystyle=\alpha(t)\log p_{t}(\mathbf{x})-\beta(t)\mathbb{E}_{\mathbf{x}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x})}\left[r(\mathbf{x}_{T})|\mathbf{x}_{t}=\mathbf{x}\right]
++DK​L(q(𝐱T|𝐱t)∥p(𝐱T|𝐱t))|𝐱t=𝐱\displaystyle\qquad\qquad\qquad\qquad\qquad\qquad\qquad\qquad\qquad+D_{KL}\left(q(\mathbf{x}_{T}|\mathbf{x}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right)|_{\mathbf{x}_{t}=\mathbf{x}}
+Proof: We begin by rewriting the value function in terms of the diffusion posterior p⁡(𝐱T∣𝐱t)p(\mathbf{x}_{T}\mid\mathbf{x}_{t}), which denotes the terminal distribution evolved from 𝐱t\mathbf{x}_{t} under the uncontrolled process ℙ\mathbb{P}.
+V⁡(𝐱,t)=−log⁡𝔼p⁡(𝐱T|𝐱)​[pt𝐮​(𝐱)pt​(𝐱)|𝐱t=𝐱]\displaystyle V\left(\mathbf{x},t\right)=-\log\mathbb{E}_{p(\mathbf{x}_{T}|\mathbf{x})}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]
+=−log∫pt𝐮​(𝐱)pt​(𝐱)p(𝐱T|𝐱)d𝐱T,note: pt𝐮(𝐱) implicitly depends on 𝐱T\displaystyle=-\log\int\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}p(\mathbf{x}_{T}|\mathbf{x})d\mathbf{x}_{T},\;\;\;\;\textit{note: }p_{t}^{\mathbf{u}}(\mathbf{x})\textit{ implicitly depends on }\mathbf{x}_{T}
+=−log∫pt𝐮​(𝐱)pt​(𝐱)p⁡(𝐱T|𝐱)q⁡(𝐱T|𝐱)q(𝐱T|𝐱)d𝐱T,where q(𝐱T|𝐱) is a traceable simpler distribution.\displaystyle=-\log\int\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}\frac{p(\mathbf{x}_{T}|\mathbf{x})}{q(\mathbf{x}_{T}|\mathbf{x})}q(\mathbf{x}_{T}|\mathbf{x})d\mathbf{x}_{T},\;\;\;\;\textit{where }q(\mathbf{x}_{T}|\mathbf{x})\textit{ is a traceable simpler distribution}.
+=−log⁡𝔼q⁡(𝐱T|𝐱)​[pt𝐮​(𝐱)pt​(𝐱)​p⁡(𝐱T|𝐱)q⁡(𝐱T|𝐱)|𝐱t=𝐱]\displaystyle=-\log\mathbb{E}_{q(\mathbf{x}_{T}|\mathbf{x})}\left[\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}\frac{p(\mathbf{x}_{T}|\mathbf{x})}{q(\mathbf{x}_{T}|\mathbf{x})}|\mathbf{x}_{t}=\mathbf{x}\right]
+≤−𝔼𝐱T∼qT|t​(𝐱T|𝐱)[log(pt𝐮​(𝐱)pt​(𝐱))|𝐱t=𝐱]+DK​L(q(𝐱T|𝐱t)∥p(𝐱T|𝐱t))|𝐱t=𝐱,Jensen’s inequality\displaystyle\leq-\mathbb{E}_{\mathbf{x}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x})}\left[\log\left(\frac{p_{t}^{\mathbf{u}}(\mathbf{x})}{p_{t}(\mathbf{x})}\right)|\mathbf{x}_{t}=\mathbf{x}\right]+D_{KL}\left(q(\mathbf{x}_{T}|\mathbf{x}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right)|_{\mathbf{x}_{t}=\mathbf{x}},\textit{Jensen's inequality}
+=α(t)logpt(𝐱)−β(t)𝔼𝐱T∼qT|t​(𝐱T|𝐱)[r(𝐱T)|𝐱t=𝐱]+DK​L(q(𝐱T|𝐱t)∥p(𝐱T|𝐱t))|𝐱t=𝐱\displaystyle=\alpha(t)\log p_{t}(\mathbf{x})-\beta(t)\mathbb{E}_{\mathbf{x}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x})}\left[r(\mathbf{x}_{T})|\mathbf{x}_{t}=\mathbf{x}\right]+D_{KL}\left(q(\mathbf{x}_{T}|\mathbf{x}_{t})\|p(\mathbf{x}_{T}|\mathbf{x}_{t})\right)|_{\mathbf{x}_{t}=\mathbf{x}}
+=V~​(𝐱,t,q)\displaystyle=\widetilde{V}(\mathbf{x},t,q)
+(14)
+Proof completed.
+Proposition 3.2
+Let pt|T​(𝐱t|𝐱T)=𝒩⁡(η⁡(t)​𝐱T,γ2​(t)​I)p_{t|T}(\mathbf{x}_{t}|\mathbf{x}_{T})=\mathcal{N}(\eta(t)\mathbf{x}_{T},\gamma^{2}(t)I) denote the forward noising kernel, pT|t​(𝐱T|𝐱t)p_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t}) the diffusion posterior, 𝐬θ​(𝐱t)\mathbf{s}_{\theta}\left(\mathbf{x}_{t}\right) the score model, 𝒟t={𝐱ti}i=0N\mathcal{D}_{t}=\{\mathbf{x}_{t}^{i}\}_{i=0}^{N} the N-sample batch at the ttht^{\text{th}} reverse timestep, qT|t​(𝐱T|𝒟t)q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t}) the Tweedie-based proposal distribution conditioned on 𝒟t\mathcal{D}_{t}, and qT|tϵ​(𝐱T|𝒟t)q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t}) its update under a particle-based transform with stepsize ϵ\epsilon. Then, the optimal control 𝐮~∗​(𝐱,t)\widetilde{\mathbf{u}}^{*}(\mathbf{x},t) for the surrogate value function V~​(𝐱,t,q)\widetilde{V}(\mathbf{x},t,q) decomposes as:
+𝐮~∗​(𝐱ti,t)σ⁡(t)\displaystyle\frac{\widetilde{\mathbf{u}}^{*}(\mathbf{x}^{i}_{t},t)}{\sigma(t)}
+=𝔼𝐱Tj∼qT|t​(𝐱T|𝒟t)​[(𝐬θ​(𝐱Tj)−η⁡(t)​𝐬θ​(𝐱tj))​k​(𝐱Ti,𝐱Tj)+∇𝐱Tjk​(𝐱Ti,𝐱Tj)|𝒟t]⏟Stein correction on ​ℳT\displaystyle=\underbrace{\mathbb{E}_{\mathbf{x}^{j}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}\left[\left(\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{T}\right)-\eta(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{t}\right)\right)k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{T}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})|\mathcal{D}_{t}\right]}_{\textbf{Stein correction on }\mathcal{M}_{T}}
+⊕−α⁡(t)​𝐬θ​(𝐱ti)+β⁡(t)​∇𝐱ti𝔼𝐱Ti∼qT|tϵ​(𝐱T|𝒟t)​[r⁡(𝐱Ti)|𝐱ti]⏟low-density guidance on ​ℳt\displaystyle\oplus\quad\underbrace{-\alpha(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{i}_{t}\right)+\beta(t)\nabla_{\mathbf{x}^{i}_{t}}\mathbb{E}_{\mathbf{x}^{i}_{T}\sim q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}\left[r(\mathbf{x}^{i}_{T})|\mathbf{x}^{i}_{t}\right]}_{\textbf{low-density guidance on }\mathcal{M}_{t}}
+(15)
+Proof: From Lemma 2.2, we obtain the optimal controller corresponding to the surrogate value function:
+𝐮~∗​(𝐱ti,t)σ⁡(t)=−∇𝐱tiV~​(𝐱ti,t,q)\displaystyle\frac{\widetilde{\mathbf{u}}^{*}(\mathbf{x}^{i}_{t},t)}{\sigma(t)}=-\nabla_{\mathbf{x}^{i}_{t}}\widetilde{V}(\mathbf{x}^{i}_{t},t,q)
+=−∇𝐱tiDK​L(q(𝐱iT|𝐱it)∥p(𝐱iT|𝐱it))⏟I+−α⁡(t)​𝐬θ​(𝐱ti)+β⁡(t)​∇𝐱ti𝔼𝐱Ti∼qT|t​(𝐱T|𝒟t)​[r⁡(𝐱Ti)|𝐱ti]⏟II\displaystyle=\underbrace{-\nabla_{\mathbf{x}^{i}_{t}}D_{KL}\left(q(\mathbf{x}^{i}_{T}|\mathbf{x}^{i}_{t})\|p(\mathbf{x}^{i}_{T}|\mathbf{x}^{i}_{t})\right)}_{\textbf{I}}+\underbrace{-\alpha(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{i}_{t}\right)+\beta(t)\nabla_{\mathbf{x}^{i}_{t}}\mathbb{E}_{\mathbf{x}^{i}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}\left[r(\mathbf{x}^{i}_{T})|\mathbf{x}^{i}_{t}\right]}_{\textbf{II}}
+(16)
+where the first term (I) corresponds to the controller component that follows the gradient descent direction of the KL divergence between the approximate and true posteriors with respect to the current noisy state. The second term (II) captures low-density sampling and reward/property guidance based on predicted clean samples. Most existing training-free diffusion guidance methods focus solely on the second term while ignoring the first term. It thus makes them inherently suboptimal. Similar to most of standard training-free framework, we initialize the proposal distribution qT|t​(𝐱T|𝐱)q_{T|t}(\mathbf{x}_{T}|\mathbf{x}) with its mean value estimated via Tweedie’s formula 𝐱t+γ2​(t)​𝐬θ​(𝐱t,t)η⁡(t)\frac{\mathbf{x}_{t}+\gamma^{2}(t)\mathbf{s}_{\theta}(\mathbf{x}_{t},t)}{\eta(t)}, assuming a forward perturbing kernel pt|T​(𝐱t|𝐱T)=𝒩⁡(η⁡(t)​𝐱T,γ2​(t)​I)p_{t|T}(\mathbf{x}_{t}|\mathbf{x}_{T})=\mathcal{N}(\eta(t)\mathbf{x}_{T},\gamma^{2}(t)I) at the tt​ht^{th} timestep. In this work, we propose a novel training-free guidance method, where the guidance direction is determined by both terms:
+The KL divergence term (I):
+As the true posterior p⁡(𝐱Ti|𝐱ti)p(\mathbf{x}^{i}_{T}|\mathbf{x}^{i}_{t}) does not admit a closed-form expression, we can not compute analytically the KL divergence and its gradient. To address this, we leverage the Stein variational inference, a nonparametric approach that identifies the steepest gradient direction to minimize the KL divergence. Assuming a batch of N particle samples at the tt​ht^{th} diffusion timestep 𝒟t={𝐱ti}i=0N\mathcal{D}_{t}=\{\mathbf{x}_{t}^{i}\}_{i=0}^{N}, we apply Lemma 2.1 to obtain the KSD’s direction that minimizes DK​L(q(𝐱Ti|𝐱ti)∥p(𝐱Ti|𝐱ti))D_{KL}\left(q(\mathbf{x}^{i}_{T}|\mathbf{x}^{i}_{t})\|p(\mathbf{x}^{i}_{T}|\mathbf{x}^{i}_{t})\right):
+ϕ∗​(𝐱ti)=𝔼𝐱Tj∼qT|t​(𝐱T|𝐱t)​[∇𝐱tj​log​p​(𝐱Tj|𝐱tj)​k​(𝐱Ti,𝐱Tj)+∇𝐱tjk​(𝐱Ti,𝐱Tj)]\displaystyle\phi^{*}(\mathbf{x}^{i}_{t})=\mathbb{E}_{\mathbf{x}^{j}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathbf{x}_{t})}[\nabla_{\mathbf{x}^{j}_{t}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}_{t}^{j})k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{t}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})]
+Computing this direction requires numerous Jacobian-vector product evaluations, including ∇𝐱Tj​log​p​(𝐱Tj|𝐱tj)​∂𝐱Tj∂𝐱tj\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}_{t}^{j})\frac{\partial\mathbf{x}_{T}^{j}}{\partial\mathbf{x}_{t}^{j}} and ∇𝐱Tjk​(𝐱Ti,𝐱Tj)​∂𝐱Tj∂𝐱tj\nabla_{\mathbf{x}^{j}_{T}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})\frac{\partial\mathbf{x}_{T}^{j}}{\partial\mathbf{x}_{t}^{j}}, which is computationally expensive as the number of particles NN increases. To alleviate this computational burden, we propose a back-and-forth correction trick:
+•
+Apply Tweedie’s formula to map the particle set 𝒟t={𝐱ti}i=0N\mathcal{D}_{t}=\{\mathbf{x}_{t}^{i}\}_{i=0}^{N} on ℳt\mathcal{M}_{t} backward to 𝒟T←{𝐱Ti|𝐱Ti=𝐱ti+γ2​(t)​𝐬θ​(𝐱ti)η⁡(t),∀𝐱ti∈𝒟t}\mathcal{D}_{T}\leftarrow\left\{\mathbf{x}_{T}^{i}|\mathbf{x}_{T}^{i}=\frac{\mathbf{x}_{t}^{i}+\gamma^{2}(t)\mathbf{s}_{\theta}(\mathbf{x}_{t}^{i})}{\eta(t)},\forall\mathbf{x}_{t}^{i}\in\mathcal{D}_{t}\right\} on ℳT\mathcal{M}_{T}, which represents the initial proposal distribution qT|t​(𝐱T|𝒟t)q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t}).
+•
+Apply the Stein correction on 𝒟T\mathcal{D}_{T}, which results in an updated distribution qT|tϵ​(𝐱T|𝒟t)q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})
+•
+Apply the noising kernel pt|T​(𝐱t|𝐱T)=𝒩⁡(η⁡(t)​𝐱T,γ2​(t)​I)p_{t|T}(\mathbf{x}_{t}|\mathbf{x}_{T})=\mathcal{N}(\eta(t)\mathbf{x}_{T},\gamma^{2}(t)I) to map the Stein-corrected particles on ℳT\mathcal{M}_{T} forward to ℳt\mathcal{M}_{t}.
+At the second step, the Stein correction applies a particle-based transform on the particle set 𝒟T\mathcal{D}_{T} and follows the KSD’s direction, given as:
+ϕ∗​(𝐱Ti)=𝔼𝐱Tj∼qT|t​(𝐱T|𝒟t)​[∇𝐱Tj​log​p​(𝐱Tj|𝐱tj)​k​(𝐱Ti,𝐱Tj)+∇𝐱Tjk​(𝐱Ti,𝐱Tj)|𝒟t]\displaystyle\phi^{*}(\mathbf{x}^{i}_{T})=\mathbb{E}_{\mathbf{x}^{j}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}[\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}^{j}_{t})k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{T}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})|\mathcal{D}_{t}]
+Our Stein correction only requires the data score ∇𝐱Tj​log​p​(𝐱Tj|𝐱tj)\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}^{j}_{t}), which is analytically computed:
+∇𝐱Tj​log​p​(𝐱Tj|𝐱tj)\displaystyle\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{T}|\mathbf{x}^{j}_{t})
+=∇𝐱Tj​log​p​(𝐱tj|𝐱Tj)+∇𝐱Tj​log​p​(𝐱Tj)\displaystyle=\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{t}|\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{T}}\log p(\mathbf{x}^{j}_{T})
+=−η⁡(t)​𝐱tj−η⁡(t)​𝐱Tjγ2​(t)+𝐬θ​(𝐱Tj)\displaystyle=-\eta(t)\frac{\mathbf{x}^{j}_{t}-\eta(t)\mathbf{x}^{j}_{T}}{\gamma^{2}(t)}+\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{T}\right)
+=−η⁡(t)​zγ⁡(t)+𝐬θ​(𝐱Tj)\displaystyle=-\eta(t)\frac{z}{\gamma(t)}+\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{T}\right)
+=−η⁡(t)​zγ⁡(t)+𝐬θ​(𝐱Tj)\displaystyle=-\eta(t)\frac{z}{\gamma(t)}+\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{T}\right)
+=−η⁡(t)​𝐬θ​(𝐱tj)+𝐬θ​(𝐱Tj)\displaystyle=-\eta(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{t}\right)+\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{T}\right)
+The KSD’s direction can be rewritten as:
+ϕ∗​(𝐱Ti)=𝔼𝐱Tj∼qT|t​(𝐱T|𝒟t)​[(−η⁡(t)​𝐬θ​(𝐱tj)+𝐬θ​(𝐱Tj))​k​(𝐱Ti,𝐱Tj)+∇𝐱Tjk​(𝐱Ti,𝐱Tj)|𝒟t]\displaystyle\phi^{*}(\mathbf{x}^{i}_{T})=\mathbb{E}_{\mathbf{x}^{j}_{T}\sim q_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}[(-\eta(t)\mathbf{s}_{\theta}(\mathbf{x}^{j}_{t})+\mathbf{s}_{\theta}(\mathbf{x}^{j}_{T}))k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})+\nabla_{\mathbf{x}^{j}_{T}}k(\mathbf{x}^{i}_{T},\mathbf{x}^{j}_{T})|\mathcal{D}_{t}]
+(17)
+The particle update is given by:
+𝐱Ti=𝐱Ti+ϵ⁡(t)∗ϕ∗​(𝐱Ti)\displaystyle\mathbf{x}^{i}_{T}=\mathbf{x}^{i}_{T}+\epsilon(t)*\phi^{*}(\mathbf{x}^{i}_{T})
+The low density reward guidance term (II): We use the Stein-corrected particle-based proposal distribution qT|tϵ​(𝐱T|𝒟t)q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t}) to guide the corresponding particles on ℳt\mathcal{M}_{t} toward low-density regions with high rewards or desired properties:
+−α⁡(t)​𝐬θ​(𝐱ti)+β⁡(t)​∇𝐱ti𝔼𝐱Ti∼qT|tϵ​(𝐱T|𝒟t)​[r⁡(𝐱Ti)|𝐱ti]\displaystyle-\alpha(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{i}_{t}\right)+\beta(t)\nabla_{\mathbf{x}^{i}_{t}}\mathbb{E}_{\mathbf{x}^{i}_{T}\sim q^{\epsilon}_{T|t}(\mathbf{x}_{T}|\mathcal{D}_{t})}\left[r(\mathbf{x}^{i}_{T})|\mathbf{x}^{i}_{t}\right]
+(18)
+where the noisy sample 𝐱ti\mathbf{x}^{i}_{t} on ℳt\mathcal{M}_{t} corresponds to its predicted clean version 𝐱Ti\mathbf{x}^{i}_{T} on ℳT\mathcal{M}_{T} via Tweedie’s formula.
+From Equations 17 and 18, we conclude the proof.
+Appendix C Experimental details
+C.1 Metric value normalization
+For ease of training and evaluation, we normalize the synthetic accessibility score (SA) and the docking score (DS) between 00 and 11 as follows:
+SA^=10−SA9\displaystyle\hat{\textbf{SA}}=\frac{10-\textbf{SA}}{9}\quad
+DS^=DSmin⁡(DSt​r​a​i​n)−0.2\displaystyle\hat{\textbf{DS}}=\frac{\textbf{DS}}{\min(\textbf{DS}_{train})-0.2}
+C.2 Stepsize and annealing schedules
+Stein correction stepsize
+We utilize an adaptive stepsize schedule ϵ⁡(t)\epsilon(t) similar to the corrector framework from Song et al. [41], which is defined as:
+ϵ⁡(t)=2​η2​(t)​(s​n​r​‖𝐳‖2/‖𝐠‖2)2\displaystyle\epsilon(t)=2\eta^{2}(t)\left(snr\|\mathbf{z}\|_{2}/\|\mathbf{g}\|_{2}\right)^{2}
+(19)
+where s​n​rsnr denotes the signal-to-noise ratio, and 𝐠=𝐬θ​(𝐱Tj)−η⁡(t)​𝐬θ​(𝐱tj)\mathbf{g}=\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{T}\right)-\eta(t)\mathbf{s}_{\theta}\left(\mathbf{x}^{j}_{t}\right), assuming a forward noising kernel as pt|T​(𝐱t|𝐱T)=𝒩⁡(η⁡(t)​𝐱T,γ2​(t)​I)p_{t|T}(\mathbf{x}_{t}|\mathbf{x}_{T})=\mathcal{N}(\eta(t)\mathbf{x}_{T},\gamma^{2}(t)I).
+Annealing schedules
+For the low-density sampling, we experiment on two scheduling methods: constant and linear.
+α⁡(t)={αmax,constantt×αmax,linear\displaystyle\alpha(t)=\left\{\begin{array}[]{rl}\alpha_{\textit{max}},&\textit{constant}\\
+t\times\alpha_{\textit{max}},&\textit{linear}\end{array}\right.
+For the guidance strength, we adopt the Polyak stepsize method [12, 37]:
+β⁡(t)=βmax×‖sθ​(𝐱t)‖‖∇𝐱tr​(𝐱T)‖\displaystyle\beta(t)=\beta_{\textit{max}}\times\frac{\|s_{\theta}(\mathbf{x}_{t})\|}{\|\nabla_{\mathbf{x}_{t}}r(\mathbf{x}_{T})\|}
+(22)
+C.3 Pretrained molecular graph models
+Jo et al. [20] introduced a continuous-time score-based diffusion framework for modeling graph distributions via a system of score-based networks. Given a graph representation 𝒢=(𝐗,𝐄)\mathcal{G}=(\mathbf{X},\mathbf{E}), where 𝐗\mathbf{X} and 𝐄\mathbf{E} denote the node feature matrix and edge matrix, respectively, they define a score-based model for each node and edge component: sθ​(𝐗t,𝐄t)≈∇𝐗t​log​p​(𝐗t,𝐄t)s_{\theta}(\mathbf{X}_{t},\mathbf{E}_{t})\approx\nabla_{\mathbf{X}_{t}}\log p(\mathbf{X}_{t},\mathbf{E}_{t}) and sϕ​(𝐗t,𝐄t)≈∇𝐄t​log​p​(𝐗t,𝐄t)s_{\phi}(\mathbf{X}_{t},\mathbf{E}_{t})\approx\nabla_{\mathbf{E}_{t}}\log p(\mathbf{X}_{t},\mathbf{E}_{t}). Building on this framework, Lee et al. [22] proposed a standard classifier-based diffusion guidance method for conditional molecular sampling in out-of-distribution settings. In our experiments, we use the same pretrained model and hyperparameters as Lee et al. [22].
+Specifically, we model the node component using a Variance Preserving SDE (VPSDE) and the edge component using a Variance Exploding SDE (VESDE). In sampling, we adopt the predictor-corrector sampling framework, with the reverse SDE as the predictor and annealed Langevin dynamics as the corrector. As reported in Jo et al. [20] (Table 12), the pretrained model tends to generate molecules with very low validity when using either the predictor or corrector framework alone.
+C.4 Regressor pretraining on clean data
+We pre-train our molecular property predictors on clean (i.e., noise-free) molecular data of ZINC250k, where the target property is defined as the product of the normalized scores: SA^×DS^\hat{\textbf{SA}}\times\hat{\textbf{DS}}. Since most training molecules satisfy the QED hit condition, we thus ignore this target to simplify our multi-objective optimization task. Our regressor architecture is similar to the one from Lee et al. [22] with an additional graph convolution layer. We set the learning rate to 0.010.01, the number of epochs to 1010, the AdamW optimizer [26], and utilize the same architecture hyperparameters for all target proteins.
+C.5 Hardware usage
+All experiments are conducted on a single NVIDIA Titan RTX GPU with 8 CPU cores, using a Slurm-managed high-performance computing (HPC) system.
+C.6 Additional results
+C.6.1 Hyperparameter search
+We provide in Table 2 the hyperparameters used in the main experiments, including those corresponding to Table 1 and Figures 3, 4, and 5.
+Table 2: SDG hyperparameters.
+fa7
+jak2
+5ht1b
+s​n​r𝐗snr_{\mathbf{X}}
+0.2
+0.3
+0.1
+s​n​r𝐀snr_{\mathbf{A}}
+0.2
+0.3
+0.3
+α\alpha scheduling
+linear
+constant
+linear
+α𝐗m​a​x\alpha_{\mathbf{X}_{max}}
+0.20
+0.42
+0.10
+α𝐀m​a​x\alpha_{\mathbf{A}_{max}}
+0.20
+0.42
+0.30
+β𝐗m​a​x\beta_{\mathbf{X}_{max}}
+1.
+1.
+1.
+β𝐀m​a​x\beta_{\mathbf{A}_{max}}
+0
+0
+0
+C.6.2 Novel top 5% docking scores
+We additionally report in Table 3 the average docking scores of the top 5% unique molecules that satisfy the novel hit conditions. As observed, SDG yields significantly lower average docking scores compared to the standard training-free diffusion guidance method (SDG w/o Stein correction), which indicates that the generated molecules exhibit stronger binding affinity. Moreover, SDG improves binding affinity over both the pretrained model GDSS and the classifier-based diffusion guidance method MOOD. We utilize the docking program QuickVina 2 [1] to compute docking scores, and set the exhaustiveness to 8 to obtain more consistent results for the same batch of generated molecules.
+C.6.3 Radar plots of performance metrics for fa7 and jak2 proteins
+We provide the radar plots for fa7 in Figure 7, and jak2 in Figure 11. We observe a similar pattern across all protein targets: SDG without the Stein correction tends to generate novel molecules with low drug-likeness and poor synthetic accessibility due to their complex structures.
+Table 3: Mean and standard deviation of novel top 5% docking scores over three sampling runs. Baseline results are taken from Lee et al. [22].
+Method
+Target Protein
+fa7
+5ht1b
+jak2
+HierVAE [19]
+−6.812​(±0.274)-6.812\,\text{\tiny{($\pm$0.274)}}
+−8.081​(± 0.252)-8.081\,\text{\tiny{($\pm$ 0.252)}}
+−8.285​(±0.370)-8.285\,\text{\tiny{($\pm$0.370)}}
+MORLD [18]
+−6.263​(±0.165)-6.263\,\text{\tiny{($\pm$0.165)}}
+−7.869​(± 0.650)-7.869\,\text{\tiny{($\pm$ 0.650)}}
+−7.816​(±0.133)-7.816\,\text{\tiny{($\pm$0.133)}}
+FREED [48]
+-8.297 (±\pm0.094)
+−10.425​(± .331)-10.425\,\text{\tiny{($\pm$ .331)}}
+−9.624​(±0.102)-9.624\,\text{\tiny{($\pm$0.102)}}
+GDSS [20]
+−7.775​(±0.039)-7.775\,\text{\tiny{($\pm$0.039)}}
+−9.459​(± 0.101)-9.459\,\text{\tiny{($\pm$ 0.101)}}
+−8.926​(±0.089)-8.926\,\text{\tiny{($\pm$0.089)}}
+MOOD [22]
+−8.160​(±0.071)-8.160\,\text{\tiny{($\pm$0.071)}}
+−11.145​(±0.042)-11.145\,\text{\tiny{($\pm$0.042)}}
+−10.147​(±0.060)-10.147\,\text{\tiny{($\pm$0.060)}}
+SDG w/o Stein correction
+−7.851​(±0.024)-7.851\,\text{\tiny{($\pm$0.024)}}
+−9.012​(±0.047)-9.012\,\text{\tiny{($\pm$0.047)}}
+−5.653​(±0.141)-5.653\,\text{\tiny{($\pm$0.141)}}
+SDG
+−8.176​(±0.057)-8.176\,\text{\tiny{($\pm$0.057)}}
+-11.449 (±\pm0.022)
+-10.154 (±\pm0.018)
+Figure 7: Radar plot showing performance metrics on the fa7 target.
+Figure 8: Radar plot showing performance metrics on the jak2 target.
+C.6.4 Controlled sampling dynamics for fa7 and jak2 proteins
+We illustrate the controlled sampling dynamics on the diffusion manifold ℳT\mathcal{M}_{T} for fa7 in Figure 9 and jak2 in Figure 10. We observe that SDG without the Stein correction overestimates the true (genuine) rewards, yielding artificially high reward values. However, the generated molecules are often unrealistic, exhibiting low QED and SA scores. More critically, this reward overestimation can mislead the score models into a false convergence, as shown for jak2 in Figure 10.d, where the falsely high rewards incorrectly infer that no further improvement is necessary, resulting in flattened gradients. In contrast, SDG introduces a low-cost Stein-based regularization to mitigate reward overestimation. In addition, SDG-regularized models evolve smoothly over the sampling steps, ensuring that sampling remains within generative manifolds, particularly in low-density sampling regimes.
+Figure 9: Sampling dynamics on the fa7 protein target. (a) Percentage of molecules satisfying the QED and SA hit conditions; (b) Classifier (reward) scores of predicted clean samples on ℳT\mathcal{M}_{T}; (c) Node’s model scores on ℳT\mathcal{M}_{T}; (d) Edge’s model scores on ℳT\mathcal{M}_{T}.
+Figure 10: Sampling dynamics on the jak2 protein target. (a) Percentage of molecules satisfying the QED and SA hit conditions; (b) Classifier (reward) scores of predicted clean samples on ℳT\mathcal{M}_{T}; (c) Node’s model scores on ℳT\mathcal{M}_{T}; (d) Edge’s model scores on ℳT\mathcal{M}_{T}.
+C.6.5 Visualization of ligand-protein docking poses
+Figure 11: Visualization of docking poses for multiple generated ligands bound to the jak2 protein.
+Figure 12: Visualization of docking poses for multiple generated ligands bound to the fa7 protein.
+Figure 13: Visualization of docking poses for multiple generated ligands bound to the 5ht1b protein.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

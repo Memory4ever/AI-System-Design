@@ -1,0 +1,19 @@
+# 08-28 · 非作者九项 Evidence 与 Books 处置回执
+
+复核者：Codex，本轮非作者；作者 Boyle。对象为 08-28 日报 [§3–4](../../28/README.md#3-候选与判断)，实际窗口仅 2025-08-27 BJT。重读磁盘合同、ROADMAP 相关 owner、State 本日游标。按[研究合同 §7](../../../../../docs/RESEARCH_CONTRACT.md#7-复核与恢复)复用 [Avicenna](INDEPENDENT_ENTRY_20261123.md) 的公告、精确身份、准入/原分、首批具名排除及无变化的差分判断，不再把 807 条宽榜转为待关队列。七个 v1 仅定点做 5–6 分标准复核，两个重要版差仅深化变化范围；不读整版，不取危害细节。
+
+**结果：八项证据与 `仅报告` 处置可采；#164 证据需修指标，修后仅回读该处。** 原候选身份、日期、评分和 #164 的 Books 处置不因此改判。不代写日报，不签整日、Books 落实或 POST。
+
+| 日报项 | 非作者复读的原件与可复用边界 | Books 处置 |
+| --- | --- | --- |
+| #143 OwlCap，6 | [v1 双向定义](https://arxiv.org/html/2508.18634v1#Sx4.SSx2)、[表 6–7](https://arxiv.org/html/2508.18634v1#Sx5.T6)：预测单位对整份参考与参考单位对整份预测，两方向不是同一个分数；同 HMD SFT 的 Event Score 与 CSER 为 45.2/32.7、46.9/34.7，额外训练分别 33/35h。VDC/DREAM 不能代视频真值，SFT 与 reward 不能混归因。 | 仅报告。`MULTIMODAL-REPRESENTATION` Ch23 已区分原观测、表示及对齐；文本评判分臂没有改变这个边界。 |
+| #164 MUA-RL，5 | **修正事项。** [v1 §4.1、表 1](https://arxiv.org/html/2508.18669v1#S4.T1) 明分 Telecom 主指标和 `Telecom TCR`；[表 3](https://arxiv.org/html/2508.18669v1#S4.T3) 的 19.3→28.3 是 **Telecom 主指标**，不能称为「满足条件占比，不是二元成功」。若要报占比，用表 1 同 32B Cold-start→Full 的 TCR **21.6%→45.1%**，明确与表 3 分开。Retail 58.2→67.3 可留。训练 GPT-4o，TAU 评估 GPT-4.1，四次平均；无等预算静态用户臂，轮数 cap 不代实测费。只核良性聚合。 | 仅报告可采。`TRAIN-GRPO` Ch33 区分 reward 与候选支持；`AGENT-TOOL-CALLING` Ch78 区分模拟表现与真实执行资格。本实验不改任一合同。 |
+| #207 SISO，6 | [v1 §4.3](https://arxiv.org/html/2508.18736v1#S4.SS3)、[§5.2.7](https://arxiv.org/html/2508.18736v1#S5.SS2.SSS7)：M/D/1 均值用于调结果复用阈值，不保证尾部。图 14 的 42.2% 是近 30 RPS 时 GPT-4 对同一 8B 模型的系统输出作偏好判定；图 15 的重叠 F1 会给 SLO 失败记零，是另一测量。离线代表答案、多轮、过期及错误命中保留为局限。 | 仅报告。`INFER-VLLM` Ch50 讨论 KV 的前缀与执行语义资格，不能套到答案；`INFER-SCHEDULING` Ch56 已要求同质量门槛及请求人口再比 goodput。 |
+| #220 UltraMemV2，6 | [v1 §3.2 / §4.2.1](https://arxiv.org/html/2508.18756v1#S4.SS2.SSS1)、[表 2](https://arxiv.org/html/2508.18756v1#S4.T2)：一维内层 FFN 归 PEER；消融从 789/48 改到 558/24，value 维度 288，是名义预算配平，不是单改算子或同墙时。32K 的 30B/60B 模型容量不同，multi-hop 34.8→17.7 与其它度量上升并存。 | 仅报告。`MODEL-MOE` Ch21 的活跃与总容量之分不因名义访问量或跨配置任务分数改写。 |
+| #264 ConfTuner，6 | [v1 Theorem 1](https://arxiv.org/html/2508.18847v1#S3.SS3)、表 1/2/14 与 [§4.3](https://arxiv.org/html/2508.18847v1#S4.SS3)：给定二元事件，最邻近置信格点最小化期望风险，不给中点唯一性。Llama HotpotQA 校准及排序改善与答对率 0.3620→0.3320 并存；审样数等量不等完整级联同费用。 | 仅报告。`AGENT-REFLECTION` Ch80 的触发排序不等已校准正确率，且该实验不能给出通用 verifier、采用阈值或自动复查费用。 |
+| #363 CARMA，6 | [v1 §4.2–4.3](https://arxiv.org/html/2508.19073v1#S4.SS2)、[§5.5 表 6 / 图 11](https://arxiv.org/html/2508.19073v1#S5.SS5)：单机 4×A100 40GB 重建 trace。60 任务的联合门仍有 1 次 OOM，独占 0；总 trace 时间减 26.7% 主要靠排队，平均执行反增；独占重排不是透明恢复。 | 仅报告。`PLATFORM-GPU-SCHEDULER` Ch63 把可行性、共置隔离与恢复分开；不能从台架推出生产容量、普适 80% 门槛或恢复无损。 |
+| #437 MemoryVLA，5 | [v1 良性表 4/5](https://arxiv.org/html/2508.19236v1#S4.T6) 与 §4.4 评分说明：类型和长度数字在**表 5**，不是表 6；双类与两个单类对照，并无彻底移除臂，4/64 都为 67.7。83 对 57 是长程分步分数，非整回合成功。 | 仅报告。`MULTIMODAL-EMBODIED-VLA` Ch26 已分可见证据、模型产出和实物结果；保留历史条件和测量口径，不取动作细节或安全结论。 |
+| #629 Graph RAG v4 | [v3 §3.6](https://arxiv.org/html/2505.00039v3#S3.SS6) 已有限域后匹配；[v4 §4](https://arxiv.org/html/2505.00039v4#S4) 把取点、成员与策略披露写成显式契约。SnapshotLast 是区间上确界处有效性判断，不是缺失时找最近快照。单域定性对照只用现行平索引，不是同覆盖历史基线。不重评分。 | 仅报告。`AGENT-RAG` Ch76 的超时配置例已明确版本适用性不同于相似度，出处不明须回读或明示；v4 是值得记录的专域政策实例，不替换该论点。 |
+| DeepSeek V3.1 参考实现 | 复用已签事件与 [#964](https://github.com/deepseek-ai/DeepSeek-V3/pull/964)，独立对读窗末 [model](https://raw.githubusercontent.com/deepseek-ai/DeepSeek-V3/adecc0efbe2fda18945734168fce6e0df0d804c3/inference/model.py)、[kernel](https://raw.githubusercontent.com/deepseek-ai/DeepSeek-V3/adecc0efbe2fda18945734168fce6e0df0d804c3/inference/kernel.py)、配置和启动缓存原件。默认 `gemm_impl=bf16` 无启动覆盖，单字节权重默认反量化；实际 FP8 分支才消费 `scale_fmt`，幂二舍入后 scale buffer 仍 FP32；RMSNorm 转 FP32 后回原 dtype，不限 FP8。不重评分。 | 仅报告。`INFER-TENSORRT-LLM` Ch49 分产物表示、消费和执行计划；只签参考代码净变化，不签打包、启动已切换、数值回归、生产采用或性能。 |
+
+作者续写可先修 #164 指标文字与保留其余八项。#167 继续沿已签的具名首公开保留项，不计九项；后批准入、其它机构切片与整日不由此回执代签。

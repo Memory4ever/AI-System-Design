@@ -1,0 +1,537 @@
+Decoupled Relative Learning Rate Schedules
+
+Jan Ludziejewski
+
+Affiliation: University of Warsaw
+
+Affiliation: IDEAS NCBR
+
+Jan Małaśnicki
+
+Affiliation: University of Warsaw
+
+Affiliation: IDEAS NCBR
+
+Maciej Pióro
+
+Affiliation: Polish Academy of Sciences
+
+Affiliation: IDEAS NCBR
+
+Michał Krutul
+
+Affiliation: University of Warsaw
+
+Affiliation: IDEAS NCBR
+
+Kamil Ciebiera
+
+Affiliation: University of Warsaw
+
+Affiliation: IDEAS NCBR
+
+Maciej Stefaniak
+
+Affiliation: University of Warsaw
+
+Affiliation: IDEAS NCBR
+
+Jakub Krajewski
+
+Affiliation: University of Warsaw
+
+Affiliation: IDEAS NCBR
+
+Piotr Sankowski
+
+Affiliation: University of Warsaw
+
+Affiliation: MIM Solutions
+
+Marek Cygan
+
+Affiliation: University of Warsaw
+
+Affiliation: Nomagic
+
+Kamil Adamczewski
+
+Affiliation: Wroclaw Tech
+
+Affiliation: IDEAS NCBR
+
+Sebastian Jaszczur
+
+Affiliation: University of Warsaw
+
+Affiliation: IDEAS NCBR
+
+Abstract
+
+In this work, we introduce a novel approach for optimizing LLM training by adjusting learning rates across weights of different components in Transformer models. Traditional methods often apply a uniform learning rate across all network layers, potentially overlooking the unique dynamics of each part. Remarkably, our introduced relative learning rates, RLRS, method accelerates the training process by up to 23%23\%, particularly in complex models such as Mixture of Experts (MoE). Hyperparameters of RLRS can be efficiently tuned on smaller models and then effectively reused on models up to 27×27\times larger. This simple and effective method results in a substantial reduction in training time and computational resources, offering a practical and scalable solution for optimizing large-scale neural networks. †† Correspondence to jahulas@gmail.com, jan.malasnicki@gmail.com, kamil.adamczewski@pwr.edu.pl
+
+1 Introduction
+
+The learning rate is a crucial hyperparameter in Deep Learning, determining the size of the steps that the optimization algorithm takes when updating model parameters during training. In the context of Transformers, widely used for tasks in Natural Language Processing (NLP) and other areas, the learning rate significantly impacts the model’s convergence and overall performance. While higher learning rates, with larger updates to the model, may generally converge faster, they can also introduce instabilities. Therefore, the learning rate must be carefully chosen to balance the speed and stability of the training process.
+
+At the same time, modern Deep Learning architectures are not homogeneous, with different parts having distinct structures, serving varied purposes, and exhibiting unique behaviors. Importantly, they also have individual training dynamics. As seen in Figure 1, weight updates for different model parts follow different patterns during training. This variability can result in components behaving differently depending on the training phase, which may be problematic in some cases. For example, in Mixture of Experts (MoE) models, the Router often stabilizes early in training, leading to deterministic routing to the Experts (Xue et al., 2024).
+
+Figure 1: Magnitudes of weight updates for different components of the Transformer with MoE (trained without RLRS), right before applying learning rate.
+
+Given the diversity of layers within a model, it is reasonable to expect that their requirements would vary, particularly when balancing training speed and stability. Despite this, a uniform learning rate is often applied across all modules. A common practice, for example, is to reduce the learning rate for the whole model after the introduction of an MoE layer due to instabilities (Rajbhandari et al., 2022). As a result, hyperparameters are typically tuned for the entire network, even if the instabilities may originate from a single layer. In this work, we challenge the implicit assumption of a global learning rate. Motivated by the heterogeneity of Transformer’s modules, we ask ourselves: can we improve the training procedure by tailoring the learning rate schedules to different model’s components?
+
+To answer this question, we decouple learning rates in Transformers and tune them individually for various model components—including Embedding, Unembedding, Attention, Feed-Forward, and, in the case of Mixture of Experts architecture, Router and Experts—we enhance the model’s overall performance and stability by tailoring the learning rate to meet the specific needs of each component.
+
+Commonly used adaptive optimizers, like AdamW (Loshchilov & Hutter, 2019), show the importance of well-adjusted learning rates during training. However, adaptive optimizers generally treat all layers in the same way and do not differentiate between them. Our proposed RLRS is used on top of an adaptive optimizer (AdamW in this work, but RLRS is independent of the optimizer), and we show that adjusting learning rate schedules for individual model components brings improvements.
+
+Furthermore, we propose a straightforward scheme to adjust relative learning rate values that can be effectively scaled to models larger by orders of magnitude. This approach eliminates the need for extensive hyperparameter searches for larger models, resulting in significant computational savings and enhancing its practical applicability. (This could also be combined with Tensor Programs (Yang et al., 2022), see discussion in Section 5.1.)
+
+In essence, we propose the following approach: first, relative learning rates, RLRS, should be tuned on a small model; later, the same RLRS can be reused when training the model’s significantly larger counterpart. Our method is easy to implement, with no additional overhead required, apart from the relatively inexpensive hyperparameter search on the small model. While tailored to our specific training setup, the relative LR values configuration shared in this work have proven robust across a range of models sizes and training durations, making them an excellent starting point. Additionally, we provide an analysis showing how these values, obtained using automated methods, align with our intuitive understanding of Transformer training. In summary,
+
+•
+
+We propose distinct, relative learning rate schedules (RLRS) tailored for different components of a Transformer model, optimizing each part individually for better overall performance.
+
+•
+
+We demonstrate performance improvements of the introduced method in standard Transformers, and achieving even larger speedup in the case of Mixture of Experts (MoE) based models, highlighting the importance of relative learning rates for more complex models.
+
+•
+
+We demonstrate that the hyperparameters tuned on small models extrapolate to larger models, showing that our approach generalizes effectively across different architecture sizes.
+
+2 Decoupled Relative Learning Rate Schedules
+
+Figure 2: Visualization of distinct cosine learning rate schedules for each model component, compared against the base model’s learning rate.
+
+We define a decoupled learning rate as a separate learning rate schedule for different layer types (also called parts, modules, or components). Decoupled learning rate schedules enable the learning procedure to focus on different components during various phases of a model’s pretraining, facilitating a more targeted and efficient optimization process.
+
+We specify decoupled learning rates following the structure of the cosine learning rate scheduler (Loshchilov & Hutter, 2016), widely used for training Large Language Models (LLMs) (Touvron et al., 2023; Hoffmann et al., 2024). The cosine scheduler adjusts the learning rate over time according to a cosine function, starting with a high learning rate that gradually decays to a minimum value in a smooth, nonlinear manner.
+
+We define the base learning rates, shared across modules, using parameters:
+
+•
+
+Base LR (ηbase\eta_{\text{base}}) — the reference learning rate for the entire model. In a typical cosine schedule, it is the peak learning rate.
+
+•
+
+Base LR Final Fraction (αend\alpha_{\text{end}}) — the reference fraction of the base learning rate at the end of the training. In a typical cosine schedule, the final learning rate ηend=ηbase×αend\eta_{\text{end}}=\eta_{\text{base}}\times\alpha_{\text{end}}.
+
+The cosine scheduler adjusts the learning rate following a cosine curve over a specified number of iterations. The learning rate ηt\eta_{t} at step tt is computed using the cosine function: ηt=ηend+12​(ηstart−ηend)​(1+cos⁡(tT​π))\eta_{t}=\eta_{\text{end}}+\frac{1}{2}(\eta_{\text{start}}-\eta_{\text{end}})\left(1+\cos\left(\frac{t}{T}\pi\right)\right), where tt is the current step, and TT is the total number of steps.
+
+For each component mm of the model, we further define a learning rate scaling factors relative to the base learning rates defined above:
+
+•
+
+Relative Start LR (λstartm\lambda_{\text{start}}^{m}) — the scaling factor of the base learning rate at the beginning of training.
+
+•
+
+Relative End LR (λendm\lambda_{\text{end}}^{m}) — the scaling factor of the final learning rate at the end of training.
+
+Thus, the decoupled learning rates ηstartm\eta_{\text{start}}^{m} and ηendm\eta_{\text{end}}^{m} for a component mm are defined as:
+
+ηstartm\displaystyle\eta_{\text{start}}^{m} =ηbase×λstartm\displaystyle=\eta_{\text{base}}\times\lambda_{\text{start}}^{m}
+
+(1)
+
+ηendm\displaystyle\eta_{\text{end}}^{m} =ηbase×αend×λendm\displaystyle=\eta_{\text{base}}\times\alpha_{\text{end}}\times\lambda_{\text{end}}^{m}
+
+(2)
+
+These values are adjusted for each Transformer component. In this work, we distinguish the following layer modules mm: Embedding, Attention, Unembedding, and additionally, for dense models, the Feed-Forward layer, and for Mixture of Experts models, the Expert and Router layers.
+
+Thus, for a given model, one needs to obtain the baseline learning rate ηbase\eta_{\text{base}} and the relative learning rates, λstartm\lambda_{\text{start}}^{m}, λendm\lambda_{\text{end}}^{m}. In Section A, we show how we find them in practice. However, in the next section, we demonstrate that we do not need to tune the relative learning rates for every model separately, as the same set of values remains robust across a range of model sizes.
+
+2.1 Preserving Relative Values
+
+Directly tuning relative learning rate values on large models may be impractical due to significant computational costs. To address this, we propose a method that fine-tunes these values on a smaller proxy model and then transfers them to a larger model. This approach significantly reduces the need for costly tuning on large models, offering substantial computational savings.
+
+Our method, described in Algorithm 1, involves conducting a search for optimal values on smaller models under the assumption that these relative values extrapolate effectively to larger models. This search consumes only a fraction of the training time required for large models.
+
+Algorithm 1 Relative Learning Rate Adjustment Procedure
+
+1: Determine ηbase\eta_{\text{base}} for a small model.
+
+2: For each module mm, find relative values λstartm\lambda_{\text{start}}^{m} and λendm\lambda_{\text{end}}^{m} on a small model.
+
+3: Determine base learning rate ηbase\eta_{\text{base}} for the large model.
+
+4: Apply relative learning rates λstartm\lambda_{\text{start}}^{m} and λendm\lambda_{\text{end}}^{m} from the small model to the large model.
+
+While we do not claim that λstartm\lambda_{\textit{start}}^{m} and λendm\lambda_{\textit{end}}^{m} values are optimal for larger models, they are straightforward to use and yield substantial improvements, as shown in the next section. We leave the investigation of optimal extrapolation as future work.
+
+Algorithm 1 presents a simple way to introduce relative learning rates independently of the base learning rate and to apply them to both small and large models. Moreover, as we see in Table 3, the base learning rate ηbase\eta_{\text{base}} tuned with relative rates rarely differs from the optimal learning rate for the baseline non-RLRS model with the same configuration. Therefore, if an already tuned learning rate for a large model is available, we can reuse it as our base learning rate ηbase\eta_{\text{base}} with relative schedules. Then further applying relative rates would yield substantial improvement without additional tuning on a large scale, which can be useful in practice.
+
+We provide the details of our implementation of the hyperparameter search in Section A and Algorithm 2. Moreover, additional methods for adjusting the ηbase\eta_{\text{base}} on extrapolation are considered in Section 5.1.
+
+3 Results
+
+We first provide a detailed setup of our experiments. Then, we present details on how to find relative learning rates, and showcase the improvements obtained via the proposed decoupled relative learning rate schedules. Subsequently, we provide some interpretation of the presented relative rates. For reproducibility purposes, we will provide the complete code and configuration files used in our experiments in a public repository soon.
+
+3.1 Experimental Setup
+
+All models in this study are decoder-only Transformers trained on the C4 dataset (Raffel et al., 2019). We use the GPT-2 tokenizer (Radford et al., 2018) and optimize with AdamW (Loshchilov & Hutter, 2019). Training follows a cosine decay schedule with linear warmup for the first 1%1\% of steps. For stability, weights are initialized with a truncated normal distribution at a reduced scale, as suggested by Fedus et al. (2022). Mixed precision training is applied, with Attention and Router components computed at high precision. The models employ SwiGLU activation and Token Choice routing with 88 Experts, 11 of which is activated per token. Two auxiliary losses are used for the Router: a z-loss weighted at 0.0010.001 (Zoph et al., 2022) and load balancing weighted at 0.010.01 (Fedus et al., 2022). Compute-optimal training durations align with Hoffmann et al. (2024), calculated for MoE as 2020 times the number of active parameters, excluding Embedding and Unembedding, as per Ludziejewski et al. (2024). We also report results on an overtrained MoE8×113​M\text{MoE}_{8\times 113\text{M}} model with a token-to-active-parameter ratio nearing 130130. For extrapolations, we fine-tune base learning rates for both relative learning rates, RLRS, and the baseline on a grid of 1​e−n1e{-n}, 2​e−n2e{-n}, 5​e−n5e{-n}. By tuning learning rates separately, we ensure that performance differences arise from the effects of relative values rather than from base learning rates. For both dense and MoE models, the weight decay value has been optimized to 0.10.1, the initialization scale to 0.150.15, and Base LR Final Fraction (λbase\lambda_{\text{base}}) to 0.040.04 for MoE and 0.060.06 for dense.
+
+Type Active Params Total Params dmodeld_{\textit{model}} nlayersn_{\textit{layers}} nexpertsn_{\textit{experts}} BS SL
+
+Dense34​M\text{Dense}_{34\text{M}} 33.633.6M 33.633.6M 512512 88
+
+256256 512512
+
+MoE8×34​M\text{MoE}_{8\times 34\text{M}} 33.633.6M 210210M 512512 88 88 256256 512512
+
+Dense113​M\text{Dense}_{113\text{M}} 113113M 113113M 768768 1212
+
+256256 512512
+
+MoE8×113​M\text{MoE}_{8\times 113\text{M}} 113113M 708708M 768768 1212 88 256256 512512
+
+Dense906​M\text{Dense}_{906\text{M}} 906906M 906906M 15361536 2424
+
+384384 10241024
+
+MoE8×906​M\text{MoE}_{8\times 906\text{M}} 906906M 5.675.67B 15361536 2424 88 384384 10241024
+
+Table 1: Models used in this paper. BS indicates batch size, and SL indicates sequence length. Active parameters exclude Embedding and Unembedding parameters.
+
+Speed-up metric.
+
+In Tables 2 and 3, we present a speedup metric that measures how much faster a training process becomes when relative rates are applied. It is calculated using (TbaseTrelative−1)×100%(\frac{T_{\text{base}}}{T_{\text{relative}}}-1)\times 100\%, where TbaseT_{\text{base}} is the number of steps performed in the standard training with a base learning rate, and TrelativeT_{\text{relative}} is the number of steps incurred until the loss of the training with the relative learning rate schedule exceeds the baseline loss. It is important to note that using this metric likely underestimates the improvement of our method since for relative learning rate training steps, when we compute the speedup, the cosine schedule has not yet reached its end. We perform three runs for each configuration, and for each of them, we measure the loss per 1%1\% of all training steps . The speedup is then calculated over the means of 33 runs. To reduce variance from random data seeds, we use 33 specified data seeds for each model type comparison.
+
+Local search.
+
+Our approach involves optimizing a set of relative learning rates (RLRS) using a straightforward and scalable local search algorithm. While grid search could be employed for hyperparameter optimization, it demands precise boundary definitions and entails an exponential number of training runs, making it computationally expensive. Instead, we intentionally adopt a simple local search method to demonstrate that our approach delivers significant improvements even with basic hyperparameter tuning. This approach highlights the robustness of our method and leaves room for future exploration of more sophisticated optimization techniques.
+
+This algorithm iteratively adjusts each hyperparameter by scaling its value with factors from a predefined set. If the adjustment improves performance, the change is retained, and the process repeats until no further improvements are observed. In our experiments, we optimized weight decay and initialization scale along with all RLRS values, ensuring a fair comparison. For the baseline, the same method was used to optimize the learning rate at the start and end of the cosine schedule, in addition to weight decay and initialization scale. Further details and the exact algorithm can be found in Appendix.
+
+3.2 Tuning Small Models
+
+Figure 3: Training loss for Baseline versus RLRS for MoE8×33​M\text{MoE}_{8\times 33\text{M}}.
+
+Figure 4: Stabilizing training with RLRS vs. baseline LR for MoE8×906​M\text{MoE}_{8\times 906\text{M}}.
+
+Figure 5: Loss of RLRS and baseline for different ηbase\eta_{\textit{base}} on MoE8×113​M\text{MoE}_{8\times 113\text{M}} models. RLRS results in better loss across a range of learning rates.
+
+We begin by presenting results obtained with relative learning rates on a small model. The compact size enables a broader search of hyperparameters; therefore, we propose performing the local search on a small model of choice. The details are given in Sec. A of the Appendix. The relative learning rate values optimized on this smaller model then serve as reference points for extrapolation to larger models. Adjusting relative rates according to the proposed schedule results in significantly higher sample efficiency, which reduces the training time by up to 23%23\% for MoE and by up to 17%17\% for a dense Transformer (see Table 2). The exact relative learning rate values can be found in Section 4.
+
+Type LR Type Base LR Train Tokens Total Params Speedup
+
+Dense34​M\text{Dense}_{34\text{M}} baseline 2×10−32\times 10^{-3} 1.3B 34M -
+
+relative 2×10−32\times 10^{-3} 1.3B 34M 17.2%
+
+MoE8×34​M\text{MoE}_{8\times 34\text{M}} baseline 3×10−33\times 10^{-3} 1.3B 210M -
+
+relative 3×10−33\times 10^{-3} 1.3B 210M 22.8%
+
+Table 2: Using RLRS results in faster model convergence.
+
+3.3 Extrapolation
+
+In this section, we show the performance of large models trained with relative learning rate values tuned on small models. We demonstrate that, remarkably, this method improves the training speed of the large models as well.
+
+We use models with 113113M and 906906M active parameters (in the case of MoE, 708708M and 5.675.67B total parameters, respectively). The models are trained both in a compute-optimal and overtrained setting. As shown in Table 3, extrapolating the relative rates results in up to 19%19\% faster training both in the case of MoE and dense model. Furthermore, the improvement is also noticeable in an overtrained MoE model with a token-to-active-parameter ratio that is almost 130. The most far-reaching extrapolations are performed on training runs more than 200×\times costly in terms of FLOPs as well as on models 27×\times bigger in terms of parameters than the training runs employed in the small-scale relative learning rates tuning. Even in these scaled-up scenarios, RLRS retains noticeably higher sample efficiency.
+
+In Figure 6, we demonstrate that without fine-tuning on a large model, the transferred relative learning rates are still noticeably better than the baseline and generally close to the optimal value.
+
+Type LR Type Base LR Train Tokens Total Parameters Speedup
+
+Dense113​M\text{Dense}_{113\text{M}} baseline 1×10−31\times 10^{-3} 2.5B 113M -
+
+relative 1×10−31\times 10^{-3} 2.5B 113M 19.0%
+
+MoE8×113​M\text{MoE}_{8\times 113\text{M}} baseline 2×10−32\times 10^{-3} 2.5B 708M -
+
+relative 1×10−31\times 10^{-3} 2.5B 708M 19.0%
+
+MoE8×113​M\text{MoE}_{8\times 113\text{M}} baseline 1×10−31\times 10^{-3} 14B 708M -
+
+(overtrained) relative 1×10−31\times 10^{-3} 14B 708M 14.6%
+
+Dense906​M\text{Dense}_{906\text{M}} baseline 5×10−45\times 10^{-4} 20B 906M -
+
+relative 5×10−45\times 10^{-4} 20B 906M 8.7%
+
+MoE8×906​M\text{MoE}_{8\times 906\text{M}} baseline 2×10−42\times 10^{-4} 20B 5.67B -
+
+relative 2×10−42\times 10^{-4} 20B 5.67B 13.6%
+
+Table 3: Speedup achieved when extrapolating relative learning rates, RLRS, to larger models.
+
+4 Analysis
+
+4.1 Interpreting Relative Learning Rates
+
+In this section, we present the numerical results and trends for relative learning rates (RLRS) and analyze them with respect to each layer module. We prioritize MoE models, as RLRS yields more pronounced improvement in this setting. Interpretations provided below are an attempt to convey intuitions related to why RLRS works well that may be practical to other researchers and are not backed by experimental evidence. Although the values have been determined experimentally, they are often interpretable and aligned to counteract the existing issues of each component. While some of these ideas were also the motivation for this work and could be potentially used to guide the search of the optimal relative learning rates, we suspect that utilizing an exhaustive search will be a more reliable method in the long term.
+
+Embedding.
+
+The relative learning rate λstart\lambda_{\textit{start}} starts high at 55 and decays to 0.60.6. This aggressive early training helps the Embedding stabilize quickly, as it influences the entire network. Later in the training process, the learning rate is reduced to prevent drastic changes in the Embeddings, ensuring the rest of the model can adjust accordingly. As seen in Section 4.3, this is the only layer that prefers adjustment of relative learning rate when increasing model size; that is, while other relative learning rates transfer without change, the Embedding’s rate should be increased, but only at the start.
+
+Unembedding.
+
+Unembedding handles the conversion of the model output into a probability distribution over the tokens in its vocabulary. We observe that, similarly to the Embedding, the relative learning rate gradually decreases toward the end of training. This behavior also aligns with observations in the literature that weights in the Unembedding may diverge, potentially causing instabilities later in the training process (Chowdhery et al., 2022; Zoph et al., 2022), which would require reducing gradient values.
+
+Router + Experts.
+
+Router (or gating network) plays a crucial role in determining which Expert networks are trained during the learning process. Xue et al. (2024) observed that the model often learns its routing decisions early in the pre-training phase, and these decisions remain largely fixed throughout training. Once a token is assigned to an Expert, it is rarely reassigned, making it difficult for the model to adapt to new or unseen data during later stages of training. Moreover, there have been conflicting guidelines in literature about suiting the learning rate for MoE models in comparison to their dense counterparts i.e. (Zoph et al., 2022) argues that MoE benefit from higher learning rates. On the other hand, multiple studies analyze the instability of MoEs (Fedus et al., 2022), and the most straightforward approach to alleviate instabilities is to lower the learning rate for the whole model (Wortsman et al., 2023). We suppose that all of these aforementioned analysis are plausible and introduce many contradictory trade-offs that are hard to resolve under the assumption of a fixed learning rate for all modules. The gain from RLRS might come from alleviating these issues. Lowering the learning rate only at the beginning of the training (0.6) for the Router may mitigate instabilities and loss spikes caused by MoE, simultaneously delaying the early router stabilization. Increasing the relative learning rate at the end to 1, allow the model to benefit from the higher value while those issues are no longer present. Similarly, the relative learning rate of an Experts layer starts from the smallest value of 0.30.3 to aid stability when the Router is essentially random and prevent early expert specialization, which causes the router to freeze prematurely. It then increases to the highest relative value at the end (1.125), allowing the Experts to fine-tune and benefit from a high learning rate while the Router remains largely fixed.
+
+Attention.
+
+In the Attention layers of the MoE model, the relative learning rate remains unchanged, making it unique in not benefiting from relative rates.
+
+We summarize the Decoupled Learning Rate for both dense and MoE models in Table 4.
+
+Embedding Unembedding Router Experts Attention
+
+start 55 0.60.6 0.60.6 0.30.3 11
+
+end 0.60.6 0.40.4 11 1.1251.125 11
+
+Table 4: Relative learning rate values (λ\lambda) for MoE.
+
+Embedding Unembedding Feed-Forward Attention
+
+start 55 11 11 11
+
+end 0.60.6 0.40.4 0.60.6 0.20.2
+
+Table 5: Relative learning rate values (λ\lambda) for dense models.
+
+4.2 Stability
+
+As seen in Figure 5, the baseline exhibits loss spikes that were absent with the relative schedules. This is also intuitive, as MoE models are considered unstable, thus requiring lower learning rates for optimal learning, which, however, affects the speed of training. In our method, the learning rates for both the Router and the Experts start off relatively lower, while they are higher for other parts of the model, resulting in both better stability and convergence.
+
+Large Transformer-based models frequently encounter instabilities, even when using hyperparameters that worked well for smaller models. Wortsman et al. (2023) demonstrate that instabilities in small models with a higher than optimal learning rate can be a good proxy measure for instabilities on a larger scale. Following that, we provide Figure 5 comparing the learning rate sensitivity of RLRS and the baseline. We can see that training with relative learning rates outperforms the baseline across various learning rates.
+
+4.3 Ablations
+
+Figure 6: The performance of relative learning rates, λsmall\lambda_{\text{small}} extrapolated to larger models. We vary relative values for a given component while keeping all others fixed at their optimal values. The top row explores varying starting learning rates, bottom corresponds to end rates. The optimal λsmall\lambda_{\text{small}} (green) is compared to larger and smaller relative rates (white) and the baseline learning rate (red) at λ=1\lambda=1. The plot shows standard boxplots with 1.5 interquartile range. Each boxplot is based on 10 experiments on MoE8×113​M\text{MoE}_{8\times 113\text{M}}.
+
+We have shown that relative values tuned on a small model improve the training efficiency of their scaled-up counterparts. However, the question remains: how effective is this transfer, and can we obtain better results by further tuning relative values on the large model of choice? In Figure 6, we ablate each relative learning rate, λstartm\lambda_{\textit{start}}^{m} and λendm\lambda_{\textit{end}}^{m} and show the importance of tuning the relative learning rates for individual modules. We conduct tests by evaluating the relative learning rate, transferred from the small model MoE8×34​M\text{MoE}_{8\times 34\text{M}} to MoE8×113​M\text{MoE}_{8\times 113\text{M}}, with comparisons to its neighboring values. If the relative rate is not 11, we also include it as a baseline, accounting for cases where the value is not modified by any relative factor. It is important to note that the improvement brought by the method seems to largely come from the interactions between the relative rates for all the components rather than any specific module.
+
+While in most cases the transferred rates λstartm\lambda_{\text{start}}^{m} and λendm\lambda_{\text{end}}^{m} perform consistently well compared to the surrounding values, an interesting exception is the Embedding layer, which shows a clear preference to increase its relative learning rate when increasing the model size. This aligns with Yang et al. (2022), which studies models with increasing width and finds that Embedding is the only layer type whose learning rate should not be scaled down when increasing the model size. This only applies to the relative learning rate at the start, consistent with the Tensor Programs theory, which analyses the stability of the first iteration of the training process.
+
+5 Related and Future Work
+
+The literature on learning rates in Machine Learning, particularly for Transformers, highlights the importance of adaptive learning rate schedules. Stochastic Weight Averaging (SWA) (Izmailov et al., 2018) utilizes a modified learning rate schedule that applies a decaying learning rate during the initial phase of training, followed by a constant rate for the remainder. In Sun et al. (2019), the authors introduce layer-wise learning rate decay, which applies higher learning rates to top layers and lower rates to bottom layers. A related concept, discriminative fine-tuning, is discussed in Howard & Ruder (2018). Additionally, Everett et al. (2024) explores how various parameterizations and optimizers impact the learning rate transfer in large-scale models and proposes a per-layer (depth-wise) learning rate strategy.
+
+5.1 Relation to Tensor Programs
+
+Our method explores the transfer of relative learning rates; however, the base learning rate must still be independently tuned for the extrapolated model. Approaches such as Tensor Programs (Yang, 2020; Yang et al., 2022; Everett et al., 2024) propose parameterizations that facilitate the transfer of the base learning rate. By combining these two approaches, it may be possible to achieve a zero-shot transfer of RLRS.
+
+While our methods share similarities with Tensor Programs and draw inspiration from them, our project has a distinct goal. We aim to identify implicit assumptions in the tuning process and decouple parameters to devise a scheme that enables Large Language Models (LLMs) to converge faster. Our extrapolations demonstrate that our optimization scheme depends on the architecture rather than the model size. This scheme is defined relative to the base learning rate, which must be tuned individually for each model size. Our method does not aim to facilitate learning rate transfer between different model sizes and is supported by experimental evidence. We do not mathematically examine the limits of parameter updates in a gradient descent step. A key difference is that our relative values change dynamically during training, and our goal is to enable the model to focus on different modules during pretraining.
+
+5.2 Fine-Tuning
+
+Fine-tuning allows users to adapt pre-trained Large Language Models (LLMs) to more specialized tasks. In traditional fine-tuning, certain model components are often “frozen” (effectively setting their relative learning rates to zero) to preserve learned knowledge while adapting other parts. Our proposed method introduces a more flexible approach, serving as a continuous alternative to freezing parameters. This enables fine-grained control over information transfer within specific components of the model. Consequently, our method could be particularly applicable to fine-tuning scenarios and complement existing methods that involve freezing parameters. Parameter-Efficient Fine-Tuning (PEFT) techniques, such as LoRA (Hu et al., 2021), address this by updating only a subset of parameters while freezing the rest. Our work aligns with more advanced methods like LoRA+ (Hayou et al., 2024), which select different learning rates for the adapter matrices, and AdaLoRA (Zhang et al., 2023), which adapts the rank of the LoRA matrices, providing enhanced flexibility in the fine-tuning process.
+
+6 Conclusion
+
+We have presented a method for decoupling learning rate schedules across different neural network components, removing the implicit assumption of homogeneity among them. We achieve higher training speed through increased sample efficiency along with greater stability when using RLRS. Our method applies to any Transformer-based model and significantly enhances performance in Mixture of Experts (MoE) models. By tuning relative learning rates on smaller models, this approach can be used to economically achieve significant improvements in the training of order-of-magnitude larger models.
+
+Acknowledgments
+
+We gratefully acknowledge the Polish high-performance computing infrastructure PLGrid (HPC Center: ACK Cyfronet AGH) for providing computer facilities and support within computational grant no. PLG/2024/017060. This research was partially supported by the ERC PoC Grant EXALT no. 101082299, the National Science Centre (NCN) Grant no. 2020/37/B/ST6/04179, the National Science Centre (NCN) Preludium Grant no. 2022/45/N/ST6/02222, the "European Lighthouse of AI for Sustainability" - ELIAS grant no. 101120237, and the NCBiR grant POIR.01.01.01-00-0433/20. Part of the experiments utilized computational resources provided by Writer.
+
+References
+
+Chowdhery et al. (2022)
+
+Aakanksha Chowdhery, Sharan Narang, Jacob Devlin, Maarten Bosma, Gaurav Mishra, Adam Roberts, Paul Barham, Hyung Won Chung, Charles Sutton, Sebastian Gehrmann, Parker Schuh, Kensen Shi, Sasha Tsvyashchenko, Joshua Maynez, Abhishek Rao, Parker Barnes, Yi Tay, Noam Shazeer, Vinodkumar Prabhakaran, Emily Reif, Nan Du, Ben Hutchinson, Reiner Pope, James Bradbury, Jacob Austin, Michael Isard, Guy Gur-Ari, Pengcheng Yin, Toju Duke, Anselm Levskaya, Sanjay Ghemawat, Sunipa Dev, Henryk Michalewski, Xavier Garcia, Vedant Misra, Kevin Robinson, Liam Fedus, Denny Zhou, Daphne Ippolito, David Luan, Hyeontaek Lim, Barret Zoph, Alexander Spiridonov, Ryan Sepassi, David Dohan, Shivani Agrawal, Mark Omernick, Andrew M. Dai, Thanumalayan Sankaranarayana Pillai, Marie Pellat, Aitor Lewkowycz, Erica Moreira, Rewon Child, Oleksandr Polozov, Katherine Lee, Zongwei Zhou, Xuezhi Wang, Brennan Saeta, Mark Diaz, Orhan Firat, Michele Catasta, Jason Wei, Kathy Meier-Hellstern, Douglas Eck, Jeff Dean, Slav Petrov, and Noah Fiedel.
+
+Palm: Scaling language modeling with pathways, 2022.
+
+Everett et al. (2024)
+
+Katie Everett, Lechao Xiao, Mitchell Wortsman, Alexander A. Alemi, Roman Novak, Peter J. Liu, Izzeddin Gur, Jascha Sohl-Dickstein, Leslie Pack Kaelbling, Jaehoon Lee, and Jeffrey Pennington.
+
+Scaling exponents across parameterizations and optimizers.
+
+arXiv preprint arXiv:2407.05872, 2024.
+
+Fedus et al. (2022)
+
+William Fedus, Barret Zoph, and Noam Shazeer.
+
+Switch transformers: Scaling to trillion parameter models with simple and efficient sparsity.
+
+The Journal of Machine Learning Research, 23(1):5232–5270, 2022.
+
+Hayou et al. (2024)
+
+Soufiane Hayou, Nikhil Ghosh, and Bin Yu.
+
+Lora+: Efficient low rank adaptation of large models.
+
+arXiv preprint arXiv:2402.12354, 2024.
+
+Hoffmann et al. (2024)
+
+Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, Diego de Las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, Tom Hennigan, Eric Noland, Katie Millican, George van den Driessche, Bogdan Damoc, Aurelia Guy, Simon Osindero, Karen Simonyan, Erich Elsen, Oriol Vinyals, Jack W. Rae, and Laurent Sifre.
+
+Training compute-optimal large language models.
+
+In Proceedings of the 36th International Conference on Neural Information Processing Systems, NeurIPS ’22, 2024.
+
+Howard & Ruder (2018)
+
+Jeremy Howard and Sebastian Ruder.
+
+Universal language model fine-tuning for text classification.
+
+In Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics (Long Papers), 2018.
+
+Hu et al. (2021)
+
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen.
+
+Lora: Low-rank adaptation of large language models.
+
+arXiv preprint arXiv:2106.09685, 2021.
+
+Izmailov et al. (2018)
+
+Pavel Izmailov, Dmitrii Podoprikhin, Timur Garipov, Dmitry Vetrov, and Andrew Gordon Wilson.
+
+Averaging weights leads to wider optima and better generalization.
+
+arXiv preprint arXiv:1803.05407, 2018.
+
+Loshchilov & Hutter (2016)
+
+Ilya Loshchilov and Frank Hutter.
+
+Sgdr: Stochastic gradient descent with warm restarts.
+
+ICLR 2017 (5th International Conference on Learning Representations), 2016.
+
+Loshchilov & Hutter (2019)
+
+Ilya Loshchilov and Frank Hutter.
+
+Decoupled weight decay regularization, 2019.
+
+Ludziejewski et al. (2024)
+
+Jan Ludziejewski, Jakub Krajewski, Kamil Adamczewski, Maciej Pióro, Michał Krutul, Szymon Antoniak, Kamil Ciebiera, Krystian Król, Tomasz Odrzygóźdź, Piotr Sankowski, Marek Cygan, and Sebastian Jaszczur.
+
+Scaling laws for fine-grained mixture of experts.
+
+In Forty-first International Conference on Machine Learning, 2024.
+
+Radford et al. (2018)
+
+Alec Radford, Karthik Narasimhan, Tim Salimans, and Ilya Sutskever.
+
+Improving language understanding by generative pre-training.
+
+2018.
+
+Raffel et al. (2019)
+
+Colin Raffel, Noam M. Shazeer, Adam Roberts, Katherine Lee, Sharan Narang, Michael Matena, Yanqi Zhou, Wei Li, and Peter J. Liu.
+
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+
+J. Mach. Learn. Res., 21:140:1–140:67, 2019.
+
+Rajbhandari et al. (2022)
+
+Samyam Rajbhandari, Conglong Li, Zhewei Yao, Minjia Zhang, Reza Yazdani Aminabadi, Ammar Ahmad Awan, Jeff Rasley, and Yuxiong He.
+
+DeepSpeed-MoE: Advancing mixture-of-experts inference and training to power next-generation AI scale.
+
+In Kamalika Chaudhuri, Stefanie Jegelka, Le Song, Csaba Szepesvari, Gang Niu, and Sivan Sabato (eds.), Proceedings of the 39th International Conference on Machine Learning, volume 162 of Proceedings of Machine Learning Research, pp. 18332–18346. PMLR, 17–23 Jul 2022.
+
+URL https://proceedings.mlr.press/v162/rajbhandari22a.html.
+
+Sun et al. (2019)
+
+Chi Sun, Xipeng Qiu, Yige Xu, and Xuanjing Huang.
+
+How to fine-tune bert for text classification?
+
+In Chinese computational linguistics: 18th China national conference, CCL 2019, Kunming, China, October 18–20, 2019, proceedings 18, pp. 194–206. Springer, 2019.
+
+Touvron et al. (2023)
+
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, Aurelien Rodriguez, Armand Joulin, Edouard Grave, and Guillaume Lample.
+
+Llama: Open and efficient foundation language models, 2023.
+
+Wortsman et al. (2023)
+
+Mitchell Wortsman, Peter J. Liu, Lechao Xiao, Katie Everett, Alex Alemi, Ben Adlam, John D. Co-Reyes, Izzeddin Gur, Abhishek Kumar, Roman Novak, Jeffrey Pennington, Jascha Sohl-dickstein, Kelvin Xu, Jaehoon Lee, Justin Gilmer, and Simon Kornblith.
+
+Small-scale proxies for large-scale transformer training instabilities.
+
+arXiv preprint arXiv:2309.14322, 2023.
+
+Xue et al. (2024)
+
+Fuzhao Xue, Zian Zheng, Yao Fu, Jinjie Ni, Zangwei Zheng, Wangchunshu Zhou, and Yang You.
+
+Openmoe: An early effort on open mixture-of-experts language models.
+
+arXiv preprint arXiv:2402.01739, 2024.
+
+Yang (2020)
+
+Greg Yang.
+
+Tensor programs ii: Neural tangent kernel for any architecture.
+
+arXiv preprint arXiv:2006.14548, 2020.
+
+Yang et al. (2022)
+
+Greg Yang, Edward J Hu, Igor Babuschkin, Szymon Sidor, Xiaodong Liu, David Farhi, Nick Ryder, Jakub Pachocki, Weizhu Chen, and Jianfeng Gao.
+
+Tensor programs v: Tuning large neural networks via zero-shot hyperparameter transfer.
+
+arXiv preprint arXiv:2203.03466, 2022.
+
+Zhang et al. (2023)
+
+Qingru Zhang, Minshuo Chen, Alexander Bukharin, Nikos Karampatziakis, Pengcheng He, Yu Cheng, Weizhu Chen, and Tuo Zhao.
+
+Adalora: Adaptive budget allocation for parameter-efficient fine-tuning.
+
+In International Conference on Learning Representations (ICLR), 2023.
+
+Zoph et al. (2022)
+
+Barret Zoph, Irwan Bello, Sameer Kumar, Nan Du, Yanping Huang, Jeff Dean, Noam Shazeer, and William Fedus.
+
+St-moe: Designing stable and transferable sparse expert models.
+
+arXiv preprint arXiv:2202.08906, 2022.
+
+Appendix A Finding Decoupled Relative Learning Rates
+
+Our method involves determining a set of relative learning rates. While these hyperparameters could be optimized using a straightforward grid search, such a procedure requires carefully setting the search boundaries and involves an exponential number of training runs. In our experiments, we opt for a more scalable local search algorithm, which is described below.
+
+Algorithm 2 Local Search
+
+1: Iterate over the set of hyperparameters.
+
+2: For a given hyperparameter, multiply its value by a factor from {15,23,32,51}\{\frac{1}{5},\frac{2}{3},\frac{3}{2},\frac{5}{1}\}
+
+3: Run experiments, and if there is an improvement, adjust the hyperparameter value.
+
+4: If any change has been made among all hyperparameters, return to Step 11.
+
+We note that Algorithm 2 is a relatively simple optimization method, and we expect that a more complex alternative could either converge faster or find an even better set of hyperparameters. To ensure proper configuration, we optimized the weight decay and initialization scale along with all RLRS values. For the baseline, the same algorithm was used to find the learning rate at the start and at the end of the cosine schedule, along with weight decay and initialization scale.
+
+Appendix B Additional Figures
+
+Figure 7: Varying λstartAttention\lambda_{\text{start}}^{\text{Attention}} and λendAttention\lambda_{\text{end}}^{\text{Attention}} for MoE8×116​M\text{MoE}_{8\times 116\text{M}}. For this component, our optimization algorithm kept the relative value unchanged (λ=1.0\lambda=1.0).
+
+Figure 8: Training loss for Baseline versus RLRS for MoE8×33​M\text{MoE}_{8\times 33\text{M}} (210210M total parameters), averaged among 3 runs.
+
+Figure 9: Training loss for Baseline versus RLRS for MoE8×906​M\text{MoE}_{8\times 906\text{M}} (5.675.67B total parameters) with hyperparameters extrapolated from MoE8×33​M\text{MoE}_{8\times 33\text{M}}, averaged among 3 runs.
+
+Figure 10: Magnitudes of weight updates for different components of all 8 layers of MoE8×33​M\text{MoE}_{8\times 33\text{M}} trained without RLRS, right before applying learning rate.

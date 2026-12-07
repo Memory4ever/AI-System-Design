@@ -1,0 +1,837 @@
+ExPO: Unlocking Hard Reasoning with Self-Explanation-Guided Reinforcement Learning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+Our Approach: ExPO.
+2 Related work
+3 Characteristics on the Ideal Positive Training Sample
+3.1 Problem Setup
+3.2 Property 1: In-distribution
+3.3 Property 2: Positive Learning Signal
+4 Positive Training Sample Generation through Self-Explanation
+4.1 Self-Explanation: Natural Guidance for RL Post-training
+4.2 Comparing Self-Explanation with Expert CoT and Standard CoT
+5 ExPO and its instantiations on DPO and GRPO
+5.1 ExP-DPO
+5.2 ExP-GRPO
+6 Experiments
+6.1 Results on ExP-DPO
+6.2 Results on ExP-GRPO
+7 Conclusion
+References
+A Proofs
+B More discussion on probability shifts
+C Additional Result
+C.1 Detailed Experimental settings
+C.2 Outputs at Initialization
+C.3 Deceptive Loss Dynamics in DPO Training
+C.4 Additional Result for ExP-DPO
+C.5 Additional Result for ExP-GRPO
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.02834v1 [cs.LG] 03 Jul 2025
+ExPO: Unlocking Hard Reasoning with Self-Explanation-Guided Reinforcement LearningThanks: \spadesuit : Leading Contributors (Equal Contribution).
+Ruiyang Zhou♠
+Affiliation: University of Texas at Austin
+Shuozhe Li♠
+Affiliation: University of Texas at Austin
+Amy Zhang
+Affiliation: University of Texas at Austin
+Liu Leqi♠
+Affiliation: University of Texas at Austin
+Abstract
+Recent advances in large language models have been driven by reinforcement learning (RL)-style post-training,
+which improves reasoning by optimizing model outputs based on reward or preference signals.
+These methods typically rely on distinguishing between high- and low-quality outputs,
+increasing the likelihood of generating positive samples while suppressing that of negative ones.
+GRPO-style approaches implement this by using self-generated samples labeled by a verifier.
+However, these methods depend heavily on the model’s initial ability to produce positive samples.
+They primarily refine what the model already knows (distribution sharpening)
+rather than enabling the model to solve problems where it initially fails.
+This limitation is especially problematic in early-stage RL training and on challenging reasoning tasks,
+where positive samples are unlikely to be generated.
+To unlock reasoning ability in such settings, the model must explore new reasoning trajectories beyond its current output distribution.
+Such exploration requires access to sufficiently good positive samples to guide the learning.
+While expert demonstrations seem like a natural solution, we find that they are often ineffective in RL post-training.
+Instead, we identify two key properties of effective positive samples: they should (1) be likely under the current policy, and (2) increase the model’s likelihood of predicting the correct answer. Based on these insights, we propose Self-Explanation Policy Optimization (ExPO)—a simple and modular framework that generates such samples by conditioning on the ground-truth answer.
+ExPO enables efficient exploration and guides the model to produce reasoning trajectories more aligned with its policy than expert-written CoTs,
+while ensuring higher quality than its own (incorrect) samples.
+Experiments show that ExPO improves both learning efficiency and final performance on reasoning benchmarks, surpassing expert-demonstration-based methods in challenging settings such as MATH level-5, where the model initially struggles the most.
+††
+Corresponding to: ruiyang.zhou@utexas.edu, shuozhe.li@utexas.edu, leqiliu@utexas.edu.
+Figure 1: Illustration of the problem and our proposed solution, ExPO.
+On the left, the bar plots of models (with the base model being Qwen2.5-3B-Instruct) evaluated on the MATH dataset, highlighting the issue with GRPO-style methods: they primarily strengthen the model’s existing capabilities rather than enabling new ones.
+On the right, we present the positive and negative samples of both GRPO and our proposed ExPO method for MATH level-4 (top) and level-5 (bottom). ExPO is more effective than GRPO in guiding the model to learn for hard reasoning tasks.
+Keywords Self-improvement \cdot
+Guided exploration \cdot
+Reinforcement learning with verifiable rewards \cdot
+Reasoning \cdot
+Bootstrapping
+1 Introduction
+Recent advances in large language models (LLMs) have significantly advanced the frontier of artificial general intelligence, with models demonstrating increasingly strong performance on complex reasoning tasks in mathematics, programming, and scientific domains. A pivotal factor in this progress is the development of reinforcement learning (RL)-style post-training methods, which optimize model outputs using reward signals derived from human preferences, model comparisons, or automated verifiers [1, 2, 3, 4]. These methods promote coherent, multi-step reasoning—commonly referred to as chain-of-thought (CoT) [1, 5]—and now underpin many state-of-the-art models in both alignment and reasoning.
+RL-style post-training encompasses a broad family of algorithms, including reward-maximizing reinforcement learning (e.g., GRPO) [6, 7], contrastive preference optimization methods [8, 9, 10, 11], and supervised fine-tuning on expert demonstrations or high-quality self-generated samples [12].
+Despite differences in algorithmic formulation, all these methods share a central mechanism: increasing the likelihood of generating preferred/positive responses and reducing that of dispreferred/negative ones.
+While negative samples are typically abundant during RL post-training, positive samples are scarce—especially in hard reasoning tasks.
+Thus, a key challenge remains unresolved: how to obtain effective positive training samples in settings where the model’s initial success rate is low?
+In practice, positive samples are either drawn from expert demonstrations, which are costly to obtain for complex domains (e.g., MATH level-5 [13]), or self-generated by the model.
+Yet for hard problems, the model often fails to produce any correct answers initially, leading to a pathological regime in GRPO-style training: the advantage term vanishes, the KL term dominates, and the model regresses—an effect sometimes described as “unlearning” [14, 15].
+Existing work attempts to circumvent this by discarding training examples with all incorrect responses [16, 17]. However, this merely sidesteps the core issue.
+GRPO-style methods fundamentally assume high-quality samples are likely to be sampled under the model’s current policy—an assumption that breaks down in high-difficulty regimes (Figure 1).
+In other words, these methods exhibit a distribution-sharpening bias:
+they sharpen the model’s output distribution around high-probability correct responses, but struggle to guide learning on tasks where correct answers are unlikely under the current model.
+This limitation reflects a broader issue noted in recent work [18]: current RL-style post-training often reinforces existing capabilities rather than fostering fundamentally stronger reasoning abilities beyond those of the base model.
+This motivates a fundamental question:
+How can we effectively guide learning for challenging reasoning tasks in RL-style post-training, when positive samples are scarce?
+Rather than focusing on suppressing negative samples—which offers little benefit when the model lacks any useful priors—we argue that progress hinges on identifying and synthesizing effective positive samples.
+This paper therefore investigates two core questions:
+1.
+How can we obtain positive samples when the base model’s initial success rate is low?
+2.
+What properties must such samples possess to provide strong learning signals in RL-style post-training?
+Our Approach: ExPO.
+To answer these questions, we begin by identifying two essential properties of ideal positive training samples:
+•
+In-distribution: The sample should have a high probability under the current policy to guide learning effectively.
+•
+Positive learning signal: The sample should increase the likelihood of the correct answer compared to the model’s current CoT.
+These criteria inform our proposed method, ExPO (Self-Explanation Policy Optimization), a modular framework for generating and integrating positive samples via self-explanation. Specifically, ExPO conditions the model on both the question and the final answer to generate plausible reasoning chains, which are then used as positive samples for RL-style training.
+Our key insight is that conditioning on the ground-truth answer helps the model produce in-distribution reasoning traces that are more aligned with its current policy than expert-written CoTs, while providing better guidance than its own incorrect completions.
+These self-explanations are more elaborate and contain more correct steps than standard CoTs, serving as a form of natural process supervision—as their relatively small deviation from standard CoTs helps the model identify where and how to adjust its reasoning.
+Because they are more likely under the current policy, these self-explanations guide the model to explore more effectively than expert CoTs—enabling the model to learn in settings previously dismissed as unlearnable.
+ExPO is broadly applicable and can be instantiated in both contrastive (e.g., DPO) and reward-based (e.g., GRPO) frameworks. Across both domains, we demonstrate that ExPO improves sample efficiency, accelerates learning, and significantly boosts performance—especially on difficult questions where prior methods fail. Notably, ExPO not only removes the need for expert CoTs, but also outperforms approaches that rely on them.
+2 Related work
+RL methods for training LLM reasoning ability.
+Reinforcement Learning methods are increasingly showing promise in training for complex reasoning tasks. The simple but effective Direct Preference Optimization (DPO) algorithm [8] is used for reasoning and other human preference alignment tasks on a pair of positive and negative generations.
+There are variants to better apply DPO on reasoning tasks, for example, the iterative DPO method [19, 20] iteratively applies DPO to make it online; the self-training DPO method [21] iterates between SFT and DPO. On the other hand, the Group Relative Policy Optimization (GRPO) method [2] uses only the outcome verifier to train strong reasoning models.
+Without the need for process supervision signal (reasoning chain-of-thought), it is possible to train on a large scale of tasks.
+We incorporate our method ExPO with DPO and GRPO to further improve their training performance on challenging reasoning tasks.
+RL methods for self-improvement without expert-labeled CoT.
+Given the challenge of acquiring expert-labeled CoT for complex reasoning tasks, self-improvement through reinforcement learning has become a key area of research. Current approaches include reinforcement learning from AI feedback [22, 23, 24], which uses a powerful “judge” model to evaluate responses; methods with iterative self-correction and self-refinement, where a model refines its own generation [25, 26]; and the use of self-generated training data [27, 28]. Our work contributes to this third category, where the model generates the reasoning steps as signals for its own training.
+One important paper in this domain is STaR [27], which proposes to use self-generated chain-of-thought during finetuning on reasoning tasks. In the absence of expert-labeled CoT, they prompt the model to regenerate rationales for incorrect predictions given the correct answer. While STaR is limited to SFT training and direct prompting, subsequent work proposes various methods for better self-training with RL. Their methods include using model rules, implicit signals, or external verifiers [29, 30, 31, 32, 33]. However, while these approaches demonstrate practical success, they do not explain why STaR-style methods are so effective. Our paper proposes a more general theoretical analysis on why STaR-style methods can work and sometimes even surpass methods that use expert-labeled CoT, particularly under the RL framework.
+3 Characteristics on the Ideal Positive Training Sample
+We focus on settings where the model struggles to generate positive samples on its own—though it can still produce negative ones (e.g., incorrect self-generated responses), as commonly seen in hard reasoning tasks.
+In such cases, effective positive training samples are essential to guide the model’s exploration and reduce the sample complexity of learning.
+To tackle this challenge, we first analyze what makes a positive training sample effective in the context of policy/preference optimization for reasoning tasks (Section 3.2, 3.3).
+We then demonstrate how our proposed method for generating positive samples satisfies these ideal properties (Section 4).
+Finally, we introduce ExPO (self-Explanation-based Policy Optimization), along with instantiations using different base ⋆PO algorithms such as DPO and GRPO (Section 5).
+3.1 Problem Setup
+When training a large reasoning model,
+our (implicit) end goal is the following:
+\displaystyle\max_{\theta}\mathbb{E}_{(q,a^{\star})\sim\mathcal{D},({c},a)\sim\pi_{\theta}(\cdot|q)}\left[r(q,{c},a,a^{\star})\right],
+(1)
+where \mathcal{D} is a distribution of question q and ground-truth answer a^{\star} pairs.
+The model \pi_{\theta} generates a pair of CoT \bm{c} and answer a ,
+and the verifiable reward is often given by whether the answer is correct, i.e., r(q,\bm{c},a,a^{\star})=\mathbb{I}\{a=a^{\star}\} .
+Though many algorithms
+(e.g., ⋆PO algorithms like GRPO, DPO, PPO, etc.)
+have been proposed to
+train reasoning models with various learning objectives,
+implicitly, our end goal is Eq. (1)
+as indicated by how we have evaluated the performance of the
+trained model \pi_{\theta} : we evaluate them directly on their correctness on reasoning tasks instead of evaluating them on their learning objectives.
+For simplicity,
+we denote the objective in Eq. (1) as \bm{J}(\theta) .
+To understand the effect of data on the training process across different algorithms, we consider two complementary types of analysis:
+Policy improvement[34], where we use gradient-based analysis to examine how different samples contribute to optimizing the overarching objective Eq. (1); and
+Probability shifts [35], where we analyze directly how the policy \pi_{\theta} changes in response to different types of training samples (and that these probability shifts are closely tied to policy improvement).
+Drawing insights from both analyses, we identify two key properties that characterize ideal positive training samples:
+(1) They must be in-distribution with respect to the current policy; and
+(2) They must be better than negative samples in achieving the task at hand (which we will provide a more precise definition for) and thus provide positive learning signal.
+3.2 Property 1: In-distribution
+Consider a generic gradient \bm{g}(\bar{q},\bar{c},\bar{a}) obtained
+with a sample (question, CoT, answer) pair (\bar{q},\bar{c},\bar{a}) .
+For now,
+we keep the gradient definition abstract:
+it can be derived from any policy/preference optimization algorithm,
+and the sample used for its computation can be
+obtained on-policy or off-policy.
+In this setting, after taking a gradient ascent11
+1
+Depending on the exact ⋆PO algorithm (minimizing or maximizing the learning objective), it can be either a descent or ascent step. step with learning rate \alpha>0 ,
+we have that \theta_{t+1}=\theta_{t}+\alpha\bm{g}(\bar{q},\bar{c},\bar{a}) ,
+and
+approximate the change in the objective (1) using a first-order Taylor expansion:
+\displaystyle\Delta\bm{J}=\bm{J}(\theta_{t+1})-\bm{J}(\theta_{t})\approx\alpha\nabla_{\theta}\bm{J}(\theta)^{\top}\bm{g}(\bar{q},\bar{c},\bar{a}).
+(2)
+The key to understand the effect of training data (\bar{q},\bar{c},\bar{a})
+on the policy improvement \Delta\bm{J}
+is thus to identify the alignment between the true gradient \nabla_{\theta}\bm{J}(\theta)
+and the sample gradient \bm{g}(\bar{q},\bar{c},\bar{a}) used in training.
+Given the definition in (1), we have the true gradient to be
+\displaystyle\nabla_{\theta}J(\theta)=\mathbb{E}_{(q,a^{\star})\sim\mathcal{D},(c,a)\sim\pi_{\theta}(\cdot|q)}\left[\nabla_{\theta}\log\pi_{\theta}(c,a|q)r(q,c,a,a^{\star})\right],
+(3)
+which suggests that
+\displaystyle\nabla_{\theta}J(\theta)^{\top}\bm{g}(\bar{q},\bar{c},\bar{a})=
+\displaystyle\mathbb{E}_{(q,a^{\star})\sim\mathcal{D},(c,a)\sim\pi_{\theta}(\cdot|q)}\left[\bm{g}(\bar{q},\bar{c},\bar{a})^{\top}\nabla_{\theta}\log\pi_{\theta}(c,a|q)r(q,c,a,a^{\star})\right]
+\displaystyle=
+\displaystyle\sum_{q,c,a}\mathbb{P}(q)\pi_{\theta}(c,a|q)\bm{g}(\bar{q},\bar{c},\bar{a})^{\top}\nabla_{\theta}\log\pi_{\theta}(c,a|q)r(q,c,a,a^{\star}).
+(4)
+Since the ground-truth answer a^{\star} is deterministic with respect to a question q , we omit it in taking the sum and take \mathbb{P}(q,a^{\star})=\mathbb{P}(q) .
+As discussed in Shao et al. [2] Appendix A,
+given the training data (\bar{q},\bar{c},\bar{a}) ,
+the gradient of ⋆PO algorithms often takes the form:
+\displaystyle\bm{g}(\bar{q},\bar{c},\bar{a})=w\nabla_{\theta}\log\pi_{\theta}(\bar{c},\bar{a}|\bar{q}),
+(5)
+for some weighting w\in\mathbb{R} .
+The weighting depends on the relative quality of the data. When a sample is considered “positive”—that is, it performs better than other samples in the batch (e.g., it achieves a higher objective value or is correct)—the weighting is positive ( w>0 ).
+Conversely, samples that perform worse has the weighting to be w<0 .22
+2
+For certain algorithms (e.g., PPO), the weighting is applied per-token,
+i.e., the weighting is different for each of the summand in \nabla_{\theta}\log\pi_{\theta}(\bar{c},\bar{a}|\bar{q})=\sum_{t}\nabla_{\theta}\log\pi_{\theta}(\bar{c}_{t}|\bar{q},\bar{c}_{<t})+\nabla_{\theta}\log\pi_{\theta}(\bar{a}|\bar{q},\bar{c}) .
+For illustration simplicity, we keep a fixed weighting for each token in a (response) trajectory, but the general properties we illustrate below apply to settings with token-dependent weighting.
+From (4), we obtain that
+\displaystyle\nabla_{\theta}
+\displaystyle\bm{J(}\theta)^{\top}\bm{g}(\bar{q},\bar{c},\bar{a})=\underbrace{w\mathbb{P}(\bar{q})\pi_{\theta}(\bar{c},\bar{a}|\bar{q})\|\nabla_{\theta}\log\pi_{\theta}(\bar{c},\bar{a}|\bar{q})\|^{2}r(\bar{q},\bar{c},\bar{a},a^{\star})}_{T_{1}\text{: when }(q,c,a)=(\bar{q},\bar{c},\bar{a})}
+\displaystyle\;+\underbrace{\sum_{q,c,a\neq(\bar{q},\bar{c},\bar{a})}w\mathbb{P}(q)\pi_{\theta}(c,a|q)\nabla_{\theta}\log\pi_{\theta}(\bar{c},\bar{a}|\bar{q})^{\top}\nabla_{\theta}\log\pi_{\theta}(c,a|q)r(q,c,a,a^{\star})}_{T_{2}\text{: when }(q,c,a)\neq(\bar{q},\bar{c},\bar{a})}.
+(6)
+In the following,
+we first argue that the magnitude of the policy improvement \Delta\bm{J} (and the alignment between the true gradient \nabla_{\theta}\bm{J}(\theta) and the actual used gradient \bm{g}(\bar{c},\bar{a},\bar{q}) )
+is dominated by the term T_{1} . Thus, the training data (\bar{q},\bar{c},\bar{a}) will only be effective
+in improving the policy if \pi_{\theta}(\bar{c},\bar{a}|\bar{q}) is large, i.e., the training sample (\bar{q},\bar{c},\bar{a}) is “in-distribution” with respect to policy \pi_{\theta} .
+To be more precise, we characterize when T_{2} (the sum of cross terms \langle\nabla_{\theta}\log\pi_{\theta}(\bar{c},\bar{a}|\bar{q}),\nabla_{\theta}\log\pi_{\theta}(c,a|q)\rangle in (6)) is negligible.
+Intuitively, these gradients lie in extremely high-dimensional spaces (e.g., on the order of billions of dimensions when performing full parameter updates, even on relatively small reasoning models). As a result, unless the questions and corresponding CoTs are highly similar, it is unlikely that the cross-term gradient inner products contribute significantly.
+In a simplified setting where the logits of the softmax policy \pi_{\theta} have orthogonal gradients with equal norm, we show that for training samples to which the model assigns lower probability, i.e., \pi_{\theta}(\bar{c},\bar{a}|\bar{q})<\frac{1}{2} , the cross-term gradient inner products decrease as the sample becomes less likely. We formalize this below.
+Lemma 1.
+Let \mathcal{T}=\{(q_{j},c_{j},a_{j})\}_{j=1}^{L} be a finite set, and the policy being a softmax policy over this set, i.e.,
+\pi_{j}:=\pi_{\theta}(c_{j},a_{j}|q_{j})={\exp(z_{j})}/{\sum_{l=1}^{L}\exp(z_{l})}\text{ where }z_{j}:=f_{\theta}(q_{j},c_{j},a_{j}).
+Assume the following conditions hold:
+(1) For all j\neq l , the gradients of the logits are orthogonal: \langle\nabla_{\theta}z_{j},\nabla_{\theta}z_{l}\rangle=0 .
+(2) All logits have the same gradient norm: \|\nabla_{\theta}z_{j}\|^{2}=C>0 for all j\in[L] .
+Then for any pair j\neq j^{\prime} ,
+the cross-term gradient inner product
+\left\langle\nabla_{\theta}\log\pi_{j},\nabla_{\theta}\log\pi_{j^{\prime}}\right\rangle is strictly decreasing in \pi_{j} if and only if \pi_{j}<\tfrac{1}{2} .
+The above lemma implies that when the sample (\bar{q},\bar{c},\bar{a}) is assigned low probability under the current policy (i.e., when \pi_{\theta}(\bar{c},\bar{a}|\bar{q}) is small), the cross-term contributions in T_{2} become negligible.
+Simultaneously, the leading term T_{1} in (6) is also small in magnitude, as it scales proportionally with \pi_{\theta}(\bar{c},\bar{a}|\bar{q}) .
+As a result, such samples contribute minimally to overall policy improvement.
+In summary, the policy improvement \Delta\bm{J} will be large on
+a gradient step with training data (\bar{q},\bar{c},\bar{a})
+when \pi_{\theta}(\bar{c},\bar{a}|\bar{q}) is high—that is, when the sample is likely under the current policy—and when the corresponding reward is also high.
+We now formalize the first ideal property of a positive training sample: being in-distribution under the current policy.
+Property 1 (In-distribution).
+A sample (\bar{c},\bar{a}) is considered more in-distribution relative to another sample (c,a) for a given question q if its probability under the current policy \pi_{\theta} is higher, i.e.,
+\pi_{\theta}(\bar{c},\bar{a}|q)>\pi_{\theta}(c,a|q).
+This is a relative criterion, not an absolute one, reflecting the fact that in practice, when determining which samples in a given batch are more in-distribution, we compare how likely each sample is under the current policy.
+Samples with high probability and high reward can contribute more effectively to policy improvement. In practice, we want the training sample (\bar{q},\bar{c},\bar{a}) to have \pi_{\theta}(\bar{c},\bar{a}|\bar{q}) sufficiently far from zero, and not too far from \max_{c,a}\pi_{\theta}(c,a|\bar{q}) . This ensures that the sample is in-distribution enough to meaningfully contribute to policy improvement.
+3.3 Property 2: Positive Learning Signal
+In the above, we already see the importance of having in-distribution data: gradients for samples (\bar{q},\bar{c},\bar{a}) (with positive rewards) where \pi_{\theta}(\bar{c},\bar{a}|\bar{q})\gg 0 enable more effective policy improvement. In the following analysis, we examine which in-distribution samples should be given positive rewards and receive positive learning signals to increase their probability.
+Consider a batch containing two training samples for the same question:
+\{(q,c_{1},a_{1}),\ (q,c_{2},a_{2})\}.
+When a_{1} is correct and a_{2} is not, it is clear that the correct one should be preferred, i.e.,
+(q,c_{1},a_{1})\succ(q,c_{2},a_{2}),
+and thus receive the positive reward to increase its probability.
+However, in settings where both a_{1} and a_{2} are incorrect (as is often the case in model training for challenging reasoning tasks),
+which sample should be treated as the positive/preferred one to increase the probability?
+We argue that the notion of preference between responses in general should be defined in terms of their ability to increase the likelihood of the correct answer a^{\star} . Specifically, we propose the following criterion:
+Property 2 (Positive learning signal).
+A sample (q,c_{1},a_{1}) has a positive learning signal compared to (q,c_{2},a_{2}) , and thus should be preferred, i.e.,
+(q,c_{1},a_{1})\succ(q,c_{2},a_{2}),
+if and only if
+\pi_{\theta}(a^{\star}|q,c_{1})>\pi_{\theta}(a^{\star}|q,c_{2}).
+We note that this property is also defined in a relative sense:
+it allows us to compare two chain-of-thoughts,
+but does not assign absolute quality to any individual sample.
+In the specific case of a batch containing two samples, if (q,c_{1},a_{1}) carries a positive learning signal relative to (q,c_{2},a_{2}) ,
+then training algorithms should assign the weighting w for the gradient \bm{g}(q,c_{1},a_{1}) to be positive (hence, positive gradient),
+and the weighting w for the gradient \bm{g}(q,c_{2},a_{2}) to be negative (5).
+Why should we increase the probability of (q,c_{1},a_{1}) and decrease that of (q,c_{2},a_{2}) , if (q,c_{1},a_{1}) possess a positive learning signal as defined in Property 2?
+For a fixed question and ground truth answer pair (q,a^{\star}) , consider our objective defined in (1):
+\displaystyle\bm{J}(\theta;q,a^{\star})
+\displaystyle=\sum_{a,c}\pi_{\theta}(c|q)\,\pi_{\theta}(a|q,c)\,\mathbb{I}\{a=a^{\star}\}=\sum_{c}\pi_{\theta}(c|q)\,\pi_{\theta}(a^{\star}|q,c).
+This objective reflects the total probability mass assigned to generating the correct answer a^{\star} through all reasoning paths c .
+Now, if \pi_{\theta}(a^{\star}|q,c_{1})>\pi_{\theta}(a^{\star}|q,c_{2}) , then increasing \pi_{\theta}(c_{1}|q) and decreasing \pi_{\theta}(c_{2}|q) would increase the overall objective \bm{J}(\theta;q,a^{\star}) .
+Therefore, adjusting the probabilities in this way directly improves the model’s ability to generate the correct answer—justifying the preference defined in the property.
+In the Appendix, we provide a detailed analysis of how increasing or decreasing certain probabilities under a softmax policy influences others (based on their relative value), showing that choosing the wrong samples to increase/decrease probability can lead to unintended effects.
+4 Positive Training Sample Generation through Self-Explanation
+As discussed, the ideal positive training samples should satisfy two properties: Property 1 (in-distribution), which ensures the samples to have relatively high probability under the current training policy \pi_{\theta} , and Property 2 (positive learning signal), which specifies that within a batch, the sample whose CoT makes the ground truth answer more probable—relative to the CoTs of other samples—should receive a positive gradient, i.e., its probability should be up-weighed.
+In scenarios where self-generated responses (CoT, answer pairs) perform poorly (e.g., on challenging tasks where the model has not yet learned to perform well),
+a surprisingly simple method can yield positive samples that satisfy the in-distribution and positive learning signal properties—generate a self-explanation conditioned on the correct answer:
+\displaystyle\tilde{\bm{c}}\sim\pi_{\theta}(\cot|q,a^{\star}),
+(7)
+and use (q,\tilde{\bm{c}},a^{\star}) as a positive sample.
+This idea resembles the sampling strategy proposed in STAR [27]33
+3
+We arrived at this sampling strategy independently, and only later recognized its resemblance to prior work..
+It is worth noting that the criteria for ideal positive training samples (Property 1, 2) are more general than
+this specific sampling approach.
+As long as a sample is probable under the training policy
+and leads towards the correct answer more likely on average than the self-generated CoT, then the sample is ideal for providing positive learning signals.
+For example, beyond generating the sample conditioned on the answer,
+one can generate it by conditioning on a partial expert CoT or with additional hints.
+4.1 Self-Explanation: Natural Guidance for RL Post-training
+We begin by showing an example of self-explanation and
+provide some intuition on why self-explanations are suitable positive training samples in RL post-training.
+Example 1 shows a self-explanation for a hard math problem. For this problem, conditioning the model on the correct answer enables it to successfully identify the pivotal step and guide the reasoning process correctly.
+Compared to the model’s standard CoT, the self-explanation often contains more correct reasoning steps.
+Besides, the self-explanation’s phrasing is more consistent with the model’s own language, offering a clearer contrast to its incorrect responses.
+Intuitively, self-explanation reduces the task difficulty by providing the correct answer as a known condition, shifting the challenge from open-ended problem-solving to generating conditional explanations.
+Because of this, the self-generated explanation has better quality while having a relatively small deviation from the incorrect standard CoT.
+These properties seem well-suited for RL-style training, which, in our understanding, is more geared toward shaping the existing behavior of the base model rather than instilling entirely new knowledge.
+Therefore, self-explanation helps the model identify where and how to adjust its reasoning, functioning as an effective and natural form of process supervision.
+Example 1: Standard CoT vs self-explanation for a question from MATH
+Question: A Conditional probability question… Given that the side you see is red, what is the probability that the other side is red?
+Standard CoT:
+✓[Correct step 1] Step 1: Count the total number of sides that are red…
+✗[Redundant step 2] Step 2: Determine the total number of sides in the box…
+✗[Wrong computation in step 3] Step 3: Calculate the probability that the other side is red given that the side you see is red…
+Self-Explanation:
+✓[Correct step 1] To solve this problem, we first need to find the total number of red sides on all the cards in the box…
+✓[Correct step 2] Now, we need to find the probability that the other side is red given that the side we see is red. This is a conditional probability problem…
+✓[Explain the answer again] The answer is based on the idea of conditional probability…
+In fact, if the base model still fails to generate better reasoning traces with the guidance given by the correct answer, the problem is likely too difficult for the RL post-training approach.
+Compared to supervised fine-tuning (SFT), RL training is not as efficient at teaching new knowledge to the model.
+The objective of SFT is to maximize the probability of the target response,
+so that the knowledge in the response can be memorized.
+In contrast, the RL post-training objective is to make the positive/chosen response more likely than the negative/rejected one,
+which provides a weaker learning signal for memorizing complex, response-relevant new knowledge.
+Besides, the KL term in the RL post-training objective suggests that the trained model always stays close to the base model.
+Therefore, if the model is unable to articulate improved reasoning even when the correct answer is known, it is unlikely that reward-driven learning alone will yield meaningful gains in reasoning capability—at least not in an efficient manner.
+4.2 Comparing Self-Explanation with Expert CoT and Standard CoT
+To more formally understand why self-explanations (7) serve as ideal positive samples, we compare them—both empirically and analytically—with two other types of data: the expert CoT \bm{c}_{E} and the original self-generated CoT \bm{c} .
+Self-generated explanations satisfy both ideal properties (Table 1).
+In contrast, expert CoT lacks Property 1 and, empirically, provides less effective guidance for model learning (Section 6).
+Compared to standard CoT, self-explanations provide positive learning signals.
+We elaborate on these findings below.
+Method
+In-distribution
+Positive Learning Signal
+Ours (self-explanation)
+✓
+✓
+Expert CoT
+✗
+✓
+Standard CoT
+✓
+✗
+Table 1: Comparison of different training data with respect to the ideal properties.
+Figure 2:
+Negative log-likelihood of self-explanation \tilde{\bm{c}}
+and expert CoT for Qwen2 3B-Instruct on test split.
+First, regarding the in-distribution Property 1, we observe that, compared to the expert CoT \bm{c}_{E} , the self-generated explanation \tilde{\bm{c}} is more likely to be generated under the current policy and thus more in-distribution for training. As shown in Figure 2, the self-generated explanation has a significantly lower negative log-likelihood than the expert CoT.
+Surprisingly—at least empirically—training with expert CoT can sometimes result in performance worse than the performance of models trained using self-generated explanations (as shown in Section 6). This observation aligns with our gradient-based analysis in Section 3.1. In general, the distribution of \tilde{\bm{c}}\sim\pi(\cdot|q,a^{\star}) is close to the original CoT distribution \bm{c}\sim\pi(\cdot|q) ,
+since the prompts used to generate these two distributions differ by only a small number of tokens, which describe the ground-truth answer a^{\star} .
+Second, for the positive learning signal Property 2, as illustrated in Example 1 above—and consistently observed across the self-explanation data we have generated—self-generated explanations tend to be more detailed and contain more correct reasoning steps than the original self-generated CoT.
+This observation is further supported empirically by prompting GPT-4o to evaluate the relative quality of \tilde{\bm{c}} and \bm{c} —GPT-4o consistently rated \tilde{\bm{c}} significantly higher in quality (Figure 3).
+Figure 3:
+Winrate labelled by GPT-4o in terms the number of correct steps of the self-explanation \tilde{\bm{c}}
+and standard self-generated CoT \bm{c} for Qwen2 3B-Instruct on test split.
+This intuition is also formalized in the following lemma:
+Lemma 2.
+On average, the self-generated explanation is more likely to lead to the ground-truth answer than the original self-generated chain-of-thought. That is,
+\mathbb{E}_{\tilde{\bm{c}}\sim\pi_{\theta}(\tilde{\bm{c}}|q,a^{\star})}\left[\pi_{\theta}(a^{\star}|q,\tilde{\bm{c}})\right]\geq\mathbb{E}_{\bm{c}\sim\pi_{\theta}(\bm{c}|q)}\left[\pi_{\theta}(a^{\star}|q,\bm{c})\right].
+To summarize, the self-generated explanation \tilde{\bm{c}} outperforms the expert CoT \bm{c}_{E} with respect to the in-distribution property (though it is weaker in terms of the positive learning signal property), while it surpasses the self-generated CoT \bm{c} in terms of the positive learning signal property but not the in-distribution one.
+Thus, our proposed positive sample—the self-generated explanation \tilde{\bm{c}} —achieves a balance between these two desirable properties.
+In the following, we describe how to leverage these generated positive samples within RL-type training for reasoning tasks.
+5 ExPO and its instantiations on DPO and GRPO
+Building on our method for generating in-distribution positive samples (Section 4) and the theoretical foundations established in Section 3.1, we instantiate our approach within two widely used policy/preference optimization frameworks: Direct Preference Optimization (DPO) and Group Relative Policy Optimization (GRPO). This leads to two practical algorithms—ExP-DPO and ExP-GRPO—that integrate explanation-based data augmentation into the learning pipeline.
+5.1 ExP-DPO
+We design and evaluate two variants of ExP-DPO: an offline and an iteratively online version.
+In the offline DPO setting, all explanations \tilde{\bm{c}} are generated by the initial policy at the beginning of the training, i.e. \tilde{\bm{c}}_{+}\sim\pi_{\text{ref}}(\cdot|q,a^{\star}) . They serve as the preferred (winning) response throughout training. The dispreferred (losing) response \bm{c}_{-} is sampled from the same initial policy, conditioned only on the question, i.e. \bm{c}_{-}\sim\pi_{\text{ref}}(\cdot|q) .
+Observation 1.
+In the offline setting, we implement ExP-DPO using either the expert-provided CoT \bm{c}_{E} or the model-generated explanation \tilde{\bm{c}} as the winning response (see Section 6).
+However, training with \bm{c}_{E} often results in deceptively low loss values, yet fails to yield strong downstream performance. This occurs because the expert CoT typically has a much lower log-probability compared to the self-generated CoT (the losing response).
+As a result, during training, even a minor increase in the expert’s log-probability can suffice to classify it as the correct answer (i.e. the model prefers the correctly labeled expert), without meaningfully increasing the expert CoT’s log-probability relative to that of the self-generated one.
+Observation 2. While being effective at the beginning, the offline scheme eventually suffers from distributional drift: as the policy \pi_{\theta} updates, the fixed explanation \tilde{\bm{c}} becomes increasingly out-of-distribution, violating the in-distribution criterion outlined in Property 1.
+These observations correspond with our theoretical analysis: out-of-distribution positive samples can yield ineffective or even detrimental learning signals. To address this, we introduce the iteratively online ExP-DPO, in which a fresh explanation \tilde{\bm{c}}_{+} is regenerated after updating \pi^{i}_{\theta} over a large enough batch of data, i.e. \tilde{\bm{c}}_{+}\sim\pi^{i}_{\theta}(\cdot|q,a^{\star}) . This formulation ensures that the winning sample remains in-distribution of the evolving model, thereby providing a consistently strong learning signal. The training objective for iteratively online ExP-DPO is:
+\mathcal{L}^{i}_{\text{DPO}}(\pi_{\theta}^{i},\pi_{\text{ref}})=-\mathbb{E}_{\begin{subarray}{c}q\sim D\\
+\tilde{\bm{c}}_{+}\sim\pi_{\theta}^{i}(\cdot|s,a^{\star})\\
+(\bm{c}_{-},a_{-})\sim\pi_{\theta}^{i}(\cdot|s)\end{subarray}}\left[\log\sigma\left(\beta\log\frac{\pi_{\theta}^{i}(\tilde{\bm{c}}_{+},a^{\star}|q)}{\pi_{\text{ref}}(\tilde{\bm{c}}_{+},a^{\star}|q)}-\beta\log\frac{\pi_{\theta}^{i}(\bm{c}_{-},a_{-}|q)}{\pi_{\text{ref}}(\bm{c}_{-},a_{-}|q)}\right)\right]
+By switching to the online ExP-DPO setting where \tilde{\bm{c}} is iteratively generated from the up-to-date policy, we obtain improved learning efficiency and higher performance ceilings. This confirms the importance of maintaining the training sample (both positive and negative) to be in-distribution throughout policy optimization.
+5.2 ExP-GRPO
+The Group Relative Policy Optimization (GRPO) method derives its learning signal by sampling responses from the policy model itself. However, this approach has a critical limitation: when all sampled responses are incorrect, the model receives no effective gradient signal.
+In such cases, training degenerates into minimizing the KL divergence term alone, which fails to guide the model toward better performance. This issue is particularly acute when the sampled questions are too difficult for the model to generate valid intermediate reasoning steps. Prior works have circumvented this problem by removing the KL divergence term or excluding such challenging examples from training altogether [16, 36, 37], but they stop short of addressing the fundamental question—how can a model learn to solve problems it currently fails at? Our method provides a principled mechanism to overcome this limitation via the generated self-explanation \tilde{\bm{c}} and
+enables the model to explore and learn even when initial sampled responses are incorrect, thereby unlocking the potential of the model to improve on previously unsolvable instances.
+In our design, we address such issues by introducing an ExP-SFT term. Specifically, we use the initially generated \tilde{\bm{c}} as the CoT that leads to the correct answer. Then, we reconstruct the GRPO objective as:
+\displaystyle\mathcal{J}_{\text{GRPO}}(\theta)
+\displaystyle=\mathbb{E}_{\begin{subarray}{c}(q,a^{\star})\sim\mathcal{D},\\
+\{o_{i}\}_{i=1}^{G}\sim\pi_{\theta_{\text{old}}}(\cdot|q)\\
+\tilde{\bm{c}}\sim\pi_{\theta}(\cdot|q,a^{\star})\end{subarray}}\Bigg[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_{i}|}\sum_{t=1}^{|o_{i}|}\min\left(r_{i,t}(\theta)\hat{A}_{i,t},\ \mathrm{clip}(r_{i,t}(\theta),1-\varepsilon,1+\varepsilon)\hat{A}_{i,t}\right)+\fcolorbox{red}{white}{$\log\pi_\theta(\tilde{\bm{c}},a^{\star} | q)$}\Bigg]
+Key Observations.
+In Section 6, we empirically demonstrate that the ExP-SFT term directly addresses the core challenge of missing learning signals in difficult reasoning settings—where correct responses are exceedingly rare under the initial policy. By injecting in-distribution, task-relevant supervision through \tilde{\bm{c}} , our method activates the trial-and-error learning loop that is otherwise stalled, enabling the model to make meaningful progress even on instances previously considered unlearnable.
+Moreover, we show that the addition of the ExP-SFT term significantly enhances sample efficiency and allows the policy to reach a higher performance ceiling than baselines without such augmentation.
+Further analysis reveals that the majority of the performance gains originate from the harder questions in the test set.
+This suggests that the reasoning capabilities acquired via the ExP-SFT term not only improve training efficiency but also improve models’ reasoning capability on more challenging, unseen instances.
+We can interpret the ExP-SFT term as a form of natural process supervision—it increases the likelihood of generating self-explanations \tilde{\bm{c}} while decreasing that of the self-generated CoTs \bm{c} .
+The relatively small deviation between these two reasoning traces helps the model pinpoint where and how to adjust.
+This mechanism is particularly valuable for challenging tasks, where the model may initially fail.
+In such cases, it is crucial to provide effective positive learning signals that introduce new reasoning traces or knowledge.
+ExP-SFT provides these signals and guides the model to explore in the right direction, leading to greater sample efficiency and performance ceiling compared to GRPO.
+6 Experiments
+To verify the research question outlined in introduction and instantiate our method for generating in-distribution positive samples, we present empirical results demonstrating the effectiveness of ExPO in providing strong on-policy learning signals. We begin by evaluating our method in the context of ExP-DPO, showing that using \bm{c}_{E} as winning response in offline DPO can lead to falsely low loss. On the other hand, ExP-DPO avoids misleadingly low loss values and its online version achieves better sample efficiency and performance upper bound.
+We then turn to a more challenging scenario: reinforcement learning with GRPO [2], where the initial policy struggles to generate meaningful responses and fails to produce informative learning signals. In this regime, our method ExP-GRPO proves especially valuable—it jump-starts the learning process by guiding the policy early on, thereby igniting the trial-and-error loop that is critical for sustained improvements in reasoning.
+Models and training settings. We conduct preference optimization experiments using two families of models: LLaMA-3.2 [38] and Qwen-2.5 [39]. Training and evaluation are performed on two widely used mathematical reasoning benchmarks: MATH [13] and GSM8K [40]. The self-explanation of ExP-GRPO training is published 44
+4
+https://huggingface.co/datasets/humainlab/MATH-self-explanation. Other experimental details are in Appendix C.1.
+6.1 Results on ExP-DPO
+Offline
+LLaMA3.2-3B-Instruct
+Online
+LLaMA3.2-3B-Instruct
+Offline
+Qwen2.5-3B-Instruct
+Online
+Qwen2.5-3B-Instruct
+Version
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+MATH
+45.7
+38.7
+50.2
+53.6
+54.3
+43.7
+60.4
+49.3
+GSM8K
+71.2
+63.7
+81.5
+74.4
+80.1
+69.6
+85.4
+76.3
+Table 2: Pass@4 performance on MATH and GSM8K with models trained with ExP-DPO \tilde{\bm{c}}_{+} and expert CoT \bm{c}_{E+} . ExP-DPO consistently outperformed \bm{c}_{E} trained policy in both online and offline settings.
+We evaluate two variants of ExP-DPO: an offline and an iteratively updated online version. For offline,
+we first compare the impact of using expert CoTs ( \bm{c}_{E} ) versus self-generated explanations ( \tilde{\bm{c}} ) as the preferred response. As shown in Table 2, training with \bm{c}_{E} leads to only marginal improvements in downstream performance. This observation aligns with our earlier analysis: although expert CoTs are semantically correct, they often lie in low-probability regions under the current policy \pi_{\theta} , violating the in-distribution criterion (Property 1). Consequently, they induce misaligned gradient signals. Moreover, from visualization of its loss (see Appendix for details), we observe that even minimal increases in the log-probability of \bm{c}_{E} are sufficient to yield a near-zero loss, creating the illusion of rapid convergence. However, the underlying model remains poorly learned, resulting in minimal performance gains relative to using self-generated explanations \tilde{\bm{c}} as positive samples.
+To further investigate this issue, we transition to the online ExP-DPO setting, where the preferred explanation \tilde{\bm{c}} is regenerated periodically from the current policy. Although the online adjustment removes the misleading low-loss effect associated with static expert responses, ExP-DPO still achieves faster learning and consistently higher final accuracy. These improvements underscore the importance of maintaining distributional alignment between positive training samples and the evolving policy. By continuously adapting \tilde{\bm{c}} to reflect the model’s current beliefs, ExP-DPO ensures that learning remains anchored in the regions where the model can most effectively improve—thereby enabling robust optimization without relying on external expert demonstrations.
+6.2 Results on ExP-GRPO
+Figure 4: Accuracy on level-5 questions from the MATH test set for Qwen2.5-3B-Instruct (left) and LLaMA-3.2-3B-Instruct (right) over global training steps. ExP-GRPO consistently outperforms both standard GRPO and GRPO SFT-GT-CoT with supervised fine-tuning on \bm{c}_{E} , demonstrating its effectiveness in settings where learning signals are sparse. Shaded regions denote standard deviations over 3 random seeds.
+To create scenarios where learning signals are hard to obtain, we picked the difficulty level-5 questions from the MATH dataset. In GRPO training, without extra guidance, these questions are hard for the initial policy to obtain any effective learning signal. In addition, obtaining expert CoT label for hard questions like these are expensive. However, with the help of learning signals from ExPO, the initial policy acquired effective learning signals and soon is able to further improve its performance via online sampling as shown in Figure 4. These results indicate our method’s effectiveness on providing helpful learning signals on reasoning training set where learning signals are rare.
+Figure 5: Accuracy on the MATH test set for Qwen2.5-3B-Instruct (left) and LLaMA-3.2-3B-Instruct (right) across global training steps. ExP-GRPO consistently outperforms both GRPO and GRPO SFT-GT-CoT, the latter of which uses supervised fine-tuning on expert CoT \bm{c}_{E} . These results demonstrate that ExP-GRPO provides more effective and generalizable learning signals, leading to improved sample efficiency and higher overall performance.
+Level 1
+Level 2
+Level 3
+Level 4
+Level 5
+# Test Samples
+437
+894
+1131
+1214
+1324
+ExP-GRPO pass@4
+96%
+91%
+86%
+76% \uparrow
+23% \uparrow
+GRPO SFT-GT-CoT pass@4
+95%
+89%
+83%
+65%
+12%
+GRPO pass@4
+91%
+84%
+77%
+39%
+2%
+Base pass@64
+97%
+88%
+75%
+32%
+4%
+Base pass@128
+97%
+93%
+80%
+42%
+9%
+Table 3:
+Accuracy of different methods (using Qwen2.5-3B-Instruct as the base model) across difficulty levels on the MATH test set.
+While all methods perform comparably on easier questions, the performance gap widens dramatically on harder levels. Especially on level-4 and level-5 questions, ExP-GRPO yields substantial gains while the standard GRPO fails to learn.
+Moreover, when evaluated under large pass@k settings—commonly used to reveal the full reasoning capacity of LLMs—ExP-GRPO exhibits a substantially broader coverage on difficult questions, effectively harnessing and expanding the model’s latent problem-solving ability beyond the reach of conventional RL methods.
+Further more, in training settings, using the whole MATH training set, that feature a mixture of easy and hard questions—each associated with differing availability of learning signals—we find that augmenting GRPO with the ExP-SFT term markedly improves both sample efficiency and the final performance ceiling, as shown in Figure 5 (see Appendix for performance on more datasets). This improvement stems from ExP-SFT’s ability to consistently inject informative, on-policy learning signals even in regimes where standard policy samples fail to provide meaningful supervision. To better understand the source of these gains, we conduct a breakdown analysis by question difficulty. As summarized in Table 3, we observe that the majority of performance improvements arise from the hardest subset of questions in the test set. This suggests that the reasoning capabilities acquired via the ExP-SFT signal not only facilitate more effective policy learning during training, but also generalize robustly to challenging, previously unsolvable instances at test time.
+7 Conclusion
+In this paper, we investigate self-improvement RL-based methods for hard reasoning tasks, with a focus on problems that are initially unsolvable by the model even after sampling a large number of times at test time.
+While existing RL methods like GRPO excel at refining what a model already knows, they often fail to guide the model to learn novel reasoning abilities required for difficult questions.
+We address this critical limitation by providing both a theoretical analysis of what constitutes a “good” positive sample for learning and a practical method, ExPO, for generating such samples. The in-distribution property and positive learning signal property not only explain the success of our proposed ExPO method without expert CoT annotations, but also clarify the underlying principles behind why prior self-improvement methods like STaR are effective.
+Our proposed ExPO method improves sample efficiency, accelerates learning, and significantly boosts performance.
+It successfully bootstraps learning in challenging scenarios, and even outperforms methods with expert CoT annotations.
+Ultimately, ExPO demonstrates that a model can effectively teach itself without expert-labeled chain-of-thought, paving the way for enhancing language models’ complex reasoning ability.
+Looking ahead, we see two critical areas for enabling complex reasoning capabilities through self-improvement: refining algorithmic approaches and optimizing data curation strategies. From an algorithmic perspective, while RL-based training methods are currently seen as a promising direction for achieving strong reasoning abilities, further investigation into their limitations and underlying mechanisms is necessary. For instance, the distribution-sharpening phenomenon observed in GRPO highlights new challenges that need to be addressed for developing truly capable models. From a data perspective, our findings unexpectedly show that expert-generated chain-of-thought examples are not always optimal. This suggests that simply increasing the quality of data does not automatically lead to better performance. Therefore, future efforts should go beyond the focus on expert-annotated high-quality data. Instead, tailoring data to the model’s current capabilities and designing learning curricula will be crucial for continued model development.
+References
+[1]
+Aaron Jaech, Adam Kalai, Adam Lerer, Adam Richardson, Ahmed El-Kishky, Aiden Low, Alec Helyar, Aleksander Madry, Alex Beutel, Alex Carney, et al.
+Openai o1 system card.
+arXiv preprint arXiv:2412.16720, 2024.
+[2]
+Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang, YK Li, Y Wu, et al.
+Deepseekmath: Pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300, 2024.
+[3]
+Kimi Team, Angang Du, Bofei Gao, Bowei Xing, Changjiu Jiang, Cheng Chen, Cheng Li, Chenjun Xiao, Chenzhuang Du, Chonghua Liao, et al.
+Kimi k1. 5: Scaling reinforcement learning with llms.
+arXiv preprint arXiv:2501.12599, 2025.
+[4]
+Amrith Setlur, Saurabh Garg, Xinyang Geng, Naman Garg, Virginia Smith, and Aviral Kumar.
+RL on incorrect synthetic data scales the efficiency of LLM math reasoning by eight-fold.
+arXiv [cs.LG], June 2024.
+[5]
+Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Ruoyu Zhang, Runxin Xu, Qihao Zhu, Shirong Ma, Peiyi Wang, Xiao Bi, et al.
+Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning.
+arXiv preprint arXiv:2501.12948, 2025.
+[6]
+Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida, Carroll Wainwright, Pamela Mishkin, Chong Zhang, Sandhini Agarwal, Katarina Slama, Alex Ray, et al.
+Training language models to follow instructions with human feedback.
+Advances in neural information processing systems, 35:27730–27744, 2022.
+[7]
+Yuntao Bai, Andy Jones, Kamal Ndousse, Amanda Askell, Anna Chen, Nova DasSarma, Dawn Drain, Stanislav Fort, Deep Ganguli, Tom Henighan, et al.
+Training a helpful and harmless assistant with reinforcement learning from human feedback.
+arXiv preprint arXiv:2204.05862, 2022.
+[8]
+Rafael Rafailov, Archit Sharma, Eric Mitchell, Christopher D Manning, Stefano Ermon, and Chelsea Finn.
+Direct preference optimization: Your language model is secretly a reward model.
+Advances in Neural Information Processing Systems, 36:53728–53741, 2023.
+[9]
+Hongyi Yuan, Zheng Yuan, Chuanqi Tan, Wei Wang, Songfang Huang, and Fei Huang.
+Rrhf: Rank responses to align language models with human feedback.
+Advances in Neural Information Processing Systems, 36, 2024.
+[10]
+Yue Wu, Zhiqing Sun, Huizhuo Yuan, Kaixuan Ji, Yiming Yang, and Quanquan Gu.
+Self-play preference optimization for language model alignment.
+arXiv preprint arXiv:2405.00675, 2024a.
+[11]
+Hui Yuan, Yifan Zeng, Yue Wu, Huazheng Wang, Mengdi Wang, and Liu Leqi.
+Common pitfalls of margin-based preference optimization in language model alignment.
+In The Thirteenth International Conference on Learning Representations.
+[12]
+Caglar Gulcehre, Tom Le Paine, Srivatsan Srinivasan, Ksenia Konyushkova, Lotte Weerts, Abhishek Sharma, Aditya Siddhant, Alex Ahern, Miaosen Wang, Chenjie Gu, et al.
+Reinforced self-training (rest) for language modeling.
+arXiv preprint arXiv:2308.08998, 2023.
+[13]
+Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric Tang, Dawn Song, and Jacob Steinhardt.
+Measuring mathematical problem solving with the math dataset, 2021.
+URL https://arxiv. org/abs/2103.03874, 2024.
+[14]
+Andre He, Daniel Fried, and Sean Welleck.
+Rewarding the unlikely: Lifting grpo beyond distribution sharpening.
+arXiv preprint arXiv:2506.02355, 2025.
+[15]
+Rosie Zhao, Alexandru Meterez, Sham Kakade, Cengiz Pehlevan, Samy Jelassi, and Eran Malach.
+Echo chamber: Rl post-training amplifies behaviors learned in pretraining.
+2025.
+URL https://arxiv.org/abs/2504.07912.
+[16]
+Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Tiantian Fan, Gaohong Liu, Lingjun Liu, Xin Liu, et al.
+Dapo: An open-source llm reinforcement learning system at scale.
+arXiv preprint arXiv:2503.14476, 2025.
+[17]
+Wei Xiong, Jiarui Yao, Yuhui Xu, Bo Pang, Lei Wang, Doyen Sahoo, Junnan Li, Nan Jiang, Tong Zhang, Caiming Xiong, et al.
+A minimalist approach to llm reasoning: from rejection sampling to reinforce.
+arXiv preprint arXiv:2504.11343, 2025.
+[18]
+Yang Yue, Zhiqi Chen, Rui Lu, Andrew Zhao, Zhaokai Wang, Yang Yue, Shiji Song, and Gao Huang.
+Does reinforcement learning really incentivize reasoning capacity in llms beyond the base model?
+2025.
+URL https://arxiv.org/abs/2504.13837.
+[19]
+Richard Yuanzhe Pang, Weizhe Yuan, He He, Kyunghyun Cho, Sainbayar Sukhbaatar, and Jason Weston.
+Iterative reasoning preference optimization.
+Advances in Neural Information Processing Systems, 37:116617–116637, 2024.
+[20]
+Songjun Tu, Jiahao Lin, Xiangyu Tian, Qichao Zhang, Linjing Li, Yuqian Fu, Nan Xu, Wei He, Xiangyuan Lan, Dongmei Jiang, et al.
+Enhancing llm reasoning with iterative dpo: A comprehensive empirical investigation.
+arXiv preprint arXiv:2503.12854, 2025.
+[21]
+Tianduo Wang, Shichen Li, and Wei Lu.
+Self-training with direct preference optimization improves chain-of-thought reasoning.
+arXiv preprint arXiv:2407.18248, 2024.
+[22]
+Harrison Lee, Samrat Phatale, Hassan Mansoor, Kellie Ren Lu, Thomas Mesnard, Johan Ferret, Colton Bishop, Ethan Hall, Victor Carbune, and Abhinav Rastogi.
+Rlaif: Scaling reinforcement learning from human feedback with ai feedback.
+2023.
+[23]
+Shangmin Guo, Biao Zhang, Tianlin Liu, Tianqi Liu, Misha Khalman, Felipe Llinares, Alexandre Rame, Thomas Mesnard, Yao Zhao, Bilal Piot, et al.
+Direct language model alignment from online ai feedback.
+arXiv preprint arXiv:2402.04792, 2024.
+[24]
+Tianhao Wu, Weizhe Yuan, Olga Golovneva, Jing Xu, Yuandong Tian, Jiantao Jiao, Jason Weston, and Sainbayar Sukhbaatar.
+Meta-rewarding language models: Self-improving alignment with llm-as-a-meta-judge.
+arXiv preprint arXiv:2407.19594, 2024b.
+[25]
+Zixiang Chen, Yihe Deng, Huizhuo Yuan, Kaixuan Ji, and Quanquan Gu.
+Self-play fine-tuning converts weak language models to strong language models.
+arXiv preprint arXiv:2401.01335, 2024.
+[26]
+Yuxiao Qu, Tianjun Zhang, Naman Garg, and Aviral Kumar.
+Recursive introspection: Teaching language model agents how to self-improve.
+Advances in Neural Information Processing Systems, 37:55249–55285, 2024.
+[27]
+Eric Zelikman, Yuhuai Wu, Jesse Mu, and Noah D Goodman.
+Star: Self-taught reasoner bootstrapping reasoning with reasoning.
+In Proc. the 36th International Conference on Neural Information Processing Systems, volume 1126, 2024.
+[28]
+Xinyu Guan, Li Lyna Zhang, Yifei Liu, Ning Shang, Youran Sun, Yi Zhu, Fan Yang, and Mao Yang.
+rstar-math: Small llms can master math reasoning with self-evolved deep thinking.
+arXiv preprint arXiv:2501.04519, 2025.
+[29]
+Matthew Douglas Hoffman, Du Phan, David Dohan, Sholto Douglas, Tuan Anh Le, Aaron Parisi, Pavel Sountsov, Charles Sutton, Sharad Vikram, and Rif A Saurous.
+Training chain-of-thought via latent-variable inference.
+In NeurIPS, 2023.
+[30]
+Arian Hosseini, Xingdi Yuan, Nikolay Malkin, Aaron Courville, Alessandro Sordoni, and Rishabh Agarwal.
+V-star: Training verifiers for self-taught reasoners.
+arXiv preprint arXiv:2402.06457, 2024.
+[31]
+Jiaxin Huang, Shixiang Shane Gu, Le Hou, Yuexin Wu, Xuezhi Wang, Hongkun Yu, and Jiawei Han.
+Large language models can self-improve.
+arXiv preprint arXiv:2210.11610, 2022.
+[32]
+Yongqi Tong, Sizhe Wang, Dawei Li, Yifan Wang, Simeng Han, Zi Lin, Chengsong Huang, Jiaxin Huang, and Jingbo Shang.
+Optimizing language model’s reasoning abilities with weak supervision.
+arXiv preprint arXiv:2405.04086, 2024.
+[33]
+Dan Zhang, Sining Zhoubian, Ziniu Hu, Yisong Yue, Yuxiao Dong, and Jie Tang.
+Rest-mcts*: Llm self-training via process reward guided tree search.
+Advances in Neural Information Processing Systems, 37:64735–64772, 2024.
+[34]
+Richard S Sutton, Andrew G Barto, et al.
+Reinforcement learning: An introduction, volume 1.
+MIT press Cambridge, 1998.
+[35]
+Scott Fujimoto, David Meger, and Doina Precup.
+Off-policy deep reinforcement learning without exploration.
+In International conference on machine learning, pages 2052–2062. PMLR, 2019.
+[36]
+meta.
+llama4.
+URL https://ai.meta.com/blog/llama-4-multimodal-intelligence/, 2025.
+[37]
+Yiping Wang, Qing Yang, Zhiyuan Zeng, Liliang Ren, Lucas Liu, Baolin Peng, Hao Cheng, Xuehai He, Kuan Wang, Jianfeng Gao, et al.
+Reinforcement learning for reasoning in large language models with one training example.
+arXiv preprint arXiv:2504.20571, 2025.
+[38]
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, et al.
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783, 2024.
+[39]
+An Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chengyuan Li, Dayiheng Liu, Fei Huang, Haoran Wei, et al.
+Qwen2. 5 technical report.
+arXiv preprint arXiv:2412.15115, 2024.
+[40]
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, et al.
+Training verifiers to solve math word problems.
+arXiv preprint arXiv:2110.14168, 2021.
+[41]
+Leandro von Werra, Younes Belkada, Lewis Tunstall, Edward Beeching, Tristan Thrush, Nathan Lambert, Shengyi Huang, Kashif Rasul, and Quentin Gallouédec.
+Trl: Transformer reinforcement learning.
+GitHub repository, 2020.
+[42]
+Hugging Face.
+Open r1: A fully open reproduction of deepseek-r1, January 2025.
+URL https://github.com/huggingface/open-r1.
+[43]
+Hynek Kydlíček.
+Math-Verify: Math Verification Library.
+URL https://github.com/huggingface/math-verify.
+[44]
+hang deng.
+X-r1.
+https://github.com/dhcode-cpp/X-R1, 2025.
+Appendix A Proofs
+Proof of Lemma 1.
+Let z_{j}=f_{\theta}(q_{j},c_{j},a_{j}) and define the log-probability gradient as:
+\nabla_{\theta}\log\pi_{j}=\nabla_{\theta}z_{j}-\sum_{l=1}^{L}\pi_{l}\nabla_{\theta}z_{l}=:\nabla_{\theta}z_{j}-\bar{z}.
+Then the inner product becomes:
+\langle\nabla_{\theta}\log\pi_{j},\nabla_{\theta}\log\pi_{j^{\prime}}\rangle=\langle\nabla_{\theta}z_{j}-\bar{z},\nabla_{\theta}z_{j^{\prime}}-\bar{z}\rangle.
+Expanding the above and using the assumptions, we get:
+\displaystyle\langle\nabla_{\theta}\log\pi_{j},\nabla_{\theta}\log\pi_{j^{\prime}}\rangle
+\displaystyle=\langle\nabla_{\theta}z_{j},\nabla_{\theta}z_{j^{\prime}}\rangle-\sum_{l}\pi_{l}\langle\nabla_{\theta}z_{j},\nabla_{\theta}z_{l}\rangle-\sum_{l}\pi_{l}\langle\nabla_{\theta}z_{j^{\prime}},\nabla_{\theta}z_{l}\rangle
+\displaystyle\quad+\sum_{l,m}\pi_{l}\pi_{m}\langle\nabla_{\theta}z_{l},\nabla_{\theta}z_{m}\rangle
+\displaystyle=0-\pi_{j}C-\pi_{j^{\prime}}C+\sum_{l=1}^{L}\pi_{l}^{2}C
+\displaystyle=C\left(-\pi_{j}-\pi_{j^{\prime}}+\sum_{l=1}^{L}\pi_{l}^{2}\right).
+To study the monotonicity of the gradient inner product in \pi_{j} , we check the gradient:
+\frac{d}{d\pi_{j}}\langle\nabla_{\theta}\log\pi_{j},\nabla_{\theta}\log\pi_{j^{\prime}}\rangle=-C+C\cdot\frac{d}{d\pi_{j}}\left(\sum_{l}\pi_{l}^{2}\right)=-C+2C\pi_{j}=C(2\pi_{j}-1).
+Therefore, the inner product decreases in \pi_{j} if and only if \pi_{j}<\tfrac{1}{2} .
+∎
+Proof of Lemma 2.
+We begin by expanding the expectation under the left hand side of the inequality:
+\displaystyle\mathbb{E}_{\tilde{\bm{c}}\sim\pi_{\theta}(\tilde{\bm{c}}\mid q,a^{*})}\left[\pi_{\theta}(a^{\star}\mid\tilde{\bm{c}},q)\right]=\sum_{\tilde{\bm{c}}}\pi_{\theta}(\tilde{\bm{c}}\mid q,a^{\star})\cdot\pi_{\theta}(a^{\star}\mid\tilde{\bm{c}},q)
+\displaystyle=
+\displaystyle\sum_{\tilde{\bm{c}}}\frac{\pi_{\theta}(a^{\star}\mid\tilde{\bm{c}},q)\cdot\pi_{\theta}(\tilde{\bm{c}}\mid q)}{\pi_{\theta}(a^{\star}\mid q)}\cdot\pi_{\theta}(a^{\star}\mid\tilde{\bm{c}},q)=\frac{1}{\pi_{\theta}(a^{\star}\mid q)}\sum_{\tilde{\bm{c}}}\pi_{\theta}(\tilde{\bm{c}}\mid q)\cdot\left(\pi_{\theta}(a^{\star}\mid\tilde{\bm{c}},q)\right)^{2}
+\displaystyle=
+\displaystyle\frac{1}{\pi_{\theta}(a^{\star}\mid q)}\mathbb{E}_{\bm{c}\sim\pi_{\theta}(\bm{c}\mid q)}\left[\left(\pi_{\theta}(a^{\star}\mid\bm{c},q)\right)^{2}\right],
+where the second equality holds because of Bayes’ rule.
+Recall that the right hand side of the inequality is:
+\displaystyle\mathbb{E}_{\bm{c}\sim\pi_{\theta}(\bm{c}\mid q)}\left[\pi_{\theta}(a^{\star}\mid\bm{c},q)\right]=\sum_{\bm{c}}\pi_{\theta}(\bm{c}\mid q)\pi_{\theta}(a^{\star}\mid\bm{c},q)=\pi_{\theta}(a^{\star}\mid q).
+Thus, the inequality we want to prove is reduced to comparing between:
+\displaystyle\frac{\mathbb{E}[X^{2}]}{\mathbb{E}[X]}\quad\text{vs.}\quad\mathbb{E}[X]\quad\text{where }X=\pi_{\theta}(a^{\star}\mid\bm{c},q)
+By Jensen’s inequality (since the square function x^{2} is convex), we have:
+\displaystyle\mathbb{E}[X^{2}]\geq\left(\mathbb{E}[X]\right)^{2}\Rightarrow\frac{\mathbb{E}[X^{2}]}{\mathbb{E}[X]}\geq\mathbb{E}[X],
+which completes the proof.
+∎
+Appendix B More discussion on probability shifts
+During RL-type training like GRPO and iterative DPO,
+negative samples are on-policy and have relatively high probability under the current policy.
+During training,
+the probability of these samples are pushed down,
+while the probability of the positive samples
+will be pushed up.
+We provide a discussion on
+how pushing up samples with different probability (under the current policy) influences the change of other sample’s probabilities
+when the policy is a softmax of independent logits.
+The key takeaways are:
+(1) Pushing up samples that have low probability under the current policy will not make minimal changes to other samples’ probabilities (thus the in-distribution property is needed for effective training).
+(2) Pushing up and down equal amounts have different effects: the magnitude of changes on other logits depend on the magnitude of the original logits.
+To be more specific,
+let \pi_{k}=\frac{e^{z_{k}}}{\sum_{m}e^{z_{m}}} be a softmax distribution over logits \{z_{k}\}_{k=1}^{n} , and define a perturbation:
+\displaystyle z_{i}^{\prime}=z_{i}+\Delta_{\text{up}},\quad z_{j}^{\prime}=z_{j}-\Delta_{\text{down}},\quad z_{k}^{\prime}=z_{k}\text{ for }k\neq i,j.
+Let \alpha=e^{\Delta_{\text{up}}},\ \beta=e^{-\Delta_{\text{down}}} , and define:
+Z=\sum_{m}e^{z_{m}},\quad Z^{\prime}=\alpha e^{z_{i}}+\beta e^{z_{j}}+\sum_{k\neq i,j}e^{z_{k}}.
+Then the change in softmax probabilities \Delta\pi_{k}=\pi_{k}^{\prime}-\pi_{k} is given by:
+\displaystyle\Delta\pi_{i}
+\displaystyle=e^{z_{i}}\left(\frac{\alpha}{Z^{\prime}}-\frac{1}{Z}\right),
+\displaystyle\Delta\pi_{j}
+\displaystyle=e^{z_{j}}\left(\frac{\beta}{Z^{\prime}}-\frac{1}{Z}\right),
+\displaystyle\Delta\pi_{k}
+\displaystyle=e^{z_{k}}\left(\frac{1}{Z^{\prime}}-\frac{1}{Z}\right)\quad\text{for }k\neq i,j.
+First, note that \alpha>1 and \beta<1 .
+Thus, \Delta\pi_{i}>0 and \Delta\pi_{j}<0 .
+The change of other logits are relative to their rank:
+\Delta\pi_{k} is proportional to e^{z_{k}} .
+Thus, we have:
+•
+Increasing z_{k} (pushing up sample k ) increases \pi_{k} and decreases \pi_{i} for all i\neq k .
+•
+Decreasing z_{k} (pushing down sample k ) decreases \pi_{k} and increases \pi_{i} for all i\neq k .
+•
+The magnitude of these changes is proportional to the product of the original probabilities, implying that updates to high-probability samples have larger impact than those to low-probability candidates.
+•
+The effect of only pushing up/down sample probabilities differs from simultaneously pushing up positive samples and pushing down negative ones. Relying solely on negative gradients (i.e., providing signals to decrease the probability of certain samples) will not be effective unless the model already assigns high probability to the correct outputs. This approach is especially ineffective for problems where the model is only partially correct. Conversely, only pushing probabilities up of certain samples can lead to overly aggressive updates.
+Therefore, it’s important to include both appropriate positive and negative samples.
+Appendix C Additional Result
+C.1 Detailed Experimental settings
+In the ExP-DPO experiments, we train LLaMA-3.2-3B-instruct and QWEN-2.5-3B-instruct on a single NVIDIA H100 GPU. The optimizer is AdamW with cosine learning rate scheduler and 0.05 warmup ratio, where the maximum learning rate is 5e-7. The training batch size is 16. The basic code frameworks are the trl library [41] https://github.com/huggingface/trl and openr1 [42] https://github.com/huggingface/open-r1. The evaluation is performed under the zero-shot prompting, with the simplest prompt for “think step by step” and the answer format. We run the evaluation for 4 passes and calculate the match via MathVerify [43] https://github.com/huggingface/Math-Verify.
+Similarly, in the ExP-GRPO experiments, we fine-tune LLaMA-3.2-3B-instruct and QWEN-2.5-3B-instruct based on the X-R1 [44] https://github.com/dhcode-cpp/X-R1 GRPO trainer on 4 NVIDIA A100 GPUs (80GB each). Training is performed for 3 epochs with a per-device batch size of 3 and a gradient accumulation step size of 8. We adopt the AdamW optimizer with a cosine learning rate schedule, setting the maximum learning rate to 3e-6 and a warmup ratio of 0.1. Mixed-precision training is enabled via bfloat16, and flash attention v2 is used to accelerate attention computation. Gradient checkpointing is applied to reduce memory usage, and training is conducted using the accelerate framework with ZeRO Stage 3 configuration. For both experiments, during training, the generation temperature is set to 0.9, while for evaluation it is set to 0.7.
+C.2 Outputs at Initialization
+Full example of direct CoT vs explanation for the question from MATH
+Question:
+A box contains six cards. Three of the cards are black on both sides, one card is black on one side and red on the other, and two of the cards are red on both sides. You pick a card uniformly at random from the box and look at a random side. Given that the side you see is red, what is the probability that the other side is red? Express your answer as a common fraction.
+Direct CoT:
+To solve this problem, we’ll break it down into steps.
+Step 1: Count the total number of sides that are red.
+- There are 2 cards that are red on both sides, so each has 2 red sides. That’s 2 * 2 = 4 red sides.
+- There is 1 card that is black on one side and red on the other, so it has 1 red side.
+- Total red sides = 4 + 1 = 5
+Step 2: Determine the total number of sides in the box.
+- There are 3 cards that are black on both sides, so each has 2 sides. That’s 3 * 2 = 6 sides.
+- There are 2 cards that are red on both sides, so each has 2 sides. That’s 2 * 2 = 4 sides.
+- Total sides = 6 + 4 = 10
+Step 3: Calculate the probability that the other side is red given that the side you see is red.
+- There are 5 red sides in total, and 5 of those are from cards that are red on both sides.
+- Since we see a red side, we have 5 options for the side we see, and 5 of those are from cards that are red on both sides.
+- The probability that the other side is red given that the side you see is red is the number of red sides from cards that are red on both sides divided by the total number of red sides.
+- Probability = Number of red sides from cards that are red on both sides / Total red sides = 5 / 5 = 1
+Therefore, the probability that the other side is red given that the side you see is red is [formula] .
+Explanation:
+To solve this problem, we first need to find the total number of red sides on all the cards in the box.
+There are two cards that are red on both sides, so they have 4 red sides in total.
+There is one card that is black on one side and red on the other, so it has 1 red side.
+In total, there are 4 + 1 = 5 red sides.
+Now, we need to find the probability that the other side is red given that the side we see is red. This is a conditional probability problem.
+There are 5 red sides out of a total of 6 sides in the box.
+So, the probability that we see a red side is 5/6.
+If we see a red side, it could be from the 4 red sides of the cards that are red on both sides, or from the 1 red side of the card that is black on one side and red on the other.
+The 4 red sides of the cards that are red on both sides are out of the 5 red sides we see.
+So, the probability that the other side is red, given that we see a red side, is 4/5.
+The answer is based on the idea of conditional probability. We know that there are 5 red sides out of a total of 6 sides in the box. When we see a red side, it could be from 4 different cards, each with 2 red sides, or from 1 card with 1 red side. Therefore, the probability that the other side is red, given that we see a red side, is 4 out of the 5 red sides.
+C.3 Deceptive Loss Dynamics in DPO Training
+Figure 6:
+Training curves on the MATH dataset using LLaMA-3.2-3B-Instruct. We compare standard DPO (with ground-truth answer as the preferred response) against our ExP-DPO method. The solid lines denote model performance (PASS@4 accuracy), while the dashed lines represent the loss. We observe that under standard DPO, the training loss rapidly decreases to a low value; however, this does not translate into improved downstream performance, revealing a phenomenon of deceptively low loss. In contrast, ExP-DPO exhibits a smoother loss decay and leads to significantly higher task accuracy. This demonstrates that ExP-DPO provides a more reliable learning signal and avoids the overfitting or shortcut behaviors often associated with poorly aligned positive preference supervision.
+C.4 Additional Result for ExP-DPO
+offline
+Llama3.2-3B-Instruct
+online
+Llama3.2-3B-Instruct
+offline
+Qwen2.5-3B-Instruct
+online
+Qwen2.5-3B-Instruct
+version
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+\tilde{\bm{c}}_{+}
+\bm{c}_{E_{+}}
+MATH
+45.7
+38.7
+50.2
+53.6
+54.3
+43.7
+60.4
+49.3
+GSM8K
+71.2
+63.7
+81.5
+74.4
+80.1
+69.6
+85.4
+76.3
+Table 4: PASS@4 performance on MATH and GSM8K with models trained with ExP-DPO \tilde{\bm{c}}_{+} and expert CoT \bm{c}_{E+} . ExP-DPO consistently outperformed \bm{c}_{E} trained policy in both online and offline setting.
+Figure 7: We compare ExP-DPO performance on the MATH dataset across training steps for two base models: Qwen2.5-3B-Instruct and Llama3.2-3B-Instruct. Online ExP-DPO consistently outperforms its offline counterpart, confirming that updating the explanation-based positive samples improves learning efficiency and final accuracy. Qwen2.5 shows higher sample efficiency and peak accuracy than Llama3.2 under both settings.
+Figure 8: ExP-DPO performance on the GSM8K dataset for Qwen2.5-3B-Instruct and Llama3.2-3B-Instruct models. Online ExP-DPO achieves stronger performance and faster convergence compared to the offline setting. Qwen2.5 benefits more from the online explanation updates, attaining over 85% accuracy, while Llama3.2 saturates earlier.
+C.5 Additional Result for ExP-GRPO
+Figure 9: Test accuracy on GSM8K for Qwen2.5-3B-Instruct (left) and LLaMA-3.2-3B-Instruct (right) across global training steps. ExP-GRPO consistently surpasses both GRPO and GRPO SFT-GT-CoT, the latter of which incorporates supervised fine-tuning on expert CoT \bm{c}_{E} . These results highlight the effectiveness of ExP-GRPO in delivering stronger and more generalizable learning signals, resulting in improved sample efficiency and superior final performance.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,583 @@
+Cloud DiffusionPart 1: Theory and Motivation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Scale Invariance in Natural Image Sets
+2.1 A Wager
+2.2 First Strategy
+2.3 Second Strategy
+2.4 Fourier Space Analysis
+2.5 Modeling the Image Set as a Scale Invariant Distribution
+2.6 What to Wager?
+3 Cloud Diffusion: Overview
+3.1 Noising Procedure: White Noise Diffusion
+3.2 Noising Procedure: Cloud Diffusion
+3.3 White Noise Diffusion vs. Cloud Noise Diffusion
+4 Cloud Diffusion: Motivation
+4.1 Faster Image Generation
+4.2 Better Details
+4.3 Improved Conditional Guidance
+5 Concluding Remarks
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.05496v1 [cs.CV] 07 Jul 2025
+Cloud Diffusion
+Part 1: Theory and Motivation
+Andrew Randono
+Note: e-mail: arandono@thespingroup.org
+Affiliation: The Spin Group Research Institute
+Abstract
+Diffusion models for image generation function by progressively adding noise to an image set and training a model to separate out the signal from the noise. The noise profile used by these models is white noise – that is, noise based on independent normal distributions at each point whose mean and variance is independent of the scale. By contrast, most natural image sets exhibit a type of scale invariance in their low-order statistical properties characterized by a power-law scaling. Consequently, natural images are closer (in a quantifiable sense) to a different probability distribution that emphasizes large scale correlations and de-emphasizes small scale correlations. These scale invariant noise profiles can be incorporated into diffusion models in place of white noise to form what we will call a “Cloud Diffusion Model”. We argue that these models can lead to faster inference, improved high-frequency details, and greater controllability. In a follow-up paper, we will build and train a Cloud Diffusion Model that uses scale invariance at a fundamental level and compare it to classic, white noise diffusion models.
+1 Introduction
+Developed over the last decade, diffusion models are by now firmly established among the most powerful generative models. With a wide range of applications including audio synthesis, protein folding, drug design, materials science, and text generation, diffusion models have arguably had the most spectacular impact in Computer Vision, particularly in image and video generation.
+A seminal paper [Soh+15] proposed a physics-inspired model trained to learn how an image is slowly corrupted in a controlled noising procedure using thermodynamic principles, which was developed further into a Score-based Generative Network paradigm [SE19]. The trained network can then be reversed, seeding the model with pure noise and generating an image gradually over many small denoising steps. Before diffusion models, the state of the art image generators were typically Generative Adversarial Networks (GANs) or Variational Auto-Encoders (VAEs). While GANs can produce high quality images with reasonable computational efficiency in certain circumstances, they suffer from mode-collapse, limiting the diversity of images a single model can create. On the other hand, VAEs can create a wide range of images, also with reasonable computational efficiency, but the images are often blurry and of lower quality.
+The advent of Denoising Diffusion Probabilistic Models (DDPMs) [HJA20] cemented the more modern diffusion architecture, and efficiency improvements in the Denoising Diffusion Implicit Models (DDIMs) [SME22] improved speed of inference. Eventually it was realized that score-based and denoising-diffusion models were equivalent [Son+21, Luo22]. The models were improved [DN21], and they eventually out-competed contemporary GANs and VAEs. Diffusion Models tend to be less computationally efficient than GANs or VAEs because of the way they incrementally build images over many time steps. However, processor speeds increased over time and many efficiency tweaks to the original architecture were implemented (e.g. the Latent Diffusion architecture [Rom+22]), making speed less of a problem, trumped by the improvements in image diversity and quality. By now diffusion models are the preeminent AI models for image and video generation [Yan+23, Cro+23, Cao+24].
+Despite their success, there is still ample room for improvement in the diffusion model paradigm. We propose here that we can do better by using a different type of noise in the noising procedure that is in a certain quantifiable sense ‘closer’ to the image set. Natural images have a peculiar property in their low order statistical properties — the two-point correlation between neighboring points exhibits a power-law scaling yielding a symmetry under scale transformations. We can model these two-point correlations using a class of noise distributions that exhibit the same scaling properties. The resultant noise falls into a class of scale-invariant normal distributions. We call the scale-invariant noise that is tuned to the statistical parameters of the image set Cloud Noise. We argue here that replacing white noise with Cloud Noise in a diffusion model, as shown in Figure 1, has certain advantages including improvements in performance, quality, and controllability. The model is inspired in part by early universe cosmology where, shortly after the big-bang, primordial density fluctuations exhibit a similar type of power-law scaling. These scale-invariant perturbations collapsed through gravitation attraction, giving rise to the stars, galaxies, and clusters we see today.
+Figure 1: Cloud Diffusion uses scale-invariant noise tuned to the statistical properties of the image set in place of white noise to improve the generative model. Visualized here is the forward diffusion process for white noise diffusion models (top row) and for Cloud Diffusion Models (bottom row).
+This work is adapted from a series of Jupyter Notebooks and associated code posted in a public GitHub repository [Ran24]. Much of the numerical work and codebase is detailed there, and we encourage readers to view the repository.
+2 Scale Invariance in Natural Image Sets
+Natural image sets exhibit certain statistical regularities in their low-order correlations between neighboring pixels. The term ‘natural’ here is loosely defined, and generally refers to image sets with a wide diversity of subjects (people, animals, vehicles, buildings, trees, etc.) in a variety of perspectives and environmental settings (indoor, outdoor, close-up, landscape, etc.). In aggregate, these image sets exhibit a type of scale invariance in their two-point correlations when analyzed in Fourier Space. This behavior has been known in the literature since at least the mid-eighties, with the first references appearing in 1987 [BM87, Fie87] inspiring follow-up research [TTC92, RB93, Rud94, RB94, VH96, DA95]. The power-law scaling is a remarkably robust property of natural images, and has been explained as the result of natural images being comprised of collages of statistically independent objects that have a power-law distribution of sizes [Rud97].
+We will not assume familiarity with the preceding work on scale-invariance in natural image sets here. Instead, we introduce the subject through a hypothetical scenario.
+2.1 A Wager
+Imagine for the moment that you are a professional gambler and you are approached by a shady character with a rather odd proposal for a wager. He presents you with a set of black-and-white natural images (satisfying the loose criteria listed above) and tells you that he has selected five images at random. He gives you full access to the image set, but doesn’t give you the images that he has selected. Instead, he has selected two pixels at random from each image. He gives you the coordinates of each pixel. And he gives you the value of just one of these pixels. Then he challenges you to guess the value of the unknown pixel for each image and to propose an amount to wager.
+Figure 2: The images are a cleaned subset of the STL10 dataset. A handful of images are selected at random from the image set, and two points from each image are selected at random. You are given the coordinates of the two points, and the value of just one.
+You are also told the image set is a cleaned subset of the STL10 dataset, with images containing vertical or horizontal bars on the edges (typical artifacts of cropping) removed, resized to 96×9696\times 96 and converted to grayscale. To summarize, you are given the image set shown in Figure 2 score card shown in Table 1.
+Score Card
+Pixel #1
+Pixel #2
+(x,y)
+Value
+(x,y)
+Value
+Wager
+Image 1
+(12,45)
+0.87
+(82,35)
+???
+$$$
+Image 2
+(76,12)
+0.25
+(36,48)
+???
+$$$
+Image 3
+(43,26)
+0.34
+(87,21)
+???
+$$$
+Image 4
+(87,95)
+0.94
+(89,92)
+???
+$$$
+Image 5
+(23,41)
+0.56
+(27,19)
+???
+$$$
+Table 1: Score card for the hypothetical wager.
+2.2 First Strategy
+On the surface there does not appear to be much information to go off of. But, you at least have the coordinates for Pixel #2, so you may be able to use that. So your first strategy might be to compute the mean and standard deviation, and try to use this information along with the coordinates of Pixel #2 to guess its value and choose a dollar amount to wager. With the goal of using the spatial information to inform your guess, you compute the point-wise mean and the point-wise standard deviation
+μi​j\displaystyle\mu^{ij}
+=\displaystyle=
+𝔼⁡[xi​j]\displaystyle\mathbb{E}\left[x^{ij}\right]
+(1)
+σi​j\displaystyle\sigma^{ij}
+=\displaystyle=
+𝔼⁡[(xi​j−μi​j)2]\displaystyle\sqrt{\mathbb{E}\left[\left(x^{ij}-\mu^{ij}\right)^{2}\right]}
+(2)
+and you visualize these as images as shown in Figure 3.
+Figure 3: The pixel-wise mean (first row) and standard deviation (second row) of the image set. The first column has plot range [0,1], and the second column is enhanced with plot range from the minimum to the maximum values. The plots reveal that while there is some variation in the mean and standard deviation, they are both extremely uniform over all pixels.
+You find that both the mean and standard deviation are exceptionally uniform across all pixels. While there is some bias toward light pixels near the top of the images (to be expected from a natural image set where lighting often comes from above), the effect is very subtle. This gives you some information. You could potentially use this to make a blanket guess about the value of the pixel from the mean, and use the standard deviation to choose the amount to wager. Since the mean and standard deviation are very uniform across all pixels, they can be approximated by
+μi​j≈μσi​j≈σfor all ​i​j\mu^{ij}\approx\mu\quad\quad\sigma^{ij}\approx\sigma\quad\quad\text{for all }ij
+(3)
+where μ\mu and σ\sigma are constants. Correspondingly, your guesses for all pixels should be very similar regardless of the position. You could simply choose the mean at each point for your guess. But a slightly more sophisticated approach would be to model the information you’ve ascertained as a normal distribution. To do this, you construct a noise generator and model the noise by sampling each pixel from a normal distribution with mean μ\mu and standard deviation σ\sigma so that a typical sample is represented by
+xi​j∼𝒩⁡(μ,σ2)for all ​i​j.x^{ij}\sim\mathcal{N}(\mu,\sigma^{2})\quad\quad\text{for all }ij\,.
+(4)
+This distribution looks like pure noise. More specifically, it is a particular type of noise, called white noise. It looks like the images in Figure 4.
+Figure 4: Random samples from the image set shown alongside samples of white noise. Though the noise samples have a pixel-wise mean and standard deviation that is tuned to match that of the dataset, the noise samples capture very little information about the set and look nothing like the image samples.
+This noise looks nothing like a typical image in the data set. Nevertheless, it captures some of the statistical properties of the image set, namely the mean and standard deviation at each point. So, using this noise distribution as a model, you might try to craft a strategy for guessing the pixel values and make a wager.
+But, this is likely a losing strategy. You haven’t used all of the information that you’ve been given. Can you craft a better strategy that uses the coordinates and value of Pixel #1 to your advantage?
+2.3 Second Strategy
+If there were predictable correlations between neighboring points in an image sampled from the data set, then you could possibly use this information to make a guess for the value of Pixel #2 given its position relative to Pixel #1. Are there correlations? Likely so. Images of natural scenes and objects have big blocks of color and value. Thus, pixels close to each other probably have similar values. For example, Pixel #1 of Image 4 is a very bright pixel in the upper right corner of the image. Perhaps the pixel is sampled from the sky in the image? If so, Pixel #2, which is just a handful of pixels away, is likely to be part of the sky too. So it very well may be a bright pixel, too. How can you model the correlations between pixels?
+The Covariance Tensor can be interpreted as a two-point correlation function — it is a statistical measure of the correlations between two points in a distribution. For a distribution 𝒬\mathcal{Q} it is given by
+Σi​jk​l=𝔼x∼𝒬​[(xi​j−μi​j)​(xk​l−μk​l)].{\Sigma^{ij}}_{kl}=\mathbb{E}_{x\sim\mathcal{Q}}\left[\left(x^{ij}-\mu^{ij}\right)\left(x_{kl}-\mu_{kl}\right)\right]\,.
+(5)
+Note that the diagonal component is related to the standard deviation at each point: Σi​ji​j=(σi​j)2{\Sigma^{ij}}_{ij}=(\sigma^{ij})^{2}. When the points at pixel coordinates {i​j}\{ij\} and {k​l}\{kl\} are consistently above or below the mean at the same time, the covariance Σi​jk​l{\Sigma^{ij}}_{kl} is positive. Similarly, when one point is consistently above the mean while the other is consistently below the mean, Σi​jk​l{\Sigma^{ij}}_{kl} is negative. The magnitude is a measure of the degree of correlation between the two points and their difference from the mean.
+So, you set about computing the covariance tensor. The result is visualized in Figure 5. In this figure, a handful of coordinates are selected at random for {k​l}\{kl\} and the remainder is plotted as a 2D image. For example, for the pixel with coordinates {k​l}={23,74}\{kl\}=\{23,74\}, Σi​j23 74{\Sigma^{ij}}_{23\,74} is visualized as an image.
+Figure 5: The Covariance Tensor of the image set plotted for four randomly selected points. The plots reveal that neighboring pixels are correlated, and the magnitude of the correlation falls off with radial distance.
+The plots reveal that the correlation between neighboring pixels is highest between immediately adjacent pixels, and it falls off with distance. Moreover, the distance correlation appears to be approximately radial — it depends only on the magnitude of the distance vector between the points and not on the direction. It also appears that this behavior is approximately uniform — the radial dependence appears to be almost independent of where the pixels are located in the image.
+With this information, you may be able to craft a better strategy for the bet. For example, you might try to determine the radial dependence of the covariance and and use that to help choose an amount to wager. However, for practical purposes, covariance tensors that are not diagonal (and this one is not) can be difficult to work with. So as an alternative, you might try to diagonalize the covariance tensor to find its eigenvalues, and use the diagonal form to model the image set with noise, similar to how you did it with white noise. Perhaps surprisingly, this task is facilitated by a Fourier Space analysis, which we will do next.
+2.4 Fourier Space Analysis
+It so happens that the rich structure of the variance tensor fully emerges when one turns to Fourier Space. In Fourier Space, the covariance tensors (plural as there are two in the complex domain), represent the correlations between modes with different frequencies (or wavelengths/wave-numbers depending on your nomenclature). Samples of the Fourier transformed images are shown in Figure 6.
+Figure 6: Four random sample images from the dataset with plots of the real part, imaginary part, and absolute value of the Fourier transform of each sample.
+A couple of features stick out in these images. In this version of the Fast Fourier Transform, we have moved the zero-wavenumber mode to the center. First, note that the amplitude of the pixels tends to increase towards the center of the images. Second, note the characteristic cross that is prominent in most of the Fourier transformed images. This central cross indicates the presence of features with a horizontal or vertical character. There are three main causes for the central cross:
+1.
+Cropping artifacts
+2.
+Natural and aritficial horizontal/vertical features
+3.
+A-periodic boundary conditions.
+Cropping artifacts usually manifest as letter-boxing — white or black bars on the top or sides of images. The image set has been cleaned to remove images with prominent letter-boxing, though some letter-boxed images may have slipped through. Natural vertical and horizontal features are present because gravity always points in one direction and it is usually oriented straight down in the images. They include horizon lines, tree trunks, building edges, sign posts, etc. These features can be eliminated from the statistical analysis by applying a random rotation to the images. But this doesn’t fix the third and most dominant cause of the central cross. If the image set had periodic boundary conditions, more specifically toroidally periodic boundary conditions where the top/bottom edges match and the right/left edges match, the central cross would be mostly eliminated (barring the effects of the first and second items on the list). Thus, one way to reduce the central cross is to apply a Hamming window — multiply by an attenuation function that is close to one in the center of the image and smoothly falls off to zero at the edges. Though this is effective, it may alter the overall statistics of the images, which is what we are trying to analyze here. So instead we resort to the more crude method of treating the statistics in the pixels around the horizontal and vertical edges more as outliers, and masking out these values in our analysis.
+Finally, we note that although the Fourier transform is complex-valued, since the original images are real, there are relations between the pixels in Fourier space. This effectively reduces the number of complex degrees of freedom by half so that they match the number of real degrees of freedom in the original image. Inverting the image about the horizontal and vertical axes (or equivalently rotating about the center by 180∘180^{\circ}) is equivalent to taking the complex conjugate. Letting the tilded coordinates {i~​j~}\{\widetilde{i}\widetilde{j}\} represent the coordinates {i​j}\{ij\} rotated about the origin by 180∘180^{\circ}, this relation is given by:
+Zi​j\displaystyle Z^{ij}
+≡\displaystyle\equiv
+ℱ⁡(xi​j)\displaystyle\mathcal{F}(x^{ij})
+(6)
+Zi~​j~\displaystyle Z^{\widetilde{i}\widetilde{j}}
+=\displaystyle=
+(Zi​j)∗.\displaystyle(Z^{ij})^{*}\,.
+(7)
+In Fourier space we can compute the covariance relative to the Fourier-transformed mean, Mi​j≡ℱ⁡(μi​j)M^{ij}\equiv\mathcal{F}(\mu^{ij}). But since the function is complex-valued, there are actually two covariance tensors:
+Γi​jk​l\displaystyle{\Gamma^{ij}}_{kl}
+=\displaystyle=
+𝔼⁡[(Zi​j−Mi​j)​(Zk​l−Mk​l)∗]\displaystyle\mathbb{E}\left[\left(Z^{ij}-M^{ij}\right)\left(Z_{kl}-M_{kl}\right)^{*}\right]
+(8)
+Ci​jk​l\displaystyle{C^{ij}}_{kl}
+=\displaystyle=
+𝔼⁡[(Zi​j−Mi​j)​(Zk​l−Mk​l)].\displaystyle\mathbb{E}\left[\left(Z^{ij}-M^{ij}\right)\left(Z_{kl}-M_{kl}\right)\right]\,.
+(9)
+The two only differ by the the complex-conjugation of the second term, which has the consequence that for real original images, they are related by a 180∘180^{\circ} rotation of one set of indices:
+Ci​jk​l=Γi​jk~​l~.{C^{ij}}_{kl}={\Gamma^{ij}}_{\widetilde{k}\widetilde{l}}\,.
+(10)
+So, they are not independent and we can just focus on one of them.
+We visualize the complex covariance in Fourier space similar to how we visualized the real covariance. In Figure 7 we have selected a few points at random and plotted Γ\Gamma and CC. The plots are somewhat convoluted by the pixels in the region of the central cross so we masked these in the second two columns. These plots reveal a surprising structure.
+Figure 7: The Covariance Tensor of the image set in Fourier Space, plotted for four randomly chosen points. The first column shows Γ\Gamma and the second CC. The second two columns show Γ\Gamma and CC with the central cross region masked out. The plots reveal the expected relation between the two covariances and a surprising diagonal structure for Γ\Gamma.
+First, the plots of Γ\Gamma compared to CC simply verifies the relation (10) — the two plots are images of each other under a rotation by 180∘180^{\circ}. Moreover, the values of Γ\Gamma and CC are real, and they are approximately zero everywhere except at the position of the chosen coordinates for {k​l}\{kl\}. This can be summarized succinctly by
+Ci​jk​l\displaystyle{C^{ij}}_{kl}
+≈\displaystyle\approx
+Γi​jk~​l~\displaystyle{\Gamma^{ij}}_{\widetilde{k}\widetilde{l}}
+(11)
+Γi​jk​l\displaystyle{\Gamma^{ij}}_{kl}
+≈\displaystyle\approx
+Γd​i​a​gi​j​δk​li​j\displaystyle\Gamma^{ij}_{diag}\,\delta^{ij}_{kl}
+(12)
+where Γd​i​a​gi​j\Gamma^{ij}_{diag} is a real function representing components along the diagonal, and δk​li​j=δki​δlj\delta^{ij}_{kl}=\delta^{i}_{k}\delta^{j}_{l}. Thus, the Fourier transform has diagonalized the covariance tensor (at least in an approximate sense).
+This is a remarkable property that is deserving of emphasis. Of all of the transformations that we might have imagined to diagonalize the covariance tensor, it is the humble Fourier transform that actually does the job. The implication is that while neighboring points in real space are statistically correlated, by contrast in Fourier space each wave-vector k→\vec{k} is statistically independent of every other wave vector. So in a sense we have isolated the discrete bits of information that encode the low-order statistical properties of the image set.
+We now turn to the diagonal function, Γd​i​a​gi​j\Gamma^{ij}_{diag}. It contains the non-trivial content of the covariance in Fourier space. Recall that the diagonal of the covariance is the square of the point-wise standard deviation. We plot the real and imaginary parts as an image in Figure 8.
+Figure 8: Here we plot the diagonal component Γd​i​a​gi​j\Gamma^{ij}_{diag} of the covariance Γi​jj​k{\Gamma^{ij}}_{jk} in Fourier Space. With the central cross masked, the remaining functional dependence is close to radial and falls off with distance.
+The plots reveal that the covariance is real valued, and it has a distinctive, almost radial structure. If we ignore the central cross, which we do by applying a mask in the last column, the plot is highly symmetric. Specifically, the diagonal covariance is close to radial:
+Γi​jk​l≈Γd​i​a​gi​j​δk​li​jΓd​i​a​gi​j≈Γd​i​a​gi​j​(|k|).{\Gamma^{ij}}_{kl}\approx\Gamma^{ij}_{diag}\,\delta^{ij}_{kl}\quad\quad\Gamma^{ij}_{diag}\approx\Gamma^{ij}_{diag}(|k|)\,.
+(13)
+To analyze the radial behavior, for each pixel we plot Γd​i​a​gi​j\Gamma^{ij}_{diag} as a function of the radial distance |k||k|. The radial behavior is easiest to understand when plotted on a log-log scale as in Figure 9.
+Figure 9: The dependence of Γd​i​a​g\Gamma_{diag} as a function of |k||k| is plotted on a linear scale (left) and on a log-log scale (right). Points in the masked region of Figure 8 are shown in light blue. A linear fit in log-log scale yields the parameters AA and Δ\Delta of the power-law covariance (14).
+In this figure the light blue points are the masked points in the central cross region. The remaining points exhibit a strikingly linear trend, and we do a linear fit on these points. The linear fit reveals the true structure of the covariance tensor. Inverting the logs and inserting the linear fit parameters gives:
+Γi​jk​l≈A2|k|2​Δ​δk​li​jΔ≈1.5{\Gamma^{ij}}_{kl}\approx\frac{A^{2}}{\lvert k\rvert^{2\Delta}}\delta^{ij}_{kl}\quad\quad\Delta\approx 1.5
+(14)
+where AA is a constant that doesn’t matter much (in fact we will alter it later). The important parameter is Δ\Delta and we will refer to it as the Scaling Parameter.
+This inverse power-law behavior of the covariance tensor places the image set within an important class of distributions that we will explore next.
+2.5 Modeling the Image Set as a Scale Invariant Distribution
+We saw above that the covariance tensor in Fourier space is diagonal and has the power law behavior given by (14). This places the image set within a class of “scale-invariant” distributions, so-called because they have certain properties that are invariant or self-similar under changes in scale. To see this, we define the dilation operator that acts on position vectors x→\vec{x} by a simple rescaling:
+ϕλ​(x→)=λ​x→.\phi_{\lambda}(\vec{x})=\lambda\,\vec{x}\,.
+(15)
+The wave-vector in Fourier space is inversely proportional to its corresponding wavelength, so it behaves inversely:
+ϕλ​(k→)=k→λ.\phi_{\lambda}(\vec{k})=\frac{\vec{k}}{\lambda}\,.
+(16)
+Because of its power-law form (14) the covariance in Fourier space is in fact an eigenstate of dilations with eigenvalue λ2​Δ\lambda^{2\Delta}:
+ϕλ​(Γi​jk​l)=λ2​Δ​Γi​jk​l.\phi_{\lambda}({\Gamma^{ij}}_{kl})=\lambda^{2\Delta}\,{\Gamma^{ij}}_{kl}\,.
+(17)
+Thus, under dilations, the covariance tensor changes amplitude but remains functionally the same. Probability Distributions with this property are referred to as Scale-Invariant Distributions.
+An idealized distribution exhibiting this type of scale invariance is a multivariate normal distribution with covariance as described. For some values of the scale factor Δ\Delta, these distributions have special names as summarized in Table 2.
+Scale Invariant Noise
+Scale Factor
+Name
+Δ=0\Delta=0
+White Noise
+Δ=1\Delta=1
+Pink Noise
+𝚫≈1.5\bm{\Delta\approx 1.5}
+“Cloud Noise”
+Δ=2\Delta=2
+Red (Brownian) Noise
+Table 2: Types of scale-invariant noise distributions.
+Noise with Δ=0\Delta=0 is referred to as White Noise and it is the only truly scale invariant noise distribution as its covariance is properly invariant under dilations. For scale factor Δ=2\Delta=2, the noise distribution is referred to as Red Noise. The term “red” does not refer to color, but to the exaggeration of the amplitude of the long-wavelength, low-frequency modes (which would be on the red side of the rainbow if the wavelengths represented the visible color spectrum). To add to the confusion, Red Noise is often referred to as Brownian Noise, and sometimes shortened to Brown Noise. The term Brown here does not extend the color analogy; rather it refers to a person, Robert Brown, who observed the chaotic motion of small particles suspended in fluids, a phenomenon now known as Brownian Motion. Noise with scale factor Δ=1\Delta=1 is referred to as Pink Noise because it is between White Noise and Red Noise. And between Pink Noise and Red Noise with Δ≈1.5\Delta\approx 1.5 we have Cloud Noise. This is not standard name, but a name we are coining here because noise of this type looks like…clouds! To see this, we need to find a way to generate the noise.
+To create scale invariant noise images, we exploit some properties of white noise. White noise with zero mean and unit standard deviation is a sample from the normal distribution 𝒩⁡(0,I)\mathcal{N}(0,I). Its covariance tensor in Fourier space is Γi​jk​l∼δk​li​j{\Gamma^{ij}}_{kl}\sim\delta^{ij}_{kl}. Notice that this is diagonal and each component is independent of the frequency. Thus, white noise in real space can be thought of as an independent normal distribution for each pixel. Unique to white noise, in Fourier space it also has the form of an independent normal distribution at each pixel. In fact, we can use the unique properties of white noise to construct any scale invariant noise profile. Here’s the basic outline of the procedure: take white noise, Fourier transform it, divide each wave-mode by |k|Δ|k|^{\Delta}, and then inverse Fourier transform back to real space. Schematically this looks like the following:
+Scale Invariant Noise=ℱ−1​[ℱ⁡[White Noise]|k|Δ].\text{Scale Invariant Noise}=\mathcal{F}^{-1}\left[\frac{\mathcal{F}\left[\text{White Noise}\right]}{|k|^{\Delta}}\right]\,.
+(18)
+This procedure comes close to generating the noise that we want, but there are subtleties. Upon close inspection, we notice that the procedure generates noise images with periodic boundary conditions as shown in Figure 10.
+Figure 10: The naive procedure for generating scale invariant noise produces noise with periodic boundary conditions. This is shown here by tiling the noise in a wallpaper pattern. Note that the image is continuous and smooth on the edges where the tiles meet.
+Specifically, the periodicity is toroidal, meaning that the top edge matches smoothly with the bottom edge, and the left edge matches smoothly with the right edge. When toroidally periodic noise is used in a diffusion model, it can lead to unwanted edge artifacts as the model eventually learns that the boundaries match smoothly.
+We will use a trick to get around this. The trick is to create a noise image using the above procedure that is larger than the image we need, then we crop out the center of the image as shown in Figure 11.
+Figure 11: Producing periodic noise on a larger scale and cropping the center produces scale-invariant noise with aperiodic boundary conditions.
+The resulting noise image will have the same scaling parameter. How do we know this? Because of scale invariance! Scale invariant noise is self-similar at every scale, so you can crop out any section of the image to get another noise image with the same scaling properties. You will need to readjust the overall amplitude by multiplying by a constant in order to match the standard deviation you want, but the scaling parameter Δ\Delta will be unchanged. In practice we’ve found that tripling the linear dimensions of the noise image and cropping out the center works reasonably well to remove the boundary periodicity. The amplitude AA in the covariance Γi​jk​l=A2|k|2​Δ​δk​li​j{\Gamma^{ij}}_{kl}=\frac{A^{2}}{|k|^{2\Delta}}\delta^{ij}_{kl} is then adjusted after the cropping procedure to get a noise distribution with unit standard deviation.
+Samples from the noise distributions for White Noise, Pink Noise, Cloud Noise, and Red (Brownian) Noise are shown in Figure 12.
+Figure 12: Noise samples for White Noise, Pink Noise, Cloud Noise, and Red (Brownian) Noise. Increasing Δ\Delta amplifies low-frequency modes and suppresses high-frequency modes. Cloud Noise has a scaling parameter tuned to the image dataset.
+2.6 What to Wager?
+Let’s now come back to the hypothetical bet with the shady gambler. How do we use this information to guess the value of the second pixel? And how much do we wager for each guess? You now have some tools at your disposal to answer these questions. You’ve captured the low-order statistical properties of the image set using the mean and covariance. And you now have a noise generator for scale invariant noise that models these low-order statistical properties in an easily reproducible way. You can use this to guess the value of the second pixel for each image and propose a wager.
+Is this the best you can do? Could you improve the statistical model? Likely, yes. You might try going to higher order to get better predictions for the statistical correlations. For example, the fourth order correlation known as kurtosis measures the non-Gaussianity of the distribution. This has been studied for natural image sets and it was found that they exhibit predictable kurtosis [Sri+03, ZW09].
+But, we won’t continue to improve the model here and craft a better strategy for the bet. Instead, we will use the statistical model we have constructed to improve diffusion models for image generation!
+3 Cloud Diffusion: Overview
+The universe was born from scale-invariant noise. Shortly after the big bang, the universe was an extremely uniform soup of fundamental particles. Small fluctuations in the energy density exhibited a scale-invariant power-spectrum as evidenced by the temperature fluctuations of the Cosmic Microwave Background radiation as shown in Figure 13. As the universe expanded and cooled, through gravitational collapse these small fluctuations condensed into the stars, galaxies, and clusters we see today. Diffusion models have a considerably less ambitious task: to create desirable images from pure noise. Nevertheless, we claim here that diffusion models can function better if they are seeded by the same type of scale-invariant probability density fluctuations.
+Figure 13: The density fluctuations of the Cosmic Microwave Background radiation, measured by the Planck mission, exhibit a scale-invariant power spectrum similar to that of Cloud Noise [IPA, Geo].
+The fundamental premise behind Cloud Diffusion is that the diffusion paradigm can be improved if we replace white noise in the noising and denoising procedure with Cloud Noise tuned to the scaling parameters of the image dataset. The noising procedure for white noise and Cloud Noise is visualized in Figure 14.
+Figure 14: Here we visualize the diffusion noising procedure for white noise and for cloud noise. The noise schedule is shown in real space and in Fourier space where the absolute value is taken.
+Alternatives to white noise in the forward diffusion process have been considered before (see for example [Ban+23]). Cloud Diffusion models differ in that they employ noise that is fine-tuned to match certain statistical properties of the image sets they models. Since Cloud Noise shares the low-order statistical properties, the models begin with a multivariate normal distribution that is closer (in a quantifiable sense) to the image set than their white noise counterparts. This allows the model to build images more holistically by treating all frequencies on equal footing.
+A quick glance at Figure 14 gives a teaser of what’s in store. Comparing the noising procedure in Fourier Space for white noise (third row) versus the noising procedure for Cloud Noise (last row) reveals that while the former procedure produces a noisy image that looks nothing like the original image from the data set, the latter procedure produces a noisy image that often looks very similar (in Fourier Space) to the original image to the untrained eye. For this reason, we shouldn’t expect that training a Cloud Diffusion Model will be easier than training a white noise model — and it very likely could be considerably more difficult. The true benefits of the model emerge during inference.
+3.1 Noising Procedure: White Noise Diffusion
+The noising procedure for Cloud Diffusion models is similar to their white noise counterparts. A key property of scale invariant noise makes this possible so we will take the time to highlight it here.
+First, we recall how the procedure unfolds for white noise diffusion models. The image is gradually corrupted, usually over around the order of 1000 time steps, by adding noise in a linear fashion. We first normalize the images. For image sets with low image diversity (for example the CelebA or FashionMNIST image sets) it is common to normalize by the pixel-averaged mean and standard deviation, μ\mu and σ\sigma. But, as we’ve seen, for highly diverse image sets it is common that the pixel-wise mean, μi​j\mu^{ij}, and standard deviation, σi​j\sigma^{ij}, are highly uniform across the image. In these cases we can normalize the images on a pixel-by-pixel basis:
+xi​j⟶xi​j−μi​jσi​j.x^{ij}\longrightarrow\frac{x^{ij}-\mu^{ij}}{\sigma^{ij}}\,.
+(19)
+The normalized image set has zero mean and unit standard deviation at each pixel.
+Two-dimensional white noise with square dimension N×NN\times N is sampled from the normal distribution 𝒩⁡(0,I)\mathcal{N}(0,I), where II is the N×NN\times N identity matrix. It has the unique feature that the sampled value of each pixel is statistically independent of every other point. The noising procedure for a single image adds a little bit of white noise, corrupting the image at each time step, until the image is entirely replaced by noise. For each time step t−1→tt-1\rightarrow t, we sample noise from the normal distribution εt−1:t∼𝒩(0,I)\varepsilon_{t-1:t}\sim\mathcal{N}(0,I) and add it to the image linearly as follows:
+x1i​j\displaystyle x^{ij}_{1}
+=\displaystyle=
+α1xi​j0+1−α1εi​j0:1\displaystyle\sqrt{\alpha_{1}}x^{ij}_{0}+\sqrt{1-\alpha_{1}}\varepsilon^{ij}_{0:1}
+x2i​j\displaystyle x^{ij}_{2}
+=\displaystyle=
+α2xi​j1+1−α2εi​j1:2\displaystyle\sqrt{\alpha_{2}}x^{ij}_{1}+\sqrt{1-\alpha_{2}}\varepsilon^{ij}_{1:2}
+xti​j\displaystyle x^{ij}_{t}
+=\displaystyle=
+αtxi​jt−1+1−αtεi​jt−1:t.\displaystyle\sqrt{\alpha_{t}}x^{ij}_{t-1}+\sqrt{1-\alpha_{t}}\varepsilon^{ij}_{t-1:t}\,.
+(20)
+One way to view the corruption procedure is to think of the single image xti​jx^{ij}_{t} as a sample from the normal distribution 𝒩⁡(αt​xti​j,(1−αt)​I)\mathcal{N}(\sqrt{\alpha_{t}}x^{ij}_{t},(1-\alpha_{t})I). While this is accurate, for our purposes it is more useful to consider the corrupted image set at each time step as a probability distribution 𝒬t\mathcal{Q}_{t} and consider its aggregate statistics. From this perspective, the coefficients αt\sqrt{\alpha_{t}} and 1−αt\sqrt{1-\alpha_{t}} are chosen so that 𝒬t\mathcal{Q}_{t} at each time step retains the same unit standard deviation at each pixel. Said another way, while 𝒬t\mathcal{Q}_{t} at each time step tt is not a normal distribution, and its variance Σi​jk​l​(t){\Sigma^{ij}}_{kl}(t) is not constant over time, the diagonal component of the covariance, Σd​i​a​gi​j=Σi​ji​j\Sigma^{ij}_{diag}={\Sigma^{ij}}_{ij}, is constant, and it is equal to 11 at each point.
+The procedure can be drastically simplified by what may be called a jump trick. First note that the cumulative noise added at time tt is a sum of the small amount of noise added at each time step. The trick relies on the property that can be represented schematically as
+White Noise + White Noise = White Noise.\text{White Noise }+\text{ White Noise }=\text{ White Noise}\,.
+(21)
+This derives from an addition property of normal distributions. In fact, there is a more general addition formula for any two multivariate normal distributions with diagonal covariance tensors. Consider two such distributions 𝒬1=𝒩⁡(𝝁𝟏,𝝈𝟏𝟐​I)\mathcal{Q}_{1}=\mathcal{N}(\bm{\mu_{1}},\bm{\sigma^{2}_{1}}I) and 𝒬2=𝒩⁡(𝝁𝟐,𝝈𝟐𝟐​I)\mathcal{Q}_{2}=\mathcal{N}(\bm{\mu_{2}},\bm{\sigma^{2}_{2}}I). If x∼𝒬1x\sim\mathcal{Q}_{1} and y∼𝒬2y\sim\mathcal{Q}_{2}, then the sum x+yx+y is a sample from the distribution 𝒬3=𝒬1⊕𝒬2\mathcal{Q}_{3}=\mathcal{Q}_{1}\oplus\mathcal{Q}_{2}. The summation formula
+𝒩⁡(𝝁𝟏,𝝈𝟏𝟐​I)⊕𝒩⁡(𝝁𝟐,𝝈𝟐𝟐​I)=𝒩⁡((𝝁𝟏+𝝁𝟐),(𝝈𝟏𝟐+𝝈𝟐𝟐)​I)\mathcal{N}(\bm{\mu_{1}},\bm{\sigma^{2}_{1}}I)\oplus\mathcal{N}(\bm{\mu_{2}},\bm{\sigma^{2}_{2}}I)=\mathcal{N}((\bm{\mu_{1}}+\bm{\mu_{2}}),(\bm{\sigma^{2}_{1}}+\bm{\sigma^{2}_{2}})I)
+(22)
+reveals that the resultant distribution 𝒬3\mathcal{Q}_{3} is itself a multivariate normal distribution. And furthermore, it is also diagonal. Given a sample from an arbitrary multivariate normal distribution, x∼𝒩⁡(𝝁,𝚺)x\sim\mathcal{N}(\bm{\mu},\bm{\Sigma}), the rescaling x→α​xx\rightarrow\alpha x by a real parameter α\alpha is equivalent to sampling from a rescaled normal distribution denoted α​𝒩​(𝝁,𝚺)\alpha\,\mathcal{N}(\bm{\mu},\bm{\Sigma}). The rescaled normal distribution satisfies
+α​𝒩​(𝝁,𝚺)=𝒩⁡(α​𝝁,α2​𝚺).\alpha\,\mathcal{N}(\bm{\mu},\bm{\Sigma})=\mathcal{N}(\alpha\bm{\mu},\alpha^{2}\bm{\Sigma})\,.
+(23)
+Putting (22) and (23) together gives a general formula for the linear combination of two diagonal normal distributions:
+α​𝒩​(𝝁𝟏,𝝈𝟏𝟐​I)⊕β​𝒩​(𝝁𝟐,𝝈𝟐𝟐​I)=𝒩⁡((α​𝝁𝟏+β​𝝁𝟐),(α2​𝝈𝟏𝟐+β2​𝝈𝟐𝟐)​I).\alpha\,\mathcal{N}(\bm{\mu_{1}},\bm{\sigma^{2}_{1}}I)\oplus\beta\,\mathcal{N}(\bm{\mu_{2}},\bm{\sigma^{2}_{2}}I)=\mathcal{N}\left((\alpha\bm{\mu_{1}}+\beta\bm{\mu_{2}}),(\alpha^{2}\bm{\sigma^{2}_{1}}+\beta^{2}\bm{\sigma^{2}_{2}})I\right)\,.
+(24)
+Using these properties, it is straightforward to show that
+xi​jt=α¯txi​j0+1−α¯tεi​j0:t\displaystyle x^{ij}_{t}=\sqrt{\bar{\alpha}_{t}}x^{ij}_{0}+\sqrt{1-\bar{\alpha}_{t}}\varepsilon^{ij}_{0:t}
+(25)
+where ε0:ti​j∼𝒩(0,I)\varepsilon^{ij}_{0:t}\sim\mathcal{N}(0,I) is a white noise sample and
+α¯t=α1​α2​…​αt.\bar{\alpha}_{t}=\alpha_{1}\alpha_{2}\dots\alpha_{t}\,.
+(26)
+We call this a jump trick because it allows us to jump straight from the original image at t=0t=0 to a corrupted image at any time tt without going through the process of adding a small amount of noise at each step. The noise εi​j0:t\varepsilon^{ij}_{0:t} can be thought of as the cumulative noise acquired over all time steps from 00 to tt. But the nice properties of normal distributions under linear combination imply that it is itself a sample from a normal distribution.
+This turns out to be a critical property that the diffusion architecture relies on. Not only does it allow us to easily generate noisy images at any timestep, the diffusion model uses it implicitly in the training procedure — the model is actually trained to guess the cumulative noise tensor εi​j0:t\varepsilon^{ij}_{0:t} for a corrupted image at any given time step.
+It is sometimes convenient to re-parameterize this expression using angular variables. Setting cos⁡θt=αt\cos\theta_{t}=\sqrt{\alpha_{t}} and sin⁡θt=1−αt\sin\theta_{t}=\sqrt{1-\alpha_{t}} we have
+xi​jt=cosθtxi​j0+sinθtεi​j0:t.x^{ij}_{t}=\cos\theta_{t}\,x^{ij}_{0}+\sin\theta_{t}\,\varepsilon^{ij}_{0:t}\,.
+(27)
+This gives us a nice conceptual picture of the noising procedure as slowly rotating the images into a distribution of white noise.
+3.2 Noising Procedure: Cloud Diffusion
+Cloud diffusion works on the same principles, but with cloud noise in place of white noise. For the model to work as intended, we need to show that there is an analogous summation formula, given schematically as
+Cloud Noise + Cloud Noise ​=?​ Cloud Noise.\text{Cloud Noise }+\text{ Cloud Noise }\overset{\textbf{?}}{=}\text{ Cloud Noise}\,.
+(28)
+And specifically, we need to show that the scaling parameter Δ\Delta is preserved in the addition formula (though the magnitude of the covariance may change). The fact that Cloud Noise in diagonal in Fourier space gives us hope that the normal distribution summation formula (24) may apply. However, the situation is complicated because we are dealing with complex normal distributions in Fourier space.
+Rather than perform the analysis on the complex normal distributions, we will take a different approach here. As we have seen, since we are dealing with real images, when projected into Fourier space, the images Zi​j=ℱ⁡(xi​j)Z^{ij}=\mathcal{F}(x^{ij}) are constrained by a relation under an involution represented by a mapping of coordinate (i,j)→(i~,j~)(i,j)\rightarrow(\widetilde{i},\widetilde{j}). For square N×NN\times N arrays with odd NN, this involution is simply a 180∘180^{\circ} rotation about the center pixel. However, when NN is even there are subtleties in the implementation of the Fast Fourier Transform. First note that we have shifted the center point of the FFT to the center of the tensor (in PyTorch this is accomplished by torch.fft.fftshift). However, for even dimensions the center point is shifted one pixel right and one pixel down, so the inversion is not a simple rotation. Instead the left column and top row are treated separately, inverting pixels within themselves, while the remaining bottom right square array simply inverts by a 180∘180^{\circ} rotation. The full inversion is pictured in Figure 15.
+Figure 15: For square tensors with even linear dimensions, the origin of the Fourier transform is necessarily off center, and the involution is not a simple rotation. Instead the left column and top row invert as depicted, while the bottom right square simply rotates 180∘180^{\circ}.
+With the inversion properly defined, for all square tensors the Fourier transform of a real image satisfies the involution relation Zi~​j~=(Zi​j)∗Z^{\widetilde{i}\widetilde{j}}=(Z^{ij})^{*}. This effectively eliminates half of the complex degrees of freedom so that they match the degrees of freedom of the real images. In turn the relation constrains the covariance tensors by Ci​jk​l=Γi​jk~​l~{C^{ij}}_{kl}={\Gamma^{ij}}_{\widetilde{k}\widetilde{l}}. This begs the question, can we do all of this in the real domain and avoid complex numbers altogether? In fact, we can. While PyTorch has methods that purport to isolate the true degrees of freedom (e.g. torch.fft.rfft2), in practice one finds that these methods usually still return a complex tensor whose components are not all independent.
+Our goal here is to find a modified Fast Fourier Transform Xi​j=ℱℝ​(xi​j)X^{ij}=\mathcal{F}_{\mathbb{R}}(x^{ij}) of a real image that
+1.
+Is itself real-valued
+2.
+Has the same information content as the ordinary 2D FFT
+3.
+Returns a tensor of the same shape (N×NN\times N for square input)
+4.
+Respects the power-law statistical properties of the image set.
+Our strategy can be explained qualitatively as follows. Divide up Zi​j=ℱ⁡(xi​j)Z^{ij}=\mathcal{F}(x^{ij}) into sectors that are images of each other under the involution taking (i,j)→(i~,j~)(i,j)\rightarrow(\tilde{i},\tilde{j}). Combine the real part of one sector with the imaginary part of the other to form a real tensor as depicted in Figure 16. The result is a real-valued tensor Xi​j=Π⁡(Zi​j)X^{ij}=\Pi(Z^{ij}) that has the same information content as Zi​jZ^{ij}. Said another way, given Xi​jX^{ij} we can easily reconstruct Zi​jZ^{ij}, meaning the projection is invertible so that Zi​j=Π−1​(Xi​j)Z^{ij}=\Pi^{-1}(X^{ij}). The Real Fourier Transform is then simply
+Xi​j\displaystyle X^{ij}
+=\displaystyle=
+ℱℝ​(xi​j)\displaystyle\mathcal{F}_{\mathbb{R}}(x^{ij})
+(29)
+=\displaystyle=
+Π⁡(ℱ⁡(xi​j))\displaystyle\Pi\left(\mathcal{F}(x^{ij})\right)
+(30)
+and its inverse is ℱℝ−1​(Xi​j)=ℱ−1​(Π−1​(Xi​j))=xi​j\mathcal{F}^{-1}_{\mathbb{R}}(X^{ij})=\mathcal{F}^{-1}\left(\Pi^{-1}(X^{ij})\right)=x^{ij}. We also note that since the Real Fourier transform uses the real and imaginary parts, it is not linear over the complex domain. However, the transformed images are real and have the same dimension, so we have a map from a vector space isomorphic to ℝN2\mathbb{R}^{N^{2}} to another vector space, also isomorphic to ℝN2\mathbb{R}^{N^{2}}. In the real domain, the map is linear.
+Figure 16: Under the involution, light red pixels map to light blue pixels. Solid red pixels are stationary, and they are real valued under the Fourier transform. The Real Fourier Transform takes the ordinary Fourier transform, then projects the light red squares into their real part, projects the light blue pixels into their imaginary part, and retains the value of the solid red pixels.
+Since we are dealing with image sets where both the real and imaginary parts of Zi​jZ^{ij} each satisfy the same power-law statistics in aggregate, Xi​jX^{ij} will also have power-law statistics in aggregate. Consequently, denoting the Real Fourier Transform of the image distribution 𝒬\mathcal{Q} by 𝒬~\widetilde{\mathcal{Q}}, its covariance Σ~i​jk​l\widetilde{\Sigma}{{}^{ij}}_{kl} is real, and is given by
+Σ~i​jk​l≈A2|k|2​Δδi​jk​l.\widetilde{\Sigma}{{}^{ij}}_{kl}\approx\frac{A^{2}}{|k|^{2\Delta}}\,\delta^{ij}_{kl}\,.
+(31)
+This gives us another way of constructing scale-invariant noise. We take (real-valued) white noise of some larger square dimension than we need (square dimensions 3​N×3​N3N\times 3N are usually sufficiently large), then multiply each point by A|k|Δ\frac{A}{|k|^{\Delta}}, take the inverse Real Fourier Transform, and then excise the central N×NN\times N square. This is equivalent to the procedure we gave above. However, note that now, in the intermediate step we have a 3​N×3​N3N\times 3N real distribution with a covariance tensor that is precisely diagonal and given by Σ~i​jk​l=A2|k|2​Δδi​jk​l\widetilde{\Sigma}{{}^{ij}}_{kl}=\frac{A^{2}}{|k|^{2\Delta}}\,\delta^{ij}_{kl}. From the addition of diagonal normal distributions formula (24), the sum of two such distributions has the same power-law scaling:
+α​𝒩​(0,A2|k|2​Δ​I)⊕β​𝒩​(0,A2|k|2​Δ​I)=𝒩⁡(0,(α2+β2)​A2|k|2​Δ​I)\alpha\,\mathcal{N}\left(0,\frac{A^{2}}{|k|^{2\Delta}}I\right)\oplus\beta\,\mathcal{N}\left(0,\frac{A^{2}}{|k|^{2\Delta}}I\right)=\mathcal{N}\left(0,\frac{(\alpha^{2}+\beta^{2})A^{2}}{|k|^{2\Delta}}I\right)
+(32)
+The overall amplitude of the covariance changed, but its power-law functional form is the same. Consequently, the sum is still scale-invariant noise with the same scaling parameter Δ\Delta.
+This is great news, and it means that we can carry out the noising procedure for the Cloud Noise model in the exact same way we did for the white noise model. Since the Real Fourier Transform is linear over the reals, this can be done in real space, or in Real Fourier Space. We still progressively add noise over many time steps, which looks the same in real space as before:
+x1i​j\displaystyle x^{ij}_{1}
+=\displaystyle=
+α1xi​j0+1−α1εi​j0:1\displaystyle\sqrt{\alpha_{1}}x^{ij}_{0}+\sqrt{1-\alpha_{1}}\varepsilon^{ij}_{0:1}
+x2i​j\displaystyle x^{ij}_{2}
+=\displaystyle=
+α2xi​j1+1−α2εi​j1:2\displaystyle\sqrt{\alpha_{2}}x^{ij}_{1}+\sqrt{1-\alpha_{2}}\varepsilon^{ij}_{1:2}
+xti​j\displaystyle x^{ij}_{t}
+=\displaystyle=
+αtxi​jt−1+1−αtεi​jt−1:t.\displaystyle\sqrt{\alpha_{t}}x^{ij}_{t-1}+\sqrt{1-\alpha_{t}}\varepsilon^{ij}_{t-1:t}\,.
+(33)
+The only difference is that now at each time step εi​jt−1:t\varepsilon^{ij}_{t-1:t} is a sample from the Cloud Noise distribution. We have just shown that all scale-invariant noise, including Cloud Noise, satisfies the same rules (32) under linear combinations. Thus, we can perform the same jump trick:
+xi​jt=α¯txi​j0+1−α¯tεi​j0:t\displaystyle x^{ij}_{t}=\sqrt{\bar{\alpha}_{t}}x^{ij}_{0}+\sqrt{1-\bar{\alpha}_{t}}\varepsilon^{ij}_{0:t}
+(34)
+where α¯t=α1​α2​…​αt\bar{\alpha}_{t}=\alpha_{1}\alpha_{2}\dots\alpha_{t}. And this can be sinusoidally-parameterized:
+xi​jt=cosθtxi​j0+sinθtεi​j0:t.x^{ij}_{t}=\cos\theta_{t}\,x^{ij}_{0}+\sin\theta_{t}\,\varepsilon^{ij}_{0:t}\,.
+(35)
+3.3 White Noise Diffusion vs. Cloud Noise Diffusion
+Everything looks very similar, but there are key differences. Consider the covariance tensors for the white noise diffusion model and the Cloud Diffusion model. For the white noise model, the noisy distribution 𝒬t\mathcal{Q}_{t} has a covariance tensor Σti​jk​l{{\Sigma_{t}}^{ij}}_{kl} that is not constant in time. The diagonal components Σd​i​a​gi​j=Σti​ji​j\Sigma^{ij}_{diag}={{\Sigma_{t}}^{ij}}_{ij} are constant and equal to 11 for all i​jij since the images and noise are normalized and the coefficients αt\sqrt{\alpha_{t}} and 1−αt\sqrt{1-\alpha_{t}} were chosen judiciously. But the off-diagonal components decrease as the images become noisier. In Real Fourier Space, we can calculate the approximate covariance tensor as the sum of that for the image set and for white noise:
+Σ~ti​jk​l≈cos2θtA2|k|2​Δδi​jk​l+sin2θtδi​jk​l.{\widetilde{\Sigma}_{t}}{{}^{ij}}_{kl}\approx\cos^{2}\theta_{t}\frac{A^{2}}{|k|^{2\Delta}}\delta^{ij}_{kl}+\sin^{2}\theta_{t}\,\delta^{ij}_{kl}\,.
+(36)
+By contrast, since the Cloud Noise distribution has been tuned to the scaling parameters of the dataset, the covariance tensor is the same at each time step. Namely, for all time steps, the covariance of 𝒬~t\widetilde{\mathcal{Q}}_{t} is
+Σ~ti​jk​l≈A2|k|2​Δδi​jk​lfor all timesteps t.{\widetilde{\Sigma}_{t}}{{}^{ij}}_{kl}\approx\frac{A^{2}}{|k|^{2\Delta}}\delta^{ij}_{kl}\quad\text{for all timesteps }t\,.
+(37)
+This has important implications as it concisely encapsulates the advantages of Cloud Diffusion Models over white noise diffusion models. The effect on the radial component of the covariance is shown for white noise and Cloud Noise diffusion in Figure 17.
+Figure 17: The reverse diffusion procedure for white noise and Cloud Noise. Removing white noise effectively exposes higher frequencies. By contrast, the signal to noise ratio increases uniformly across all frequencies as Cloud Noise is removed.
+Progressing in reverse timestep order, for white noise the effect of removing noise is to distill higher and higher frequency ranges. The white noise procedure obscures high frequencies (where the signal to noise ratio is low) while exposing low frequencies (where the signal to noise ratio is high). The exposed/obscured dividing line depends on time, and shifts toward higher frequencies as noise is removed. As seen in Figure 17 the dividing line is a loose boundary centered roughly on the intersection point of the image set covariance and the noise covariance. This manifests in the inference procedure as sequential image creation from low frequencies to high frequencies. Image generation occurs over many time steps, and the image starts out blurry with blobs of color and value, and gradually refines into a higher resolution image as the high frequency details emerge. This sequential inference procedure and its relation to auto-regressive models was discussed in a recent blog post [Die24].
+By contrast, for the Cloud Noise diffusion procedure the signal to noise ratio is the same for all frequencies. In this sense, it treats all frequencies on the same footing. Removing noise simply increases the overall signal to noise ratio. In the next sections we will show how this leads to advantages for Cloud Diffusion Models over white noise diffusion models.
+4 Cloud Diffusion: Motivation
+Much of the advantage of the Cloud Diffusion architecture stems from the way it progressively builds images through the many time steps of the reverse diffusion process. As we have seen, white noise models build images in sequential order, distilling low frequency modes first and gradually progressing to higher frequency modes. By contrast, Cloud Diffusion Models build images more holistically, refining all frequencies simultaneously. This can have distinct advantages.
+While there are many possible advantages to the Cloud Diffusion architecture, we focus on three broad categories here. We will argue that Cloud Diffusion Models can lead to
+1.
+Faster Image Generation
+2.
+Better Details
+3.
+Improved Conditional Guidance.
+We expound the arguments for each of these bullet-points in the following sections.
+4.1 Faster Image Generation
+The scaling parameter of scale-invariant Cloud Noise has been fine-tuned to match the low-order statistics of the image set. Thus, one might expect that Cloud Noise is in some sense “closer” to the image set than white noise. The inference procedure can be thought of as carving out a path from the noise distribution to the image distribution. If Cloud Noise is closer to the image set than white noise, we should expect that the typical path from a point in the Cloud Noise distribution to a point in the image distribution will be shorter on average than the typical path from a point in the white noise distribution to a point in the image distribution as depicted in Figure 18. Shorter paths may equate to faster image generation. Can we quantify the distance between these distributions?
+Figure 18: The reverse diffusion process carves a path from the noise distributions to the generated image set. We expect that since Cloud Noise has scaling parameters that are tuned to dataset, the path should be shorter in some quantifiable sense.
+In fact, there is a natural measure for distance that can be defined on our distributions. To set up the problem, first consider a single variable normal distribution 𝒬0=𝒩⁡(μ,σ2)\mathcal{Q}_{0}=\mathcal{N}(\mu,\sigma^{2}). The probability density for the distribution is ρ(x)∼e−(x−μ)2/2σ2\rho(x)\sim e^{-(x-\mu)^{2}/2\sigma^{2}}. We can define the distance function d⁡(x,μ|𝒬0)=(x−μ)​σ−2​(x−μ)d(x,\mu|\mathcal{Q}_{0})=\sqrt{(x-\mu)\sigma^{-2}(x-\mu)}, which has the clear interpretation as a measure of the distance between the point xx and the center of the distribution μ\mu, scaled by the parameter σ\sigma. The probability density exponentially falls off with the square of the distance from the center
+of the distribution ρ(x)∼e−d2/2\rho(x)\sim e^{-d^{2}/2}. We can extend this concept to a multivariate distribution 𝒬0=𝒩⁡(𝝁,𝚺)\mathcal{Q}_{0}=\mathcal{N}(\bm{\mu},\bm{\Sigma}) by noting that the probability density is given by
+ρ⁡(𝒙)=exp⁡(−12​(𝒙−𝝁)T​𝚺−1​(𝒙−𝝁))(2​π)n​det(𝚺).\rho(\bm{x})=\frac{\exp\left(-\frac{1}{2}{\color[rgb]{1,0,0}(\bm{x}-\bm{\mu})^{T}\bm{\Sigma}^{-1}(\bm{x}-\bm{\mu})}\right)}{\sqrt{(2\pi)^{n}\det(\bm{\Sigma})}}\,.
+(38)
+The expression in red can be thought of as the square of a distance measure that has the same interpretation as the distance between the point 𝒙\bm{x} and the center of the distribution 𝝁\bm{\mu}. The eigenvalues of 𝚺\bm{\Sigma} provide the scaling parameters of the distance function in each of the principle axes. In fact, this is a special case of a distance measure called the Mahalanobis Distance that can be defined more generally [Mah18].
+Let’s relax the constraint that the distribution is normal, and simply consider a probability distribution 𝒬0\mathcal{Q}_{0}, which will serve as a reference distribution on which the measure is defined. Now consider two points, x∼𝒬1x\sim\mathcal{Q}_{1} and y∼𝒬2y\sim\mathcal{Q}_{2}, sampled from two other distributions, which may be the same or different from 𝒬0\mathcal{Q}_{0}. The Mahalanobis distance between xx and yy relative to the reference distribution 𝒬0\mathcal{Q}_{0} is given by
+dM​(𝒙,𝒚|𝒬0)=(𝒙−𝒚)T​𝚺−1​(𝒙−𝒚).d_{M}(\bm{x},\bm{y}|\mathcal{Q}_{0})=\sqrt{(\bm{x}-\bm{y})^{T}\bm{\Sigma}^{-1}(\bm{x}-\bm{y})}\,.
+(39)
+It is common to take 𝒚\bm{y} to be the mean of 𝒬0\mathcal{Q}_{0} as we did above, in which case we simply call it the Mahalanobis distance to the single point
+dM​(𝒙|𝒬0)\displaystyle d_{M}(\bm{x}|\mathcal{Q}_{0})
+≡\displaystyle\equiv
+dM​(𝒙,𝝁|𝒬0)\displaystyle d_{M}(\bm{x},\bm{\mu}|\mathcal{Q}_{0})
+(40)
+=\displaystyle=
+(𝒙−𝝁)T​𝚺−1​(𝒙−𝝁).\displaystyle\sqrt{(\bm{x}-\bm{\mu})^{T}\bm{\Sigma}^{-1}(\bm{x}-\bm{\mu})}\,.
+By taking expectation values, we can construct a measure of the distance between distributions:
+dM​(𝒬1,𝒬2|𝒬0)≡𝔼𝒙∼𝒬1​𝔼𝒚∼𝒬2​[dM​(𝒙,𝒚|𝒬0)].d_{M}(\mathcal{Q}_{1},\mathcal{Q}_{2}|\mathcal{Q}_{0})\equiv\mathbb{E}_{\bm{x}\sim\mathcal{Q}_{1}}\mathbb{E}_{\bm{y}\sim\mathcal{Q}_{2}}\left[d_{M}(\bm{x},\bm{y}|\mathcal{Q}_{0})\right]\,.
+(41)
+Note that when the two distributions are the same, 𝒬1=𝒬2\mathcal{Q}_{1}=\mathcal{Q}_{2}, the distance is not zero, but can be interpreted as a measure of the spread of the distribution. Similarly, we can define the distance between the single distribution 𝒬1\mathcal{Q}_{1} and the center of the reference distribution 𝒬0\mathcal{Q}_{0} by
+dM​(𝒬1|𝒬0)≡𝔼𝒙∼𝒬1​[dM​(𝒙|𝒬0)].d_{M}(\mathcal{Q}_{1}|\mathcal{Q}_{0})\equiv\mathbb{E}_{\bm{x}\sim\mathcal{Q}_{1}}\left[d_{M}(\bm{x}|\mathcal{Q}_{0})\right]\,.
+(42)
+With these definitions, as promised we can quantify the notion of distance between white noise, Cloud Noise, and our dataset. We’ll work in Real Fourier Space, and take the reference 𝒬~0\widetilde{\mathcal{Q}}_{0} to be the idealized distribution with covariance Σ~i​jk​l=1|k|2​Δδi​jk​l\widetilde{\Sigma}{{}^{ij}}_{kl}=\frac{1}{|k|^{2\Delta}}\delta^{ij}_{kl}. Since the covariance is diagonal, it is easy to invert: Σ~−1i​jk​l=|k|2​Δδi​jk​l\widetilde{\Sigma}^{-1}{{}^{ij}}_{kl}=|k|^{2\Delta}\delta^{ij}_{kl}. The Mahalanobis distance is then
+dM​(𝑿,𝒀|𝒬0)=(Xi​j−Yi​j)​|k|2​Δ​(Xi​j−Yi​j)d_{M}(\bm{X},\bm{Y}|\mathcal{Q}_{0})=\sqrt{(X_{ij}-Y_{ij})|k|^{2\Delta}(X^{ij}-Y^{ij})}
+(43)
+noting that there is an implicit sum over repeated indices, |k||k| is itself a function of ii and jj, and 𝑿\bm{X} and 𝒀\bm{Y} are the transformed images in Real Fourier Space.
+We can now take the expectation values to calculate the Mahalanobis distances among white noise, Cloud Noise, and the image set, all relative to our idealized reference distribution. The distances are plotted in Figure 19.
+Figure 19: The Mahalanobis distances calculated between the various distributions as labeled. Note that Cloud Noise is clearly closer to the image set than white noise relative to this measure.
+The values from the figure quantify what we mean by Cloud Noise is closer to the image set. Shorter paths from the Cloud Noise distribution to the image set may translate into faster image generation if the inference procedure of the model is optimized appropriately. For example, we might expect that the Cloud Noise image generation procedure will produce high quality images with fewer time steps.
+4.2 Better Details
+We argue here that Cloud Diffusion can yield better high frequency fidelity to the image set that it is trained on. Images generated from classic, white noise diffusion models often have a characteristic look that might be described as “squeaky-clean”, “ultra-processed”, or (slightly anachronistically) “airbrushed”. The effect comes from the high-frequency details of the generated images, which often poorly model those of the image set the model was trained on. Textures are smoothed, and the gritty details that lend an image its realistic look are often filled in with gradients of color and value as seen in Figure 20.
+Figure 20: Images generated by diffusion models often exhibit a characteristic “airbrushed” or “ultra-processed” look, suggesting they poorly model the high frequency details of the image sets they are trained on.
+There are multiple reasons for this. The most common explanations are the heavy use of upscaling to increase the resolution of the core model, and the reliance on a latent diffusion architecture that typically uses a Variational Auto-Encoder to compress the image to a latent space where the diffusion occurs followed by a decompression phase.
+We argue here that these are likely not the only reasons. Some of the high frequency fidelity loss can be attributed to the use of white noise in the noising procedure, and the sequential low-to-high frequency ordering of the inference procedure that it forces.
+It has been observed since the early days of diffusion that the models build images in a sequential order, starting out as fuzzy blobs of color and value, and gradually refining as finer details are distilled. We explained the reasons for this in Section 3.3. For white noise models, the noising procedure effectively hides high frequencies while exposing low frequencies as shown in Figure 17. The cutoff point between the frequencies that are exposed and the frequencies that are obscured shifts toward higher and higher frequencies as the noise is removed. The model can accurately predict the noise when the signal-to-noise ration is high, but fails when the ratio is too low. Thus, at any given timestep, the model can accurately predict the low-frequency components of the noise up to some cutoff beyond which the signal-to-noise ratio is too low for good predictions. Consequently, in the inference procedure, low frequencies are generated first, and higher frequencies are generated subsequently as the noise is progressively removed.
+The ramifications of this sequential image building are twofold. First, the model only has a comparatively small window where it can distill high-frequency signal modes from the noise. For example, in a reverse-diffusion procedure with 10001000 time steps, the highest frequency modes may only be accessible after timestep 900900. Before that, the signal-to-noise ratio is too high for the model to accurately predict the noise (hence the predicted signal). This gives a wide range of time steps where the the low-frequency modes can be generated, but a comparatively narrow range of time steps where the high frequencies can be generated. Compounding this effect, the high-frequency range occupies a larger volume of the free-parameter space — there are more high-frequency modes than low-frequency modes in Fourier Space. So narrowing the window where they can be generated is significantly constraining.
+Second, part of the magic behind the mechanism that makes diffusion models work is their Bayesian-esque approach to image building. The image builds over many time steps and gradually modifies itself. This inference procedure is guided not just by a text or image prompt (for conditionally guided inference), but also by the modes that have been distilled in all of the preceding time steps. This allows ample time for the model to adjust and correct. However, for a white noise model, the conditioning of future mode-generation based on past mode generation is lopsided. Low-frequencies are unconstrained so they are largely free parameters determined by the initial noise injection and conditional guidance. High frequencies generate last so they are highly constrained by the low-frequency modes that have already been generated in previous time steps. In this sense, the model tends to treat the high-frequency details as “fillers”, over-constrained by the lower frequency modes that came before them.
+Combining the two effects, the white noise diffusion model generates high-frequency modes late in the inference process to fill in the blanks inside the large blocks of color and value that were generated in previous steps, and the model has a comparatively narrow window of timesteps where the high-frequency modes are generated. The net effect is an oversimplification of the high-frequency details, often resulting in the smoothed-out, airbrushed look that is characteristic of many diffusion-based image generators.
+How can Cloud Diffusion improve the details of generated images? As we’ve argued, Cloud Diffusion models don’t generate images sequentially from high to low frequency. At each step of the reverse diffusion process, noise is removed uniformly across all frequencies so that the signal-to-noise ratio is approximately independent of the wave-number in Fourier space. Consequently, high frequencies can be distilled at any time step. Moreover, continuing with the Bayesian interpretation where the predicted image generated cumulatively in all previous timesteps informs the prediction for the next time step, in a Cloud Diffusion Model, high frequency modes that have been generated in previous timesteps can now inform the predictions for low frequency modes in subsequent timesteps and vice-versa. This leads to more accurate correlations between the high and low frequency modes. The net result of the two effects is improved high-frequency fidelity.
+4.3 Improved Conditional Guidance
+Diffusion Models are typically guided by additional information, such as a text prompt or an external image, injected into the model throughout the reverse diffusion process [DN21, Sah+22, HS22]. Here we argue that in some situations, the Cloud Diffusion architecture could lead to improvements in the conditional guidance over white noise diffusion models.
+The reasons for improved guidance again boils down to differences between the paths taken by each model from the noise distribution to the predicted image distribution. While classic white noise diffusion models build images from low to high frequency, Cloud Diffusion Models build images more holistically. How can this improve conditional guidance? Since white noise diffusion models generate high frequency modes at late time steps, prompts that condition primarily the high frequency modes can also only have impact at late time steps. By contrast, the same prompt in a Cloud Diffusion Models can condition the inference of all modes, at all time steps.
+Let’s flesh out the argument with an example. Suppose you are trying to train a model to produce images in the vein of Where’s Waldo? [Han97] as shown in Figure 21. These images are unique in that most of the information content in the image is contained in the high-frequency modes. Indeed, Waldo himself is a high-frequency construct — if you send a typical Where’s Waldo? image through a low-pass filter, the location of Waldo himself will be completely lost. A well-constructed Waldo image will have visual distractions diverting the eye away from the actual location of Waldo, some of which may be composed of lower frequency modes than those comprising Waldo himself. Consequently, in a conditionally-guided model, the text-prompt can only condition, say, the location and details of the Waldo image at late time steps. The model cannot condition the lower frequency modes based on the actual generated Waldo image. It can only rely on the limited information in the text prompt.
+Figure 21: In this hypothetical scenario, a white-noise diffusion model generates a Where’s Waldo? image via a text prompt. As Waldo is constructed primarily of high-frequency modes, the prompt is only effective at late timesteps. Consequently, the model can’t adjust low-frequency modes conditioned on the generated Waldo image in previous timesteps.
+In general, the classic white noise diffusion models can be hampered in their ability to produce faithful images based on text and image prompts that conditionally guide the generation of high-frequency modes. By contrast, Cloud Diffusion Models may improve this type of high-frequency conditioning because high-frequency modes can be generated at any timestep in the reverse diffusion process. Consequently, the model can generate the high-frequency modes comprising Waldo early, which can then refine and serve to condition the generation of low-frequency modes, such as the overall composition and visual distractions, in subsequent timesteps.
+5 Concluding Remarks
+In this work we have outlined the architecture for a new type of diffusion model that uses the low-order statistical properties of the image set it seeks to emulate in the forward diffusion process. We’ve presented the theoretical foundation and detailed the motivation for the model, arguing that Cloud Noise can improve the quality, speed, and controllability of the diffusion paradigm. In a follow-up work, “Cloud Diffusion Part 2: Training and Inference”, we put the theory to practice, building a Cloud Diffusion Model, training it, and generating images.
+Acknowledgments
+I would like to thank Matt Patterson for early discussions on scale-invariant noise and its potential impact on diffusion models, Andrew Silberfarb for discussions of diffusion models and wider impact, and Sander Dieleman for discussions regarding his insightful blog post [Die24] and sequential ordering the classic diffusion models follow from low-to-high frequency during inference.
+This paper was adapted from a previous work in a GitHub repository [Ran24] that was first publicly posted in 2024 and re-posted in a more polished form in April 2025. The excellent work of Falck, Karmalkar, and team at Microsoft [Fal+25] that follows similar reasoning was recently brought to my attention, and I have been in correspondence with some of the authors. Both bodies of work were developed entirely independently, and there is no indication that either party was aware of the others’ work while it was being developed. I take this as a sign that we are all on the right track!
+References
+[BM87]
+Geoffrey Burton and Ian Moorhead
+“Color and spatial structure in natural scenes”
+In Applied optics 26.1
+Optical Society of America, 1987, pp. 157–170
+[Fie87]
+David Field
+“Relations between the statistics of natural images and the response properties of cortical cells”
+In Journal of the Optical Society of America A 4.12
+Optical Society of America, 1987, pp. 2379–2394
+[TTC92]
+David Tolhurst, Yoav Tadmor and Tang Chao
+“Amplitude spectra of natural images”
+In Ophthalmic and Physiological Optics 12.2
+Wiley Online Library, 1992, pp. 229–232
+[RB93]
+Daniel Ruderman and William Bialek
+“Statistics of natural images: Scaling in the woods”
+In Advances in neural information processing systems 6, 1993
+[Rud94]
+Daniel Ruderman
+“The statistics of natural images”
+In Network: Computation in Neural Systems 5.4
+Taylor & Francis, 1994, pp. 517–548
+DOI: 10.1088/0954-898X˙5˙4˙006
+[RB94]
+Daniel Ruderman and William Bialek
+“Statistics of natural images: Scaling in the woods”
+In Physical review letters 73.6
+APS, 1994, pp. 814
+[DA95]
+Dawei Dong and Joseph Atick
+“Statistics of natural time-varying images”
+In Network: computation in neural systems 6.3
+IOP Publishing, 1995, pp. 345
+[VH96]
+van Van and JH van Hateren
+“Modelling the power spectra of natural images: statistics and information”
+In Vision research 36.17
+Elsevier, 1996, pp. 2759–2770
+[Han97]
+Martin Hanford
+“Where’s Waldo Now?”
+Candlewick, 1997
+[Rud97]
+Daniel Ruderman
+“Origins of scaling in natural images”
+In Vision research 37.23
+Elsevier, 1997, pp. 3385–3398
+[Sri+03]
+Anuj Srivastava, Ann Lee, Eero Simoncelli and S-C Zhu
+“On advances in statistical modeling of natural images”
+In Journal of mathematical imaging and vision 18
+Springer, 2003, pp. 17–33
+[ZW09]
+Daniel Zoran and Yair Weiss
+“Scale invariance and noise in natural images”
+In 2009 IEEE 12th International Conference on Computer Vision, 2009, pp. 2209–2216
+DOI: 10.1109/ICCV.2009.5459476
+[Soh+15]
+Jascha Sohl-Dickstein, Eric Weiss, Niru Maheswaranathan and Surya Ganguli
+“Deep unsupervised learning using nonequilibrium thermodynamics”
+In International conference on machine learning, 2015, pp. 2256–2265
+pmlr
+arXiv: https://arxiv.org/abs/1503.03585
+[Mah18]
+P.C. Mahalanobis
+“On the Generalised Distance in Statistics” Reprint of the original 1936 article
+In Sankhya A: The Indian Journal of Statistics 80, 2018, pp. 1–7
+[SE19]
+Yang Song and Stefano Ermon
+“Generative modeling by estimating gradients of the data distribution”
+In Advances in neural information processing systems 32, 2019
+arXiv: https://arxiv.org/abs/1907.05600
+[HJA20]
+Jonathan Ho, Ajay Jain and Pieter Abbeel
+“Denoising Diffusion Probabilistic Models”, 2020
+arXiv: https://arxiv.org/abs/2006.11239
+[DN21]
+Prafulla Dhariwal and Alexander Nichol
+“Diffusion models beat gans on image synthesis”
+In Advances in neural information processing systems 34, 2021, pp. 8780–8794
+arXiv: https://arxiv.org/abs/2105.05233
+[Son+21]
+Yang Song et al.
+“Score-Based Generative Modeling through Stochastic Differential Equations”, 2021
+arXiv: https://arxiv.org/abs/2011.13456
+[HS22]
+Jonathan Ho and Tim Salimans
+“Classifier-Free Diffusion Guidance”, 2022
+arXiv: https://arxiv.org/abs/2207.12598
+[Luo22]
+Calvin Luo
+“Understanding Diffusion Models: A Unified Perspective”, 2022
+arXiv: https://arxiv.org/abs/2208.11970
+[Rom+22]
+Robin Rombach et al.
+“High-resolution image synthesis with latent diffusion models”
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, 2022, pp. 10684–10695
+arXiv: https://arxiv.org/abs/2112.10752
+[Sah+22]
+Chitwan Saharia et al.
+“Photorealistic text-to-image diffusion models with deep language understanding”
+In Advances in neural information processing systems 35, 2022, pp. 36479–36494
+arXiv: https://arxiv.org/abs/2205.11487
+[SME22]
+Jiaming Song, Chenlin Meng and Stefano Ermon
+“Denoising Diffusion Implicit Models”, 2022
+arXiv: https://arxiv.org/abs/2010.02502
+[Ban+23]
+Arpit Bansal et al.
+“Cold diffusion: Inverting arbitrary image transforms without noise”
+In Advances in Neural Information Processing Systems 36, 2023, pp. 41259–41282
+arXiv: https://arxiv.org/abs/2208.09392
+[Cro+23]
+Florinel-Alin Croitoru, Vlad Hondru, Radu Ionescu and Mubarak Shah
+“Diffusion models in vision: A survey”
+In IEEE Transactions on Pattern Analysis and Machine Intelligence 45.9
+IEEE, 2023, pp. 10850–10869
+arXiv: https://arxiv.org/abs/2209.04747
+[Yan+23]
+Ling Yang et al.
+“Diffusion models: A comprehensive survey of methods and applications”
+In ACM Computing Surveys 56.4
+ACM New York, NY, USA, 2023, pp. 1–39
+arXiv: https://arxiv.org/abs/2209.00796
+[Cao+24]
+Hanqun Cao et al.
+“A survey on generative diffusion models”
+In IEEE Transactions on Knowledge and Data Engineering
+IEEE, 2024
+arXiv: https://arxiv.org/abs/2209.02646
+[Die24]
+Sander Dieleman
+“Diffusion is spectral autoregression”, 2024
+URL: https://sander.ai/2024/09/02/spectral-autoregression.html
+[Ran24]
+Andrew Randono
+“Cloud Diffusion”, 2024
+URL: https://github.com/arandono/Cloud-Diffusion.git
+[Fal+25]
+Fabian Falck et al.
+“A Fourier Space Perspective on Diffusion Models”, 2025
+arXiv: https://arxiv.org/abs/2505.11278
+[Geo]
+Damien. George Interactive visualization of the temperature fluctuations of the CMB observed by the Planck mission
+URL: http://thecmb.org
+[IPA]
+IPAC Credit: ESA and the Planck Collaboration
+URL: https://planck.ipac.caltech.edu/image/planck13-002a
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

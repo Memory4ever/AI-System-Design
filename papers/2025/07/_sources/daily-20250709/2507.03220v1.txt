@@ -1,0 +1,879 @@
+Symbiosis: Multi-Adapter Inference and Fine-Tuning
+
+Saransh Gupta 11 1 Corresponding Authors: saransh@ibm.com, udeshpa@us.ibm.com
+
+Umesh Deshpande 11 1 Corresponding Authors: saransh@ibm.com, udeshpa@us.ibm.com
+
+Travis Janssen
+
+Swami Sundararaman
+
+Affiliation: IBM Research, USA
+
+Abstract
+
+Parameter-efficient fine-tuning (PEFT) allows model builders to capture the task-specific parameters into adapters, which are a fraction of the size of the original base model. Popularity of PEFT technique for fine-tuning has led to the creation of a large number of adapters for popular Large Language Models (LLMs). However, existing frameworks fall short in supporting inference or fine-tuning with multiple adapters in the following ways. 1) For fine-tuning, each job needs to deploy its dedicated base model instance, which results in excessive GPU memory consumption and poor GPU utilization. 2) While popular inference platforms can serve multiple PEFT adapters, they do not allow independent resource management or mixing of different PEFT methods. 3) They cannot share resources (such as base model instance) between inference and fine-tuning jobs. 4) They do not provide privacy to users who may not wish to expose their fine-tuned parameters to service providers. In Symbiosis, we address the above problems by enabling the as-a-service deployment of the base model. The base model layers can be shared across multiple inference or fine-tuning processes. Our split-execution technique decouples the execution of client-specific adapters and layers from the frozen base model layers offering them flexibility to manage their resources, to select their fine-tuning method, to achieve their performance goals. Our approach is transparent to models and works out-of-the-box for most models in the transformers library. Our evaluation on Llama2-13B shows that compared to baseline, Symbiosis can fine-tune 4X more adapters on the same set of GPUs in the same amount of time.
+
+1 Introduction
+
+Parameter Efficient Fine Tuning (PEFT) [23] is a popular method to fine-tune the existing foundation models with various fine-tuning methods, e.g., LoRA, IA3, and AdaLoRA. The adapters created using PEFT are a fraction of the size of the base model used, often consuming only 10s of MBs of accelerator memory, as opposed to the base model that consumes several Gigabytes. The resulting efficiency and low cost in fine-tuning adapters have led to the creation of hundreds of adapters for many popular models, such as Llama, Gemma, StarCoder, etc. For instance, an LLM agentic system may fine-tune and serve several adapters that address different use cases. Or, they may want to evaluate a range of adapter hyperparameters, e.g., LoRA rank, alpha, etc. to reach the best possible model accuracy.
+
+The problem with the existing platform that allows users to serve or fine-tune multiple PEFT adapters is that they do not fully utilize GPU’s computational capability [27, 31]. For instance, to fine-tune multiple PEFT adapters of a model at once, separate jobs must be launched in parallel, each needing a dedicated model instance. The model instances often occupy the GPU’s memory well before fully exploiting its computational capability. Moreover, even when the model instances can be accommodated in GPU memory, they may not leave enough free memory for the request’s runtime state, e.g., the KV cache occupies the same GPU as the model. This limits the number of simultaneously served requests. Figure 1 shows the memory consumption for fine-tuning a single rank-8 LoRA adapter. Even at moderate sequence lengths, the runtime state requires GBs of GPU memory.
+
+Figure 1: GPU memory consumption for fine-tuning of a single rank-8 LoRA adapter for GPT2-XL, Llama2-7B, and Granite-20B.
+
+Figure 2: GPU memory layout with baseline (left) and Symbiosis (right).
+
+We address the above problems in Symbiosis. Symbiosis shares the common model parameters across the clients for inference and/or fine-tuning jobs. We refer to the shared fraction of the model as base model. Since the base model constitutes a majority of the parameters, sharing significantly reduces the GPU memory requirement and improves GPU utilization. Moreover, we transparently separate the execution of the base model (in base executor) from that of the job specific components, namely, attention and adapter layers, e.g., LoRA, (in client). This split execution results in the following benefits. (1) The separation of execution allows a single base executor to serve multiple inference or fine-tuning clients. (2) The base executor can be placed independently from its clients, e.g., the base executor can span across multiple GPUs, or the clients can be placed on different GPUs or CPUs. This is important because the clients’ resource consumption pattern differs from that of the base executor. The client contains request’s runtime state, namely, KV cache or optimizer state, which grows linearly with each new generated token (for inference) or each new pass (for fine-tuning). In contrast, the base executor’s resource consumption is proportional to the tokens processed at a given point in time. Moreover, the client is computationally less intensive, thus can be hosted on less powerful GPUs or CPUs with little performance degradation. (3) Each user can independently configure its client for an inference or fine-tuning job with a preferred PEFT method while sharing the base model instance. Users opt for different PEFT methods for their different user-case specific strengths, inference overheads and fine-tuning resource requirements [20, 22, 24, 15].
+
+The technical contributions of Symbiosis are as follows.
+
+•
+
+Symbiosis proposes a general purpose framework to transparently share base model(s) across multiple inference and fine-tuning jobs located across GPUs on same or different nodes.
+
+•
+
+Symbiosis presents a split-execution technique, which transparently alters the model structure to decouple the execution of base model and client. This means Symbiosis works for a variety of model architectures (e.g., Llama, GPT) and a variety of PEFT methods (e.g., LoRA, IA3) without requiring any changes to model code.
+
+•
+
+Symbiosis presents an opportunistic batching technique to batch the inference and fine-tuning requests from different clients at the base executor, thereby improving computational efficiency. Even when the requests are of different token lengths, base executor can batch them together without requiring any padding for shorter requests.
+
+•
+
+Symbiosis presents a technique to preserve the privacy of model activations communicated across the clients and base executor. This enables the privacy sensitive clients to use an un-trusted base model service providers without having to expose the activations.
+
+We demonstrate the the following use-cases in Symbiosis.
+
+Base Model as-a-service:
+
+Symbiosis enables the cloud providers to serve a base model instance to multiple users for inference and fine-tuning jobs. This use case achieves the following goals. First, it reduces the model serving cost for users by reducing their burden of hosting an entire model. The users can share the common base model with other users. Second, it simplifies the service provider’s resource management. It offloads the responsibility of fulfilling the job specific resource demand to users. For instance, the sequence length of a request or an optimizer selected for fine-tuning determines the GPU memory requirement. The service providers are isolated from such requirements. They only need to provision the base executor resources to fulfill the target token processing rate for the given base model, while the per-token resource requirement remains constant irrespective of the client-side configurations.
+
+Use of Heterogeneous Accelerators:
+
+Upgrading hardware with the release of new GPUs results in nodes containing different generations of GPUs. Lack of consideration for their different capabilities degrades the workload performance. Symbiosis proposes a better way leverage their different capabilities. It decouples the execution of computationally heavy base model from lighter clients. This allows the clients to be placed on less powerful devices without significant impact on inference or fine-tuning performance. Moreover, Symbiosis also enables execution of clients on CPUs. This is particularly useful for jobs with large KV cache or longer sequence lengths that require 100s of GBs of memory. Longer contexts are common in Retrieval Augmented Generation (RAG) [16], where an additional context is retrieved from a knowledge source and appended to the original prompt. Leveraging CPU memory for such jobs reduces fine-tuning and inference cost. We demonstrate in evaluation that for 64K context length, Symbiosis performs CPU-GPU inference and achieves 33% speed up compared the baseline.
+
+Privacy Preserving Multi-Tenant Platform:
+
+With Symbiosis, multiple customers can leverage a third-party base model service to fine-tune their models. Even though the popular base model parameters are publicly available, the customers do not wish to expose their adapter parameters (which may be trained on customer’s confidential data) and activations to the third-party base model service provider. The challenge of separating the adapter parameters is solved through decoupled execution, where a tenant can host the tenant specific computation in a secure environment. Moreover, Symbiosis also avoids exposing the activations that are communicated across client and base executor in order to protect the adapter parameters against model extraction attacks [21, 34, 12]. These attack observe the model activations to infer the model parameters.
+
+2 Related Work
+
+2.1 Simultaneous Fine Tuning and Inference
+
+Most commonly used PEFT fine-tuning systems (like PyTorch, HF-Trainer [36]) target single adapter fine-tuning where multi-adapter fine-tuning can only be achieved via multiple isolated tuning jobs. MixLoRA [17] supports fine-tuning of multiple LoRA adapters for multiple experts in Mixture of Expert model. In contrast, Symbiosis proposes a general purpose system. FlexLLM [25] enables sharing of the base model across multiple fine-tuning jobs. However, Symbiosis offers better as-a-service model because it isolates the clients’ variable GPU memory demand (from growing KV cache or optimizer state) from each other and from the base executor. We demonstrate that such isolation allows better use of heterogeneous resources and enables privacy of client activations and parameters. mLoRA [39, 43] can simultaneously fine-tune multiple LoRA adapters by sharing the base model across the trainers. However, it only supports variants of LoRA fine-tuning methods. Whereas, Symbiosis allows fine-tuning of wider variety PEFT methods, e.g., IA3, P-tuning, Prefix-tuning etc. Second, unlike mLoRA, Symbiosis does not need to modify the model or user code. Therefore, it can work with all the supported models in HuggingFace Transformers library [36] out-of-the-box. Third, mLoRA only supports pipeline parallelism to scale out a model that does not fit on a single GPU. Instead, we support Fully Sharded Data Parallel (FSDP) fine-tuning. FSDP squeezes out bubbles by overlapping computation and communication and improves training efficiency. Such bubbles are common in pipeline parallelism [18, 42]. Finally, a key difference between mLoRA and Symbiosis is that in Symbiosis, each client is independent and is a driver of its training or inference. Because of this design principle each client can independently decide its training speed, select different PEFT fine-tuning method, and determine its physical location.
+
+For inference, vLLM [14, 31], Punica [6], LoRAX [9], Caraserve [19] enable sharing of a base model across different adapters and reduce memory consumption. Moreover, their heterogeneous batching allows LoRA adapters with different characteristics, e.g., rank, to be batched together. dLoRA [37] dynamically switches between merged and un-merged adapter to reduce request latency. However, during inference, different adapters execute as a part the same process as the base model. This prevents isolation of the tenant specific data, specifically the adapter parameters, KV cache and activations. This means the data cannot be maintained privately and client’s resources cannot be managed independently. Moreover, the above platforms execute multiple adapters in lock step. Which means the clients with shorter sequences or smaller batches need to wait for the execution of the clients with longer sequences or larger batches.
+
+2.2 Offloading Layers and Attention
+
+Transformers library [35] natively supports offloading of KV cache to CPU to accommodate large KV cache [1]. Attention offloading is also well researched in LLMs. The attention is memory bound as opposed to the linear layers. FlexGen [32], Lamina [7], LayerKV [38] and DeepSpeed-Inference [13] offload attention computation to CPU while offloading the KV caches to host memory and storage. LMDeploy [8], CachedAttention [10] offload KV caches to host memory and storage for multi-turn conversations. InstInfer [26] offloads attention to computational storage and uses its internal bandwidth and computational capability to improve inference. For training and fine-tuning, DeepSpeed [5, 29, 30] offloads model parameters to host memory and fetches them on-demand. L2L [28] only swaps the necessary model parameters and state, layer by layer, from host memory into the GPU memory to enable constant resource training.
+
+In contrast to the above techniques, the users of Symbiosis can independently decide whether to offload the KV cache and attention calculation to CPU (or another GPU) based on their workload.Moreover, Symbiosis presents a unique technique where users can leverage both faster GPU and memory-rich CPU for processing extremely long sequences.
+
+2.3 Efficient Batching for Performance
+
+Efficient batching is well explored for LLMs [11, 40, 27]. Orca [40] proposes continuous batching, which instead of waiting for all requests in a batch to complete, batches new requests along with the ongoing requests. This reduces wasted computation on differently sized requests and improves throughput. Several research works also leverage the different resource consumption and performance characteristics of prefill and generation phases. Specifically, the prefill phase can saturate GPUs at smaller batches, whereas the generation phase performs better at larger batches. Sarathi [3] proposes chunked prefill to split the prefill requests into smaller chunks and the remaining slots are filled with generation phase requests. This leads to better utilization of GPUs and improves inference throughput. Splitwise [27] splits the prefill and generation phases on different machines and allows phase specific resource management. It uses cluster-level scheduling to direct a request to a machine based on its phase. It migrates KV cache from the prefill machine to the generation machine as the requests enters generation.
+
+Symbiosis fundamentally differs from the above works in that its base model layers serve a mix of inference (prefill or generation) and fine-tuning requests. Because of their different execution speeds and performance goals, in Symbiosis, the requests batched for the execution of the first layer may not be batched together for the execution of the subsequent layers. Therefore, we employ per-layers batching policies that honor low latency and improve system throughput.
+
+3 Design and Implementation
+
+3.1 Design Goals
+
+1.
+
+Model Sharing: Symbiosis should allow fine-tuning and inference jobs to share base model parameters.
+
+2.
+
+Flexible Placement: A client should be able to (a) share GPUs with the base executor (e.g., in resource constrained environment), (b) execute on a different GPU (to avoid interference), (c) execute on a CPU (e.g, to accommodate large KV cache) or (d) execute on another node (e.g., for privacy). Moreover, the client should transparently work with both sharded or non-sharded base model. This is particularly important to operate in an heterogeneous environment, consisting of different generations of GPUs. Symbiosis should be able to leverage such resources while minimizing their performance impact.
+
+3.
+
+Model Transparency: The technique needs to be portable to different models, so that developers need not modify the model code (e.g., in the transformer library). This makes Symbiosis readily usable for most current and future models.
+
+4.
+
+Batched Inference and Fine-tuning: Symbiosis should be batch inference and fine-tuning requests from different clients. This opens up an opportunity to improve GPU utilization.
+
+5.
+
+Client Independence: The requests should be able to progress independently through model layers at different rates. This is because the clients with larger adapters (e.g., higher LoRA rank), longer sequence lengths, or located on slower accelerators require more time for an iteration, and need not be executed in lockstep with latency-sensitive requests.
+
+6.
+
+Multiple PEFT Methods: Symbiosis should support simultaneous inference and fine-tuning for a mix of different PEFT methods.
+
+7.
+
+Adapter Privacy: The tenants should be able to use a shared base model (e.g., deployed by service provider) without having to expose their activations and adapter-specific model parameters.
+
+Work
+
+Inference
+
+FT
+
+Model Sharing
+
+Client Independence
+
+Flexible Placement
+
+Model Transparency
+
+Batched Inference-FT
+
+Multiple PEFT
+
+Adapter Privacy
+
+vLLM [14]
+
+✓\checkmark
+
+×\times
+
+✓\checkmark
+
+×\times
+
+×\times
+
+✓\checkmark
+
+×\times
+
+✓\checkmark
+
+×\times
+
+mLoRA [43]
+
+×\times
+
+✓\checkmark
+
+✓\checkmark
+
+×\times
+
+×\times
+
+×\times
+
+×\times
+
+×\times
+
+×\times
+
+Symbiosis
+
+✓\checkmark
+
+✓\checkmark
+
+✓\checkmark
+
+✓\checkmark
+
+✓\checkmark
+
+✓\checkmark
+
+✓\checkmark
+
+✓\checkmark
+
+✓\checkmark
+
+Table 1: Design goals achieved in Symbiosis and other state-of-the-art multi-adapter systems. (FT: Fine-tuning)
+
+As shown in Table 1, none of the existing multi-adapter systems achieve all aspects of the desired goals.
+
+Figure 3: High-level design of Symbiosis
+
+Figure 4: Symbiosis replaces the base model layers in the model structure on the client side with VirtLayer, which redirects their execution to the base executor.
+
+Figure 5: The figure shows the various possible configurations of base executor and clients in Symbiosis.
+
+3.2 Split Execution
+
+Figure 3 shows the high-level architecture of Symbiosis. When loading the model, Symbiosis separates the base model layers as configured by the service provider and loads them to the base executor. Whereas the adapter and non-base layers, such as attention, batch normalization layer, are loaded by each tenant into respective client. The client and base executor can communicate through various mechanism shown in the diagram based on their host device. The service provider defines the batching policy for inference and fine-tuning requests. Tenant-specific privacy configuration is discussed below in Section 3.8.
+
+Client
+
+A client can be a trainer for a fine-tuning job or an inference client for an inference job and serves as an endpoint to receive the training data or requests. Each client can opt for a preferred PEFT method, which is implemented through the adapter layers. Upon receiving input from a user, a client invokes the base executor for specific base model layers and sends it the activations for processing. Upon receiving a response from the base executor, it continues with the execution of the forward or backward pass for the remaining layers until the next base model layer. Eventually, the result is returned to the user (for inference), or an optimizer is invoked for model parameter update (for fine-tuning). Since each client drives its inference or training independently, the Symbiosis can accommodate different rates of execution for different adapters. For instance, client A can perform twice as many iterations as client B, where client A may share its execution of the base model layers with client B for a fraction of iterations.
+
+To redirect the execution of the base model layers to the base executor, we scan and replace the frozen layers (base model layers) in the client-side model structure with a custom VirtLayer. Like all the layers in PyTorch, VirtLayer is an instance of torch.nn.Module with custom built forward and backward functions. These functions have the same properties, return datatypes, and sizes, as the corresponding functions of the replaced base model layer. When these functions are invoked, they send the necessary metadata, e.g., client id, target base layer, and the activation tensors to the base executor for processing. Upon receiving the response from the base executor, the function returns the received activations (forward pass) or gradients (backward pass) and the execution of the client-side layers continue. Since VirtLayer replaces the base model layer in the client-side model structure, this modification is performed through Symbiosis library call and the model code in the transformer library [35] need not change. Figure 4 shows the modified model structure.
+
+Base Executor
+
+An invocation of an offloaded layer on the client-side results in an invocation of the base executor. The base executor serves each base model layer separately, so they can be invoked independently by different clients. The client-side passes the activations for the offloaded layer to the executor as tensors. The base executor batches the requests received from multiple clients and executes the requested layer’s forward or backward pass. In a forward pass of a fine-tuning job, the input and output tensors are saved to calculate the gradients in the corresponding backward pass. No tensors are saved for inference. Symbiosis introduces techniques (discussed in Section 3.6) to reduce, and in some cases eliminate, the storage required to store the input and output tensors.
+
+3.3 Flexible Placement of Clients and Base Executor
+
+Symbiosis’s split execution decouples client and base executor resources, allowing for a flexible placement across different devices (or types of devices). Figure 5 shows the placement configurations supported by Symbiosis. The first configuration, local, show the case when one or more clients are located on the same GPU as the base executor. This configuration allows for fast communication while sharing the memory resources between clients and the base executor. In the remote configuration, clients are located on a different device than the base executor. The clients can be on another GPU on the same or a different node. It is suitable for clients that need higher GPU memory for large input batch sizes or sequence lengths. It also allows clients to scale independent of the base executor, where multiple GPUs can host several clients for the same base executor.
+
+Symbiosis also allows sharding models across GPUs. Sharding allows layers to be split across GPUs to reduce the memory footprint per GPU. Whenever a layer is executed in base executor, only the parameters corresponding to that layer are fetched from all the GPUs. After the layer’s execution, the fetched parameters are released, freeing the memory. The sharded local configuration allows scaling of the base model across multiple GPUs by sharding the base layer weights across them. A client can be present in any one of the GPUs where a shard of the base model resides. The base executor provides a communication endpoint at each of the GPU where its layers are sharded. Hence, a client only needs to communicate with its local shard. Lastly, the sharded remote configuration is similar to the remote configuration except that the base model layers are sharded across GPUs. This configuration allows executing the largest models, where both base executor and the clients can scale.
+
+To realize sharding, we utilize FSDP to shard the base model layers. FSDP enables sharding of parameters, gradient synchronization, and data-parallel training. Since all our base model layers are frozen (not trainable), we only use the sharding capabilities of FSDP. We design a custom wrapping strategy that marks individual base layers as independent FSDP instances. This enables base layers to scale and execute independent of the client layers, hence decoupling the execution of different layers.
+
+3.4 Long-Context Inference with Heterogeneous Compute
+
+Symbiosis’s flexible placement and heterogeneous compute capabilities can be used to design an efficient system for long context inference. A major component of large inference runtime state in decoder models is the key-value (KV) cache, containing the key and value states used for calculating attention. The size of this KV cache can be huge (for example, 8GB for Llama2-7B model with an input sequence length of 16K and a batch size of just 1). Moreover, it grows linearly with input sequence length and batch size, often exceeding the memory available on a GPU. The state-of-the-art solutions offload the KV cache to CPU (exploiting the comparatively larger host memory), and saving GPU memory at the expense of increased CPU-GPU transfers [35]. However, for large output sequence lengths and/or batch sizes, the overhead of CPU-GPU transfers can become worse than the benefits of GPU acceleration as shown later in Figure 19.
+
+Figure 6 shows the execution of inference in Symbiosis. While we show client and base-executor GPUs separately for simplicity, any one of the placement configurations discussed earlier can be selected based on the model size and the number of clients. After the client layers and base model are loaded into the respective devices, we perform the throughput-sensitive task of prefill on GPU. The prefill stage processes the entire input prompt, requiring significant compute resources. We utilize the OffloadedCache proposed in [1] to implement a KV cache that is always offloaded to CPU. At any time, only the KV values corresponding to currently executing layers are cached on the GPU. During the computation of a base layer, we pre-fetch the corresponding KV values to the client-GPU, making them readily available for the attention calculation. Prefill is followed by the decoding stage, which generates one output token at a time. As a result, decoding is more latency sensitive, aiming to minimize mean token generation latency. To optimize for latency, we offload the client-side layers (and hence the compute) to the CPU during decoding. Since the KV cache and client layers are all present in the CPU memory, CPU performs all client-side decoding computations. We show in Section 4.3.2 that heterogeneous compute is faster than all-GPU compute for large outputs, owing to the high CPU-GPU transfer costs.
+
+Figure 6: Inference for large inputs in Symbiosis using flexible placement and heterogeneous compute. The wheels mark the devices performing computations during a stage.
+
+3.5 Client - Base Executor Communication
+
+Symbiosis’s communication mechanics depends upon the relative placements of the client and base executor. When the client and base executor are located on different GPUs, the communication occurs over nccl protocol, where tensor is transferred between the client and the base executor GPUs. nccl can utilize GPU kernels to allow fast intra-node GPU-GPU communication over NVLink for supported devices. However, nccl does not support exchanging tensor between client and base executor if they are co-located on the same device.
+
+When client and base executor are located on the same GPU, Symbiosis implements a local communication mechanism. The clients and base executor communicate metadata and control messages over TCP via ZeroMQ [41], whereas the data is transferred through a shared tensor. Sharing obviates the need to transfer or copy the data and reduces communication latency. Sharing tensor across the processes is performed by acquiring the tensor metadata using share_memory_() method in the source process and rebuilding the reference using rebuild_cuda_tensor() method in the target process. However, the expensive CUDA calls for each layer can substantially increase the communication latency. To avoid this communication penalty, we pre-allocate a shared tensor for each client. This pre-allocated tensor is used for exchanging all input/output tensors between a server and a client.
+
+Upon initialization, each client allocates a tensor of size (batch size) ×\times (sequence length) ×\times max(input, output dimension) using pre-determined values for all dimensions. Using the maximum of input and output dimension of a model as the last dimension allows the same tensor to be used during forward and backward pass of any layer. If the tensor batch size or sequence length is insufficient for the requests, the shared tensor is resized to accommodate the desired batch size and sequence length.
+
+Figure 7: Per-layer wait time at the base executor for inference clients of Llama2-7B. In local configuration clients and base executor are on the same GPU, whereas for remote configuration the clients are on another GPU.
+
+3.6 Independent Execution
+
+PyTorch requires that the requests that were batched together for the forward pass of a layer be also be batched during their backward pass. This means that if inference and fine-tuning requests were batched together, both requests need to perform a backward pass. The inference requests do not require the backward pass and unnecessarily performing a backward pass would waste the GPU compute cycles. The limitation also means that if any fine-tuning requests that were batched together for a forward pass of a certain layer, should also be batched together for the backward pass of that layer. This limitation emerges from PyTorch’s implementation. When performing a forward pass, PyTorch captures the identity of the input/output tensors and the corresponding operation in a computation graph. This computation graph is traversed during the backward pass to compute gradients. PyTorch requires that the same tensors used in the forward pass to be used in the backward pass for gradient calculation. Therefore, the popular platforms, such as Transformers [35], address this problem through lockstep execution, where a batch is maintained through the execution of forward and backward passes for all the layers.
+
+However, this prevents independent execution of different requests. With lock step execution, the execution of each layer at the base executor needs to wait for all the previously batched clients to complete their client-side execution, e.g., attention. However, when using Symbiosis to serve base model as-a-service, the service provider may receive a variety of requests, where each client requires different time for the client-side computation. This can be because of the differences in client configuration (e.g, LoRA rank), hardware (e.g., GPU or CPU), or location (e.g., local vs. remote). Batching such diverse requests for all layers results in performance degradation. Figure 7 shows the per-layer wait time for local and remote client configurations of Symbiosis with lockstep execution.
+
+In Symbiosis, we eliminate the above batching requirement using the following two insights. First, since the layers on the base executor are frozen the parameters are not be updated during a backward pass. Second, for the most popular LLM architectures, (e.g., Llama, GPT, Bert), linear and 1D convolution layers constitute the largest fraction of the model parameters. For these layers, the input and output tensors are not involved in gradient calculations. Specifically, the gradient of output w.r.t. input resolves to the parameters themselves. Hence, Symbiosis does not store the input/output tensors for linear and 1D convolution base model layers, even for the fine-tuning request. Instead, it performs a matrix-multiplication between the output gradients and the parameters to generate the required gradients for these layers during the backward pass. This breaks the lockstep, while also providing significant memory savings by not requiring to store input/output tensors for each client at the base executor.
+
+3.7 Opportunistic Batching
+
+While breaking the lockstep execution frees each client to execute independently, this leads to smaller batches and requires the base executor to perform more iterations. To address this challenge, Symbiosisallows the base executor to wait to exploit the opportunity to accumulate new incoming requests at each layer and create larger batches. This is referred to as opportunistic batching. The wait time can be determined by the service provider based on the maximum tolerable penalty. To honor the latency of latency-sensitivity of inference request, we allow them to progress faster through the model without having to wait for less latency-sensitive requests for better batching.
+
+Symbiosis also leverages the insight that for C​o​n​v​.1​DConv.1D and n​n.L​i​n​e​a​rnn.Linear layer computation, the position of token does not matter in a sequence. Therefore, we are able to flatten all batch-size X sequence-length inputs received from different clients into 1-dimensional sequence of tokens. This allows Symbiosis to avoid padding (which is required to accommodate different size inputs) and save wasted computation.
+
+3.8 Privacy for Multi-Tenancy
+
+In multi-tenant environment, we consider a the following threat model. 1) The adversary’s goal is to extract the adapter parameters. The tenants that have trained their adapter on confidential data may not wish to expose their adapter parameters and request specific run-time state (KV cache) to the infrastructure provider or the base executor service provider. 2) Model extraction attack [34, 21, 12, 33], where the adversary steals the functionality of the model. With Symbiosis, it may be possible for the adversary to observe the communication from the client and base executor over a period of time and create an equivalent adapter.
+
+We address both privacy concerns in the following ways. First, Symbiosis decouples the tenant specific state into a client process. Therefore, the client process can be hosted on a secure host deployed in tenant’s environment and it can communicate with the base model service over the network. Second, to address the privacy of activations, client adds noise to the activations before sending them to the base executor and the effect of noise is subtracted from the base executor’s output. This means the model produces the exact output which it otherwise would have in a non-privacy preserving setting. To accomplish this, we first send the noise to the base executor to calculate the noise effect. During regular execution, the base executor produces noisy output. The noise effect is subtracted from this noisy output to generate the actual output. The noise effect need not be calculated for every iteration, but only when once when for given noise value. To further prevent the leakage of noise, the tenant can either periodically change the noise or prepare several noise values in advance and pick different values for different iterations.
+
+The calculate the effect of noise, we leverage the insight that common LLMs base layers are either n​n.L​i​n​e​a​rnn.Linear or n​n.C​o​n​v​1​Dnn.Conv1D layers. For the layers that do not follow linearity, such as S​i​g​m​o​i​dSigmoid, S​o​f​t​m​a​xSoftmax, it is not possible to separate the effect of noise from the noisy output and produce the original output. Another challenge this privacy preserving technique is the presence of bias in n​n.L​i​n​e​a​rnn.Linear or n​n.C​o​n​v​1​Dnn.Conv1D layers, which prevents the calculation of equation 2 below. To address this, we host another interface to the base executor which nullifies the effect of bias and returns ne​f​f​e​c​tn_{effect}.
+
+Note that the privacy preservation itself does not address the security of the client environment, where users can rely on existing methods, such as NVIDIA MIG [2], to create a secure environment.
+
+1.
+
+Calculation of noisy output.
+
+yn​o​i​s​y=C​o​n​v​1​D​(x+n,W)+by_{noisy}=Conv1D(x+n,W)+b
+
+yn​o​i​s​y=C​o​n​v​1​D​(x,W)+C​o​n​v​1​D​(n,W)+by_{noisy}=Conv1D(x,W)+Conv1D(n,W)+b
+
+2.
+
+Calculation of noise effect.
+
+ne​f​f​e​c​t=C​o​n​v​1​D​(n,W)n_{effect}=Conv1D(n,W)
+
+3.
+
+Calculation of actual output.
+
+y=(C​o​n​v​1​D​(x,W)+C​o​n​v​1​D​(n,W)+b)−C​o​n​v​1​D​(n,W)y=(Conv1D(x,W)+Conv1D(n,W)+b)-Conv1D(n,W)
+
+•
+
+x: Original input
+
+•
+
+yn​o​i​s​yy_{noisy}: Noisy output and y: Desired output
+
+•
+
+n: Noise and ne​f​f​e​c​tn_{effect}: Effect of noise on output
+
+•
+
+W: Parameters and b: Bias
+
+4 Evaluation
+
+Our evaluation test-bed consists of 8 NVIDIA A100 GPUs each with 80GB of memory. The host has 64 AMD EPYC 7763 CPU cores and 512GB of memory. Table 3 list the models used in the following experiments. We compare Symbiosis with the following popular inference and fine-tuning platforms.
+
+•
+
+Baseline: Method provided by Transformers [36] to fine-tune a single adapter. For fine-tuning an adapter using multiple GPUs, we use FSDP as the baseline.
+
+•
+
+mLoRA: An open source tool for simultaneous fine-tuning of multiple LoRA adapters.
+
+For workload, we generate randomly initialized input tensors of desired batch size and sequence lengths. Since, the output with Symbiosis is exactly identical to that of the baseline, the content of the input is not relevant to the performance metrics below. For most fine-tuning experiments, we use a batch size value of 2. This is because the GPU memory consumption is proportional to the product of number of clients, batch size and sequence length. Therefore, smaller batch sizes are best suited to demonstrate the performance with longer sequences and increasing number of clients.
+
+We use LoRA adapters for the following experiments. However, Symbiosis supports other fine-tuning methods such as IA3, Prefix tuning. Table 2 shows the performance of fine-tuning a LoRA adapter with different configurations (Rank, Fine-tuned layers). As compared to the LoRA rank, addition of fine-tuned layers contributes more to increased latency. In the evaluation below, we use the LoRA3 adapter.
+
+Adapter
+
+Baseline
+
+Symbiosis
+
+LoRA 1
+
+0.32
+
+0.4
+
+LoRA 2
+
+0.33
+
+0.46
+
+LoRA 3
+
+0.37
+
+0.57
+
+LoRA 4
+
+0.4
+
+0.68
+
+Table 2: Fine-tuning iteration latency of LoRA adapters with Llama2-13B. LoRA 1: (8, [q]), LoRA 2: (64, [q]), LoRA 3: (8, [q, k, v, o]), LoRA 4: (64, [q, k, v, o])
+
+Model
+
+Size (GBs)
+
+Number of Layers
+
+GPT2-XL
+
+6
+
+48
+
+Llama3-1B
+
+2
+
+32
+
+Llama2-7B
+
+13
+
+32
+
+Llama2-13B
+
+26
+
+40
+
+Starcoder-15B
+
+60
+
+40
+
+Gemma2-27B
+
+56
+
+46
+
+Table 3: Models used in the experiments below. This demonstrates the generality of Symbiosis with Llama, BigCodeGPT, Gemma, GPT architectures.
+
+4.1 Memory Consumption
+
+In this section, we compare the memory consumption of the baseline with Symbiosis for a single and increasing number of fine-tuning jobs on a single 80GB GPU.
+
+4.1.1 Single Fine-Tuning Job
+
+In Figure 10, we compare the memory consumption of Symbiosis with the baseline for fine-tuning of a single rank-8 LoRA adapter. The Symbiosis without memory optimized backward pass increases the memory requirement compared to baseline. This increase is from having to maintain input and output tensors on client and server side for backward pass. Even though, we don’t use the client side tensors for gradient computation, the client’s computation graph keeps track of the tensors to perform the backward pass. Moreover, each base executor layer also maintains input and output tensors to perform the backward pass. However, with optimized backward pass the memory consumption of the base executor reduces significantly. This is because we do not save the input and output tensors across the layers for gradient computation. This results is almost constant base executor memory footprint.
+
+4.1.2 Multiple Fine-Tuning Jobs
+
+Figure 10 shows the memory consumption of GPU with multiple fine-tuning jobs. Since the input and output tensors are shared across multiple clients, we only observe a slight increase in base executor side memory consumption from having to use larger tensors. The client side consumption increases linearly with increasing clients as expected. From efficient use of memory, Symbiosis can accommodate 5 clients and the base model on a single GPU, whereas the baseline can only accommodate 2 independent fine-tuning jobs.
+
+Figure 8: GPU memory consumption of Symbiosis for a file-tuning of a single rank-8 LoRA adapter. Symbiosis-MO represents memory optimized version.
+
+Figure 9: GPU memory consumption for Llama2-13B, batch size=2 and sequence length=512. The base executor memory footprint remains constant with increasing clients.
+
+Figure 10: Single GPU: Iteration latency for Llama3-1B, batch size=2 and sequence length=512. GPU contention hampers baseline latency more than that of Symbiosis.
+
+4.2 Multi-Adapter Fine Tuning
+
+In this section, we present the evaluation of multi-adapter fine-tuning across single and multiple GPUs.
+
+4.2.1 Single GPU Fine Tuning
+
+Here we compare the performance of the baseline fine-tuning with Symbiosis for increasing LoRA fine-tuning jobs on a single 80GB GPU. For comparison with the baseline, we pick a smaller model, namely, Llama3-1B. From Figure 10, it can be observed that the baseline outperforms Symbiosis in terms of latency up to 2 clients. However, beyond 2 clients, the lack of batching in baseline results in resource contention. In contrast, Symbiosis can better amortize the impact of client-base executor communication with cross-client batching and achieve lower latency. Figure 13 shows the corresponding token throughput. Due to saturation of GPU’s computational capability with increased batching, the throughput with Symbiosis starts to diminish at 6 fine-tuning clients. Note that since we use a smaller model for comparison with the baseline, the impact of communication is magnified as a fraction of the total iteration latency.
+
+4.2.2 Multi GPU Fine Tuning
+
+Here, we evaluate the fine-tuning performance of Symbiosis over multiple GPUs. For the sharded mode, we compare our fine-tuning performance with that of baseline and mLoRA. We use Llama for comparison because it is the only model supported by mLoRA.
+
+Figure 11: Single GPU: Token throughput for Llama3-1B, batch size=2 and sequence length=512.
+
+Figure 12: Remote Execution: Iteration latency with batch size=2 and sequence length=512. 1 client GPU and 1 base executor GPU.
+
+Figure 13: Remote Execution: Token throughput with batch size=2 and sequence length=512, 1 client GPU and 1 base executor GPU.
+
+Remote Execution
+
+For remote execution, we host the base executor on one GPU and run clients run on another GPU. The clients and base executor communicate through NVLink. This configuration separates the base executor from clients, allowing clients to spread across several GPUs. Such configuration is best for fine-tuning with large sequence lengths, where client memory footprint from the runtime state is significant. Moreover, this configuration protects the server from clients with variable resource consumption.
+
+For this 2 GPU experiment, we run all clients on a single GPU and the base executor on another GPU. Figures 13 and 13 show per-iteration latency and throughput with increasing number of fine-tuning clients. For Symbiosis, since the clients communicate across the GPUs, our latency and throughput is worse than local configuration. For Llama2-13B, we also observe increasing communication overhead with increasing clients. The fine-tuning performance of Starcoder2-15B is much worse than Llama2-13B from its larger size (60GB). Also, its 32-bit precision requires order of magnitude longer time for common operations, such as matrix multiplication [4], compared to 16-bit precision. The single GPU (baseline) with Starcoder2-15B also requires 3.3s for a fine-tuning iteration with 310 tokens/s throughput (batch size=2 and sequence length=512).
+
+Figure 14: Sharded local: Iteration latency with Llama2-13B, batch Size=2, sequence length=512
+
+Figure 15: Sharded local: Token Throughput with Llama2-13B, batch size=2, sequence length=512.
+
+Figure 16: Sharded Remote: Throughput for Gemma2-27B, batch size=2. The base executor is sharded across 4 GPUs, the clients are hosted on other 4 GPUs.
+
+Figure 17: Heterogeneous GPUs: Throughput for Llama2-13B, batch size=2. C - Client, B - Base executor. Fast represents 350W GPU, Slow represents 100W GPU.
+
+Figure 18: CPU-GPU Inference: KV Cache size is proportional to the Context (Sequence Length). E.g., 128K context length = 64GB KV Cache for Llama2-7B.
+
+Figure 19: Privacy has little impact on inference performance in over-the-network setup.
+
+Sharded Local
+
+In sharded local configuration, we run both base executor and clients on same set of GPUs. Sharded mode spans the base model across 2 GPUs, whereas a client can execute on any one of the GPUs. Figure 16 shows the latency comparison with mLoRA for Llama2-13B model. mLoRA can either optimize the memory consumption with recompute while sacrificing performance, or it can achieve better performance with higher memory consumption, and as a result, it accommodates fewer adapters before running out of memory. In contrast, because of the optimized backward pass, Symbiosis is both memory and performance optimized. Therefore, it it able to run more fine-tuning clients while achieving lower latency and higher throughput (Figure 16).
+
+We also compare the performance of Symbiosis with FSDP baseline with Llama2-13B model. The iteration latency with Symbiosis is almost 2X lower than that of FSDP (considering it processes two tokens in an iteration). This is because FDSP shards exchanges gradients to train a common adapter. Moreover, optimized backward pass helps further improve the throughput and reduce the iteration latency.
+
+When measured in terms of memory, for Llama2-13B model, FSDP occupies 17GB of memory on each of the two GPUs. For comparison, this means that 4 FSDP processes can be run in parallel on 2 GPUs (as shown in Figure 16) to fine-tune 4 adapters. In contrast, Symbiosis can fine-tune 8 adapters in half of the time (4X benefit over FSDP).
+
+Sharded Remote
+
+In sharded remote configuration, we serve the base model across 4 GPUs and distribute clients across separate set of 4 GPUs. This configuration is best suited for large models that cannot be accommodated on a single GPU to serve memory intensive clients that cannot be co-located with the base model.
+
+Figure 16 shows the throughput with increasing clients for Gemma2-27B model. For comparison, the baseline FSDP over 8 GPUs fine-tunes a single adapter at 32 tokens/s with batch size of 2 and sequence length of 64. The primary source of overhead with both baseline and Symbiosis is from parameter fetching. Additionally, the baseline needs to exchange gradients for fine-tuning a common adapter. As a result, Symbiosis outperforms FSDP with 8 adapters by 3X (and even 4). This configuration is equivalent to FSDP, because with FSDP each of 8 shards processes separate tokens.
+
+4.3 Symbiosis with Heterogeneous Resources
+
+In this section, we show the deployment of Symbiosis across heterogeneous GPUs and across GPU-CPU. We show that Symbiosis can make a better use of heterogeneous resources by decoupling the compute-light and memory-bound clients from compute-heavy base model and offloading them on less powerful accelerators or memory abundant CPUs.
+
+4.3.1 Heterogeneous GPU Fine-Tuning
+
+For multi-GPU configuration, we use a combination of less powerful (100W) and more powerful (350W) GPUs. Also, GPUs used for this experiment only have 40GB of memory. Figure 19 shows the fine-tuning throughput with increasing clients for Llama2-13B model. With Symbiosis, only the powerful GPU serves the more compute intensive base model layers, whereas the less powerful GPU incorporates the less compute intensive adapter fine-tuning and attention. Therefore, the heterogeneous setup has little impact on the fine-tuning performance and performs equally well as hosting both on faster GPUs.
+
+Figure 20: Token generation throughput 8 inference clients for Llama2-7b, batch size=2 and sequence length of 512.
+
+Figure 21: Token generation throughput 6 inference clients and 2 fine-tuning clients for Llama2-7b, batch size=2 and sequence length of 512.
+
+4.3.2 Inference with Heterogeneous Client
+
+Figure 19 shows the inter-token latency of inference with the system proposed in Section 3.4 with varying context length. Here, the client executes the prefill stage on GPU with a CPU-offloaded KV cache and the decoding stage on CPU. We compare our results with two GPU-based baselines. As expected, the first baseline with both cache and the corresponding compute on the GPU is the fastest. However, in our experiments with Llama2-7B, it fails for KV cache sizes greater than 16GB due to the limited GPU memory. The second baseline with KV cache offloaded to CPU but compute still performed on GPU is faster than Symbiosis initially but slows down with the increasing context length. For the context length of 32K and beyond in Llama2-7B, the performance cost of transferring offloaded KV cache tensors from CPU to GPU exceeds the acceleration benefits provided by GPU. In contrast, Symbiosis has constant CPU-GPU data transfer overhead irrespective of the KV cache size. The increase in latency is from CPU based computation of attention for increasing sequence length. This trade-off breaks in favor of Symbiosis. As a result, we see that Symbiosis’s heterogeneous inference client is 33% faster than the GPU baseline. Moreover, the second baseline also cannot accommodate a fraction of KV cache with larger sequence lengths, thus runs out of memory sooner. Whereas, Symbiosis is able to support longer context length.
+
+4.4 Mixed Fine-tuning and Inference
+
+In this section, we show the use of Symbiosis to share a model between inference and fine-tuning jobs. We demonstrate that having a common platform allows service provider to improve GPU utilization by time multiplexing inference and fine-tuning jobs, i.e., when there are not enough inference or fine-tuning requests. Moreover, batching of inference and fine tuning requests further improves utilization.
+
+Figure 21 shows the combined throughput of 8 inference jobs. The base executor and inference clients are hosted on separate GPUs. The inference requests consists of prefill and generation phases. It can be observed that while the throughput with the prefill is visibly higher, the GPU remains under utilized during the generation phase. This is because with the batch size of 2, the GPU processes only two tokens at a time for a given client. Symbiosis improves the utilization of GPUs by also incorporating the fine-tuning clients. In Figure 21, we replace 2 of the inference clients with fine-tuning clients. The long sequence and backward pass of fine-tuning clients improve the system throughput.
+
+However, mixing of inference and fine-tuning jobs may result in degradation of inference requests from increased response time. In a variety of use cases, the inference jobs directly serve end-users, thus providing quicker response is important to preserve the quality of service. To accomplish this, on a shared platform, Symbiosis prioritizes the inference requests through opportunistic batching, i.e., when possible, at each layer, inference requests are batched with other inference or fine-tuning requests. This approach preserves the low response time requirement of inference while improving the system utilization through better batching. Therefore, the token generation latency of inference requests for inference only and mixed workloads remains roughly the same at 1.4s.
+
+4.5 Opportunistic Batching
+
+Table 4 shows the benefit of opportunistic batching for inference requests with different characteristics. Specifically, we create a variety by using different batch sizes and different LoRA adapters, LoRA 1 and LoRA 4 (from Table 2). Such a setting is typical for a service provider, who expects requests from a variety of clients. In the no-lockstep approach, each request can progress through the model as quickly as possible without having to batch with other requests. However, with a large number of requests, such approach causes the execution of different layers by different requests to be serialized, which increases response time and the lack of batching also reduces inference throughput. In lockstep policy, the base executor waits for all the requests for every base model layer. Because of the differences in client-side computation, namely, attention and adapter calculation, this policy suffers from longer wait times. In contrast, Symbiosis’s opportunistic batching waits only for a pre-determined duration for batching and then proceeds with the accumulated requests. Importantly, the requests batched at first layer are not required to be batched again for the following layers, which makes different rate of execution for different clients possible. The wait time can be defined by the service provider to capture the worse tolerable penalty in terms of latency.
+
+Throughput
+
+Latency
+
+Average
+
+(tokens/s)
+
+(s)
+
+Batch Size
+
+No Lockstep
+
+94
+
+1.02
+
+1
+
+Lockstep
+
+88
+
+1.6
+
+8
+
+Opportunistic Batching
+
+103
+
+0.77
+
+3.7
+
+Table 4: Average response time of 8 inference jobs (token generation) in remote client configuration. The batch sizes (from 2 to 256) and adapter types vary for different clients.
+
+4.6 Privacy for Multi-Tenancy
+
+Figure 19 demonstrates the effect of privacy on inference performance. We host a client on a separate host, with the assumption that such host is under tenant control. Whereas the base model can be hosted by a service provider. The tenant adds noise to the activation before transmitting them over the network and the noise effect is deducted from the received output. It can be observed that the effect of noise addition and subtraction is minimal. This is because we calculate the noise effect for each layer in advance. Moreover, the network interference is a primary factor in the degraded performance when compared to the communication between the GPUs on the same host. However, even with the multi-tenant setup the performance remains acceptable. Symbiosis uniquely enables this use case where tenant parameters (of the adapter) and activations are protected, while allowing them to leverage a common base model.
+
+5 Conclusions
+
+In Symbiosis, we present an inference and fine-tuning platform. Symbiosis provides an abstraction of a layer-as-a-service thus enabling flexible placement, batching and optimizations of individual model layers. We leverage the abstraction to decouple the client specific state, adapters from the base model. This decoupling enables new use cases, namely, (a) base model as-a-service where a shared base model can serve different clients, (b) Inference and fine-tuning over heterogeneous resources, (c) Privacy preserving multi-tenant platform. Moreover, Symbiosis works out-of-the-box for variety of models in transformer library without requiring any changes to the model code.
+
+Acknowledgment
+
+Thanks to Ka-Ho Chow for the initial prototype.
+
+References
+
+[1]
+
+Best practices for generation with cache.
+
+https://huggingface.co/docs/transformers/en/kv_cache#offloaded-cache, 2024.
+
+Accessed: 2024-09-23.
+
+[2]
+
+Nvidia h100 mig documentation.
+
+https://docs.nvidia.com/launchpad/ai/h100-mig/latest/h100-mig-gpu.html, 2025.
+
+Accessed: 2025-01-14.
+
+[3]
+
+Aayush Agrawal, Animesh Panwar, Jatin Mohan, Naman Kwatra, Bhargav S. Gulavani, and Ramachandran Ramjee.
+
+Sarathi: Efficient llm inference by piggybacking decodes with chunked prefills.
+
+arXiv preprint arXiv:2308.16369, 2023.
+
+[4]
+
+Syed Ahmed, Christian Sarofeen, Mike Ruberry, Eddie Yan, Natalia Gimelshein, Michael Carilli, Szymon Migacz, Piotr Bialecki, Paulius Micikevicius, Dusan Stosic, Dong Yang, and Naoya Maruyama.
+
+What every user should know about mixed precision training in pytorch.
+
+2024.
+
+[5]
+
+Reza Yazdani Aminabadi, Samyam Rajbhandari, Ammar Ahmad Awan, Cheng Li, Du Li, Elton Zheng, Olatunji Ruwase, Shaden Smith, Minjia Zhang, Jeff Rasley, et al.
+
+Deepspeed-inference: enabling efficient inference of transformer models at unprecedented scale.
+
+In Proceedings of the International Conference on High Performance Computing, Networking, Storage and Analysis (SC), 2022.
+
+[6]
+
+Lequn Chen, Zihao Ye, Yongji Wu, Danyang Zhuo, Luis Ceze, and Arvind Krishnamurthy.
+
+Punica: Multi-tenant lora serving, 2023.
+
+[7]
+
+Shaoyuan Chen, Yutong Lin, Mingxing Zhang, and Yongwei Wu.
+
+Efficient and economic large language model inference with attention offloading.
+
+arXiv preprint arXiv:2405.01814, 2024.
+
+[8]
+
+LMDeploy Contributors.
+
+Lmdeploy: A toolkit for compressing, deploying, and serving llm.
+
+https://github.com/InternLM/lmdeploy, 2023.
+
+[9]
+
+LoRAX Contributors.
+
+Lorax: Multi-lora inference server that scales to 1000s of fine-tuned llms.
+
+https://github.com/lorax/lorax, 2024.
+
+Accessed: 2024-09-16.
+
+[10]
+
+Bin Gao, Zhuomin He, Puru Sharma, Qingxuan Kang, Djordje Jevdjic, Junbo Deng, Xingkun Yang, Zhou Yu, and Pengfei Zuo.
+
+Cost-efficient large language model serving for multi-turn conversations with cachedattention.
+
+In Proceedings of the 2024 USENIX Annual Technical Conference, 2024.
+
+[11]
+
+Pin Gao, Lingfan Yu, Yongwei Wu, and Jinyang Li.
+
+Low latency rnn inference with cellular batching.
+
+In Proceedings of the Thirteenth EuroSys Conference, EuroSys ’18, New York, NY, USA, 2018. Association for Computing Machinery.
+
+[12]
+
+Xueluan Gong, Qian Wang, Yanjiao Chen, Wang Yang, and Xinchang Jiang.
+
+Model extraction attacks and defenses on cloud-based machine learning models.
+
+IEEE Communications Magazine, 58(12):83–89, 2020.
+
+[13]
+
+C. Holmes, M. Tanaka, M. Wyatt, A. A. Awan, J. Rasley, S. Rajbhandari, R. Y. Aminabadi, H. Qin, A. Bakhtiari, L. Kurilenko, et al.
+
+Deepspeed-fastgen: High-throughput text generation for llms via mii and deepspeed-inference.
+
+arXiv preprint arXiv:2401.08671, 2024.
+
+[14]
+
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph E. Gonzalez, Hao Zhang, and Ion Stoica.
+
+Efficient memory management for large language model serving with pagedattention.
+
+In Proceedings of the ACM SIGOPS 29th Symposium on Operating Systems Principles, 2023.
+
+[15]
+
+LeewayHertz.
+
+Parameter-efficient fine-tuning (peft): Overview, benefits, techniques and model training, 2025.
+
+[16]
+
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, et al.
+
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+
+Advances in Neural Information Processing Systems, 33:9459–9474, 2020.
+
+[17]
+
+Dengchun Li, Yingzi Ma, Naizheng Wang, Zhengmao Ye, Zhiyuan Cheng, Yinghao Tang, Yan Zhang, Lei Duan, Jie Zuo, Cal Yang, and Mingjie Tang.
+
+Mixlora: Enhancing large language models fine-tuning with lora-based mixture of experts.
+
+arXiv preprint arXiv:2404.15159v3, 2024.
+
+[18]
+
+Shigang Li and Torsten Hoefler.
+
+Chimera: efficiently training large-scale neural networks with bidirectional pipelines.
+
+In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis, SC ’21, New York, NY, USA, 2021. Association for Computing Machinery.
+
+[19]
+
+Suyi Li, Hanfeng Lu, Tianyuan Wu, Minchen Yu, Qizhen Weng, Xusheng Chen, Yizhou Shan, Binhang Yuan, and Wei Wang.
+
+CaraServe: CPU-Assisted and Rank-Aware LoRA Serving for Generative LLM Inference.
+
+[20]
+
+Vladislav Lialin, Vijeta Deshpande, Xiaowei Yao, and Anna Rumshisky.
+
+Scaling down to scale up: A guide to parameter-efficient fine-tuning.
+
+arXiv preprint arXiv:2303.15647, 2024.
+
+[21]
+
+Jiacheng Liang, Ren Pang, Changjiang Li, and Ting Wang.
+
+Model extraction attacks revisited.
+
+arXiv preprint arXiv:2312.05386, 2023.
+
+[22]
+
+Haokun Liu, Derek Tam, Mohammed Muqeeth, Jay Mohta, Tenghao Huang, Mohit Bansal, and Colin Raffel.
+
+Few-shot parameter-efficient fine-tuning is better and cheaper than in-context learning.
+
+arXiv preprint arXiv:2205.05638, 2022.
+
+[23]
+
+Sourab Mangrulkar, Sylvain Gugger, Lysandre Debut, Younes Belkada, Sayak Paul, and Benjamin Bossan.
+
+Peft: State-of-the-art parameter-efficient fine-tuning methods.
+
+https://github.com/huggingface/peft, 2022.
+
+[24]
+
+Mahdi Nikdan, Soroush Tabesh, Elvir Crncevic, and Dan Alistarh.
+
+Rosa: Accurate parameter-efficient fine-tuning via robust adaptation.
+
+arXiv preprint arXiv:2401.04679, 2024.
+
+[25]
+
+Gabriele Oliaro, Xupeng Miao, Xinhao Cheng, Vineeth Kada, Ruohan Gao, Yingyi Huang, Remi Delacourt, April Yang, Yingcheng Wang, Mengdi Wu, Colin Unger, and Zhihao Jia.
+
+Flexllm: A system for co-serving large language model inference and parameter-efficient finetuning, 2025.
+
+[26]
+
+Xiurui Pan, Endian Li, Qiao Li, Shengwen Liang, Yizhou Shan, Ke Zhou, Yingwei Luo, Xiaolin Wang, and Jie Zhang.
+
+Instinfer: In-storage attention offloading for cost-effective long-context llm inference.
+
+arXiv preprint arXiv:2409.04992, 2024.
+
+[27]
+
+Pratyush Patel, Esha Choukse, Chaojie Zhang, Aashaka Shah, Íñigo Goiri, Saeed Maleki, and Ricardo Bianchini.
+
+Splitwise: Efficient generative llm inference using phase splitting.
+
+In ISCA, June 2024.
+
+[28]
+
+Bharadwaj Pudipeddi, Maral Mesmakhosroshahi, Jinwen Xi, and Sujeeth Bharadwaj.
+
+Training large neural networks with constant memory using a new execution algorithm.
+
+arXiv preprint arXiv:2002.05645v5, 2020.
+
+[29]
+
+Samyam Rajbhandari, Conglong Li, Zhewei Yao, Minjia Zhang, Reza Yazdani Aminabadi, Ammar Ahmad Awan, Jeff Rasley, and Yuxiong He.
+
+Deepspeed-moe: Advancing mixture-of-experts inference and training to power next-generation ai scale.
+
+In Proceedings of the International Conference on Machine Learning (ICML), 2022.
+
+[30]
+
+Samyam Rajbhandari, Olatunji Ruwase, Jeff Rasley, Shaden Smith, and Yuxiong He.
+
+Zero-infinity: Breaking the gpu memory wall for extreme scale deep learning.
+
+In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis (SC), 2021.
+
+[31]
+
+Ying Sheng, Shiyi Cao, Dacheng Li, Coleman Hooper, Nicholas Lee, Shuo Yang, Christopher Chou, Banghua Zhu, Lianmin Zheng, Kurt Keutzer, Joseph E. Gonzalez, and Ion Stoica.
+
+S-LoRA: Serving Thousands of Concurrent LoRA Adapters, June 2024.
+
+arXiv:2311.03285 [cs].
+
+[32]
+
+Ying Sheng, Lianmin Zheng, Binhang Yuan, Zhuohan Li, Max Ryabinin, Daniel Y. Fu, Zhiqiang Xie, Beidi Chen, Clark Barrett, Joseph E. Gonzalez, Percy Liang, Christopher Ré, Ion Stoica, and Ce Zhang.
+
+FlexGen: High-Throughput Generative Inference of Large Language Models with a Single GPU, 3 2023.
+
+[33]
+
+Florian Tramèr, Fan Zhang, Ari Juels, Michael K. Reiter, and Thomas Ristenpart.
+
+Stealing machine learning models via prediction APIs.
+
+In 25th USENIX Security Symposium (USENIX Security 16), pages 601–618, Austin, TX, August 2016. USENIX Association.
+
+[34]
+
+Yixu Wang, Tianle Gu, Yan Teng, Yingchun Wang, and Xingjun Ma.
+
+Honeypotnet: Backdoor attacks against model extraction.
+
+arXiv preprint arXiv:2501.01090, 2025.
+
+[35]
+
+Thomas Wolf, Lysandre Debut, Victor Sanh, Julien Chaumond, Clement Delangue, Anthony Moi, Perric Cistac, Clara Ma, Yacine Jernite, Julien Plu, Canwen Xu, Teven Le Scao, Sylvain Gugger, Mariama Drame, Quentin Lhoest, and Alexander M. Rush.
+
+Transformers: State-of-the-Art Natural Language Processing.
+
+pages 38–45. Association for Computational Linguistics, October 2020.
+
+[36]
+
+Thomas Wolf, Lysandre Debut, Victor Sanh, Julien Chaumond, Clement Delangue, Anthony Moi, Pierric Cistac, Tim Rault, Rémi Louf, Morgan Funtowicz, Joe Davison, Sam Shleifer, Patrick von Platen, Clara Ma, Yacine Jernite, Julien Plu, Canwen Xu, Teven Le Scao, Sylvain Gugger, Mariama Drame, Quentin Lhoest, and Alexander M. Rush.
+
+Transformers: State-of-the-art natural language processing.
+
+In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations, pages 38–45, Online, oct 2020. Association for Computational Linguistics.
+
+[37]
+
+Bingyang Wu, Ruidong Zhu, Zili Zhang, Peng Sun, Xuanzhe Liu, and Xin Jin.
+
+dLoRA: Dynamically orchestrating requests and adapters for LoRA LLM serving.
+
+In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24), pages 911–927, Santa Clara, CA, July 2024. USENIX Association.
+
+[38]
+
+Yi Xiong, Hao Wu, Changxu Shao, Ziqing Wang, Rui Zhang, Yuhong Guo, Junping Zhao, Ke Zhang, and Zhenxuan Pan.
+
+Layerkv: Optimizing large language model serving with layer-wise kv cache management.
+
+arXiv preprint arXiv:2410.00428v3, 2024.
+
+[39]
+
+Zhengmao Ye, Dengchun Li, Jingqi Tian, Tingfeng Lan, Jie Zuo, Lei Duan, Hui Lu, Yexi Jiang, Jian Sha, Ke Zhang, and Mingjie Tang.
+
+Aspen: High-throughput lora fine-tuning of large language models with a single gpu.
+
+arXiv preprint arXiv:2312.02515, 2023.
+
+[40]
+
+Gyeong-In Yu, Joo Seong Jeong, Geon-Woo Kim, Soojeong Kim, and Byung-Gon Chun.
+
+Orca: A distributed serving system for Transformer-Based generative models.
+
+In 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22), pages 521–538, Carlsbad, CA, July 2022. USENIX Association.
+
+[41]
+
+ZeroMQ.
+
+Getting started with zeromq, 2024.
+
+Accessed: 2024-09-23.
+
+[42]
+
+Yanli Zhao, Andrew Gu, Rohan Varma, Liang Luo, Chien-Chin Huang, Min Xu, Less Wright, Hamid Shojanazeri, Myle Ott, Sam Shleifer, Alban Desmaison, Can Balioglu, Pritam Damania, Bernard Nguyen, Geeta Chauhan, Yuchen Hao, Ajit Mathews, and Shen Li.
+
+Pytorch fsdp: Experiences on scaling fully sharded data parallel.
+
+Proceedings of the VLDB Endowment, 16(12):3848–3860, 2023.
+
+[43]
+
+Ye Zhengmao, Li Dengchun, Tian Jingqi, Lan Tingfeng, Liang Yanbo, Jiang Yexi, Zuo Jie, Lu Hui, Duan Lei, and Tang Mingjie.
+
+m-lora: Efficient llm model fine-tune and inference via multi-lora optimization.
+
+https://github.com/TUDB-Labs/mLoRA, 2023.
+
+*: these authors contributed equally to this work.

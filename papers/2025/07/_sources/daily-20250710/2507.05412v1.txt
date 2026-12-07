@@ -1,0 +1,1570 @@
+Incorporating Interventional Independence Improves Robustness against Interventional Distribution Shift
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+3 The Learning from Interventional Data Problem
+3.1 Does Accuracy Drop during Interventions Correlate with Interventional Feature Dependence?
+3.2 Measuring Statistical Dependence Between Interventional Features
+3.3 Strength of Correlation between Drop in Accuracy and Interventional Features Dependence
+3.4 Will Minimizing Dependence between Interventional Features Improve Robustness?
+4 RepLIn: Enforcing Statistical Independence between Interventional Features
+5 Experimental Evaluation
+5.1 Windmill dataset
+5.2 Facial Attribute Prediction
+5.3 Toxicity Prediction in Text
+6 Discussion
+6.1 How are representations learned by RepLIn different from those by ERM?
+6.2 Scalability with number of nodes
+6.3 Limitations
+7 Conclusion
+References
+A Implementation details
+B Theoretical Motivation for RepLIn
+B.1 Statistical Risk in Predicting Interventional Latent Samples
+B.2 Optimal ERM model
+B.3 Minimizing Linear Dependence
+C Review of identifiable causal representation learning
+D Additional Results from Experiments
+E Visualization of Feature Distribution Learned on Windmill dataset
+F Balancing ℒdep\mathcal{L}_{\text{dep}} and ℒself\mathcal{L}_{\text{self}} during training
+G Generating Windmill Dataset
+License: CC BY 4.0
+arXiv:2507.05412v1 [cs.LG] 07 Jul 2025
+Incorporating Interventional Independence Improves Robustness against Interventional Distribution Shift
+Gautam Sreekumar & Vishnu Naresh Boddeti
+Affiliation: Department of Computer Science
+Affiliation: Michigan State University
+Affiliation: East Lansing, MI 48823, USA
+Email: {sreekum1,vishnu}@msu.edu
+Abstract
+We consider the problem of learning robust discriminative representations of latent variables that are causally related to each other via a directed graph. In addition to passively collected observational data, the training dataset also includes interventional data obtained through targeted interventions on some of these latent variables to learn representations that are robust against the resulting interventional distribution shifts. However, existing approaches treat interventional data like observational data, even when the underlying causal model is known, and ignore the independence relations that arise from these interventions. Since these approaches do not fully exploit the causal relational information resulting from interventions, they learn representations that produce large disparities in predictive performance on observational and interventional data. This performance disparity worsens when the number of interventional data samples available for training is limited. In this paper, (1) we first identify a strong correlation between this performance disparity and adherence of the representations to the statistical independence conditions induced by the underlying causal model during interventions. (2) For linear models, we derive sufficient conditions on the proportion of interventional data in the training dataset, for which enforcing statistical independence between representations corresponding to the intervened node and its non-descendants during interventions lowers the test-time error on interventional data. Combining these insights, (3) we propose RepLIn, a training algorithm to explicitly enforce this statistical independence during interventions. We demonstrate the utility of RepLIn on a synthetic dataset and on real image and text datasets on facial attribute classification and toxicity detection, respectively. Our experiments show that RepLIn is scalable with the number of nodes in the causal graph and is suitable to improve the robustness of representations against interventional distribution shifts of both continuous and discrete latent variables compared to the ERM baselines.
+1 Introduction
+We consider the problem of learning robust discriminative representations corresponding to latent random variables for downstream prediction tasks from their observable data. These latent variables usually correspond to semantic concepts such as the color of an object, the level of glucose in the blood, and a person’s age. The relationship between these latent variables can be modeled using directed acyclic graphs (DAGs) called causal graphs. Causal modeling allows manually altering the causal graph and observing its effects on the data. E.g., intervene on the amount of insulin (parent variable) in the blood by consuming an insulin inhibitor and then measuring the glucose level (child variable) in the blood. This procedure is known as a causal intervention, and the data collected through this procedure is called interventional data. In contrast, data passively collected without intervention is known as observational data. Several types of interventions are possible on a causal graph, of which we are interested in hard interventions where we manually set the value of one or more variables. Intervening on a graph node renders it statistically independent of its parent nodes in the causal graph11
+1
+For ease of use, we refer to “statistical independence” as “independence”, and “hard interventions” as “interventions”. We will also use “features” and “representations” interchangeably to denote the vector representations of the data learned by a model.. See (Peters et al., 2017, Chapter 6) and (Pearl, 2009, Chapter 3).
+Suppose the latent variables are AA and BB, such that AA causes BB (A→BA\rightarrow B) during observations. An attribute-specific representation 𝑭A\bm{F}_{A} corresponding to AA learned by a model from observational training data alone may contain information about its child node BB due to the association between AA and BB. For instance, consider a computer-aided diagnosis system that inputs a chest X-ray image and outputs representations corresponding to air sac inflammation (AA) to predict pneumonia and fluid accumulation around lungs (BB) to check for pleural effusion. This design makes the system modular and interpretable. These representations will be used by separate predictors for the corresponding diagnosis. Pneumonia can lead to excess fluid accumulation, although similar fluid accumulation can occur due to factors unrelated to pneumonia. It is possible for the representation corresponding for predicting pneumonia to incorporate information about excess fluid accumulation to aid pneumonia diagnosis. To avoid such catastrophic decision-making, these representations must be designed explicitly to include only the information corresponding to its diagnostic purpose. In other words, these models must be made robust against interventional distribution shifts.
+To improve the robustness of the learned representations, interventional data samples are included in the training data to learn models that are robust to interventional distribution shifts. For example, in (Sauer & Geiger, 2021; Gao et al., 2023), interventional data was generated to train image classification models invariant to texture and background. In (Arjovsky et al., 2019; Heinze-Deml & Meinshausen, 2021), interventional data is treated merely as data sourced from different domains or environments, and they do not consider the explicit statistical independence relations that arise from interventions22
+2
+The distribution shift due to differing environments is more general than interventional distribution shift. However, this work argues against an agnostic approach for robustness against interventional distribution shift.. As we demonstrate, ignoring these independence relations may result in representations that are still susceptible to interventional distribution shifts during inference. Additionally, performing interventions is often challenging, thus limiting the amount of interventional data available for training. This furthers the need for a causally-motivated learning strategy that exploits the limited amount of interventional training data.
+We first consider a simple case study in which we observe that models that do not learn independent representations during interventions show a performance drop on interventional data. We then derive sufficient conditions on the proportion of interventional data during training, under which enforcing linear independence between interventional features of linear models during training can reduce test-time error on interventional data. Motivated by these theoretical insights, we propose “Representation Learning from Interventional Data” (RepLIn), an algorithm to train models with improved robustness against interventional distribution shifts. We confirm the utility of RepLIn on a variety of synthetic (Sec. 5.1) and real datasets (Secs. 5.2 and 5.3) on various modalities, and demonstrate its scalability to the number of nodes (Sec. 6.2).
+To summarize our contributions,
+•
+We demonstrate a positive correlation between accuracy drop during interventional distribution shift and dependence between representations corresponding to the label node and its children. We refer to this as “interventional feature dependence” (Sec. 3.3).
+•
+We theoretically explain why linear ERM models are susceptible to interventional distribution shifts in the regime of linear causal models. In the same setting, we theoretically and empirically show that enforcing linear independence between interventional features improves robustness when sufficient interventional data is available during training and establish the sufficient condition (Sec. 3.4).
+•
+We propose a novel training algorithm that combines these insights and demonstrates that this model minimizes the drop in accuracy under interventional distribution shifts by explicitly enforcing independence between interventional features (Sec. 4).
+2 Related Works
+Identifiable Causal Representation Learning (ICRL) (Locatello et al., 2019; Schölkopf et al., 2021; Hyvärinen et al., 2024) seek to learn representations of the underlying causal model under certain assumptions (Hyvärinen et al., 2024), and is important to interpretable representation learning. In contrast, we are interested in a broader class of discriminative representation learning when some underlying causal relations are known. Instead of learning the entire causal model, we seek to exploit the known independence relations from interventions to learn discriminative representations that are robust against these interventions. We provide a detailed review of ICRL in App. C.
+Interventional data is key in causal discovery (Eberhardt et al., 2005; Yu et al., 2019; Ke et al., 2019; Lippe et al., 2022a; Wang et al., 2022) as one can only retrieve causal relations up to Markov equivalent graph without interventions or assumptions on the causal model. For example, known interventional targets have been used for unsupervised causal discovery of linear causal models (Subramanian et al., 2022), interventional and observational data have been leveraged for training a supervised model for causal discovery (Ke et al., 2022), and interventions with unknown targets were used for differentiable causal discovery (Brouillard et al., 2020). Interventional data also find applications in reinforcement learning (Gasse et al., 2021; Ding et al., 2022) and recommendation systems (Zhang et al., 2021; Krauth et al., 2022; Luo et al., 2024). While this body of work focuses on discovering causal relations in the data, our work considers how to leverage known causal relations to learn data representations that are robust to distribution shifts induced by interventions.
+Training with group-imbalanced data leads to models that suffer from group-bias during inference. In such cases, resampling the data according to the inverse sample frequency can improve generalization and robustness. Studies such as (Gulrajani & Lopez-Paz, 2021; Idrissi et al., 2022) have shown that ERM with resampling is effective against spurious correlations and is a strong baseline for domain generalization. Recent work such as dynamic importance reweighting (Fang et al., 2020), SRDO (Shen et al., 2020), and MAPLE (Zhou et al., 2022) learn to resample using a separate validation set that acts as a proxy for the test set. However, learning such a resampling requires a large dataset of both observational and interventional data, which is often not practically feasible. In contrast, we will exploit known independence relations during interventions to improve robustness to interventional distributional shifts.
+3 The Learning from Interventional Data Problem
+Notation: Random variables and random vectors are denoted by regular (e.g., AA) and bold (e.g., 𝒂\bm{\bm{a}}) serif characters, respectively. The distribution of a random variable AA is denoted by PAP_{A}.
+Figure 1: Causal graph modification due to intervention: During observation, BB is the effect of its parent variables PaB={A1,…,Am}\textbf{Pa}_{B}=\{A_{1},\dots,A_{m}\}. When we intervene on BB, it becomes statistically independent of its parents.
+We now formally define the problem of interest in this paper, namely learning discriminative representations to predict latent variables that are robust against interventional distribution shifts33
+3
+We use “discriminative” to explicitly state that the purpose of these representations is robust prediction and not data generation. Information loss with improved robustness is therefore acceptable., in general terms, and examine a specific case study in Sec. 3.1. The learning problem is characterized by a DAG 𝒢\mathcal{G} that causally relates the attributes of interest A1,…,AmA_{1},\dots,A_{m}, and BB. Let PaB={A1,…,Am}\textbf{Pa}_{B}=\{A_{1},\dots,A_{m}\} denote the parents of the attribute BB. These attributes along with other unobserved exogenous variables 𝑼\bm{U}, generate the observable data 𝑿\bm{X}, i.e., 𝑿=g𝑿​(B,A1,…,Am,𝑼)\bm{X}=g_{\bm{X}}(B,A_{1},\dots,A_{m},\bm{U}). During interventions, the variable BB is set to values drawn from a known distribution independent of PaB\textbf{Pa}_{B}. Therefore, the post-intervention variable BB (denoted by B~\tilde{B}) is statistically independent of its parents, i.e., B~⟂⟂PaB\tilde{B}\perp\!\!\!\perp\textbf{Pa}_{B}, as shown in Fig. 1. Although g𝑿g_{\bm{X}} is not affected by this intervention, the distribution of 𝑿\bm{X} (now denoted by 𝑿′\bm{X}^{\prime}) will change since it is a function of BB. Note that to learn representations that are robust against distribution shift due to intervention on BB, our setting only provides us information about BB and its parents in the causal graph, and not of any causal relations between A1,…,AmA_{1},\dots,A_{m}. We also do not place restrictions on the functional form of causal relations between A1,…,Am,BA_{1},\dots,A_{m},B, and 𝑿\bm{X}, or on their marginal distributions. For training, data samples from both observational and interventional distributions are available, i.e., 𝒟train=𝒟obs∪𝒟int\mathcal{D}^{\text{train}}=\mathcal{D}^{\text{obs}}\cup\mathcal{D}^{\text{int}} where 𝒟obs∼P⁡(𝑿,B,A1,…,Am)\mathcal{D}^{\text{obs}}\sim P(\bm{X},B,A_{1},\dots,A_{m}) and 𝒟int∼P⁡(𝑿′,B~,A1,…,Am)\mathcal{D}^{\text{int}}\sim P(\bm{X}^{\prime},\tilde{B},A_{1},\dots,A_{m}). However, the number of interventional training samples is much less compared to the number of observational training samples, i.e., |𝒟obs|≪|𝒟int||\mathcal{D}^{\text{obs}}|\ll|\mathcal{D}^{\text{int}}| Given 𝒟train\mathcal{D}^{\text{train}} and 𝒢\mathcal{G}, the goal is to learn attribute-specific discriminative representations 𝑭B=hB​(𝑿)\bm{F}_{B}=h_{B}(\bm{X}) and 𝑭Ai=hAi​(𝑿)\bm{F}_{A_{i}}=h_{A_{i}}(\bm{X}) that are robust against distribution shifts due to intervention on BB.
+3.1 Does Accuracy Drop during Interventions Correlate with Interventional Feature Dependence?
+In this section, we will design a case study using a synthetic dataset and establish a correlation between the accuracy drop on interventional data and the statistical dependence between the attribute representations under intervention.
+(a) Observational graph and data
+(b) Interventional graph and data
+Figure 2: An illustration of Windmill Dataset: AA and BB are binary random variables that are causally linked to each other and 𝑿\bm{X}, as shown in (a). By intervening on BB as shown in (b), we make A⟂⟂B~A\perp\!\!\!\perp\tilde{B}. 𝑿=g𝑿​(A,B,𝑼)\bm{X}=g_{\bm{X}}(A,B,\bm{U}) where 𝑼\bm{U} denotes unobserved noise variables. The true decision boundaries for predicting AA and BB from 𝑿\bm{X} are shown in red and blue dashed lines, respectively. See App. G for a detailed description.
+Problem Setting: Consider the causal graph shown in Fig. 2(a). Here, AA and BB are binary random variables that generate the observed data 𝑿∈ℝ2\bm{X}\in\mathbb{R}^{2}. 𝑿\bm{X} is also affected by an unobserved noise variable 𝑼\bm{U}. Functionally, 𝑿=g𝑿​(A,B,𝑼)\bm{X}=g_{\bm{X}}(A,B,\bm{U}). AA itself could be a function of unobserved random factors that are of no predictive interest to us. Therefore, we model A∼Bernoulli​(0.6)A\sim\text{Bernoulli}(0.6). The distribution of BB is only affected by AA, as denoted by the arrow between them. Analytically, B≔AB\coloneqq A, where ≔\coloneqq indicates the causal assignment operator, following (Peters et al., 2017). Visually, the observed data looks like a windmill. The value of AA determines the windmill’s blade, and BB determines the radial distance. The precise angle and radial distance of the points are sampled from a noise distribution independent of AA and BB. We also shear the windmill blades according to a sinusoidal function of the radial distance. In Fig. 2(b), we intervene on BB, modeled as B~∼Bernoulli​(0.5)\tilde{B}\sim\text{Bernoulli}(0.5). This induces a change in the distribution of BB and subsequently that of 𝑿\bm{X}. Since the intervention is independent of AA, B~\tilde{B} is also independent of AA, denoted by removing the arrow between AA and B~\tilde{B}. Note that g𝑿g_{\bm{X}} is unaffected by this intervention. The exact mathematical formulation of the data-generating process is provided in App. G.
+Learning task: The task is to accurately predict AA and BB from 𝑿\bm{X} at test time. We have NN samples for training, where β​N\beta N are interventional and (1−β)​N(1-\beta)N are observational with 0<β≪10<\beta\ll 1. For this demonstration, we set N=40,000N=40,000, β=0.01\beta=0.01 to get 39,600 observational and 400 interventional samples. We train a feed-forward network with two hidden layers to learn representations 𝑭A\bm{F}_{A} and 𝑭B\bm{F}_{B} corresponding to AA and BB, respectively. We normalize them by dividing each by their corresponding L2L_{2} norm. Separate linear classifiers predict AA and BB from 𝑭A\bm{F}_{A} and 𝑭B\bm{F}_{B} respectively. By construction, g𝑿g_{\bm{X}} in the data-generating process is a one-to-one mapping. Therefore, predicting AA and BB from 𝑿\bm{X} accurately is possible. However, the true decision boundary for AA is more complex than that of BB44
+4
+We informally define “complexity” as the minimum polynomial degree required to approximate the decision boundary.. Therefore, the model may rely on information from BB to predict AA due to their association during observation, similar to the concept of simplicity bias from (Shah et al., 2020). As a result, 𝑭A\bm{F}_{A} may contain information about BB even during interventions when A⟂⟂BA\perp\!\!\!\perp B. Following the standard ERM framework, the cross-entropy errors in predicting AA and BB from 𝑭A\bm{F}_{A} and 𝑭B\bm{F}_{B}, respectively, provide the training signal. The statistical loss function can be written as ℒtotal​(f)=𝔼Ptrain​[ℒpred​(f,𝑿)]\mathcal{L}_{\text{total}}(f)=\mathbb{E}_{P_{\text{train}}}\left[\mathcal{L}_{\text{pred}}(f,\bm{X})\right]. The training distribution is a mixture of observational and interventional distributions with (1−β)(1-\beta) and β\beta acting as the corresponding mixture weights. Thus, ℒtotal​(f)=(1−β)​𝔼Pobs​[ℒpred​(f,𝑿obs)]+β​𝔼Pint​[ℒpred​(f,𝑿int)]\mathcal{L}_{\text{total}}(f)=(1-\beta)\mathbb{E}_{P_{\text{obs}}}\left[\mathcal{L}_{\text{pred}}(f,\bm{X}^{\text{obs}})\right]+\beta\mathbb{E}_{P_{\text{int}}}\left[\mathcal{L}_{\text{pred}}(f,\bm{X}^{\text{int}})\right].
+ERM version
+Accuracy in predicting AA
+Accuracy in predicting BB
+NHSIC
+Observation
+Intervention
+Relative drop
+Observation
+Intervention
+Relative drop
+Vanilla
+99.97
+58.56
+0.414
+100
+100
+0
+0.786
+w/ Resampling
+93.24
+68.65
+0.264
+100
+99.99
+10−410^{-4}
+0.537
+Table 1: The relative drop in accuracy in predicting AA correlates well with a gap in the measure of dependence between the learned representations on interventional data.
+Observations: Tab. 1 shows the accuracy of ERM in predicting AA and BB on observational and interventional data during validation. Ideally, we expect no drop in accuracy from observation to intervention if the learned representations are robust against interventional distribution shift. However, we observe that ERM performs only slightly better than random chance in predicting AA on interventional data. As a remedy, we modify the vanilla ERM method to sample observational and interventional data in separate batches, and thus prevent the gradients from interventional training samples being obfuscated by those from observational training samples, which are likely to be more in number in a given batch. This is equivalent to sampling interventional data (1−ββ)\left(\frac{1-\beta}{\beta}\right)-times as observational data. Therefore, we refer to this version as “ERM-Resampled”. The equivalent loss for a learning function ff in ERM-Resampled is ℒtotal​(f)=𝔼Pobs​[ℒpred​(f,𝑿obs)]+𝔼Pint​[ℒpred​(f,𝑿int)]\mathcal{L}_{\text{total}}(f)=\mathbb{E}_{P_{\text{obs}}}\left[\mathcal{L}_{\text{pred}}(f,\bm{X}^{\text{obs}})\right]+\mathbb{E}_{P_{\text{int}}}\left[\mathcal{L}_{\text{pred}}(f,\bm{X}^{\text{int}})\right]. Note that β\beta does not appear in ℒtotal​(f)\mathcal{L}_{\text{total}}(f) due to resampling. Although ERM-Resampled performs better than vanilla ERM, we observe that ERM-Resampled still exhibits a large drop in predictive accuracy between observational and interventional data during inference. Also, we observe the drop in observational accuracy of ERM-Resampled in predicting AA as it improved interventional accuracy. As we will show in Sec. 3.4, the reduced observational accuracy is due to the removal of spurious information previously exploited to boost its observational accuracy.
+3.2 Measuring Statistical Dependence Between Interventional Features
+The key consequence of hard interventions in causal graphs is that the variable being intervened upon becomes independent of all its non-descendants. Since the predictive accuracy on the parent node is affected by intervention, we hypothesize that the representation corresponding to the parent node remains dependent on the child node during intervention, even when their underlying latent variables in the causal graph become independent. To verify our hypothesis, we measure the dependence between the representations. We choose to measure the dependence between the representations instead of between the representations and the latent attributes because we aim to learn robust representations for every attribute.
+Dependence Measure: We use HSIC (Gretton et al., 2005) to measure dependence between a pair of high-dimensional continuous random variables 𝑿\bm{X} and 𝒀\bm{Y}. Empirical HSIC between NN i.i.d. samples 𝒳={𝒙(i)}i=1N\mathcal{X}=\left\{\bm{x}^{(i)}\right\}_{i=1}^{N} and 𝒴={𝒚(i)}i=1N\mathcal{Y}=\left\{\bm{y}^{(i)}\right\}_{i=1}^{N} from 𝑿\bm{X} and 𝒀\bm{Y}, respectively, can be computed as HSIC​(𝒳,𝒴)=1(N−1)2​Trace​[𝑲X​𝑯​𝑲Y​𝑯]\text{HSIC}(\mathcal{X},\mathcal{Y})=\frac{1}{(N-1)^{2}}\text{Trace}\left[\bm{K}_{X}\bm{H}\bm{K}_{Y}\bm{H}\right], where 𝑯​i​s​t​h​e\bm{H}\bm{$}istheN×Nc​e​n​t​e​r​i​n​g​m​a​t​r​i​x,a​n​dcenteringmatrix,andK_X,K_Y∈R^N×Na​r​e​G​r​a​m​m​a​t​r​i​c​e​s​w​h​o​s​eareGrammatriceswhose(i,j)^the​n​t​r​i​e​s​a​r​eentriesarek_X(x^(i), x^(j))a​n​dandk_Y(y^(i), y^(j)),respectively.Here,,respectively.Here,k_Xa​n​dandk_Yarethekernelfunctionsassociatedwithauniversalkernel(e.g.,RBFkernel).SinceHSICisunbounded,wenormalizeitasarethekernelfunctionsassociatedwithauniversalkernel~(e.g.,RBFkernel).SinceHSICisunbounded,wenormalizeitasNHSIC(X, Y) =
+HSIC(X, Y)
+HSIC(X, X) HSIC(Y, Y)
+,following(Cortes et al., 2012; Cristianini et al., 2001).WealsouserandomFourierfeatures(Rahimi & Recht, 2007)toimprovecomputationalefficiency.Observations:Tab. 1comparesNHSICvaluesbetweenthefeatures,following\cite[citep]{(\@@bibref{AuthorsPhrase1Year}{cortes2012algorithms, cristianini2001kernel}{\@@citephrase{, }}{})}.WealsouserandomFourierfeatures~\cite[citep]{(\@@bibref{AuthorsPhrase1Year}{rahimi2007random}{\@@citephrase{, }}{})}toimprovecomputationalefficiency.\par\noindent\textbf{Observations:}\lx@cref{creftype~refnum}{tab:toy-perf}comparesNHSICvaluesbetweenthefeaturesF_Aa​n​dandF_Bl​e​a​r​n​e​d​b​y​E​R​M​a​n​d​E​R​M−R​e​s​a​m​p​l​e​d​o​n​i​n​t​e​r​v​e​n​t​i​o​n​a​l​d​a​t​a​f​r​o​m​Windmill​d​a​t​a​s​e​t.W​e​o​b​s​e​r​v​e​t​h​a​t​f​e​a​t​u​r​e​s​l​e​a​r​n​e​d​b​y​E​R​M​h​a​d​m​o​r​e​s​t​a​t​i​s​t​i​c​a​l​d​e​p​e​n​d​e​n​c​e​d​u​r​i​n​g​i​n​t​e​r​v​e​n​t​i​o​n​s​t​h​a​n​t​h​o​s​e​b​y​v​a​n​i​l​l​a​E​R​M,i​n​d​i​c​a​t​i​n​g​a​l​a​r​g​e​r​v​i​o​l​a​t​i​o​n​o​f​t​h​e​u​n​d​e​r​l​y​i​n​g​s​t​a​t​i​s​t​i​c​a​l​i​n​d​e​p​e​n​d​e​n​c​e​r​e​l​a​t​i​o​n​s​i​n​t​h​e​c​a​u​s​a​l​g​r​a​p​h​d​u​r​i​n​g​i​n​t​e​r​v​e​n​t​i​o​n​s.I​n​t​e​r​e​s​t​i​n​g​l​y,t​h​e​r​e​l​a​t​i​v​e​d​r​o​p​i​n​a​c​c​u​r​a​c​y​a​l​s​o​i​n​c​r​e​a​s​e​s​w​i​t​h​t​h​e​s​t​a​t​i​s​t​i​c​a​l​d​e​p​e​n​d​e​n​c​e​b​e​t​w​e​e​n​i​n​t​e​r​v​e​n​t​i​o​n​a​l​f​e​a​t​u​r​e​s.learnedbyERMandERM-Resampledoninterventionaldatafrom\textsc{Windmill}{}dataset.WeobservethatfeatureslearnedbyERMhadmorestatisticaldependenceduringinterventionsthanthosebyvanillaERM,indicatingalargerviolationoftheunderlyingstatisticalindependencerelationsinthecausalgraphduringinterventions.Interestingly,therelativedropinaccuracyalsoincreaseswiththestatisticaldependencebetweeninterventionalfeatures.\par
+3.3 Strength of Correlation between Drop in Accuracy and Interventional Features Dependence
+How strong is the observed correlation between the dependence of features and the drop in accuracy? For a given combination of predictive task and dataset, does it hold for a variety of hyperparameter settings? To answer these questions, we train several models under the ERM-Resampled setting described in Sec. 3.1. The representations are learned using feed-forward networks, each with one to six hidden layers and with 20 to 200 hidden units. We also randomly set the number of training epochs to use early-stopping as a regularizer (Sagawa et al., 2020). We measure the robustness of a model to interventional distribution shift using the relative drop in accuracy between observational and interventional data: Rel.​Δ=Obs acc.−Int acc.Obs acc.\text{Rel.}\Delta=\frac{\text{Obs acc.}-\text{Int acc.}}{\text{Obs acc.}}. Similar experiments were reported in (Sreekumar & Boddeti, 2023), although their primary research question concerned the effect of data and model complexities on spurious correlations. In the following experiment, we expand their setting to deeper models and more variety in hyperparameters while foregoing the variation in data complexity.
+(a) Rel.​Δ\text{Rel.}\Delta against NHSIC
+(b) Rel.​Δ\text{Rel.}\Delta against KCC
+Figure 3: Across models with different capacities, a relative drop in accuracy is always accompanied by interventional feature dependence, while the corollary does not hold. Interventional feature dependence is measured using NHSIC and KCC.
+In Fig. 3, we plot the relative drop in accuracy against the interventional feature dependence. In addition to NHSIC, we also use kernel canonical correlation (KCC) (Bach & Jordan, 2002) to measure the dependence. We observe that all models with a high relative drop in accuracy also have a large interventional feature dependence (see top-right regions of the plots). However, the corollary is not true – a large interventional feature dependence does not mean a relative drop in accuracy. Therefore, we conclude for this case study that a relative drop in accuracy is always accompanied by interventional feature dependence. The strength of the correlation between the relative drop in accuracy and interventional feature dependence is quantitatively measured using Spearman rank correlation coefficient (ρ\rho) (Spearman, 1904) and Kendall rank correlation coefficient (τ\tau) (Kendall, 1938). In Fig. 3(a), ρ=0.81\rho=0.81 and τ=0.61\tau=0.61 when the dependence is measured using NHSIC, indicating that the correlation we noted in Sec. 3.2 can be observed for a wide range of hyperparameters. When KCC is used for measuring dependence between interventional representations, ρ=0.75\rho=0.75 and τ=0.56\tau=0.56 as shown in Fig. 3(b).
+Note that the correlation measures are affected by the choice of measure of dependence. Both NHSIC and KCC satisfy the postulates for an appropriate measure of dependence in (Rényi, 1959) and measure dependence from the spectrum of the cross-covariance operator between RKHSs. However, NHSIC measures the Hilbert-Schmidt norm of the cross-covariance operator while KCC measures its spectral norm (largest singular value). As a result, KCC is more suited for independence tests where the presence of dependence is more important than its overall strength. Informally, KCC is a “harsher” measure of dependence compared to NHSIC. Therefore, for the remainder of this work, we will use NHSIC for training and analysis, and reserve KCC for evaluation.
+3.4 Will Minimizing Dependence between Interventional Features Improve Robustness?
+In Sec. 3.3, we showed that strong interventional feature dependence always accompanies a large relative drop in accuracy. Based on this correlation, we may ask the following question: will minimizing interventional feature dependence improve the robustness to interventional distribution shifts? We consider a linear causal model to answer this question theoretically. The detailed proof of each step is provided in App. B.
+Causal Model: We use the causal model shown in Fig. 2(a) with AA and BB being continuous random variables. AA and BB are causally related during observation as B≔wA​B​AB\coloneqq w_{AB}A. The observed data signal 𝑿\bm{X} is generated from AA and BB as 𝑿≔[XAXB]+𝑼\bm{X}\coloneqq\begin{bmatrix}X_{A}\\
+X_{B}\end{bmatrix}+\bm{U}, where XA≔wA​AX_{A}\coloneqq w_{A}A and XB≔wB​BX_{B}\coloneqq w_{B}B. 𝑼≔[UAUB]\bm{U}\coloneqq\begin{bmatrix}U_{A}\\
+U_{B}\end{bmatrix} is exogenous noise. UAU_{A} and UBU_{B} are independent of AA and BB respectively. We intervene on BB as shown in Fig. 2(b), severing the causal relation between AA and BB. The intervened variable is denoted as B′B^{\prime} and B′⟂⟂AB^{\prime}\perp\!\!\!\perp A.
+Learning model: Similar to the case study, the task is to predict the latent variables AA and BB from observed data signal 𝑿\bm{X}. The training dataset is sampled from a training distribution PtrainP_{\text{train}} that contains observational and interventional samples. We model PtrainP_{\text{train}} as a mixture of observation distribution PobsP_{\text{obs}} and interventional distribution PintP_{\text{int}} with (1−β)(1-\beta) and β\beta acting as the mixture weights, i.e., Ptrain=(1−β)​Pobs+β​PintP_{\text{train}}=(1-\beta)P_{\text{obs}}+\beta P_{\text{int}}. We use linear models to learn attribute-specific representations 𝑭A\bm{F}_{A} and 𝑭B\bm{F}_{B}, from which predictions A^\hat{A} and B^\hat{B}, respectively, are made using the classifiers. The linear models are parameterized by 𝚯(A)\bm{\Theta}^{(A)} and 𝚯(B)\bm{\Theta}^{(B)}, and the classifiers are parameterized by 𝒄(A)\bm{c}^{(A)} and 𝒄(B)\bm{c}^{(B)}.
+Statistical Risk: The parameter matrix of the linear feature extractor described before can be written in terms of its constituent parameter vectors as 𝚯(A)=[𝜽A(A)⊤𝜽B(A)⊤]\bm{\Theta}^{(A)}=\begin{bmatrix}\bm{\theta}^{(A)\top}_{A}\\
+\bm{\theta}^{(A)\top}_{B}\end{bmatrix}. Assuming zero mean for all latent variables, the statistical squared error of an arbitrary model in predicting AA from an interventional test sample 𝑿\bm{X} is,
+EA\displaystyle E_{A}
+=(1−wA​𝒄(A)⊤​𝜽A(A))2​ρA2+(𝒄(A)⊤​𝜽A(A))2​ρ𝑼A2⏟EA(1)+(wB​𝒄(A)⊤​𝜽B(A))2​ρB′2+(𝒄(A)⊤​𝜽B(A))2​ρ𝑼B2⏟EA(2)\displaystyle=\underbrace{\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{A}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{\bm{U}_{A}}^{2}}_{E^{(1)}_{A}}+\underbrace{\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{B^{\prime}}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{\bm{U}_{B}}^{2}}_{E^{(2)}_{A}}
+(1)
+where ρA2=𝔼Pint​[A2]\rho_{A}^{2}=\mathbb{E}_{P_{\text{int}}}\left[A^{2}\right], ρB′2=𝔼Pint​[B′2]\rho_{B^{\prime}}^{2}=\mathbb{E}_{P_{\text{int}}}\left[B^{\prime 2}\right], ρ𝑼A2=𝔼Pint​[UA2]\rho_{\bm{U}_{A}}^{2}=\mathbb{E}_{P_{\text{int}}}\left[U_{A}^{2}\right], and ρ𝑼B2=𝔼Pint​[UB2]\rho_{\bm{U}_{B}}^{2}=\mathbb{E}_{P_{\text{int}}}\left[U_{B}^{2}\right]. The statistical risk can be split into two components: (1) EA(1)E^{(1)}_{A} in terms of AA and UAU_{A}, and (2) EA(2)E^{(2)}_{A} in terms of BB and UBU_{B}. EA(2)≠0E^{(2)}_{A}\neq 0 when 𝜽B(A)≠𝟎\bm{\theta}^{(A)}_{B}\neq\bm{0}. A non-zero 𝜽B(A)\bm{\theta}^{(A)}_{B} indicates that the representation 𝑭A\bm{F}_{A} is a function of XBX_{B}, i.e., it learns a spurious correlation with BB. Thus the prediction A^\hat{A} is susceptible to interventions on BB. In contrast, a robust model will have 𝜽B(A)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0}, and thus EA(2)=0E^{(2)}_{A}=0. Derivation of Eq. 1 is provided in Sec. B.1.
+Optimal ERM model: The optimal ERM model is obtained by minimizing the expected risk in predicting the latent attributes. Since parameters are not shared between the prediction of 𝒂\bm{a} and 𝒃\bm{b}, we can consider their optimization separately. We consider the optimization of parameters for predicting 𝒂\bm{a} since we are interested in the performance drop while predicting AA from interventional data.
+𝚯(A)∗,𝒄(A)∗\displaystyle\bm{\Theta}^{(A)*},\bm{c}^{(A)*}
+=argmin𝚯(A),𝒄(A)𝔼Ptrain​[(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2]\displaystyle=\mathop{\rm argmin}\limits_{\bm{\Theta}^{(A)},\bm{c}^{(A)}}\mathbb{E}_{P_{\text{train}}}\left[\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}\right]
+(2)
+For a given training error, there is no unique solution for 𝚯(A)\bm{\Theta}^{(A)} and 𝒄(A)\bm{c}^{(A)}. Therefore, we can equivalently optimize for 𝝍A=𝒄(A)⊤​𝚯(A)⊤\bm{\psi}_{A}=\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}. We write 𝝍A=[ψ1ψ2]\bm{\psi}_{A}=\begin{bmatrix}\psi_{1}\\
+\psi_{2}\end{bmatrix} where ψ1=𝒄(A)⊤​𝜽A(A)\psi_{1}=\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A} and ψ2=𝒄(A)⊤​𝜽B(A)\psi_{2}=\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}. The learning objective in Eq. 2 then reduces to,
+𝝍A∗\displaystyle\bm{\psi}_{A}^{*}
+=argmin𝝍A𝔼Ptrain​[(A−𝝍A​𝑿)2]\displaystyle=\mathop{\rm argmin}\limits_{\bm{\psi}_{A}}\mathbb{E}_{P_{\text{train}}}\left[\left(A-\bm{\psi}_{A}\bm{X}\right)^{2}\right]
+(3)
+We solve Eq. 3 by setting the gradients to zero. To check the robustness of the optimal ERM model, we can verify whether ψ2∗=0\psi_{2}^{*}=0 or not since a robust model will have 𝜽B(A)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0}. Solving Eq. 3, we get:
+ψ2∗\displaystyle\psi_{2}^{*}
+=−(1−β)​wB​wA​B​σA2​σUA2T≠0\displaystyle=\frac{-(1-\beta)w_{B}w_{AB}\sigma_{A}^{2}\sigma_{U_{A}}^{2}}{T}\neq 0
+(4)
+where TT is a non-zero scalar. This implies that EA(2)≠0E^{(2)}_{A}\neq 0 in optimal ERM models. Therefore, optimal ERM are not robust against interventional distribution shift. Also, note that a robust model is not a minimizer of prediction loss on the training distribution as the minimizer in Eq. 4 leads to non-zero 𝜽B(A)\bm{\theta}^{(A)}_{B}. This can explain the drop in observational accuracy of ERM-Resampled as it improved the interventional accuracy in predicting AA in Sec. 3.1 and is also illustrated later in App. F. The detailed derivation is provided in Sec. B.2.
+Minimizing linear dependence: In Sec. 3.3, we showed that dependence between interventional features correlated positively with the drop in accuracy on interventional data. We will now verify if minimizing dependence between interventional features can minimize the drop in accuracy in a linear setting. The interventional features are given by 𝑭A=𝚯(A)⊤​𝑿\bm{F}_{A}=\bm{\Theta}^{(A)\top}\bm{X} and 𝑭B′=𝚯(B)⊤​𝑿\bm{F}_{B}^{\prime}=\bm{\Theta}^{(B)\top}\bm{X}.
+𝑭A\displaystyle\bm{F}_{A}
+=𝚯(A)⊤​𝑿=XA​𝜽A(A)+XB​𝜽B(A)\displaystyle=\bm{\Theta}^{(A)\top}\bm{X}=X_{A}\bm{\theta}^{(A)}_{A}+X_{B}\bm{\theta}^{(A)}_{B}
+𝑭B′\displaystyle\bm{F}_{B}^{\prime}
+=𝚯(B)⊤​𝑿=XA​𝜽A(B)+XB​𝜽B(B)\displaystyle=\bm{\Theta}^{(B)\top}\bm{X}=X_{A}\bm{\theta}^{(B)}_{A}+X_{B}\bm{\theta}^{(B)}_{B}
+Since both the data generation process and the learned model are linear, it is sufficient to minimize the linear interventional dependence between representations instead of the full statistical dependence that we described in Sec. 3.2. Following the definition of HSIC (Gretton et al., 2005), the linear dependence in interventional features can be defined as follows55
+5
+For a complete definition of the dependence, refer to Sec. B.3.,
+Dep​(𝑭A,𝑭B′)=‖𝔼Pint​[𝑭A​𝑭B′⁣⊤]‖F2\displaystyle\text{Dep}\left(\bm{F}_{A},\bm{F}_{B}^{\prime}\right)=\norm{\Ex[\Pint]{\rvFA\rvFB'^\top}}_{F}^{2}
+(5)
+Leveraging the independence relations during interventions, we can expand Eq. 5 as,
+‖𝔼Pint​[𝑭A​𝑭B′⁣⊤]‖F2\displaystyle\norm{\Ex[\Pint]{\rvFA\rvFB'^\top}}_{F}^{2}
+=‖(wA2​ρA2+ρ𝑼A2)​𝜽A(A)​𝜽A(B)⊤+(wB2​ρB′2+ρ𝑼B2)​𝜽B(A)​𝜽B(B)⊤‖F2\displaystyle=\norm{(\wA^2\rhorvA^2 + \rhorvUa^2)\thetaAA\thetaBA^\top+ (\wB^2\rhorvBint^2 + \rhorvUb^2)\thetaAB\thetaBB^\top}_{F}^{2}
+(6)
+The dependence loss is thus the Frobenius norm of a sum of rank-one matrices. There are three classes of solutions that minimize Eq. 6: (1) 𝜽A(A)=𝜽B(A)=𝜽A(B)=𝜽B(B)=𝟎\bm{\theta}^{(A)}_{A}=\bm{\theta}^{(A)}_{B}=\bm{\theta}^{(B)}_{A}=\bm{\theta}^{(B)}_{B}=\bm{0}, (2) 𝜽A(A)=±γ​𝜽B(A)\bm{\theta}^{(A)}_{A}=\pm\gamma\bm{\theta}^{(A)}_{B} and γ​𝜽A(B)=∓𝜽B(B)\gamma\bm{\theta}^{(B)}_{A}=\mp\bm{\theta}^{(B)}_{B} for some scalar γ≠0\gamma\neq 0, and (3) 𝜽A(A)=𝟎\bm{\theta}^{(A)}_{A}=\bm{0} or 𝜽A(B)=𝟎\bm{\theta}^{(B)}_{A}=\bm{0}, and 𝜽B(A)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0} or 𝜽B(B)=𝟎\bm{\theta}^{(B)}_{B}=\bm{0}. However, all except two of these solutions produce trivial features and increase the classification error. The only remaining non-degenerate solutions are: (S1) 𝜽A(A)=𝟎,𝜽B(B)=𝟎\bm{\theta}^{(A)}_{A}=\bm{0},\bm{\theta}^{(B)}_{B}=\bm{0}, and (S2) 𝜽B(A)=𝟎,𝜽A(B)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0},\bm{\theta}^{(B)}_{A}=\bm{0}. Note that (S2) corresponds to a robust model. Since both (S1) and (S2) minimize Eq. 5, the solution that minimizes the prediction error on both AA and BB during training will prevail.
+Proposition 1.
+The total training error for (S1) is strictly greater than that of (S2) when the following conditions are satisfied: (1) β≥1−1|wA​B|\beta\geq 1-\frac{1}{|w_{AB}|}, (2) β≥min⁡(ρA22​ρB′2+ρA2,ρ𝐔A2wA2​wA​B2​ρA2)\beta\geq\min\left(\frac{\rho_{A}^{2}}{2\rho_{B^{\prime}}^{2}+\rho_{A}^{2}},\frac{\rho_{\bm{U}_{A}}^{2}}{w_{A}^{2}w_{AB}^{2}\rho_{A}^{2}}\right).
+Proposition 1 states that a robust model is guaranteed when a certain minimum amount of interventional data is available during training. Note that Proposition 1 describes sufficient conditions for (S1) to have a larger training error than (S2). In practice, β\beta could be smaller. Refer to Sec. B.3 for a detailed derivation and experimental verification of Proposition 1.
+Figure 4: Robust models achieve EA(2)=0E^{(2)}_{A}=0 in Eq. 1. ERM models have a non-zero 𝜽B(A)\bm{\theta}^{(A)}_{B} resulting in EA(2)≠0E^{(2)}_{A}\neq 0. Minimizing linear independence on interventional features results in orthogonal interventional feature spaces where 𝜽B(A)=𝜽A(B)=𝟎\bm{\theta}^{(A)}_{B}=\bm{\theta}^{(B)}_{A}=\bm{0}. Thus, they result in robust models with EA(2)=0E^{(2)}_{A}=0.
+(a) EA(1)E^{(1)}_{A}
+(b) EA(2)E^{(2)}_{A}
+(c) EAE_{A}
+Experimental verification: To experimentally verify the theoretical results, we simulate the causal model by setting wA=wB=wA​B=1w_{A}=w_{B}=w_{AB}=1. The random variables AA, BB, UAU_{A}, and UBU_{B} are sampled from independent normal distributions with zero mean and unit variance. We generate N=50000N=50000 data points for training with β=0.5\beta=0.5. The classifiers use 2-dimensional features learned by linear feature extractors to predict AA and BB. The experiment is repeated with 50 seeds. In Eq. 1, the statistical risk was shown to be composed of EA(1)E^{(1)}_{A} and EA(2)E^{(2)}_{A}, plotted in Figs. 4(a) and 4(b) respectively. An ideal robust model will achieve EA(2)=0E^{(2)}_{A}=0. As expected, both models have similar EA(1)E^{(1)}_{A}. However, linear independence models minimize EA(2)E^{(2)}_{A}, resulting in a lower total error EAE_{A} shown in Fig. 4(c).
+4 RepLIn: Enforcing Statistical Independence between Interventional Features
+Figure 5: Schematic illustration of RepLIn for a causal graph with two attributes (OPENA→B)A\rightarrow B) and 𝑿=f⁡(A,B,𝑼)\bm{X}=f(A,B,\bm{U}). Encoders learn representations 𝑭A\bm{F}_{A} and 𝑭B\bm{F}_{B} corresponding to AA and BB, which are then used by their corresponding classifiers to predict A^\hat{A} and B^\hat{B} respectively. On interventional samples, we minimize ℒdep\mathcal{L}_{\text{dep}} between the features to ensure their independence. On all samples, we minimize ℒself\mathcal{L}_{\text{self}} to encourage the representations to learn only the relevant information.
+As noted in the previous section, there is a strong correlation between the drop in accuracy during interventions and interventional feature dependence. We also showed theoretically that minimizing linear dependence between interventional features can improve test time error on interventional data for linear models. Based on this observation, we propose “Representation Learning from Interventional data” (RepLIn) to learn discriminative representations that are robust against interventional distribution shifts.
+To enforce independence between interventional features, we propose to use dependence-guided regularization denoted as ℒdep\mathcal{L}_{\text{dep}} over the prediction loss function (e.g., cross-entropy for classification tasks) used in ERM. We refer to this regularization as “dependence loss” and is defined for the general case in Sec. 3 as ℒdep=∑i=1nNHSIC​(𝑭Aiint,𝑭Bint)\mathcal{L}_{\text{dep}}=\sum_{i=1}^{n}\text{NHSIC}(\bm{F}_{A_{i}}^{\text{int}},\bm{F}_{B}^{\text{int}}). We minimize the dependence loss only for the interventional samples in our training set since congruent statistical independence occurs in the data space only during interventions.
+However, ℒdep\mathcal{L}_{\text{dep}} alone is insufficient since learning irrelevant features can minimize ℒdep\mathcal{L}_{\text{dep}}. To avoid such pathological scenarios and encourage the model to learn only relevant information, we introduce another loss that maximizes the dependence between a feature and its corresponding label. We employ this “self-dependence loss” on both observational and interventional data and define it as ℒself=1−NHSIC​(𝑭B,B)+∑i=1nNHSIC​(𝑭Ai,Ai)2​(n+1)\mathcal{L}_{\text{self}}=1-\frac{\text{NHSIC}(\bm{F}_{B},B)+\sum_{i=1}^{n}\text{NHSIC}(\bm{F}_{A_{i}},A_{i})}{2(n+1)}. Employing ℒself\mathcal{L}_{\text{self}} in addition to ℒpred\mathcal{L}_{\text{pred}} ensures that the representations contain as much information about the modeled latent variables and not just the information required to predict the given downstream task. In contrast to ℒdep\mathcal{L}_{\text{dep}}, we use linear kernels in ℒself\mathcal{L}_{\text{self}} to maximize a lower estimate of the dependence between the representations and the labels. Using linear kernels in HSIC amounts to kP​(𝒙(i),𝒙(j))=𝒙(i)⊤​𝒙(j)k_{P}\left(\bm{x}^{(i)},\bm{x}^{(j)}\right)={\bm{x}^{(i)}}^{\top}\bm{x}^{(j)} in Sec. 3.2. Since kernel approaches typically require much computation and memory, we use random Fourier features (Rahimi & Recht, 2007) to compute NHSIC values.
+In summary, RepLIn optimizes the following total loss: ℒtotal=ℒpred+λdep​ℒdep+λself​ℒself\mathcal{L}_{\text{total}}=\mathcal{L}_{\text{pred}}+\lambda_{\text{dep}}\mathcal{L}_{\text{dep}}+\lambda_{\text{self}}\mathcal{L}_{\text{self}}, where λdep\lambda_{\text{dep}} and λself\lambda_{\text{self}} are weights that control the contribution of the respective losses. The impact of the choice of these hyperparameters is discussed in App. F. A pictorial overview of the RepLIn pipeline is shown in Fig. 5.
+5 Experimental Evaluation
+In this section, we compare the performance of RepLIn to the baselines on a synthetic dataset (Windmill) and real image and text datasets (CelebA and CivilComments). We use the Windmill dataset introduced in Sec. 3.1 to verify the effectiveness of RepLIn and evaluate its broader applicability to practical scenarios through the facial attribute prediction task on the CelebA dataset. Our experiments are designed to validate the following hypothesis: Does explicitly minimizing the interventional feature dependence improve interventional accuracy?
+Training Hyperparameters and Baselines: We consider vanilla ERM and ERM-Resampled (Chawla et al., 2002; Cateni et al., 2014) as our primary baselines since they are the most commonly used training algorithms. Additionally, ERM-Resampled has been shown to be a strong baseline for group-imbalanced training and domain generalization (Idrissi et al., 2022; Gulrajani & Lopez-Paz, 2021). On Windmill dataset, we also consider the following SOTA algorithms in domain generalization: IRMv1 (Arjovsky et al., 2019), Fish (Shi et al., 2022), GroupDRO (Sagawa et al., 2020), SAGM (Wang et al., 2023), DiWA (Rame et al., 2022), and TEP (Qiao & Peng, 2024). The latter two are weight-averaging methods, for which we train 20 independent models per seed. We study two variants of our method: RepLIn and RepLIn-Resampled. The latter variant uses the resampling strategy from ERM-Resampled. In each method, attribute-specific representations are extracted from the input data, which feed into the classifiers to get the final prediction. All baselines use the same architecture to learn representations and linear layers to make the final prediction from these representations. The values of λdep\lambda_{\text{dep}} and λself\lambda_{\text{self}} in RepLIn variants are tuned and kept fixed for all values of β\beta. A detailed description of the datasets and the training settings is provided in App. A.
+Evaluation Metrics: Our primary interest is in investigating the accuracy drop when predicting the variables that are unaffected by interventions. Ideally, if the learned features respect causal relations during interventions, we expect no change in the prediction accuracy of parent variables of the intervened variable between observational and interventional distributions. To measure the change, we use the relative drop in accuracy defined in Sec. 3.3: Rel.​Δ=Obs acc.−Int acc.Obs acc.\text{Rel.}\Delta=\frac{\text{Obs acc.}-\text{Int acc.}}{\text{Obs acc.}}. Since we optimize NHSIC during training, we use NKCC from Sec. 3.3 to evaluate the dependence between the features on interventional data during testing. We repeat each experiment with five different random seeds and report the mean and standard deviation.
+5.1 Windmill dataset
+We first evaluate our method on Windmill dataset that helped us identify the relation between the performance gap in predicting AA on observational and interventional data in Sec. 3.1. As a reminder, the causal graph consists of two binary random variables AA and BB, where A→BA\rightarrow B during observations. We intervene by setting B∼Bernoulli​(0.5)B\sim\text{Bernoulli}(0.5), breaking the dependence between AA and BB. The proportion of interventional samples in the training data varies from β=0.01\beta=0.01 to β=0.5\beta=0.5.
+{adjustbox}
+max width=
+Accuracy on interventional data. The relative drop in accuracy is shown in parentheses.
+Method
+β=0.5\beta=0.5
+β=0.3\beta=0.3
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+β=0.01\beta=0.01
+ERM
+76.87±1.0876.87_{\pm 1.08}
+(0.18±0.010.18_{\pm 0.01})
+69.86±3.1969.86_{\pm 3.19}
+(0.29±0.040.29_{\pm 0.04})
+62.78±1.7762.78_{\pm 1.77}
+(0.37±0.020.37_{\pm 0.02})
+59.52±1.3059.52_{\pm 1.30}
+(0.40±0.010.40_{\pm 0.01})
+60.15±3.1260.15_{\pm 3.12}
+(0.40±0.030.40_{\pm 0.03})
+ERM-Res.
+73.70±3.1973.70_{\pm 3.19}
+(0.22±0.040.22_{\pm 0.04})
+71.19±3.2371.19_{\pm 3.23}
+(0.24±0.030.24_{\pm 0.03})
+73.62±1.5473.62_{\pm 1.54}
+(0.22±0.020.22_{\pm 0.02})
+71.03±2.8371.03_{\pm 2.83}
+(0.25±0.030.25_{\pm 0.03})
+70.20±3.7370.20_{\pm 3.73}
+(0.26±0.030.26_{\pm 0.03})
+IRMv1
+78.24±0.7978.24_{\pm 0.79}
+(0.16±0.010.16_{\pm 0.01})
+74.83±1.7474.83_{\pm 1.74}
+(0.20±0.020.20_{\pm 0.02})
+78.61±2.2478.61_{\pm 2.24}
+(0.16±0.020.16_{\pm 0.02})
+76.28±1.8776.28_{\pm 1.87}
+(0.18±0.020.18_{\pm 0.02})
+71.75±2.0371.75_{\pm 2.03}
+(0.24±0.020.24_{\pm 0.02})
+Fish
+77.23±2.2477.23_{\pm 2.24}
+(0.19±0.020.19_{\pm 0.02})
+77.23±1.3277.23_{\pm 1.32}
+(0.19±0.010.19_{\pm 0.01})
+78.24±2.0978.24_{\pm 2.09}
+(0.18±0.020.18_{\pm 0.02})
+76.42±1.9576.42_{\pm 1.95}
+(0.20±0.020.20_{\pm 0.02})
+73.92±2.53\mathbf{73.92_{\pm 2.53}}
+(0.23±0.030.23_{\pm 0.03})
+GroupDRO
+80.10±1.6680.10_{\pm 1.66}
+(0.02±0.01\mathbf{0.02_{\pm 0.01}})
+80.96±1.3380.96_{\pm 1.33}
+(0.04±0.02\mathbf{0.04_{\pm 0.02}})
+80.35±1.0180.35_{\pm 1.01}
+(0.06±0.02\mathbf{0.06_{\pm 0.02}})
+77.40±1.16\mathbf{77.40_{\pm 1.16}}
+(0.08±0.01\mathbf{0.08_{\pm 0.01}})
+71.86±1.6071.86_{\pm 1.60}
+(0.22±0.02\mathbf{0.22_{\pm 0.02}})
+SAGM
+76.43±2.3776.43_{\pm 2.37}
+(0.19±0.020.19_{\pm 0.02})
+79.05±2.2379.05_{\pm 2.23}
+(0.17±0.020.17_{\pm 0.02})
+76.96±4.3676.96_{\pm 4.36}
+(0.18±0.030.18_{\pm 0.03})
+79.86±1.8179.86_{\pm 1.81}
+(0.16±0.020.16_{\pm 0.02})
+72.81±3.1072.81_{\pm 3.10}
+(0.23±0.030.23_{\pm 0.03})
+DiWA
+76.61±2.1576.61_{\pm 2.15}
+(0.19±0.020.19_{\pm 0.02})
+76.71±0.5976.71_{\pm 0.59}
+(0.19±0.010.19_{\pm 0.01})
+76.09±0.6976.09_{\pm 0.69}
+(0.20±0.010.20_{\pm 0.01})
+75.83±1.8375.83_{\pm 1.83}
+(0.20±0.020.20_{\pm 0.02})
+73.39±1.3173.39_{\pm 1.31}
+(0.22±0.01\mathbf{0.22_{\pm 0.01}})
+TEP
+58.68±4.7258.68_{\pm 4.72}
+(0.06±0.190.06_{\pm 0.19})
+60.42±1.3060.42_{\pm 1.30}
+(0.09±0.060.09_{\pm 0.06})
+56.07±3.3556.07_{\pm 3.35}
+(−0.04±0.42-0.04_{\pm 0.42})
+58.52±4.3658.52_{\pm 4.36}
+(0.01±0.250.01_{\pm 0.25})
+59.23±1.1359.23_{\pm 1.13}
+(0.18±0.110.18_{\pm 0.11})
+RepLIn
+87.94±1.46\mathbf{87.94_{\pm 1.46}}
+(0.08±0.020.08_{\pm 0.02})
+87.76±2.30\mathbf{87.76_{\pm 2.30}}
+(0.10±0.020.10_{\pm 0.02})
+83.23±2.67\mathbf{83.23_{\pm 2.67}}
+(0.16±0.030.16_{\pm 0.03})
+73.63±2.4373.63_{\pm 2.43}
+(0.25±0.020.25_{\pm 0.02})
+67.52±2.3067.52_{\pm 2.30}
+(0.32±0.030.32_{\pm 0.03})
+RepLIn-Res.
+88.46±0.96\mathbf{88.46_{\pm 0.96}}
+(0.07±0.01\mathbf{0.07_{\pm 0.01}})
+88.05±1.04\mathbf{88.05_{\pm 1.04}}
+(0.08±0.01\mathbf{0.08_{\pm 0.01}})
+87.91±1.36\mathbf{87.91_{\pm 1.36}}
+(0.08±0.01\mathbf{0.08_{\pm 0.01}})
+86.38±0.85\mathbf{86.38_{\pm 0.85}}
+(0.10±0.01\mathbf{0.10_{\pm 0.01}})
+78.41±1.27\mathbf{78.41_{\pm 1.27}}
+(0.18±0.02\mathbf{0.18_{\pm 0.02}})
+Table 2: Results on Windmill dataset: We evaluate the variants of RepLIn (highlighted in green) against the baselines on two metrics: interventional accuracy and relative accuracy drop on interventional data compared to observational. As the proportion of interventional data during training (β\beta) decreases, the problem becomes more challenging. Compared to the baselines, RepLIn maintains its interventional accuracy. A similar trend is observed in the relative accuracy drop, where RepLIn significantly outperforms most baselines. The best and the second-best results are shown in different colors. “Res.” stands for “Resampled”.
+Tab. 2 compares the interventional accuracy in predicting AA for various amounts of interventional training data. We make the following observations: (1) RepLIn outperforms every baseline in interventional accuracy for all values of β\beta. This clearly demonstrates the advantage of exploiting the underlying causal relations when learning from interventional data, instead of treating it as a separate domain. (2) Comparing ERM and RepLIn with their resampling variants, we observe that resampling is a generally useful technique with large gains when β\beta is very small (for example, consider results with β≤0.05\beta\leq 0.05). We are also interested in the relative drop in accuracy between observational and interventional data (Rel.​Δ\text{Rel.}\Delta). From Tab. 2, we observe that GroupDRO has the lowest Rel.​Δ\text{Rel.}\Delta among the considered methods for β≥0.05\beta\geq 0.05, and achieves its best results when more interventional data is available during training. However, this improvement comes at the cost of lower interventional accuracy – over ≈7\approx 7 percentage points difference compared to RepLIn. Meanwhile, the relative drop in accuracy of RepLIn is comparable to GroupDRO at larger values of β\beta and has the least relative drop in accuracy at lower values of β\beta. DiWA and TEP were provided with the same pool of models trained with minor variations in their hyperparameters. We do not consider the negative Rel.​Δ\text{Rel.}\Delta of TEP since (1) it achieves very low interventional accuracy, performing barely above random chance, and (2) due to high standard deviation of Rel.​Δ\text{Rel.}\Delta. We discuss in Sec. 6.1 how the representations learned by RepLIn are less affected by interventional shifts. As mentioned in Sec. 3.1, interventional robustness may be at odds with observational accuracy as removing spurious information from representations may hurt performance on observational data. We provide the results on observational data in App. D.
+5.2 Facial Attribute Prediction
+We verify the utility of RepLIn for predicting facial attributes on the CelebA dataset (Liu et al., 2015). Images in the CelebA dataset are annotated with 40 labeled binary attributes. We consider two of these attributes – smiling and gender – as random variables affecting each other causally. Since the true underlying relation between smile and gender is unknown, we adopt the resampling procedure from (Wang & Boddeti, 2022) to induce a desired causal relation between the attributes (smiling →\rightarrow gender) and obtain samples. Specifically, to simulate this causal relation, we sample smiling from Bernoulli​(0.6)\text{Bernoulli}(0.6) first and then sample gender according to a probability distribution conditioned on the sampled smiling variable. We then sample a face image whose attribute labels match the sampled values. We model the diversity in the images due to unobserved noise variables. Note that, unlike in Windmill, the noise variables in this experiment may be causally related to the attributes that we wish to predict, adding to the challenges in the dataset. The causal model for this experiment and some sample images are shown in Fig. 6.
+(a) Observational causal graph and samples
+(b) Interventional causal graph and samples
+Figure 6: Causal model for CelebA before and after intervention along with sample images from these models
+We first extract features from the face images using a ResNet-50 (He et al., 2016) model pre-trained on the ImageNet dataset (Deng et al., 2009). Then, similar to the architecture used for the Windmill experiments, we employ a shallow MLP to act on these features, followed by a linear classifier to predict the attributes. Our loss functions act upon the features of the MLP. We use 30,000 samples for training and 15,000 for testing. We use the relative drop in interventional accuracy as the primary metric and compare RepLIn-Resampled against ERM-Resampled. We also verify if the correlation between interventional feature dependence and the relative drop in accuracy observed in Sec. 3.3 on Windmill experiments holds in a more practical scenario.
+Figure 7: Facial Attribute Prediction: (a) RepLIn has a lower relative drop in accuracy compared to ERM-Resampled. (b) Minimizing interventional feature dependence during training generalizes to testing. (c) Interventional feature dependence correlates positively with the relative drop in accuracy.
+(a) Accuracy
+(b) Dependence
+(c) Correlation
+Fig. 7 reports the experimental results on facial attribute prediction for various amounts of interventional training data. We make the following observations: (1) as the proportion of interventional data increases, the relative drop in accuracy in all methods decreases, (2) across all proportions of interventional data, RepLIn consistently outperforms the baseline by 4%−7%4\%-7\% lower relative drop in accuracy despite the potential challenges due to noise variable being causally related to the attributes of interest, (3) relative drop in accuracy and interventional feature dependence show strong positive correlation (ρ=0.86\rho=0.86), and (4) the interventional feature dependence of RepLIn steadily decreases as the amount of interventional data increases.
+5.3 Toxicity Prediction in Text
+We further evaluate RepLIn on a text classification task on the CivilComments dataset (Borkan et al., 2019). CivilComments consists of comments from online forums, and we use a subset of this dataset labeled with identity attributes (such as “Male”, “White”, “LGBTQ”, etc.) and toxicity scores by humans. The task is to classify each comment as toxic or not. Previous works have identified gender bias in toxicity classifier models (Dixon et al., 2018; Park et al., 2018; Nozza et al., 2019). Therefore, we will simulate a causal model in the training dataset between the attribute “female” and toxicity, similar to Sec. 5.2. During observation, both attributes assume the same binary value. During interventions, toxicity takes value independent of “female”. Input text comments are sampled according to these attributes. Similar to our facial attribute prediction experiments, we first extract features from the comments using BERT (Devlin et al., 2019) and train the models on these features. Our model architecture consists of a linear layer to learn representations and a linear layer to predict toxicity.
+Figure 8: Toxicity Prediction in Text: (a) RepLIn has lower interventional accuracy drop compared to ERM-Resampled; (b) Minimizing ℒdep\mathcal{L}_{\text{dep}} during training gives us representations that are independent during interventions; (c) The strong correlation between accuracy drop and interventional feature dependence further corroborates our hypothesis in Sec. 3.2.
+(a) Accuracy
+(b) Dependence
+(c) Correlation
+Fig. 8 compares the performance of RepLIn against ERM-Resampled. Fig. 8(b) shows that enforcing independence between interventional features minimizes the interventional feature dependence during testing, although its effectiveness drops as β\beta approaches 0.01. Yet, RepLIn outperforms the baseline in terms of the accuracy drop during interventions (Fig. 8(a)). We also note that RepLIn becomes increasingly efficient in minimizing the interventional feature dependence as β\beta increases.
+6 Discussion
+6.1 How are representations learned by RepLIn different from those by ERM?
+In this section, we qualitatively and quantitatively inspect the differences between the interventional features learned by RepLIn and baselines to understand how RepLIn improves robustness against interventional distribution shift.
+(a) ERM
+(b) ERM-Resampled
+(c) RepLIn-Resampled
+Figure 9: Visualization of interventional features learned by various methods on Windmill dataset.
+{adjustbox}
+max width=
+Method
+ERM
+ERM-Resampled
+IRMv1
+Fish
+GroupDRO
+RepLIn
+RepLIn-Resampled
+When A=0A=0
+0.45±0.0580.45\pm 0.058
+0.423±0.1050.423\pm 0.105
+0.333±0.1220.333\pm 0.122
+0.341±0.1110.341\pm 0.111
+0.365±0.0660.365\pm 0.066
+0.15±0.03\mathbf{0.15\pm 0.03}
+0.188±0.032\mathbf{0.188\pm 0.032}
+When A=1A=1
+0.499±0.070.499\pm 0.07
+0.456±0.110.456\pm 0.11
+0.405±0.1110.405\pm 0.111
+0.37±0.1160.37\pm 0.116
+0.431±0.0480.431\pm 0.048
+0.183±0.058\mathbf{0.183\pm 0.058}
+0.168±0.047\mathbf{0.168\pm 0.047}
+Average
+0.475±0.0630.475\pm 0.063
+0.439±0.1050.439\pm 0.105
+0.369±0.1160.369\pm 0.116
+0.355±0.1130.355\pm 0.113
+0.398±0.0550.398\pm 0.055
+0.166±0.035\mathbf{0.166\pm 0.035}
+0.178±0.036\mathbf{0.178\pm 0.036}
+Table 3: Jensen-Shannon (JS) divergence: The distribution of 𝑭Aint\bm{F}_{A}^{\text{int}} must be invariant to the value assumed by BB since A⟂⟂BA\perp\!\!\!\perp B during interventions. Therefore, JS divergence between P⁡(𝑭Aint|B=0,A=a)P(\bm{F}_{A}^{\text{int}}|B=0,A=a) and P⁡(𝑭Aint|B=1,A=a)P(\bm{F}_{A}^{\text{int}}|B=1,A=a) of a robust model must be zero, for a∈{0,1}a\in\{0,1\}. We compare the JS divergence between interventional features of the baselines for β=0.5\beta=0.5. Among the baselines, RepLIn achieves the lowest values of Jensen-Shannon divergence. The lowest and the second lowest scores are highlighted in color.
+Windmill dataset: Robust representations of AA change with AA but not BB. We quantify this change using the Jensen-Shannon (JS) divergence between the distributions of 𝑭Aint\bm{F}_{A}^{\text{int}} for a fixed value of AA and changing values of BB. Tab. 3 shows the JS divergence between P⁡(𝑭Aint|B=0,A=a)P(\bm{F}_{A}^{\text{int}}|B=0,A=a) and P⁡(𝑭Aint|B=1,A=a)P(\bm{F}_{A}^{\text{int}}|B=1,A=a) (obtained through binning) for multiple baselines trained on Windmill dataset. JS divergence for an ideal robust model must be zero. We observe that 𝑭Aint\bm{F}_{A}^{\text{int}} learned by RepLIn achieves the lowest JS divergence, indicating that 𝑭Aint\bm{F}_{A}^{\text{int}} learned by RepLIn contains the least information about BB among the baselines.
+We can qualitatively examine the learned representations of the baselines by visualizing the spherical angles subtended by the 3-dimensional features on a unit radius sphere. We compare the distributions of inclination and azimuth angles of 𝑭Aint\bm{F}_{A}^{\text{int}} learned by RepLIn-Resampled against the ERM baselines in Fig. 9. Each row shows the distribution of the spherical angles for different values of AA. Distributions for different values of BB have separate colors. These feature distributions for a robust model must change with AA but not BB. We observed from the figure that the feature distributions of the baselines are affected by BB and not AA due to the dependence between 𝑭Aint\bm{F}_{A}^{\text{int}} and BB. However, the feature distributions learned by RepLIn change with AA and overlap significantly when BB takes different values. Thus, models learned by RepLIn perform more similarly to a robust model. Visualizations of the feature distributions of other baselines are provided in App. E.
+Figure 10: Consider these sample face images where the subjects are smiling. The ERM baseline misclassified these samples as not smiling, while RepLIn classified them correctly. We use GradCAM visualizations to identify the regions in the input images that the models used to make their predictions. The ERM model relied on factors such as hair and the presence of a hat that may correlate with gender to predict whether the subjects are smiling. In contrast, RepLIn attended to the lip regions to make predictions.
+(a) ERM-Resampled
+(b) RepLIn-Resampled
+CelebA dataset: To analyze the high-dimensional features learned on CelebA, we employ Grad-CAM (Selvaraju et al., 2017) and inspect their output attention maps. We consider some samples with smiling = 1 that were misclassified by ERM-Resampled but were correctly classified by RepLIn-Resampled. Fig. 10 shows the attention maps from models trained on datasets with 50% interventional data. A robust model would attend to facial regions near the lips to make predictions about smiling. Observe that RepLIn-Resampled tends to focus more on the region around the lips (associated with smiling) while ERM-Resampled attends to other regions of the image, such as hair and cap. This indicates that the trustworthiness of representations learned by RepLIn.
+6.2 Scalability with number of nodes
+(a) Observational
+(b) Intervening on CC
+(c) Intervening on DD
+(d) Intervening on EE
+𝑿A=MLP6​(A)𝑿B=MLP4​(B)𝑿C=MLP1​(C)𝑿D=MLP1​(D)𝑿E=MLP1​(E)\begin{aligned} \bm{X}_{A}&=\text{MLP}_{6}(A)\\
+\bm{X}_{B}&=\text{MLP}_{4}(B)\\
+\bm{X}_{C}&=\text{MLP}_{1}(C)\\
+\bm{X}_{D}&=\text{MLP}_{1}(D)\\
+\bm{X}_{E}&=\text{MLP}_{1}(E)\end{aligned}
+(e) Generating 𝑿\bm{X}
+Figure 11: 5-variable causal graph: We construct a 5-variable causal graph to demonstrate the scalability of our method with the number of nodes. To collect interventional data, we intervene on CC, DD, and EE separately and measure the performance drop in predicting AA and BB during these interventions. Nodes in the graphs with dashed borders indicate intervened nodes. Note that we do not intervene on multiple targets at a time. The input data signal 𝑿\bm{X} is constructed as a concatenation of individual input signals, each being a function of a latent variable, i.e., 𝑿=[𝑿A⊤𝑿B⊤𝑿C⊤𝑿D⊤𝑿E⊤]⊤\bm{X}=\begin{bmatrix}\bm{X}_{A}^{\top}&\bm{X}_{B}^{\top}&\bm{X}_{C}^{\top}&\bm{X}_{D}^{\top}&\bm{X}_{E}^{\top}\end{bmatrix}^{\top} Here, MLPl\text{MLP}_{l} indicates a randomly initialized MLP with ll linear layers, each followed by a ReLU. We also add Gaussian noise sampled from 𝒩⁡(0,0.01)\mathcal{N}(0,0.01) to the output of the MLP.
+Practical causal graphs can include many latent variables. The variable for which we wish to learn robust representations may have several child nodes, depending on the density of the causal graph. Therefore, it is imperative that RepLIn is scalable with both the number of intervened nodes and their parents. To verify this scalability, we use the causal graph shown in Fig. 11(a) with five latent variables. It consists of two binary source nodes AA and BB, and three binary derived nodes CC, DD, and EE. During observations, AA and BB are sampled from independent Bernoulli​(0.5)\text{Bernoulli}(0.5) distributions. During observation, the remaining nodes take the following logical expressions: C≔A​ or ​BC\coloneqq A\texttt{ or }B, D≔A​ and ​BD\coloneqq A\texttt{ and }B, and E≔not ​B​ and ​CE\coloneqq\texttt{not }B\texttt{ and }C. Like our previous experiments, the training dataset has interventional data samples collected by intervening on nodes CC, DD, and EE separately, in addition to the observational data. The changes in the causal graph due to these interventions are shown in Figs. 11(b), 11(c) and 11(d). Each intervened variable assumes values from a Bernoulli​(0.5)\text{Bernoulli}(0.5) distribution independent of their parents. Each latent variable * is passed through a randomly initialized MLP with noise added to its output to get a corresponding observed signal 𝑿*\bm{X}_{\text{\textasteriskcentered{}}}. These individual signals are concatenated to obtain the observed input signal 𝑿\bm{X}, as shown in Fig. 11(e). The task is to predict the latent variables from the input signal 𝑿\bm{X}.
+Each training batch comprises only observational or interventional data after intervention on a single target. Therefore, our method only enforces the independence relations from at most one interventional target in each batch. The validation and test sets consist of samples collected during interventions on CC, DD, or EE. Since we are interested in the robustness of the model against interventional distribution shift, our primary metrics will be the predictive accuracy for AA and BB during interventions on CC, DD, and EE.
+Interventional target
+Method
+Predictive accuracy on AA
+Predictive accuracy on BB
+β=0.5\beta=0.5
+β=0.3\beta=0.3
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+β=0.5\beta=0.5
+β=0.3\beta=0.3
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+CC
+ERM-Resampled
+79.71±0.3079.71\pm 0.30
+76.22±0.4276.22\pm 0.42
+73.97±0.39\mathbf{73.97\pm 0.39}
+73.56±0.3673.56\pm 0.36
+87.60±0.0687.60\pm 0.06
+85.45±0.2385.45\pm 0.23
+83.89±0.33\mathbf{83.89\pm 0.33}
+83.71±0.40\mathbf{83.71\pm 0.40}
+RepLIn-Resampled
+95.37±0.97\mathbf{95.37\pm 0.97}
+78.77±0.54\mathbf{78.77\pm 0.54}
+72.15±0.3172.15\pm 0.31
+73.74±0.36\mathbf{73.74\pm 0.36}
+96.72±0.81\mathbf{96.72\pm 0.81}
+86.16±0.63\mathbf{86.16\pm 0.63}
+82.35±0.9582.35\pm 0.95
+82.43±0.6582.43\pm 0.65
+DD
+ERM-Resampled
+79.65±0.4379.65\pm 0.43
+75.47±0.6475.47\pm 0.64
+71.76±0.35\mathbf{71.76\pm 0.35}
+70.27±0.34\mathbf{70.27\pm 0.34}
+91.05±0.2991.05\pm 0.29
+90.21±0.2790.21\pm 0.27
+90.36±0.5890.36\pm 0.58
+90.55±0.7490.55\pm 0.74
+RepLIn-Resampled
+95.49±1.01\mathbf{95.49\pm 1.01}
+77.76±0.82\mathbf{77.76\pm 0.82}
+71.20±0.8271.20\pm 0.82
+68.80±0.7968.80\pm 0.79
+97.87±0.31\mathbf{97.87\pm 0.31}
+92.21±0.48\mathbf{92.21\pm 0.48}
+91.40±0.79\mathbf{91.40\pm 0.79}
+90.88±0.89\mathbf{90.88\pm 0.89}
+EE
+ERM-Resampled
+86.63±0.3386.63\pm 0.33
+81.90±0.2681.90\pm 0.26
+76.20±0.84\mathbf{76.20\pm 0.84}
+73.46±0.37\mathbf{73.46\pm 0.37}
+81.12±0.2281.12\pm 0.22
+78.00±0.4878.00\pm 0.48
+74.02±0.38\mathbf{74.02\pm 0.38}
+72.97±0.38\mathbf{72.97\pm 0.38}
+RepLIn-Resampled
+96.71±0.49\mathbf{96.71\pm 0.49}
+84.68±0.36\mathbf{84.68\pm 0.36}
+75.01±0.5375.01\pm 0.53
+71.52±0.8771.52\pm 0.87
+96.89±0.68\mathbf{96.89\pm 0.68}
+80.88±0.57\mathbf{80.88\pm 0.57}
+72.81±1.1372.81\pm 1.13
+71.60±0.5971.60\pm 0.59
+Table 4: Results on 5-variable causal graph: We compare the accuracy of RepLIn in predicting the source nodes AA and BB during interventions on non-source nodes CC, DD, and EE against that of ERM-Resampled. Our approach outperforms the baselines with sufficient interventional data.
+Observations: The predictive performances on the test sets are reported in Table 4. We observe that RepLIn significantly improves over the baseline with sufficient interventional data, β>0.1\beta>0.1. When the proportion of interventional data β≤0.1\beta\leq 0.1, RepLIn is comparable with the baseline, suggesting that the benefits of enforcing independence between interventional features extend to larger causal graphs with multiple intervention targets.
+6.3 Limitations
+RepLIn requires knowledge of interventional data, the intervened node, and its parent variables. RepLIn could be sensitive to inaccurate knowledge about any of these, or lack thereof. For instance, interventional data can be challenging to obtain in safety-critical applications such as drug testing and autonomous driving. In such cases, generative models that accurately model the data generation process could be used to generate synthetic interventional data. There may be scenarios where only imperfect interventions are possible. During imperfect interventions, the intervened variable would still be partially dependent on its parents, although the strength of this dependence would be lower. We believe that our proposed approach would still be useful in such cases, although the exact outcome would depend on the strength of the post-interventional dependence between the variables and other factors such as the support of the intervened node. RepLIn could also be sensitive to causal graph misspecification involving the intervened node. However, we are only concerned about the misspecification where the edge from a parent to the intervened node is reversed. This misspecification would result in an independent constraint not enforced during training.
+7 Conclusion
+This paper considered the problem of learning representations that are robust against interventional distribution shifts and proposed a training algorithm for this objective that exploits the statistical independence induced by interventions in the underlying data-generating process. First, we established a strong correlation between the drop in accuracy during interventions and statistical dependence between representations on interventional data. We then showed theoretically that minimizing linear dependence between interventional representations can improve the robustness of a linear model against interventional distribution shift. Building on this result, we proposed RepLIn to learn representations that are robust against interventional distribution shift by explicitly enforcing statistical independence between learned representations on interventional data. Experimental evaluation of RepLIn across different causal graphs on both synthetic and real datasets on image and text modalities showed that RepLIn can improve predictive accuracy during interventions for various proportions of interventional data. RepLIn is also scalable to the number of causal attributes and can be used with continuous and discrete latent variables. We used qualitative and quantitative tools to show that RepLIn is more successful in learning interventional representations that do not contain information about their child nodes during interventions.
+References
+Ahuja et al. (2022a)
+Kartik Ahuja, Jason S Hartford, and Yoshua Bengio.
+Weakly supervised representation learning with sparse perturbations.
+In Advances in Neural Information Processing Systems,
+2022a.
+URL
+https://papers.nips.cc/paper_files/paper/2022/hash/63d3bae2c1f525745003f679e45bcf7b-Abstract-Conference.html.
+Ahuja et al. (2022b)
+Kartik Ahuja, Divyat Mahajan, Vasilis Syrgkanis, and Ioannis Mitliagkas.
+Towards efficient representation identification in supervised
+learning.
+In Conference on Causal Learning and Reasoning,
+2022b.
+Ahuja et al. (2023)
+Kartik Ahuja, Yixin Wang, Divyat Mahajan, and Yoshua Bengio.
+Interventional causal representation learning.
+In International Conference on Machine Learning, 2023.
+Arjovsky et al. (2019)
+Martin Arjovsky, Léon Bottou, Ishaan Gulrajani, and David Lopez-Paz.
+Invariant risk minimization.
+arXiv preprint arXiv:1907.02893, 2019.
+URL https://arXiv.org/abs/1907.02893.
+Bach & Jordan (2002)
+Francis R Bach and Michael I Jordan.
+Kernel independent component analysis.
+Journal of Machine Learning Research, 3(Jul):1–48, 2002.
+Borkan et al. (2019)
+Daniel Borkan, Lucas Dixon, Jeffrey Sorensen, Nithum Thain, and Lucy Vasserman.
+Nuanced metrics for measuring unintended bias with real data for text
+classification.
+In ACM Web Conference, 2019.
+Brehmer et al. (2022)
+Johann Brehmer, Pim De Haan, Phillip Lippe, and Taco Cohen.
+Weakly supervised causal representation learning.
+In Advances in Neural Information Processing Systems, 2022.
+Brouillard et al. (2020)
+Philippe Brouillard, Sébastien Lachapelle, Alexandre Lacoste, Simon
+Lacoste-Julien, and Alexandre Drouin.
+Differentiable causal discovery from interventional data.
+In Advances in Neural Information Processing Systems, 2020.
+Brown et al. (2020)
+Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan, Prafulla
+Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell,
+et al.
+Language models are few-shot learners.
+In Advances in Neural Information Processing Systems, 2020.
+Cateni et al. (2014)
+Silvia Cateni, Valentina Colla, and Marco Vannucci.
+A method for resampling imbalanced datasets in binary classification
+tasks for real-world problems.
+Neurocomputing, 135:32–41, 2014.
+Chawla et al. (2002)
+Nitesh V Chawla, Kevin W Bowyer, Lawrence O Hall, and W Philip Kegelmeyer.
+Smote: Synthetic minority over-sampling technique.
+Journal of Artificial Intelligence Research, 16:321–357, 2002.
+Cortes et al. (2012)
+Corinna Cortes, Mehryar Mohri, and Afshin Rostamizadeh.
+Algorithms for learning kernels based on centered alignment.
+Journal of Machine Learning Research, 13:795–828,
+2012.
+Cristianini et al. (2001)
+Nello Cristianini, John Shawe-Taylor, Andre Elisseeff, and Jaz Kandola.
+On kernel-target alignment.
+In Advances in Neural Information Processing Systems, 2001.
+Dehghani et al. (2023)
+Mostafa Dehghani, Josip Djolonga, Basil Mustafa, Piotr Padlewski, Jonathan
+Heek, Justin Gilmer, Andreas Peter Steiner, Mathilde Caron, Robert Geirhos,
+Ibrahim Alabdulmohsin, et al.
+Scaling vision transformers to 22 billion parameters.
+In International Conference on Machine Learning, 2023.
+Deng et al. (2009)
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei.
+Imagenet: A large-scale hierarchical image database.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2009.
+Devlin et al. (2019)
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova.
+Bert: Pre-training of deep bidirectional transformers for language
+understanding.
+In Conference of the North American Chapter of the Association
+for Computational Linguistics: Human Language Technologies, 2019.
+Ding et al. (2022)
+Wenhao Ding, Haohong Lin, Bo Li, and Ding Zhao.
+Generalizing goal-conditioned reinforcement learning with variational
+causal reasoning.
+In Advances in Neural Information Processing Systems, 2022.
+Dixon et al. (2018)
+Lucas Dixon, John Li, Jeffrey Sorensen, Nithum Thain, and Lucy Vasserman.
+Measuring and mitigating unintended bias in text classification.
+In AAAI/ACM Conference on AI, Ethics, and Society, 2018.
+Eberhardt et al. (2005)
+Frederick Eberhardt, Clark Glymour, and Richard Scheines.
+On the number of experiments sufficient and in the worst case
+necessary to identify all causal relations among n variables.
+In Conference on Uncertainty in Artificial Intelligence, 2005.
+Fang et al. (2020)
+Tongtong Fang, Nan Lu, Gang Niu, and Masashi Sugiyama.
+Rethinking importance weighting for deep learning under distribution
+shift.
+In Advances in Neural Information Processing Systems, 2020.
+Gao et al. (2023)
+Irena Gao, Shiori Sagawa, Pang Wei Koh, Tatsunori Hashimoto, and Percy Liang.
+Out-of-domain robustness via targeted augmentations.
+In International Conference on Machine Learning, 2023.
+Gasse et al. (2021)
+Maxime Gasse, Damien Grasset, Guillaume Gaudron, and Pierre-Yves Oudeyer.
+Causal reinforcement learning using observational and interventional
+data.
+arXiv preprint arXiv:2106.14421, 2021.
+Geirhos et al. (2020)
+Robert Geirhos, Jörn-Henrik Jacobsen, Claudio Michaelis, Richard Zemel,
+Wieland Brendel, Matthias Bethge, and Felix A Wichmann.
+Shortcut learning in deep neural networks.
+Nature Machine Intelligence, 2(11):665–673, 2020.
+Gretton et al. (2005)
+Arthur Gretton, Olivier Bousquet, Alex Smola, and Bernhard Schölkopf.
+Measuring statistical dependence with hilbert-schmidt norms.
+In International Conference on Algorithmic Learning Theory,
+2005.
+Gulrajani & Lopez-Paz (2021)
+Ishaan Gulrajani and David Lopez-Paz.
+In search of lost domain generalization.
+In International Conference on Learning Representations, 2021.
+URL https://openreview.net/forum?id=lQdXeXDoWtI.
+He et al. (2016)
+Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.
+Deep residual learning for image recognition.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2016.
+Heinze-Deml & Meinshausen (2021)
+Christina Heinze-Deml and Nicolai Meinshausen.
+Conditional variance penalties and domain shift robustness.
+Machine Learning, 110(2):303–348, 2021.
+Hyvarinen & Morioka (2016)
+Aapo Hyvarinen and Hiroshi Morioka.
+Unsupervised feature extraction by time-contrastive learning and
+nonlinear ica.
+In Advances in Neural Information Processing Systems,
+volume 29, 2016.
+Hyvarinen et al. (2019)
+Aapo Hyvarinen, Hiroaki Sasaki, and Richard Turner.
+Nonlinear ica using auxiliary variables and generalized contrastive
+learning.
+In The 22nd International Conference on Artificial Intelligence
+and Statistics, 2019.
+Hyvärinen et al. (2024)
+Aapo Hyvärinen, Ilyes Khemakhem, and Ricardo Monti.
+Identifiability of latent-variable and structural-equation models:
+from linear to nonlinear.
+Annals of the Institute of Statistical Mathematics,
+76(1):1–33, 2024.
+Idrissi et al. (2022)
+Badr Youbi Idrissi, Martin Arjovsky, Mohammad Pezeshki, and David Lopez-Paz.
+Simple data balancing achieves competitive worst-group-accuracy.
+In Conference on Causal Learning and Reasoning, 2022.
+URL https://proceedings.mlr.press/v177/idrissi22a.html.
+Ke et al. (2019)
+Nan Rosemary Ke, Olexa Bilaniuk, Anirudh Goyal, Stefan Bauer, Hugo Larochelle,
+Bernhard Schölkopf, Michael C Mozer, Chris Pal, and Yoshua Bengio.
+Learning neural causal models from unknown interventions.
+arXiv preprint arXiv:1910.01075, 2019.
+Ke et al. (2022)
+Nan Rosemary Ke, Silvia Chiappa, Jane Wang, Jorg Bornschein, Theophane Weber,
+Anirudh Goyal, Matthew Botvinic, Michael Mozer, and Danilo Jimenez Rezende.
+Learning to induce causal structure.
+In International Conference on Learning Representattions,
+2022.
+Kendall (1938)
+Maurice G Kendall.
+A new measure of rank correlation.
+Biometrika, 30(1/2):81–93, 1938.
+Khemakhem et al. (2020)
+Ilyes Khemakhem, Diederik Kingma, Ricardo Monti, and Aapo Hyvarinen.
+Variational autoencoders and nonlinear ica: A unifying framework.
+In International Conference on Artificial Intelligence and
+Statistics, 2020.
+Kingma & Ba (2015)
+Diederik P Kingma and Jimmy Ba.
+Adam: A method for stochastic optimization.
+In International Conference on Learning Representations, 2015.
+Klindt et al. (2021)
+David Klindt, Lukas Schott, Yash Sharma, Ivan Ustyuzhaninov, Wieland Brendel,
+Matthias Bethge, and Dylan Paiton.
+Towards nonlinear disentanglement in natural data with temporal
+sparse coding.
+In International Conference on Learning Representations, 2021.
+Kong et al. (2022)
+Lingjing Kong, Shaoan Xie, Weiran Yao, Yujia Zheng, Guangyi Chen, Petar
+Stojanov, Victor Akinwande, and Kun Zhang.
+Partial identifiability for domain adaptation.
+In International Conference on Machine Learning, 2022.
+URL https://proceedings.mlr.press/v162/kong22a.html.
+Krauth et al. (2022)
+Karl Krauth, Yixin Wang, and Michael I Jordan.
+Breaking feedback loops in recommender systems with causal inference.
+arXiv preprint arXiv:2207.01616, 2022.
+Lachapelle et al. (2022)
+Sébastien Lachapelle, Pau Rodriguez, Yash Sharma, Katie E Everett, Rémi
+Le Priol, Alexandre Lacoste, and Simon Lacoste-Julien.
+Disentanglement via mechanism sparsity regularization: A new
+principle for nonlinear ica.
+In Conference on Causal Learning and Reasoning, 2022.
+Lippe et al. (2022a)
+Phillip Lippe, Taco Cohen, and Efstratios Gavves.
+Efficient neural causal discovery without acyclicity constraints.
+In International Conference on Learning Representations,
+2022a.
+Lippe et al. (2022b)
+Phillip Lippe, Sara Magliacane, Sindy Löwe, Yuki M Asano, Taco Cohen, and
+Stratis Gavves.
+Citris: Causal identifiability from temporal intervened sequences.
+In International Conference on Machine Learning,
+2022b.
+Lippe et al. (2023)
+Phillip Lippe, Sara Magliacane, Sindy Löwe, Yuki M Asano, Taco Cohen, and
+Efstratios Gavves.
+Causal representation learning for instantaneous and temporal effects
+in interactive systems.
+In International Conference on Learning Representations, 2023.
+Liu et al. (2015)
+Ziwei Liu, Ping Luo, Xiaogang Wang, and Xiaoou Tang.
+Deep learning face attributes in the wild.
+In IEEE/CVF International Conference on Computer Vision, 2015.
+Locatello et al. (2019)
+Francesco Locatello, Stefan Bauer, Mario Lucic, Gunnar Raetsch, Sylvain Gelly,
+Bernhard Schölkopf, and Olivier Bachem.
+Challenging common assumptions in the unsupervised learning of
+disentangled representations.
+In International Conference on Machine Learning, 2019.
+Lu et al. (2021)
+Chaochao Lu, Yuhuai Wu, José Miguel Hernández-Lobato, and Bernhard
+Schölkopf.
+Invariant causal representation learning for out-of-distribution
+generalization.
+In International Conference on Learning Representations, 2021.
+Luo et al. (2024)
+Huishi Luo, Fuzhen Zhuang, Ruobing Xie, Hengshu Zhu, Deqing Wang, Zhulin An,
+and Yongjun Xu.
+A survey on causal inference for recommendation.
+The Innovation, 2024.
+Moran et al. (2022)
+Gemma Elyse Moran, Dhanya Sridhar, Yixin Wang, and David Blei.
+Identifiable deep generative models via sparse decoding.
+Transactions on Machine Learning Research, 2022.
+URL https://openreview.net/forum?id=vd0onGWZbE.
+Nozza et al. (2019)
+Debora Nozza, Claudia Volpetti, and Elisabetta Fersini.
+Unintended bias in misogyny detection.
+In IEEE/WIC/ACM International Conference on Web Intelligence,
+2019.
+Park et al. (2018)
+Ji Ho Park, Jamin Shin, and Pascale Fung.
+Reducing gender bias in abusive language detection.
+In Conference on Empirical Methods in Natural Language
+Processing, 2018.
+Paszke et al. (2019)
+Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory
+Chanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, et al.
+Pytorch: An imperative style, high-performance deep learning library.
+In Advances in Neural Information Processing Systems, 2019.
+Pearl (2009)
+Judea Pearl.
+Causality.
+Cambridge University Press, 2009.
+Peters et al. (2017)
+Jonas Peters, Dominik Janzing, and Bernhard Schölkopf.
+Elements of Causal Inference: Foundations and Learning
+Algorithms.
+The MIT Press, 2017.
+Qiao & Peng (2024)
+Fengchun Qiao and Xi Peng.
+Ensemble pruning for out-of-distribution generalization.
+In International Conference on Machine Learning, 2024.
+Radford et al. (2021)
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh,
+Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark,
+et al.
+Learning transferable visual models from natural language
+supervision.
+In International Conference on Machine Learning, 2021.
+Rahimi & Recht (2007)
+Ali Rahimi and Benjamin Recht.
+Random Features for Large-Scale Kernel Machines.
+In Advances in Neural Information Processing Systems, 2007.
+Rame et al. (2022)
+Alexandre Rame, Matthieu Kirchmeyer, Thibaud Rahier, Alain Rakotomamonjy,
+Patrick Gallinari, and Matthieu Cord.
+Diverse weight averaging for out-of-distribution generalization.
+In Advances in Neural Information Processing Systems, 2022.
+Rényi (1959)
+Alfréd Rényi.
+On measures of dependence.
+Acta Mathematica Academiae Scientiarum Hungarica, 10:441–451, 1959.
+Saengkyongam & Silva (2020)
+Sorawit Saengkyongam and Ricardo Silva.
+Learning joint nonlinear effects from single-variable interventions
+in the presence of hidden confounders.
+In Conference on Uncertainty in Artificial Intelligence, 2020.
+Saengkyongam et al. (2024)
+Sorawit Saengkyongam, Elan Rosenfeld, Pradeep Ravikumar, Niklas Pfister, and
+Jonas Peters.
+Identifying representations for intervention extrapolation.
+In International Conference on Learning Representations, 2024.
+Sagawa et al. (2020)
+Shiori Sagawa, Pang Wei Koh, Tatsunori B Hashimoto, and Percy Liang.
+Distributionally robust neural networks for group shifts: On the
+importance of regularization for worst-case generalization.
+In International Conference on Learning Representations, 2020.
+Sauer & Geiger (2021)
+Axel Sauer and Andreas Geiger.
+Counterfactual generative networks.
+In International Conference on Learning Representations, 2021.
+Schölkopf et al. (2021)
+Bernhard Schölkopf, Francesco Locatello, Stefan Bauer, Nan Rosemary Ke, Nal
+Kalchbrenner, Anirudh Goyal, and Yoshua Bengio.
+Toward causal representation learning.
+Proceedings of the IEEE, 109(5):612–634,
+2021.
+Selvaraju et al. (2017)
+Ramprasaath R Selvaraju, Michael Cogswell, Abhishek Das, Ramakrishna Vedantam,
+Devi Parikh, and Dhruv Batra.
+Grad-cam: Visual explanations from deep networks via gradient-based
+localization.
+In IEEE/CVF International Conference on Computer Vision, 2017.
+Shah et al. (2020)
+Harshay Shah, Kaustav Tamuly, Aditi Raghunathan, Prateek Jain, and Praneeth
+Netrapalli.
+The pitfalls of simplicity bias in neural networks.
+In Advances in Neural Information Processing Systems, 2020.
+Sharif Razavian et al. (2014)
+Ali Sharif Razavian, Hossein Azizpour, Josephine Sullivan, and Stefan Carlsson.
+Cnn features off-the-shelf: An astounding baseline for recognition.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition workshops, 2014.
+Shen et al. (2020)
+Zheyan Shen, Peng Cui, Tong Zhang, and Kun Kunag.
+Stable learning via sample reweighting.
+In AAAI Conference on Artificial Intelligence, 2020.
+Shi et al. (2022)
+Yuge Shi, Jeffrey Seely, Philip HS Torr, N Siddharth, Awni Hannun, Nicolas
+Usunier, and Gabriel Synnaeve.
+Gradient matching for domain generalization.
+In International Conference on Learning Representations, 2022.
+Song et al. (2023)
+Xiangchen Song, Weiran Yao, Yewen Fan, Xinshuai Dong, Guangyi Chen, Juan Carlos
+Niebles, Eric Xing, and Kun Zhang.
+Temporally disentangled representation learning under unknown
+nonstationarity.
+In Advances in Neural Information Processing Systems, 2023.
+Sorrenson et al. (2020)
+Peter Sorrenson, Carsten Rother, and Ullrich Köthe.
+Disentanglement by nonlinear ica with general incompressible-flow
+networks (gin).
+In International Conference on Learning Representations, 2020.
+Spearman (1904)
+Charles Spearman.
+The proof and measurement of association between two things.
+The American Journal of Psychology, 15(1):72–101, 1904.
+Sreekumar & Boddeti (2023)
+Gautam Sreekumar and Vishnu Naresh Boddeti.
+Spurious correlations and where to find them.
+In International Conference on Machine Learning - Spurious
+Correlations, Invariance and Stability Workshop, 2023.
+Subramanian et al. (2022)
+Jithendaraa Subramanian, Yashas Annadani, Ivaxi Sheth, Stefan Bauer, Derek
+Nowrouzezahrai, and Samira Ebrahimi Kahou.
+Latent variable models for bayesian causal discovery.
+In International Conference on Machine Learning Workshop on
+Spurious Correlations, Invariance, and Stability, 2022.
+Touvron et al. (2023)
+Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine
+Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale,
+et al.
+Llama 2: Open foundation and fine-tuned chat models.
+arXiv preprint arXiv:2307.09288, 2023.
+Varıcı et al. (2023)
+Burak Varıcı, Emre Acartürk, Karthikeyan Shanmugam, Abhishek Kumar, and
+Ali Tajer.
+Score-based causal representation learning with interventions.
+In Advances in Neural Information Processing Systems Workshop
+on Causal Representation Learning, 2023.
+Varıcı et al. (2024)
+Burak Varıcı, Emre Acartürk, Karthikeyan Shanmugam, and Ali Tajer.
+General identifiability and achievability for causal representation
+learning.
+In International Conference on Artificial Intelligence and
+Statistics, 2024.
+Von Kügelgen et al. (2021)
+Julius Von Kügelgen, Yash Sharma, Luigi Gresele, Wieland Brendel, Bernhard
+Schölkopf, Michel Besserve, and Francesco Locatello.
+Self-supervised learning with data augmentations provably isolates
+content from style.
+In Advances in Neural Information Processing Systems, 2021.
+von Kügelgen et al. (2023)
+Julius von Kügelgen, Michel Besserve, Wendong Liang, Luigi Gresele, Armin
+Kekić, Elias Bareinboim, David M Blei, and Bernhard Schölkopf.
+Nonparametric identifiability of causal representations from unknown
+interventions.
+In Advances in Neural Information Processing Systems, 2023.
+Wang & Boddeti (2022)
+Lan Wang and Vishnu Naresh Boddeti.
+Do learned representations respect causal relationships?
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2022.
+Wang et al. (2023)
+Pengfei Wang, Zhaoxiang Zhang, Zhen Lei, and Lei Zhang.
+Sharpness-aware gradient matching for domain generalization.
+In IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2023.
+Wang et al. (2022)
+Yunxia Wang, Fuyuan Cao, Kui Yu, and Jiye Liang.
+Efficient causal structure learning from multiple interventional
+datasets with unknown targets.
+In AAAI Conference on Artificial Intelligence, 2022.
+Yang et al. (2021)
+Xiaojiang Yang, Yi Wang, Jiacheng Sun, Xing Zhang, Shifeng Zhang, Zhenguo Li,
+and Junchi Yan.
+Nonlinear ica using volume-preserving transformations.
+In International Conference on Learning Representations, 2021.
+Yao et al. (2022)
+Weiran Yao, Yuewen Sun, Alex Ho, Changyin Sun, and Kun Zhang.
+Learning temporally causal latent processes from general temporal
+data.
+In International Conference on Learning Representations, 2022.
+Yu et al. (2019)
+Kui Yu, Lin Liu, and Jiuyong Li.
+Learning markov blankets from multiple interventional data sets.
+IEEE Transactions on Neural Networks and Learning Systems,
+31(6):2005–2019, 2019.
+Zhang et al. (2023)
+Jiaqi Zhang, Chandler Squires, Kristjan Greenewald, Akash Srivastava,
+Karthikeyan Shanmugam, and Caroline Uhler.
+Identifiability guarantees for causal disentanglement from soft
+interventions.
+In Advances in Neural Information Processing Systems, 2023.
+Zhang et al. (2021)
+Yang Zhang, Fuli Feng, Xiangnan He, Tianxin Wei, Chonggang Song, Guohui Ling,
+and Yongdong Zhang.
+Causal intervention for leveraging popularity bias in recommendation.
+In International ACM SIGIR Conference on Research and
+Development in Information Retrieval, 2021.
+Zheng et al. (2022)
+Yujia Zheng, Ignavier Ng, and Kun Zhang.
+On the identifiability of nonlinear ica: Sparsity and beyond.
+In Advances in Neural Information Processing Systems, 2022.
+Zhou et al. (2022)
+Xiao Zhou, Yong Lin, Renjie Pi, Weizhong Zhang, Renzhe Xu, Peng Cui, and Tong
+Zhang.
+Model agnostic sample reweighting for out-of-distribution learning.
+In International Conference on Machine Learning, 2022.
+Zimmermann et al. (2021)
+Roland S Zimmermann, Yash Sharma, Steffen Schneider, Matthias Bethge, and
+Wieland Brendel.
+Contrastive learning inverts the data generating process.
+In International Conference on Machine Learning, 2021.
+Appendix
+appendix.Aappendix.Bsubsection.B.1subsection.B.2subsection.B.3appendix.Cappendix.Dappendix.Eappendix.Fappendix.G
+Appendix A Implementation details
+We implement our models using PyTorch (Paszke et al., 2019) and use Adam (Kingma & Ba, 2015) as our optimizer with its default settings. Training hyperparameters for each dataset (such as the number of data points, training epochs, etc.) are shown in Tab. 5. For training stability, we warm up λdep\lambda_{\text{dep}} from 0 to its set value between s​NsN and e​NeN epochs where NN is the total number of epochs, and ss and ee are fractions shown in Tab. 5.
+Table 5: List of hyperparameters used for each dataset.{adjustbox}
+max width=0.98
+Dataset
+#Training samples
+Epochs
+Batchsize
+Initial LR
+Scheduler
+λdep\lambda_{\text{dep}}
+λself\lambda_{\text{self}}
+Start (ss)
+End (ee)
+Windmill
+40,000
+5000
+1000
+2e-3
+MultiStepLR(milestones=[1000], gamma=0.5)
+1
+1
+0.66
+0.99
+CelebA
+30,000
+2000
+1000
+1e-3
+MultiStepLR(milestones=[1000], gamma=0.1)
+20
+2
+0.01
+0.99
+For all methods, we first extract label-specific features from the inputs and pass them through a corresponding classifier to predict the label. The architecture of the feature extractor is the same for all methods on a given dataset, except on the Windmill dataset. The classification layer is a linear layer mapping from feature dimensions to the number of classes. The specific details for each dataset are provided below.
+Windmill dataset: For ERM baselines, we use an MLP with two layers of size 40 and 1, with a ReLU activation after each layer (except the last) to extract the features. However, we observed that enforcing independence using 1-dimensional features was difficult. Therefore, we used 2-dimensional features for RepLIn, which were then normalized to lie on a sphere.
+CelebA dataset: We first extract features from the raw image using a ResNet-50 (He et al., 2016) pre-trained on ImageNet (Deng et al., 2009). Although these features are not optimal for face attribute prediction, they are useful for face verification (Sharif Razavian et al., 2014). Additionally, it makes the binary attribute prediction task more challenging. We extract attribute-specific features from this input using a linear layer that maps it to a 500-dimensional space.
+Appendix B Theoretical Motivation for RepLIn
+In Sec. 3.4, we theoretically motivated RepLIn. This section explains the motivation with detailed proof.
+Sketch of proof: First, we estimate the statistical risk in predicting the latent variables from interventional data from representations learned by arbitrary linear feature extractors and classifiers. In this statistical risk, we will identify a term that is the source of performance drop during interventions. We will then show that the optimal ERM models will suffer from this performance drop when trained on a dataset comprising observational and interventional data. Finally, we show that minimizing linear dependence between interventional features can lead to robust linear feature extractors.
+Entity
+Notation
+Examples
+Scalar
+Regular lowercase characters
+aa, γ\gamma
+Random variable
+Regular serif uppercase characters
+AA
+Random vector
+Bold serif uppercase characters
+𝑨\bm{A}
+Distribution of a random variable AA
+PP with subscript
+PAP_{A}
+Table 6: Mathematical notation used in the proof.
+Setup: We follow the same mathematical notation as the main paper, shown in Tab. 6. The input data 𝑿\bm{X} is generated as a function of two latent variables of interest, AA and BB. There are noise variables collectively denoted by 𝑼\bm{U} that participate in the data generation but are not of learning interest. Our task is to predict AA and BB from 𝑿\bm{X}. AA and BB are causally related during observation. For ease of exposition, we will consider a simple linear relation B≔wA​B​AB\coloneqq w_{AB}A. This causal relation breaks when we intervene on BB. The intervened variable is denoted with an added apostrophe (i.e., B′B^{\prime}). The data generation process can be written in the form of a structural causal model as follows:
+A∼PAXA≔wA​A+UAB′∼PB′XB≔wB​B+UBB≔wA​B​A​ (during observations)𝑿=[XAXB]B≔B′​ (during interventions)UA,UB∼P𝖴\begin{array}[]{cc}A\sim P_{A}&X_{A}\coloneqq w_{A}A+U_{A}\\
+B^{\prime}\sim P_{B^{\prime}}&X_{B}\coloneqq w_{B}B+U_{B}\\
+B\coloneqq w_{AB}A\text{ (during observations)}&\hbox{\multirowsetup$\bm{X}=\begin{bmatrix}X_{A}\\
+X_{B}\end{bmatrix}$}\\
+B\coloneqq B^{\prime}\text{ (during interventions)}&\\
+U_{A},U_{B}\sim P_{\mathsf{U}}&\\
+\end{array}
+Training: The distribution from which training data is sampled is denoted by PtrainP_{\text{train}}. The training data consists of both observational and interventional samples, which themselves come from distributions PobsP_{\text{obs}} and PintP_{\text{int}}. We are interested in the scenario where (1−β)(1-\beta) proportion of the training data is observational, while the remaining β\beta proportion is interventional, where 0<β<10<\beta<1. The training distribution can be represented as a mixture of observational and interventional distributions as follows:
+Ptrain​(𝑿,A,B)\displaystyle P_{\text{train}}(\bm{X},A,B)
+=(1−β)​Pobs​(𝑿,A,B)+β​Pint​(𝑿,A,B)\displaystyle=(1-\beta)P_{\text{obs}}(\bm{X},A,B)+\beta P_{\text{int}}(\bm{X},A,B)
+Typically, we assume β≪1\beta\ll 1. We will also assume that AA, BB, 𝑼\bm{U}, and 𝑿\bm{X} have zero mean, so that we may use linear models without bias terms to extract representations corresponding to the variables of interest and train linear classifiers on these representations. The corresponding classifiers are parameterized by 𝒄(A)\bm{c}^{(A)} and 𝒄(B)\bm{c}^{(B)}. The predictions are made by the classifiers from the learned representations as A^=𝒄(A)⊤​𝚯(A)⊤​𝑿\hat{A}=\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X} and B^=𝒄(B)⊤​𝚯(B)⊤​𝑿\hat{B}=\bm{c}^{(B)\top}\bm{\Theta}^{(B)\top}\bm{X}. The models are trained by minimizing the mean squared error on the training data, ℒMSE=𝔼Ptrain​[(‖A−A^‖22+‖B−B^‖22)]\mathcal{L}_{\text{MSE}}=\mathbb{E}_{P_{\text{train}}}\left[\left(\norm{\rvA- \rvAhat}_{2}^{2}+\norm{\rvB- \rvBhat}_{2}^{2}\right)\right].
+B.1 Statistical Risk in Predicting Interventional Latent Samples
+The model predicts A^\hat{A} and B^\hat{B} from 𝑿\bm{X} during inference. The statistical squared error in predicting AA from interventional samples can be written as,
+EA\displaystyle E_{A}
+=𝔼Pint​[(A−A^)2]=𝔼Pint​[(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2]\displaystyle=\mathbb{E}_{P_{\text{int}}}\left[\left(A-\hat{A}\right)^{2}\right]=\mathbb{E}_{P_{\text{int}}}\left[\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}\right]
+(7)
+The expectation is taken over the interventional distribution over 𝑿,A,B,𝑼\bm{X},A,B,\bm{U} denoted by PintP_{\text{int}}. 𝚯(A)\bm{\Theta}^{(A)} can be written in terms of constituent parameter vectors as 𝚯(A)=[𝜽A(A)⊤𝜽B(A)⊤]\bm{\Theta}^{(A)}=\begin{bmatrix}\bm{\theta}^{(A)\top}_{A}\\
+\bm{\theta}^{(A)\top}_{B}\end{bmatrix}. The predicted latent A^\hat{A} can hence be written in terms of these vectors as,
+A^\displaystyle\hat{A}
+=𝒄(A)⊤​𝚯(A)⊤​𝑿=𝒄(A)⊤​(XA​𝜽A(A)+XB′​𝜽B(A)+𝚯(A)⊤​𝑼)\displaystyle=\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}=\bm{c}^{(A)\top}\left(X_{A}\bm{\theta}^{(A)}_{A}+X_{B^{\prime}}\bm{\theta}^{(A)}_{B}+\bm{\Theta}^{(A)\top}\bm{U}\right)
+=wA​A​𝒄(A)⊤​𝜽A(A)+wB​B′​𝒄(A)⊤​𝜽B(A)+𝒄(A)⊤​𝚯(A)⊤​𝑼\displaystyle=w_{A}A\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}+w_{B}B^{\prime}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}+\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}
+∴(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2\displaystyle\therefore\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}
+=((1−wA​𝒄(A)⊤​𝜽A(A))​A+wB​B′​𝒄(A)⊤​𝜽B(A)+𝒄(A)⊤​𝚯(A)⊤​𝑼)2\displaystyle=\left(\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)A+w_{B}B^{\prime}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}+\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}\right)^{2}
+=(1−wA​𝒄(A)⊤​𝜽A(A))2​A2+(wB​𝒄(A)⊤​𝜽B(A))2​B′2+U~2\displaystyle=\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}A^{2}+\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}B^{\prime 2}+\tilde{U}^{2}
++2​(1−wA​𝒄(A)⊤​𝜽A(A))​(wB​𝒄(A)⊤​𝜽B(A))​A​B′\displaystyle\phantom{={}}+2\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)AB^{\prime}
++2​(1−wA​𝒄(A)⊤​𝜽A(A))​U~​A+2​(wB​𝒄(A)⊤​𝜽B(A))​U~​B′\displaystyle\phantom{={}}+2\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)\tilde{U}A+2\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)\tilde{U}B^{\prime}
+(8)
+∴EA\displaystyle\therefore E_{A}
+=𝔼Pint​[(1−wA​𝒄(A)⊤​𝜽A(A))2​A2+(wB​𝒄(A)⊤​𝜽B(A))2​B′2+U~2]\displaystyle=\mathbb{E}_{P_{\text{int}}}\left[\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}A^{2}+\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}B^{\prime 2}+\tilde{U}^{2}\right]
++2​𝔼Pint​[(1−wA​𝒄(A)⊤​𝜽A(A))​(wB​𝒄(A)⊤​𝜽B(A))​A​B′]\displaystyle+2\mathbb{E}_{P_{\text{int}}}\left[\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)AB^{\prime}\right]
++2​𝔼Pint​[(1−wA​𝒄(A)⊤​𝜽A(A))​U~​A+2​(wB​𝒄(A)⊤​𝜽B(A))​U~​B′]\displaystyle+2\mathbb{E}_{P_{\text{int}}}\left[\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)\tilde{U}A+2\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)\tilde{U}B^{\prime}\right]
+where U~=𝒄(A)⊤​𝚯(A)⊤​𝑼=𝒄(A)⊤​𝜽A(A)​UA+𝒄(A)⊤​𝜽B(A)​UB\tilde{U}=\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}=\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}U_{A}+\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}U_{B}. 𝑼\bm{U} denotes exogenous variables that are independent of AA and BB. Due to interventions, we also have A⟂⟂BA\perp\!\!\!\perp B. The expectation of A​B′AB^{\prime} will be zero since they are independent and have zero means marginally. Similarly, the expectation of the products of U~\tilde{U} with AA and BB will be zero. Therefore,
+EA\displaystyle E_{A}
+=(1−wA​𝒄(A)⊤​𝜽A(A))2​ρA2+(𝒄(A)⊤​𝜽A(A))2​ρ𝑼A2⏟EA(1)+(wB​𝒄(A)⊤​𝜽B(A))2​ρB′2+(𝒄(A)⊤​𝜽B(A))2​ρ𝑼B2⏟EA(2)\displaystyle=\underbrace{\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{A}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{\bm{U}_{A}}^{2}}_{E^{(1)}_{A}}+\underbrace{\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{B^{\prime}}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{\bm{U}_{B}}^{2}}_{E^{(2)}_{A}}
+(9)
+where ρA2=𝔼Pint​[A2]\rho_{A}^{2}=\mathbb{E}_{P_{\text{int}}}\left[A^{2}\right], ρB′2=𝔼Pint​[B′2]\rho_{B^{\prime}}^{2}=\mathbb{E}_{P_{\text{int}}}\left[B^{\prime 2}\right], ρ𝑼A2=𝔼Pint​[UA2]\rho_{\bm{U}_{A}}^{2}=\mathbb{E}_{P_{\text{int}}}\left[U_{A}^{2}\right], and ρ𝑼B2=𝔼Pint​[UB2]\rho_{\bm{U}_{B}}^{2}=\mathbb{E}_{P_{\text{int}}}\left[U_{B}^{2}\right].
+Statistical risk for a robust model: We are interested in robustness against interventional distribution shifts. The predictions of AA by a robust model are unaffected by interventions on its child variable BB. If A^\hat{A} must not depend on B′B^{\prime}, then the corresponding representation 𝑭A\bm{F}_{A} must not depend on it either, i.e. 𝜽B(A)\bm{\theta}^{(A)}_{B} must be a zero vector. Eq. 9 has two terms: EA(1)E^{(1)}_{A} and EA(2)E^{(2)}_{A}. Therefore, a robust model will have EA(2)=0E^{(2)}_{A}=0 since 𝜽B(A)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0}. Therefore, showing that an optimal ERM model has a non-zero 𝜽B(A)\bm{\theta}^{(A)}_{B} is sufficient to show that the model is not robust.
+B.2 Optimal ERM model
+The optimal ERM model can be obtained by minimizing the expected risk in predicting the latent attributes. Since parameters are not shared between the prediction of 𝒂\bm{a} and 𝒃\bm{b}, we can consider their optimization separately. We will consider the optimization of the parameters for predicting 𝒂\bm{a} since we are interested in the performance drop in predicting AA from interventional data.
+𝚯(A)∗,𝒄(A)∗\displaystyle\bm{\Theta}^{(A)*},\bm{c}^{(A)*}
+=argmin𝚯(A),𝒄(A)𝔼Ptrain​[(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2]\displaystyle=\mathop{\rm argmin}\limits_{\bm{\Theta}^{(A)},\bm{c}^{(A)}}\mathbb{E}_{P_{\text{train}}}\left[\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}\right]
+where PtrainP_{\text{train}} is the joint distribution of (𝑿,A,B)\left(\bm{X},A,B\right) during training. As mentioned earlier, PtrainP_{\text{train}} is a mixture of observational distribution PobsP_{\text{obs}} and interventional distribution PintP_{\text{int}}, with (1−β)(1-\beta) and β\beta acting as the mixture weights. Therefore, the training objective can be rewritten as,
+𝚯(A)∗,𝒄(A)∗\displaystyle\bm{\Theta}^{(A)*},\bm{c}^{(A)*}
+=argmin𝚯(A),𝒄(A)J⁡(𝚯(A),𝒄(A))\displaystyle=\mathop{\rm argmin}\limits_{\bm{\Theta}^{(A)},\bm{c}^{(A)}}J(\bm{\Theta}^{(A)},\bm{c}^{(A)})
+where, ​J​(𝚯(A),𝒄(A))\displaystyle\text{where, }J(\bm{\Theta}^{(A)},\bm{c}^{(A)})
+=((1−β)​𝔼Pobs​[(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2]+β​𝔼Pint​[(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2])\displaystyle=\left((1-\beta)\mathbb{E}_{P_{\text{obs}}}\left[\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}\right]+\beta\mathbb{E}_{P_{\text{int}}}\left[\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}\right]\right)
+(10)
+Expanding the error term on observational data, we have,
+𝒄(A)⊤​𝚯(A)⊤​𝑿\displaystyle\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}
+=𝒄(A)⊤​(XA​𝜽A(A)+XB​𝜽B(A)+𝚯(A)⊤​𝑼)\displaystyle=\bm{c}^{(A)\top}\left(X_{A}\bm{\theta}^{(A)}_{A}+X_{B}\bm{\theta}^{(A)}_{B}+\bm{\Theta}^{(A)\top}\bm{U}\right)
+=wA​A​𝒄(A)⊤​𝜽A(A)+wB​B​𝒄(A)⊤​𝜽B(A)+𝒄(A)⊤​𝚯(A)⊤​𝑼\displaystyle=w_{A}A\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}+w_{B}B\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}+\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}
+=wA​A​𝒄(A)⊤​𝜽A(A)+wB​wA​B​A​𝒄(A)⊤​𝜽B(A)+𝒄(A)⊤​𝚯(A)⊤​𝑼\displaystyle=w_{A}A\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}+w_{B}w_{AB}A\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}+\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}
+∴(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2\displaystyle\therefore\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}
+=(A−wA​A​𝒄(A)⊤​𝜽A(A)−wB​wA​B​A​𝒄(A)⊤​𝜽B(A)−𝒄(A)⊤​𝚯(A)⊤​𝑼)2\displaystyle=\left(A-w_{A}A\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}-w_{B}w_{AB}A\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}\right)^{2}
+=((1−wA​𝒄(A)⊤​𝜽A(A)−wB​wA​B​𝒄(A)⊤​𝜽B(A))​A−𝒄(A)⊤​𝚯(A)⊤​𝑼)2\displaystyle=\left(\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}-w_{B}w_{AB}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}\right)^{2}
+=(1−wA​𝒄(A)⊤​𝜽A(A)−wB​wA​B​𝒄(A)⊤​𝜽B(A))2​A2+U~2\displaystyle=\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}-w_{B}w_{AB}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}A^{2}+\tilde{U}^{2}
+−2​(1−wA​𝒄(A)⊤​𝜽A(A)−wB​wA​B​𝒄(A)⊤​𝜽B(A))​A​U~\displaystyle\phantom{1cm}-2\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}-w_{B}w_{AB}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)A\tilde{U}
+where U~=𝒄(A)⊤​𝚯(A)⊤​𝑼=UA​𝒄(A)⊤​𝜽A(A)+UB​𝒄(A)⊤​𝜽B(A)\tilde{U}=\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{U}=U_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}+U_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B} from Sec. B.1. Since the exogenous variable 𝑼\bm{U} is independent of AA and BB, the expectation of their products over the observational distribution becomes zero. Therefore,
+𝔼Pobs​[(A−𝒄(A)⊤​𝚯(A)⊤​𝑿)2]\displaystyle\mathbb{E}_{P_{\text{obs}}}\left[\left(A-\bm{c}^{(A)\top}\bm{\Theta}^{(A)\top}\bm{X}\right)^{2}\right]
+=(1−wA​𝒄(A)⊤​𝜽A(A)−wB​wA​B​𝒄(A)⊤​𝜽B(A))2​𝔼Pobs​[A2]+𝔼Pobs​[U~2]\displaystyle=\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}-w_{B}w_{AB}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\mathbb{E}_{P_{\text{obs}}}\left[A^{2}\right]+\mathbb{E}_{P_{\text{obs}}}\left[\tilde{U}^{2}\right]
+=(1−wA​𝒄(A)⊤​𝜽A(A)−wB​wA​B​𝒄(A)⊤​𝜽B(A))2​ρA2+(𝒄(A)⊤​𝜽A(A))2​ρ𝑼A2+(𝒄(A)⊤​𝜽B(A))2​ρ𝑼B2\displaystyle=\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}-w_{B}w_{AB}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{A}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{\bm{U}_{A}}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{\bm{U}_{B}}^{2}
+(11)
+Note that, ρA2=𝔼Pobs​[A2]\rho_{A}^{2}=\mathbb{E}_{P_{\text{obs}}}\left[A^{2}\right], ρ𝑼A2=𝔼Pobs​[UA2]\rho_{\bm{U}_{A}}^{2}=\mathbb{E}_{P_{\text{obs}}}\left[U_{A}^{2}\right], and ρ𝑼B2=𝔼Pobs​[UB2]\rho_{\bm{U}_{B}}^{2}=\mathbb{E}_{P_{\text{obs}}}\left[U_{B}^{2}\right] similar to Sec. B.1 since these values are unaffected by interventions. The expansion of the error term on interventional data was derived in Eq. 9. Thus, the overall training objective Eq. 10 can be written as,
+J⁡(𝚯(A),𝒄(A))\displaystyle J(\bm{\Theta}^{(A)},\bm{c}^{(A)})
+=(1−β)​((1−wA​𝒄(A)⊤​𝜽A(A)−wB​wA​B​𝒄(A)⊤​𝜽B(A))2​ρA2+(𝒄(A)⊤​𝜽A(A))2​ρ𝑼A2+(𝒄(A)⊤​𝜽B(A))2​ρ𝑼B2)\displaystyle=(1-\beta)\left(\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}-w_{B}w_{AB}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{A}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{\bm{U}_{A}}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{\bm{U}_{B}}^{2}\right)
++β⁡((1−wA​𝒄(A)⊤​𝜽A(A))2​ρA2+(wB​𝒄(A)⊤​𝜽B(A))2​ρB′2+(𝒄(A)⊤​𝜽A(A))2​ρ𝑼A2+(𝒄(A)⊤​𝜽B(A))2​ρ𝑼B2)\displaystyle\phantom{1.2cm}+\beta\left(\left(1-w_{A}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{A}^{2}+\left(w_{B}\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{B^{\prime}}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A}\right)^{2}\rho_{\bm{U}_{A}}^{2}+\left(\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}\right)^{2}\rho_{\bm{U}_{B}}^{2}\right)
+We set ψ1=𝒄(A)⊤​𝜽A(A)\psi_{1}=\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{A} and ψ2=𝒄(A)⊤​𝜽B(A)\psi_{2}=\bm{c}^{(A)\top}\bm{\theta}^{(A)}_{B}. Since ERM jointly optimizes the feature extractors and the classifiers, no unique solution minimizes the prediction loss. For example, scaling the feature extractor parameters by an arbitrary constant scalar γ\gamma and the classifier parameters by 1/γ1/\gamma will give the same error. Therefore, we can optimize J⁡(𝚯(A),𝒄(A))J(\bm{\Theta}^{(A)},\bm{c}^{(A)}) over ψ1\psi_{1} and ψ2\psi_{2}, similar to (Arjovsky et al., 2019).
+J⁡(𝚯(A),𝒄(A))\displaystyle J(\bm{\Theta}^{(A)},\bm{c}^{(A)})
+=(1−β)​((1−wA​ψ1−wB​wA​B​ψ2)2​ρA2+ψ12​ρ𝑼A2+ψ22​ρ𝑼B2)\displaystyle=(1-\beta)\left(\left(1-w_{A}\psi_{1}-w_{B}w_{AB}\psi_{2}\right)^{2}\rho_{A}^{2}+\psi_{1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{2}^{2}\rho_{\bm{U}_{B}}^{2}\right)
++β⁡((1−wA​ψ1)2​ρA2+wB2​ψ22​ρB′2+ψ12​ρ𝑼A2+ψ22​ρ𝑼B2)\displaystyle\phantom{1.2cm}+\beta\left(\left(1-w_{A}\psi_{1}\right)^{2}\rho_{A}^{2}+w_{B}^{2}\psi_{2}^{2}\rho_{B^{\prime}}^{2}+\psi_{1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{2}^{2}\rho_{\bm{U}_{B}}^{2}\right)
+(12)
+The optimal values of ψ1\psi_{1} and ψ2\psi_{2} are the stationary points of J⁡(𝚯(A),𝒄(A))J(\bm{\Theta}^{(A)},\bm{c}^{(A)}) (denoted by JJ for brevity). Thus the optimal parameter values can be solved for by taking the first-order derivatives of JJ w.r.t. ψ1\psi_{1} and ψ2\psi_{2} and setting them to zero.
+∂J∂ψ1\displaystyle\partialderivative{J}{\psi_1}
+=2​(1−β)​(−(1−wA​ψ1−wB​wA​B​ψ2)​wA​ρA2+ψ1​ρ𝑼A2)+2​β​(−(1−wA​ψ1)​wA​ρA2+ψ1​ρ𝑼A2)\displaystyle=2(1-\beta)\left(-\left(1-w_{A}\psi_{1}-w_{B}w_{AB}\psi_{2}\right)w_{A}\rho_{A}^{2}+\psi_{1}\rho_{\bm{U}_{A}}^{2}\right)+2\beta\left(-\left(1-w_{A}\psi_{1}\right)w_{A}\rho_{A}^{2}+\psi_{1}\rho_{\bm{U}_{A}}^{2}\right)
+∂J∂ψ2\displaystyle\partialderivative{J}{\psi_2}
+=2​(1−β)​(−(1−wA​ψ1−wB​wA​B​ψ2)​wB​wA​B​ρA2+ψ2​ρ𝑼B2)+2​β​(wB2​ψ2​ρB′2+ψ2​ρ𝑼B2)\displaystyle=2(1-\beta)\left(-\left(1-w_{A}\psi_{1}-w_{B}w_{AB}\psi_{2}\right)w_{B}w_{AB}\rho_{A}^{2}+\psi_{2}\rho_{\bm{U}_{B}}^{2}\right)+2\beta\left(w_{B}^{2}\psi_{2}\rho_{B^{\prime}}^{2}+\psi_{2}\rho_{\bm{U}_{B}}^{2}\right)
+Setting ∂J∂ψ1=∂J∂ψ2=0\partialderivative{J}{\psi_1}=\partialderivative{J}{\psi_2}=0, we have,
+(wA2​ρA2+ρ𝑼A2)​ψ1+(1−β)​wA​wB​wA​B​ρA2​ψ2−wA​ρA2=0(1−β)​wA​wB​wA​B​ρA2​ψ1+(β​wB2​ρB′2+(1−β)​wB2​wA​B2​ρA2+ρ𝑼B2)​ψ2−(1−β)​wB​wA​B​ρA2=0\begin{array}[]{rrrl}\left(w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}\right)\psi_{1}&+(1-\beta)w_{A}w_{B}w_{AB}\rho_{A}^{2}\psi_{2}&-w_{A}\rho_{A}^{2}&=0\\
+(1-\beta)w_{A}w_{B}w_{AB}\rho_{A}^{2}\psi_{1}&+\left(\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{B}}^{2}\right)\psi_{2}&-(1-\beta)w_{B}w_{AB}\rho_{A}^{2}&=0\end{array}
+The equations are of the form u1​ψ1+v1​ψ2+w1=0u_{1}\psi_{1}+v_{1}\psi_{2}+w_{1}=0 and u2​ψ1+v2​ψ2+w2=0u_{2}\psi_{1}+v_{2}\psi_{2}+w_{2}=0. We can solve for ψ2\psi_{2} as ψ2=w2​u1−w1​u2v1​u2−v2​u1\psi_{2}=\frac{w_{2}u_{1}-w_{1}u_{2}}{v_{1}u_{2}-v_{2}u_{1}}. Since we are only interested in probing the robustness of ERM models, we will check if ψ2\psi_{2} is zero instead of fully solving the system of linear equations. E𝖠(2)E^{(2)}_{\mathsf{A}} in Eq. 9 is zero if ψ2=0\psi_{2}=0, i.e. if w2​u1−w1​u2=0w_{2}u_{1}-w_{1}u_{2}=0.
+w2​u1−w1​u2\displaystyle w_{2}u_{1}-w_{1}u_{2}
+=−(1−β)​wB​wA​B​(wA2​ρA2+ρ𝑼A2)​ρA2+4​(1−β)​wA2​wB​wA​B​ρA4\displaystyle=-(1-\beta)w_{B}w_{AB}\left(w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}\right)\rho_{A}^{2}+4(1-\beta)w_{A}^{2}w_{B}w_{AB}\rho_{A}^{4}
+=−(1−β)​wB​wA​B​ρA2​ρ𝑼A2\displaystyle=-(1-\beta)w_{B}w_{AB}\rho_{A}^{2}\rho_{\bm{U}_{A}}^{2}
+Unless the training data is entirely composed of interventional data (i.e., β=1\beta=1), w2​u1−w1​u2w_{2}u_{1}-w_{1}u_{2} is not zero. Thus, the optimal ERM model is not robust against interventional distribution shifts.
+B.3 Minimizing Linear Dependence
+In Sec. 3.3, we showed that dependence between interventional features correlated positively with the drop in accuracy on interventional data. We will now verify if minimizing dependence between interventional features can minimize the drop in accuracy. For ease of exposition, we will minimize the linear dependence between interventional features instead of enforcing statistical independence. The interventional features are given by 𝑭A=𝚯(A)⊤​𝑿\bm{F}_{A}=\bm{\Theta}^{(A)\top}\bm{X} and 𝑭B′=𝚯(B)⊤​𝑿\bm{F}_{B}^{\prime}=\bm{\Theta}^{(B)\top}\bm{X}.
+𝑭A\displaystyle\bm{F}_{A}
+=𝚯(A)⊤​𝑿=[𝜽A(A)𝜽B(A)]​[XAXB]\displaystyle=\bm{\Theta}^{(A)\top}\bm{X}=\begin{bmatrix}\bm{\theta}^{(A)}_{A}&\bm{\theta}^{(A)}_{B}\end{bmatrix}\begin{bmatrix}X_{A}\\
+X_{B}\end{bmatrix}
+=XA​𝜽A(A)+XB​𝜽B(A)\displaystyle=X_{A}\bm{\theta}^{(A)}_{A}+X_{B}\bm{\theta}^{(A)}_{B}
+𝑭B′\displaystyle\bm{F}_{B}^{\prime}
+=𝚯(B)⊤​𝑿=[𝜽A(B)𝜽B(B)]​[XAXB]\displaystyle=\bm{\Theta}^{(B)\top}\bm{X}=\begin{bmatrix}\bm{\theta}^{(B)}_{A}&\bm{\theta}^{(B)}_{B}\end{bmatrix}\begin{bmatrix}X_{A}\\
+X_{B}\end{bmatrix}
+=XA​𝜽A(B)+XB​𝜽B(B)\displaystyle=X_{A}\bm{\theta}^{(B)}_{A}+X_{B}\bm{\theta}^{(B)}_{B}
+To define linear independence between interventional features, we use the following definition of cross-covariance from (Gretton et al., 2005):
+Definition 1.
+The cross-covariance operator associated with the joint probability pX​Yp_{XY} is a linear operator CX​Y:𝒢→ℱC_{XY}:\mathcal{G}\rightarrow\mathcal{F} defined as
+CX​Y\displaystyle C_{XY}
+=𝔼X​Y​[(ϕ⁡(X)−μX)⊗(ψ⁡(Y)−μY)]\displaystyle=\mathbb{E}_{XY}\left[\left(\phi(X)-\mu_{X}\right)\otimes\left(\psi(Y)-\mu_{Y}\right)\right]
+where 𝒢\mathcal{G} and ℱ\mathcal{F} are reproducing kernel Hilbert spaces (RKHSs) defined by feature maps ϕ\phi and ψ\psi respectively, and ⊗\otimes is the tensor product defined as follows
+(f⊗g)​h≔f​⟨g,h⟩𝒢​ for all h∈𝒢\displaystyle(f\otimes g)h\coloneqq f\langle g,h\rangle_{\mathcal{G}}\text{ for all $h\in\mathcal{G}$}
+where ⟨⋅,⋅⟩\langle\cdot,\cdot\rangle is the inner product defined over 𝒢\mathcal{G}.
+In our case, instead of RKHS, we have finite-dimensional feature space ℝd\mathbb{R}^{d}. Therefore, we have the cross-covariance matrix as follows,
+CX​Y\displaystyle C_{XY}
+=𝔼X​Y​[ϕ⁡(X)⊗ψ⁡(Y)]=𝔼X​Y​[ϕ⁡(X)​ψ​(Y)⊤]\displaystyle=\mathbb{E}_{XY}\left[\phi(X)\otimes\psi(Y)\right]=\mathbb{E}_{XY}\left[\phi(X)\psi(Y)^{\top}\right]
+given that the feature maps have zero mean. Following the definition of HSIC (Gretton et al., 2005), linear dependence in the finite-dimensional case between XX and YY is defined as the Frobenius norm of the cross-covariance matrix. Therefore, we define the linear dependence loss between the interventional features as,
+ℒdep\displaystyle\mathcal{L}_{\text{dep}}
+=Dep​(𝑭A,𝑭B′)=‖𝔼Pint​[𝑭A​𝑭B′⁣⊤]‖F2\displaystyle=\text{Dep}\left(\bm{F}_{A},\bm{F}_{B}^{\prime}\right)=\norm{\Ex[\Pint]{\rvFA\rvFB'^\top}}_{F}^{2}
+(13)
+Leveraging the independence relations during interventions, we can expand Eq. 13 as,
+𝔼Pint​[𝑭A​𝑭B′⁣⊤]\displaystyle\mathbb{E}_{P_{\text{int}}}\left[\bm{F}_{A}\bm{F}_{B}^{\prime\top}\right]
+=𝔼Pint​[(XA​𝜽A(A)+XB​𝜽B(A))​(XA​𝜽A(B)+XB​𝜽B(B))⊤]\displaystyle=\mathbb{E}_{P_{\text{int}}}\left[\left(X_{A}\bm{\theta}^{(A)}_{A}+X_{B}\bm{\theta}^{(A)}_{B}\right)\left(X_{A}\bm{\theta}^{(B)}_{A}+X_{B}\bm{\theta}^{(B)}_{B}\right)^{\top}\right]
+=𝔼Pint​[XA2​𝜽A(A)​𝜽A(B)⊤+XA​XB​𝜽A(A)​𝜽B(B)⊤+XA​XB​𝜽B(A)​𝜽A(B)⊤+XB2​𝜽B(A)​𝜽B(B)⊤]\displaystyle=\mathbb{E}_{P_{\text{int}}}\left[X_{A}^{2}\bm{\theta}^{(A)}_{A}\bm{\theta}^{(B)\top}_{A}+X_{A}X_{B}\bm{\theta}^{(A)}_{A}\bm{\theta}^{(B)\top}_{B}+X_{A}X_{B}\bm{\theta}^{(A)}_{B}\bm{\theta}^{(B)\top}_{A}+X_{B}^{2}\bm{\theta}^{(A)}_{B}\bm{\theta}^{(B)\top}_{B}\right]
+=(wA2​ρA2+ρ𝑼A2)​𝜽A(A)​𝜽A(B)⊤+(wB2​ρB′2+ρ𝑼B2)​𝜽B(A)​𝜽B(B)⊤\displaystyle=(w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2})\bm{\theta}^{(A)}_{A}\bm{\theta}^{(B)\top}_{A}+(w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2})\bm{\theta}^{(A)}_{B}\bm{\theta}^{(B)\top}_{B}
+∴ℒdep\displaystyle\therefore\mathcal{L}_{\text{dep}}
+=‖(wA2​ρA2+ρ𝑼A2)​𝜽A(A)​𝜽A(B)⊤+(wB2​ρB′2+ρ𝑼B2)​𝜽B(A)​𝜽B(B)⊤‖F2\displaystyle=\norm{(\wA^2\rhorvA^2 + \rhorvUa^2)\thetaAA\thetaBA^\top+ (\wB^2\rhorvBint^2 + \rhorvUb^2)\thetaAB\thetaBB^\top}_{F}^{2}
+In the last step, all cross-covariance terms are zero due to the independence of the corresponding random variables in the causal graph. The dependence loss is the Frobenius norm of a sum of rank-one matrices 𝜽A(A)​𝜽A(B)⊤\bm{\theta}^{(A)}_{A}\bm{\theta}^{(B)\top}_{A} and 𝜽B(A)​𝜽B(B)⊤\bm{\theta}^{(A)}_{B}\bm{\theta}^{(B)\top}_{B}. Consider the following general form: 𝒁=𝒂​𝒃⊤+𝒄​𝒅⊤\bm{Z}=\bm{a}\bm{b}^{\top}+\bm{c}\bm{d}^{\top}. Then Zi​j=ai​bj+ci​djZ_{ij}=a_{i}b_{j}+c_{i}d_{j}.
+‖𝒁‖F2\displaystyle\norm{\bm{Z}}_{F}^{2}
+=∑i​j(ai​bj+ci​dj)2\displaystyle=\sum_{ij}\left(a_{i}b_{j}+c_{i}d_{j}\right)^{2}
+‖𝒁‖F2\norm{\bm{Z}}_{F}^{2} is a sum of squares and thus is zero iff ai​bj+ci​dj=0a_{i}b_{j}+c_{i}d_{j}=0, ∀i,j\forall i,j. Therefore, ℒdep\mathcal{L}_{\text{dep}} is minimized when θA​i(A)​θA​j(B)+θB​i(A)​θB​j(B)=0\theta_{Ai}^{(A)}\theta_{Aj}^{(B)}+\theta_{Bi}^{(A)}\theta_{Bj}^{(B)}=0, ∀i,j\forall i,j. The potential solutions that minimize ℒdep\mathcal{L}_{\text{dep}} are (1) 𝜽A(A)=𝜽B(A)=𝜽A(B)=𝜽B(B)=𝟎\bm{\theta}^{(A)}_{A}=\bm{\theta}^{(A)}_{B}=\bm{\theta}^{(B)}_{A}=\bm{\theta}^{(B)}_{B}=\bm{0}, (2) 𝜽A(A)=±γ​𝜽B(A)\bm{\theta}^{(A)}_{A}=\pm\gamma\bm{\theta}^{(A)}_{B} and γ​𝜽A(B)=∓𝜽B(B)\gamma\bm{\theta}^{(B)}_{A}=\mp\bm{\theta}^{(B)}_{B} for some γ≠0\gamma\neq 0, and (3) 𝜽A(A)=𝟎\bm{\theta}^{(A)}_{A}=\bm{0} or 𝜽A(B)=𝟎\bm{\theta}^{(B)}_{A}=\bm{0}, and 𝜽B(A)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0} or 𝜽B(B)=𝟎\bm{\theta}^{(B)}_{B}=\bm{0}. The former two solutions result in trivial features and will increase the classification error. The latter solution contains four possible solutions, out of which two solutions result in trivial features. Solutions resulting in trivial features are unlikely to occur during optimization due to a large classification error. Therefore, we need to consider only the remaining two solutions.
+The possible solutions are: (1) 𝜽A(A)=𝟎,𝜽B(B)=𝟎\bm{\theta}^{(A)}_{A}=\bm{0},\bm{\theta}^{(B)}_{B}=\bm{0}, and (2) 𝜽B(A)=𝟎,𝜽A(B)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0},\bm{\theta}^{(B)}_{A}=\bm{0}. Intuitively, in the former solution, AA and BB will be predicted using XBX_{B} and XAX_{A} respectively, and the latter solution corresponds to a robust feature extractor that minimizes the reducible error in Eq. 9. We will compare the predictive error achieved by these solutions to compare their likelihood during training.
+Recall the expression for training error in predicting AA from Eq. 12.
+JA​(𝚯(A),𝒄(A))\displaystyle J_{A}(\bm{\Theta}^{(A)},\bm{c}^{(A)})
+=(1−β)​((1−wA​ψA​1−wB​wA​B​ψA​2)2​ρA2+ψA​12​ρ𝑼A2+ψA​22​ρ𝑼B2)\displaystyle=(1-\beta)\left(\left(1-w_{A}\psi_{A1}-w_{B}w_{AB}\psi_{A2}\right)^{2}\rho_{A}^{2}+\psi_{A1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{A2}^{2}\rho_{\bm{U}_{B}}^{2}\right)
++β⁡((1−wA​ψA​1)2​ρA2+wB2​ψA​22​ρB′2+ψA​12​ρ𝑼A2+ψA​22​ρ𝑼B2)\displaystyle\phantom{1.2cm}+\beta\left(\left(1-w_{A}\psi_{A1}\right)^{2}\rho_{A}^{2}+w_{B}^{2}\psi_{A2}^{2}\rho_{B^{\prime}}^{2}+\psi_{A1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{A2}^{2}\rho_{\bm{U}_{B}}^{2}\right)
+=(1−β)​((1−wA​ψA​1−wB​wA​B​ψA​2)2​ρA2)\displaystyle=(1-\beta)\left(\left(1-w_{A}\psi_{A1}-w_{B}w_{AB}\psi_{A2}\right)^{2}\rho_{A}^{2}\right)
++β⁡((1−wA​ψA​1)2​ρA2+wB2​ψA​22​ρB′2)+ψA​12​ρ𝑼A2+ψA​22​ρ𝑼B2\displaystyle\phantom{1.2cm}+\beta\left(\left(1-w_{A}\psi_{A1}\right)^{2}\rho_{A}^{2}+w_{B}^{2}\psi_{A2}^{2}\rho_{B^{\prime}}^{2}\right)+\psi_{A1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{A2}^{2}\rho_{\bm{U}_{B}}^{2}
+We use ψA​1\psi_{A1} and ψA​2\psi_{A2} instead of ψ1\psi_{1} and ψ2\psi_{2} respectively to denote the parameters for predicting AA. A similar expression can be written for the error in predicting BB with ψB​1\psi_{B1} and ψB​2\psi_{B2} denoting the parameters for predicting BB.
+JB​(𝚯(B),𝒄(B))\displaystyle J_{B}(\bm{\Theta}^{(B)},\bm{c}^{(B)})
+=(1−β)​((1−wA​ψB​1−wB​wA​B​ψB​2)2​ρA2+ψB​12​ρ𝑼A2+ψB​22​ρ𝑼B2)\displaystyle=(1-\beta)\left(\left(1-w_{A}\psi_{B1}-w_{B}w_{AB}\psi_{B2}\right)^{2}\rho_{A}^{2}+\psi_{B1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{B2}^{2}\rho_{\bm{U}_{B}}^{2}\right)
++β⁡(wA2​ψB​12​ρA2+(1−wB​ψB​2)2​ρB′2+ψB​12​ρ𝑼A2+ψB​22​ρ𝑼B2)\displaystyle\phantom{1.2cm}+\beta\left(w_{A}^{2}\psi_{B1}^{2}\rho_{A}^{2}+(1-w_{B}\psi_{B2})^{2}\rho_{B^{\prime}}^{2}+\psi_{B1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{B2}^{2}\rho_{\bm{U}_{B}}^{2}\right)
+=(1−β)​((1−wA​ψB​1−wB​wA​B​ψB​2)2​ρA2)\displaystyle=(1-\beta)\left(\left(1-w_{A}\psi_{B1}-w_{B}w_{AB}\psi_{B2}\right)^{2}\rho_{A}^{2}\right)
++β⁡(wA2​ψB​12​ρA2+(1−wB​ψB​2)2​ρB′2)+ψB​12​ρ𝑼A2+ψB​22​ρ𝑼B2\displaystyle\phantom{1.2cm}+\beta\left(w_{A}^{2}\psi_{B1}^{2}\rho_{A}^{2}+(1-w_{B}\psi_{B2})^{2}\rho_{B^{\prime}}^{2}\right)+\psi_{B1}^{2}\rho_{\bm{U}_{A}}^{2}+\psi_{B2}^{2}\rho_{\bm{U}_{B}}^{2}
+Case 1: When θA(A)=𝟎,θB(B)=𝟎\bm{\theta}^{(A)}_{A}=\bm{0},\bm{\theta}^{(B)}_{B}=\bm{0}: In this case, ψA​1=0\psi_{A1}=0 and ψB​2=0\psi_{B2}=0. Therefore, the predictive error during training for each latent variable can be written as,
+JA\displaystyle J_{A}
+=(1−β)​(wB​wA​B​ψA​2−1)2​ρA2+β​ρA2+β​wB2​ψA​22​ρB′2+ψA​22​ρ𝑼B2\displaystyle=(1-\beta)\left(w_{B}w_{AB}\psi_{A2}-1\right)^{2}\rho_{A}^{2}+\beta\rho_{A}^{2}+\beta w_{B}^{2}\psi_{A2}^{2}\rho_{B^{\prime}}^{2}+\psi_{A2}^{2}\rho_{\bm{U}_{B}}^{2}
+JB\displaystyle J_{B}
+=(1−β)​(wA​ψB​1−wA​B)2​ρA2+β​wA2​ψB​12​ρA2+β​ρB′2+ψB​12​ρ𝑼A2\displaystyle=(1-\beta)\left(w_{A}\psi_{B1}-w_{AB}\right)^{2}\rho_{A}^{2}+\beta w_{A}^{2}\psi_{B1}^{2}\rho_{A}^{2}+\beta\rho_{B^{\prime}}^{2}+\psi_{B1}^{2}\rho_{\bm{U}_{A}}^{2}
+The optimal values of ψA​2\psi_{A2} and ψB​1\psi_{B1} can be obtained by equating the gradients of RAR_{A} and RBR_{B} to zero.
+∂JA∂ψA​2\displaystyle\partialderivative{J_{\rvA}}{\psi_{\rvA 2}}
+=2​(1−β)​wB​wA​B​(wB​wA​B​ψA​2−1)​ρA2+2​β​wB2​ψA​2​ρB′2+2​ψA​2​ρ𝑼B2=0\displaystyle=2(1-\beta)w_{B}w_{AB}\left(w_{B}w_{AB}\psi_{A2}-1\right)\rho_{A}^{2}+2\beta w_{B}^{2}\psi_{A2}\rho_{B^{\prime}}^{2}+2\psi_{A2}\rho_{\bm{U}_{B}}^{2}=0
+∴ψA​2∗\displaystyle\therefore\psi_{A2}^{*}
+=(1−β)​wB​wA​B​ρA2(1−β)​wB2​wA​B2​ρA2+β​wB2​ρB′2+ρ𝑼B2\displaystyle=\frac{(1-\beta)w_{B}w_{AB}\rho_{A}^{2}}{(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}}
+JA∗\displaystyle J^{*}_{A}
+=(1−β)​ρA2​(β​wB2​ρB′2+ρ𝑼B2)(1−β)​wB2​wA​B2​ρA2+β​wB2​ρB′2+ρ𝑼B2+β​ρA2\displaystyle=\frac{(1-\beta)\rho_{A}^{2}\left(\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}\right)}{(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}}+\beta\rho_{A}^{2}
+∂JB∂ψB​1\displaystyle\partialderivative{J_{\rvB}}{\psi_{\rvB 1}}
+=2​(1−β)​wA​(wA​ψB​1−wA​B)​ρA2+2​β​wA2​ψB​1​ρA2+2​ψB​1​ρ𝑼A2=0\displaystyle=2(1-\beta)w_{A}\left(w_{A}\psi_{B1}-w_{AB}\right)\rho_{A}^{2}+2\beta w_{A}^{2}\psi_{B1}\rho_{A}^{2}+2\psi_{B1}\rho_{\bm{U}_{A}}^{2}=0
+∴ψB​1∗\displaystyle\therefore\psi_{B1}^{*}
+=(1−β)​wA​wA​B​ρA2wA2​ρA2+ρ𝑼A2\displaystyle=\frac{(1-\beta)w_{A}w_{AB}\rho_{A}^{2}}{w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}}
+JB∗\displaystyle J^{*}_{B}
+=(1−β)​wA​B2​ρA2​(β​wA2​ρA2+ρ𝑼A2)wA2​ρA2+ρ𝑼A2+β​ρB′2\displaystyle=\frac{(1-\beta)w_{AB}^{2}\rho_{A}^{2}(\beta w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2})}{w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}}+\beta\rho_{B^{\prime}}^{2}
+The combined training error for this solution is,
+J1∗\displaystyle J^{*}_{1}
+=JA∗+JB∗\displaystyle=J^{*}_{A}+J^{*}_{B}
+=(1−β)​ρA2​(β​wB2​ρB′2+ρ𝑼B2)(1−β)​wB2​wA​B2​ρA2+β​wB2​ρB′2+ρ𝑼B2+β​ρA2\displaystyle=\frac{(1-\beta)\rho_{A}^{2}\left(\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}\right)}{(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}}+\beta\rho_{A}^{2}
++(1−β)​wA​B2​ρA2​(β​wA2​ρA2+ρ𝑼A2)wA2​ρA2+ρ𝑼A2+β​ρB′2\displaystyle\phantom{={1cm}}+\frac{(1-\beta)w_{AB}^{2}\rho_{A}^{2}(\beta w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2})}{w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}}+\beta\rho_{B^{\prime}}^{2}
+(14)
+Case 2: When θB(A)=𝟎,θA(B)=𝟎\bm{\theta}^{(A)}_{B}=\bm{0},\bm{\theta}^{(B)}_{A}=\bm{0}: Here, ψA​2=0\psi_{A2}=0 and ψB​1=0\psi_{B1}=0. The predictive error during training for each latent variable can be written as,
+JA\displaystyle J_{A}
+=(wA​ψA​1−1)2​ρA2+ψA​12​ρ𝑼A2\displaystyle=\left(w_{A}\psi_{A1}-1\right)^{2}\rho_{A}^{2}+\psi_{A1}^{2}\rho_{\bm{U}_{A}}^{2}
+JB\displaystyle J_{B}
+=((1−β)​wA​B2​ρA2+β​ρB′2)​(wB​ψB​2−1)2+ψB​22​ρ𝑼B2\displaystyle=\left((1-\beta)w_{AB}^{2}\rho_{A}^{2}+\beta\rho_{B^{\prime}}^{2}\right)\left(w_{B}\psi_{B2}-1\right)^{2}+\psi_{B2}^{2}\rho_{\bm{U}_{B}}^{2}
+We follow the former procedure to estimate the optimal values of ψA​1\psi_{A1} and ψB​2\psi_{B2}.
+∂JA∂ψA​1\displaystyle\partialderivative{J_{\rvA}}{\psi_{\rvA 1}}
+=2​wA​(wA​ψA​1−1)​ρA2+2​ψA​1​ρ𝑼A2=0\displaystyle=2w_{A}\left(w_{A}\psi_{A1}-1\right)\rho_{A}^{2}+2\psi_{A1}\rho_{\bm{U}_{A}}^{2}=0
+∴ψA​1∗\displaystyle\therefore\psi_{A1}^{*}
+=wA​ρA2wA2​ρA2+ρ𝑼A2\displaystyle=\frac{w_{A}\rho_{A}^{2}}{w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}}
+JA∗\displaystyle J^{*}_{A}
+=ρA2​ρ𝑼A2wA2​ρA2+ρ𝑼A2\displaystyle=\frac{\rho_{A}^{2}\rho_{\bm{U}_{A}}^{2}}{w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}}
+∂JB∂ψB​2\displaystyle\partialderivative{J_{\rvB}}{\psi_{\rvB 2}}
+=2​wB​((1−β)​wA​B2​ρA2+β​ρB′2)​(wB​ψB​2−1)+2​ψB​2​ρ𝑼B2\displaystyle=2w_{B}\left((1-\beta)w_{AB}^{2}\rho_{A}^{2}+\beta\rho_{B^{\prime}}^{2}\right)\left(w_{B}\psi_{B2}-1\right)+2\psi_{B2}\rho_{\bm{U}_{B}}^{2}
+∴ψB​2∗\displaystyle\therefore\psi_{B2}^{*}
+=(1−β)​wB​wA​B2​ρA2+β​wB​ρB′2(1−β)​wB2​wA​B2​ρA2+β​wB2​ρB′2+ρ𝑼B2\displaystyle=\frac{(1-\beta)w_{B}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}\rho_{B^{\prime}}^{2}}{(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}}
+JB∗\displaystyle J^{*}_{B}
+=((1−β)​wA​B2​ρA2+β​ρB′2)​ρ𝑼B2(1−β)​wB2​wA​B2​ρA2+β​wB2​ρB′2+ρ𝑼B2\displaystyle=\frac{\left((1-\beta)w_{AB}^{2}\rho_{A}^{2}+\beta\rho_{B^{\prime}}^{2}\right)\rho_{\bm{U}_{B}}^{2}}{(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}}
+The combined training error for this solution is,
+J2∗\displaystyle J^{*}_{2}
+=JA∗+JB∗\displaystyle=J^{*}_{A}+J^{*}_{B}
+=ρA2​ρ𝑼A2wA2​ρA2+ρ𝑼A2+((1−β)​wA​B2​ρA2+β​ρB′2)​ρ𝑼B2(1−β)​wB2​wA​B2​ρA2+β​wB2​ρB′2+ρ𝑼B2\displaystyle=\frac{\rho_{A}^{2}\rho_{\bm{U}_{A}}^{2}}{w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}}+\frac{\left((1-\beta)w_{AB}^{2}\rho_{A}^{2}+\beta\rho_{B^{\prime}}^{2}\right)\rho_{\bm{U}_{B}}^{2}}{(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}}
+(15)
+Comparing J1∗J^{*}_{1} and J2∗J^{*}_{2},
+J1∗−J2∗\displaystyle J^{*}_{1}-J^{*}_{2}
+=(1−β)​β​wB2​ρA2​ρB′2+(1−β)​ρA2​ρ𝑼B2−(1−β)​wA​B2​ρA2​ρ𝑼B2−β​ρB′2​ρ𝑼B2(1−β)​wB2​wA​B2​ρA2+β​wB2​ρB′2+ρ𝑼B2\displaystyle=\frac{(1-\beta)\beta w_{B}^{2}\rho_{A}^{2}\rho_{B^{\prime}}^{2}+(1-\beta)\rho_{A}^{2}\rho_{\bm{U}_{B}}^{2}-(1-\beta)w_{AB}^{2}\rho_{A}^{2}\rho_{\bm{U}_{B}}^{2}-\beta\rho_{B^{\prime}}^{2}\rho_{\bm{U}_{B}}^{2}}{(1-\beta)w_{B}^{2}w_{AB}^{2}\rho_{A}^{2}+\beta w_{B}^{2}\rho_{B^{\prime}}^{2}+\rho_{\bm{U}_{B}}^{2}}
++(1−β)​β​wA2​wA​B2​ρA4+(1−β)​wA​B2​ρA2​ρ𝑼A2−ρA2​ρ𝑼A2wA2​ρA2+ρ𝑼A2+β⁡(ρA2+ρB′2)\displaystyle\phantom{={1cm}}+\frac{(1-\beta)\beta w_{A}^{2}w_{AB}^{2}\rho_{A}^{4}+(1-\beta)w_{AB}^{2}\rho_{A}^{2}\rho_{\bm{U}_{A}}^{2}-\rho_{A}^{2}\rho_{\bm{U}_{A}}^{2}}{w_{A}^{2}\rho_{A}^{2}+\rho_{\bm{U}_{A}}^{2}}+\beta(\rho_{A}^{2}+\rho_{B^{\prime}}^{2})
+Simplifying the above expression, we get the condition that J1∗−J2∗>0J^{*}_{1}-J^{*}_{2}>0 if β\beta satisfies the following conditions: (1) β≥1−1|wA​B|\beta\geq 1-\frac{1}{|w_{AB}|}, (2) β≥min⁡(ρA22​ρB′2+ρA2,ρ𝑼A2wA2​wA​B2​ρA2)\beta\geq\min\left(\frac{\rho_{A}^{2}}{2\rho_{B^{\prime}}^{2}+\rho_{A}^{2}},\frac{\rho_{\bm{U}_{A}}^{2}}{w_{A}^{2}w_{AB}^{2}\rho_{A}^{2}}\right). The conditions imply that enforcing linear independence results in robust feature extractors when enough interventional data is available during training.
+However, this is only a sufficient condition that strictly ensures J1∗−J2∗>0J^{*}_{1}-J^{*}_{2}>0. In practice, β\beta could be much lower, especially when the total loss is of the form ℒtotal=λMSE​ℒMSE+λdep​ℒdep\mathcal{L}_{\text{total}}=\lambda_{\text{MSE}}\mathcal{L}_{\text{MSE}}+\lambda_{\text{dep}}\mathcal{L}_{\text{dep}}, where λMSE\lambda_{\text{MSE}} and λdep\lambda_{\text{dep}} are positive hyperparameters. We verify this empirically by randomly setting the parameters of the data generation process and plotting the predictive errors J1∗J_{1}^{*} and J2∗J_{2}^{*} for different values of β\beta. We calculate J1∗J^{*}_{1} and J2∗J^{*}_{2} for 5000 runs (shown using thin curves) and plot the average error (shown using thick curves) in Fig. 12. We observe that the average value of J1∗J^{*}_{1} is always higher than that of J2∗J^{*}_{2} for all values of β\beta. But, when β→0\beta\rightarrow 0, their average values get closer to each other.
+Figure 12: Comparing J1∗J^{*}_{1} (Eq. 14) and J2∗J^{*}_{2} (Eq. 15) as functions of β\beta for 5000 runs with randomly sampled data generation parameters. We show individual runs using thin curves and the average error values using thick curves. We only show the errors from a few randomly sampled runs for visual clarity. We observe that the average value of J1∗J_{1}^{*} (shown using thick red curve) is always higher than that of J2∗J_{2}^{*} (shown using thick blue curve), indicating that enforcing linear independence between interventional features is more likely to obtain robust feature extractors than degenerate solutions.
+Appendix C Review of identifiable causal representation learning
+The primary objective of identifiable causal representation learning (ICRL) is to learn a representation such that it is possible to identify the latent factors (up to permutation and elementwise transformation) from the representation. These methods are commonly built upon autoencoder-based approaches and learn generative representations. The advantage of learning a causal representation is that the decoder then implicitly acts as the true underlying causal model, facilitating counterfactual evaluation and interpretable representations.
+Locatello et al. (2019); Khemakhem et al. (2020) showed that disentangled representation learning was impossible without additional assumptions on both the model and the data. Some of the inductive biases that have been proposed since to learn disentangled representations include auxiliary labels (Hyvarinen & Morioka, 2016; Hyvarinen et al., 2019; Sorrenson et al., 2020; Khemakhem et al., 2020; Lu et al., 2021; Ahuja et al., 2022b; Kong et al., 2022), temporal data (Klindt et al., 2021; Yao et al., 2022; Song et al., 2023), and assumptions on the mixing function (Sorrenson et al., 2020; Yang et al., 2021; Lachapelle et al., 2022; Zheng et al., 2022; Moran et al., 2022).
+Use of interventional data: Some works also use interventional data as weak supervision for identifiable representation learning (Lippe et al., 2022b; Brehmer et al., 2022; Ahuja et al., 2022a; Ahuja et al., 2023; Varıcı et al., 2023; von Kügelgen et al., 2023). Lippe et al. (2022b) learns identifiable representations from temporal sequences with possible interventions at any time step. Similar to our setting, they assume the knowledge of the intervention target. They also assume that the intervention on a latent variable at a time step does not affect other latent variables in the same time step. Lippe et al. (2023) relaxes the latter assumption as long as perfect interventions with known targets are available. Von Kügelgen et al. (2021); Zimmermann et al. (2021) showed that self-supervised learning with data augmentations allowed for identifiable representation learning. Brehmer et al. (2022) use pairs of data samples before and after some unknown intervention to learn latent causal models. Ahuja et al. (2022a) learns identifiable representations from sparse perturbations, with identifiability guarantees depending on the sparsity of these perturbations. Sparse perturbations can be treated as a parent class of interventions where the latent is intervened through an external action such as in reinforcement learning. Ahuja et al. (2022b) use interventional data for causal learning for polynomial mixing functions, under some assumptions on the nature of support for non-intervened variables. Varıcı et al. (2024) relaxes the polynomial assumption on the mixing function and proves identifiability when two uncoupled hard interventions per node are available along with observational data. Varıcı et al. (2023) learn identifiable representations from data observed under different interventional distributions with the help of the score function during interventions. von Kügelgen et al. (2023) uses interventional data to learn identifiable representations up to nonlinear scaling. In addition to the above uses of interventional data, a few works (Saengkyongam & Silva, 2020; Saengkyongam et al., 2024; Zhang et al., 2023) have also attempted to predict the effect of unseen joint interventions with the help of observational and atomic interventions under various assumptions on the underlying causal model.
+Difference from our setting: The general objective in ICRL is to “learn both the true joint distribution over both observed and latent variables” (Khemakhem et al., 2020). In contrast, the objective of our work is to learn representations corresponding to latent variables that are robust against interventional distributional shifts by leveraging known interventional independence relations. We pursue this objective in the hope that as large models such as (Radford et al., 2021), (Brown et al., 2020), (Touvron et al., 2023) and (Dehghani et al., 2023) become more ubiquitous, efficient methods to improve these models with minimal amounts of experimentally collected data will be of interest.
+Appendix D Additional Results from Experiments
+As mentioned in the main paper, our objective is to improve the robustness of representations against interventional distribution shifts. However, this robustness might come at the cost of observational accuracy since it removes spurious information that gives better performance on observational data. In this section, we report the results of the baselines and our methods on Windmill, CelebA, and CivilComments datasets.
+{adjustbox}
+max width=
+Method
+β=0.5\beta=0.5
+β=0.3\beta=0.3
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+β=0.01\beta=0.01
+ERM
+93.85±1.8493.85\pm 1.84
+98.06±1.2098.06\pm 1.20
+99.70±0.0899.70\pm 0.08
+99.92±0.0299.92\pm 0.02
+99.98±0.0199.98\pm 0.01
+ERM-Resampled
+94.53±0.8994.53\pm 0.89
+94.13±1.1994.13\pm 1.19
+94.84±0.9294.84\pm 0.92
+94.56±0.7194.56\pm 0.71
+94.53±1.1494.53\pm 1.14
+IRMv1
+93.37±0.8593.37\pm 0.85
+93.59±0.3293.59\pm 0.32
+93.72±0.7393.72\pm 0.73
+92.52±0.3592.52\pm 0.35
+94.04±0.6394.04\pm 0.63
+Fish
+95.54±0.4295.54\pm 0.42
+95.37±0.3695.37\pm 0.36
+95.42±0.5995.42\pm 0.59
+95.83±0.5195.83\pm 0.51
+96.28±1.1296.28\pm 1.12
+GroupDRO
+82.02±2.0082.02\pm 2.00
+84.40±2.7284.40\pm 2.72
+85.35±2.3585.35\pm 2.35
+84.25±0.9184.25\pm 0.91
+92.28±1.1192.28\pm 1.11
+SAGM
+94.77±0.6294.77\pm 0.62
+95.17±0.7195.17\pm 0.71
+94.13±1.6894.13\pm 1.68
+95.61±0.6995.61\pm 0.69
+94.04±1.9894.04\pm 1.98
+DiWA
+94.64±0.9694.64\pm 0.96
+94.30±0.3694.30\pm 0.36
+94.57±0.6494.57\pm 0.64
+94.39±0.9994.39\pm 0.99
+94.24±0.5994.24\pm 0.59
+TEP
+65.20±14.2265.20\pm 14.22
+66.94±3.7866.94\pm 3.78
+61.34±19.3561.34\pm 19.35
+63.02±15.5963.02\pm 15.59
+73.77±9.0173.77\pm 9.01
+RepLIn
+95.16±0.5395.16\pm 0.53
+97.83±0.4097.83\pm 0.40
+99.24±0.3799.24\pm 0.37
+98.75±0.4398.75\pm 0.43
+99.10±0.4799.10\pm 0.47
+RepLIn-Resampled
+95.57±0.6295.57\pm 0.62
+95.77±0.6895.77\pm 0.68
+95.59±1.0895.59\pm 1.08
+95.90±0.3595.90\pm 0.35
+95.51±1.7195.51\pm 1.71
+Table 7: Observational accuracy of various methods used in Sec. 5.1.
+{adjustbox}
+max width=
+Method
+β=0.5\beta=0.5
+β=0.3\beta=0.3
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+β=0.01\beta=0.01
+ERM
+76.87±1.0876.87\pm 1.08
+69.86±3.1969.86\pm 3.19
+62.78±1.7762.78\pm 1.77
+59.52±1.3059.52\pm 1.30
+60.15±3.1260.15\pm 3.12
+ERM-Resampled
+73.70±3.1973.70\pm 3.19
+71.19±3.2371.19\pm 3.23
+73.62±1.5473.62\pm 1.54
+71.03±2.8371.03\pm 2.83
+70.20±3.7370.20\pm 3.73
+IRMv1
+78.24±0.7978.24\pm 0.79
+74.83±1.7474.83\pm 1.74
+78.61±2.2478.61\pm 2.24
+76.28±1.8776.28\pm 1.87
+71.75±2.0371.75\pm 2.03
+Fish
+77.23±2.2477.23\pm 2.24
+77.23±1.3277.23\pm 1.32
+78.24±2.0978.24\pm 2.09
+76.42±1.9576.42\pm 1.95
+73.92±2.5373.92\pm 2.53
+GroupDRO
+80.10±1.6680.10\pm 1.66
+80.96±1.3380.96\pm 1.33
+80.35±1.0180.35\pm 1.01
+77.40±1.1677.40\pm 1.16
+71.86±1.6071.86\pm 1.60
+SAGM
+76.43±2.3776.43\pm 2.37
+79.05±2.2379.05\pm 2.23
+76.96±4.3676.96\pm 4.36
+79.86±1.8179.86\pm 1.81
+72.81±3.1072.81\pm 3.10
+DiWA
+76.61±2.1576.61\pm 2.15
+76.71±0.5976.71\pm 0.59
+76.09±0.6976.09\pm 0.69
+75.83±1.8375.83\pm 1.83
+73.39±1.3173.39\pm 1.31
+TEP
+58.68±4.7258.68\pm 4.72
+60.42±1.3060.42\pm 1.30
+56.07±3.3556.07\pm 3.35
+58.52±4.3658.52\pm 4.36
+59.23±1.1359.23\pm 1.13
+RepLIn
+87.94±1.4687.94\pm 1.46
+87.76±2.3087.76\pm 2.30
+83.23±2.6783.23\pm 2.67
+73.63±2.4373.63\pm 2.43
+67.52±2.3067.52\pm 2.30
+RepLIn-Resampled
+88.46±0.9688.46\pm 0.96
+88.05±1.0488.05\pm 1.04
+87.91±1.3687.91\pm 1.36
+86.38±0.8586.38\pm 0.85
+78.41±1.2778.41\pm 1.27
+Table 8: Interventional accuracy of various methods used in Sec. 5.1.
+{adjustbox}
+max width=
+Method
+β=0.5\beta=0.5
+β=0.4\beta=0.4
+β=0.3\beta=0.3
+β=0.2\beta=0.2
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+ERM-Resampled
+91.38±0.0991.38\pm 0.09
+91.52±0.0691.52\pm 0.06
+91.39±0.0791.39\pm 0.07
+90.89±0.1090.89\pm 0.10
+90.57±0.0990.57\pm 0.09
+91.82±0.1491.82\pm 0.14
+RepLIn-Resampled
+86.02±0.1886.02\pm 0.18
+86.35±0.2486.35\pm 0.24
+86.58±0.1186.58\pm 0.11
+86.94±0.3686.94\pm 0.36
+87.67±0.2187.67\pm 0.21
+89.83±0.1189.83\pm 0.11
+Table 9: Observational accuracy of various methods used in Sec. 5.2.
+{adjustbox}
+max width=
+Method
+β=0.5\beta=0.5
+β=0.4\beta=0.4
+β=0.3\beta=0.3
+β=0.2\beta=0.2
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+ERM-Resampled
+81.09±0.1781.09\pm 0.17
+80.56±0.2380.56\pm 0.23
+80.06±0.1780.06\pm 0.17
+79.08±0.1679.08\pm 0.16
+76.63±0.2476.63\pm 0.24
+73.42±0.2773.42\pm 0.27
+RepLIn-Resampled
+81.97±0.1481.97\pm 0.14
+81.94±0.1781.94\pm 0.17
+81.84±0.1881.84\pm 0.18
+80.65±0.2280.65\pm 0.22
+78.56±0.2078.56\pm 0.20
+75.77±0.0575.77\pm 0.05
+Table 10: Interventional accuracy of various methods used in Sec. 5.2.
+{adjustbox}
+max width=
+Method
+β=0.5\beta=0.5
+β=0.3\beta=0.3
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+β=0.01\beta=0.01
+ERM-Resampled
+81.26±0.1281.26\pm 0.12
+81.77±0.1481.77\pm 0.14
+79.78±0.0879.78\pm 0.08
+79.97±0.1279.97\pm 0.12
+79.13±0.0979.13\pm 0.09
+RepLIn-Resampled
+79.27±0.0979.27\pm 0.09
+80.16±0.1280.16\pm 0.12
+77.65±0.0677.65\pm 0.06
+77.84±0.1277.84\pm 0.12
+78.51±0.1678.51\pm 0.16
+Table 11: Observational accuracy of various methods used in Sec. 5.3.
+{adjustbox}
+max width=
+Method
+β=0.5\beta=0.5
+β=0.3\beta=0.3
+β=0.1\beta=0.1
+β=0.05\beta=0.05
+β=0.01\beta=0.01
+ERM-Resampled
+74.51±0.0774.51\pm 0.07
+75.29±0.2275.29\pm 0.22
+72.03±0.1872.03\pm 0.18
+71.78±0.1271.78\pm 0.12
+69.80±0.4569.80\pm 0.45
+RepLIn-Resampled
+75.30±0.3775.30\pm 0.37
+75.81±0.3175.81\pm 0.31
+72.00±0.2372.00\pm 0.23
+71.70±0.1471.70\pm 0.14
+69.99±0.8069.99\pm 0.80
+Table 12: Interventional accuracy of various methods used in Sec. 5.3.
+Appendix E Visualization of Feature Distribution Learned on Windmill dataset
+In this section, we compare the feature distributions learned by RepLIn on Windmill dataset against all the baselines from Sec. 5.1. The feature distributions are shown in Fig. 13.
+(a) ERM
+(b) ERM-Resampled
+(c) IRMv1
+(d) Fish
+(e) GroupDRO
+(f) RepLIn
+(g) RepLIn-Resampled
+Figure 13: Visualization of interventional features learned by various methods on Windmill dataset.
+Appendix F Balancing ℒdep\mathcal{L}_{\text{dep}} and ℒself\mathcal{L}_{\text{self}} during training
+The goal of RepLIn is to learn robust discriminative representations corresponding to variables of predictive interest such that each representation contains only the information from the latent variable it models, especially when these latent variables are causally related. This goal must be evaluated on two fronts – the absolute utility of the representations for downstream tasks and performance equity between observational and interventional distributions. We quantified these evaluations in our experiments through the performance on interventional data and the relative accuracy drop between observational and interventional distributions. Our proposed loss functions also reflected these objectives: (1) self-dependence loss (ℒself\mathcal{L}_{\text{self}}) maximizes the information that a representation learns about its corresponding latent variable, and (2) dependence loss (ℒdep\mathcal{L}_{\text{dep}}) minimizes the information shared by the representations of causally related latent variables during interventions, to obtain distributionally robust representations.
+However, ℒself\mathcal{L}_{\text{self}} and ℒdep\mathcal{L}_{\text{dep}} have somewhat conflicting objectives. Minimizing ℒself\mathcal{L}_{\text{self}} maximizes the statistical information shared between latent variables and their corresponding representations. It does not discriminate the nature of this information and, thus, could include information about the child variables in the representation when minimized on observational data. Minimizing ℒdep\mathcal{L}_{\text{dep}} ensures that the interventional representations corresponding to independent variables do not share any information, regardless of whether these representations contain any discriminative information useful for predicting their corresponding latent variable. Thus, fundamentally, ℒself\mathcal{L}_{\text{self}} enriches the information in the representations, while ℒdep\mathcal{L}_{\text{dep}} removes the information from the representations. If these loss functions are not balanced during training using their respective hyperparameters λself\lambda_{\text{self}} and λdep\lambda_{\text{dep}}, the learned representations may not be robust and discriminative.
+We experimentally demonstrate the above statements with the help of a synthetic dataset with linear relations between variables, similar to the one used for theoretical analysis in Sec. 3.4.
+Experiment setup: Our dataset consists of the high-dimensional observed signal X∈ℝ100X\in\mathbb{R}^{100} from which we must predict two latent variables of interest, A,B∈ℝ10A,B\in\mathbb{R}^{10}. During observation, A→BA\rightarrow B in the underlying causal graph with the following linear causal relation between them.
+A\displaystyle A
+∼𝒩⁡(0,I10)\displaystyle\sim\mathcal{N}(0,I_{10})
+(IpI_{p} is p×pp\times p identity matrix)
+ϵ\displaystyle\epsilon
+∼𝒩⁡(0,I10)\displaystyle\sim\mathcal{N}(0,I_{10})
+(Noise in observational relation)
+B\displaystyle B
+≔0.9​A+0.1​ϵ\displaystyle\coloneqq\sqrt{0.9}A+\sqrt{0.1}\epsilon
+To collect interventional data, we intervene on BB and set it to independently sampled B~∼𝒩⁡(0,I10)\tilde{B}\sim\mathcal{N}(0,I_{10}). During intervention, A⟂⟂B~A\perp\!\!\!\perp\tilde{B}. AA and BB, along with exogenous random variable U∼𝒩⁡(0,I80)U\sim\mathcal{N}(0,I_{80}), create the observed signal XX from which we are tasked with learning representations corresponding to AA and BB. Formally,
+n\displaystyle n
+∼𝒩⁡(0,0.25​I10)\displaystyle\sim\mathcal{N}(0,0.25I_{10})
+(Noise in the mixing function)
+A^\displaystyle\hat{A}
+=A+n\displaystyle=A+n
+X^\displaystyle\hat{X}
+=[A^BU]\displaystyle=\begin{bmatrix}\hat{A}&B&U\end{bmatrix}
+X\displaystyle X
+=W​X~+Z,\displaystyle=W\tilde{X}+Z,
+where W∈ℝ100×100W\in\mathbb{R}^{100\times 100} and Z∈ℝ100Z\in\mathbb{R}^{100} are the linear coefficients of the mixing function whose entries are independently sampled from 𝒩⁡(0,1)\mathcal{N}(0,1). During its sampling, we verify that WW is a full-rank matrix to ensure that a linear model can predict AA and BB from XX. Note that the noise nn added to AA has a higher variance than the noise ϵ\epsilon in the observational causal relation. This would prompt the model to learn shortcut (Geirhos et al., 2020) and rely on the information from BB to predict AA. Since we know the variance of the noise added to AA, we can also compute the statistical error of a robust linear model.
+Our model consists of a linear layer each to learn the representations corresponding to AA and BB, and a linear layer each to make the final predictions A^\hat{A} and B^\hat{B} from their respective representations. The model does not have any non-linear activation function. The models are trained by minimizing the mean squared error between their predictions and the ground truth, in addition to ℒdep\mathcal{L}_{\text{dep}} and ℒself\mathcal{L}_{\text{self}} weighted by their corresponding hyperparameters λdep\lambda_{\text{dep}} and λself\lambda_{\text{self}}, respectively. Each batch comprises the entire training dataset. For each run, we first generate a different random seed sruns_{\text{run}} that affects the sampled values for W,Z,AW,Z,A, and BB. Random values for sruns_{\text{run}} are generated using a meta random seed smetas_{\text{meta}} obtained from the system timestamp during the experiment run. We also use smetas_{\text{meta}} to randomly sample λdep\lambda_{\text{dep}} and λself\lambda_{\text{self}} from their uniform distributions in their log space. In total, 27,748 random hyperparameter settings were sampled.
+(a) Observational error in predicting AA
+(b) Interventional error in predicting AA
+(c) Relative increase in error
+(d) Dependence between representations
+Figure 14: Results of RepLIn models trained with different values for the hyperparameters λdep\lambda_{\text{dep}} and λself\lambda_{\text{self}}. The heatmaps show the variations of interventional accuracy (left) and relative drop in accuracy between observational and interventional distributions (right) with the hyperparameters.
+The results of our experiments are shown in Fig. 14. In the results, we plot and analyze the prediction accuracy on AA since we intervened on BB. To obtain continuous-valued plots, we interpolate between the sampled pairs of λdep\lambda_{\text{dep}} and λself\lambda_{\text{self}} through triangulation. We make the following observations from the results:
+(1) Small values for λdep\lambda_{\text{dep}} and λself\lambda_{\text{self}}: RepLIn behaves similarly to vanilla ERM method as λdep,λself→0\lambda_{\text{dep}},\lambda_{\text{self}}\rightarrow 0. In Fig. 14, this setting corresponds to the lower-left quadrant of each plot. Due to the designed difficulty in predicting AA from XX, the model uses information from BB to predict AA, resulting in a low error in observational data (Fig. 14(a)) and a high error in interventional data (Fig. 14(b)). Statistical dependence between representations during interventions measured using NHSIC is also high (Fig. 14(d)), as expected.
+(2) Increasing λdep\lambda_{\text{dep}} alone: When λdep\lambda_{\text{dep}} is increased without changing λself\lambda_{\text{self}}, dependence between representations of interventional data decreases, as expected. However, increasing λdep\lambda_{\text{dep}} sometimes provides only limited reductions in interventional error, as seen in Fig. 14(c). For instance, increasing λdep\lambda_{\text{dep}} from 10−310^{-3} to 1, while keeping a constant λself=10−3\lambda_{\text{self}}=10^{-3} slightly decreased the error on interventional data from 1.89 to 1.76, while nominally increasing the error on observational data from 0.127 to 0.129. This shows that while minimizing interventional dependence helps learn robust representations against interventions, the benefits in performance may be marginal.
+(3) Increasing λself\lambda_{\text{self}} alone: Interestingly, increasing only λself\lambda_{\text{self}} leads to a drop in interventional dependence and reduces the error disparity between observational and interventional data (Fig. 14(c)), even when λdep\lambda_{\text{dep}} is nearly zero. However, this decrease in performance disparity comes at the cost of higher observational error (left to right in Fig. 14(a)).
+(4) Lowest interventional error: In Fig. 14(b), we can observe a valley of relatively lower interventional error. The hyperparameter combination corresponding to the lowest interventional error occurs within this valley, marked with a yellow diamond. The same position is marked on other plots for ease of viewing. The lowest interventional error obtained experimentally was 0.4, considerably higher than the theoretical interventional error of 0.25 that a robust model would have attained. This indicates that the best hyperparameter combination did not result in a fully robust model. However, this is not surprising since our theoretical results in Sec. 3.4 suggested that a linear model cannot learn a fully robust model if the training dataset contains any observational data. Additionally, note that this hyperparameter combination did not result in the lowest performance disparity between the distributions and, instead, it appeared near a phase change in the loss values. To observe this phase change more clearly, we plot the loss values along the white dashed line in Fig. 14(b), where we vary λself\lambda_{\text{self}} and fix λdep\lambda_{\text{dep}} to the value it takes in the best hyperparameter combination (yellow diamond).
+Figure 15: Change in observational and interventional error values for a fixed λdep\lambda_{\text{dep}} corresponding to the yellow diamond in Fig. 14(b) and varying λself\lambda_{\text{self}}.
+In Fig. 15, we observe that as λself\lambda_{\text{self}} increases, interventional error drops rapidly, achieving its minimum at λdep\lambda_{\text{dep}} corresponding to the yellow diamond (denoted by the dashed black line in Fig. 15), and then increases steadily to eventually saturate. Similarly, observational error gradually increases with increasing λself\lambda_{\text{self}} initially and then displays a more rapid increase, eventually matching the interventional error at higher values of λself\lambda_{\text{self}}. Throughout these changes, the statistical dependence between the representations of interventional data remains nearly zero.
+Our results indicate that, while both ℒdep\mathcal{L}_{\text{dep}} and ℒself\mathcal{L}_{\text{self}} are needed to learn discriminative representations that are robust to interventional distribution shifts without losing their utility in downstream applications, hyperparameter tuning is still necessary to balance the effects of these loss functions.
+Appendix G Generating Windmill Dataset
+We provide the exact mathematical formulation of Windmill dataset described in Sec. 3.1. We define the following constants:
+Constants
+Description
+Default value
+narmsn_{\text{arms}}
+Number of “arms” in Windmill dataset
+4
+rmaxr_{\text{max}}
+Radius of the circular region spanned by the observed data
+2
+θwid\theta_{\text{wid}}
+Angular width of each arm
+0.9​πnarms=0.7068\frac{0.9\pi}{n_{\text{arms}}}=0.7068
+λoff\lambda_{\text{off}}
+Offset wavelength. Determines the complexity of the dataset
+6
+θmax-off\theta_{\text{max-off}}
+Maximum offset for the angle
+π/6\pi/6
+Table 13: Constants used for generating Windmill dataset, their meaning, and their values.
+RB\displaystyle R_{B}
+∼ℬ⁡(1,2.5)\displaystyle\sim\mathcal{B}(1,2.5)
+(Sample radius)
+R\displaystyle R
+=rmax2​(B​RB+(1−B)​(2−RB))\displaystyle=\frac{r_{\text{max}}}{2}\left(BR_{B}+(1-B)(2-R_{B})\right)
+(Modify sampled radius based on BB)
+ΘA\displaystyle\Theta_{A}
+∼𝒞({2πinarms+1:i=0,…,narms−1})\displaystyle\sim\mathcal{C}\left(\left\{2\pi\frac{i}{n_{\text{arms}}+1}:i=0,\dots,n_{\text{arms}}-1\right\}\right)
+(Choose an arm)
+Θoff\displaystyle\Theta_{\text{off}}
+=θmax-off​sin⁡(π​λoff​Rrmax)\displaystyle=\theta_{\text{max-off}}\sin\left(\pi\lambda_{\text{off}}\frac{R}{r_{\text{max}}}\right)
+(Calculate radial offset for the angle)
+U\displaystyle U
+∼𝒰⁡(0,1)\displaystyle\sim\mathcal{U}(0,1)
+(To choose a random angle)
+Θ\displaystyle\Theta
+=θwid​(U−0.5)+A⁡(ΘA+πnarms)+(1−A)​ΘA+Θoff\displaystyle=\theta_{\text{wid}}\left(U-0.5\right)+A\left(\Theta_{A}+\frac{\pi}{n_{\text{arms}}}\right)+(1-A)\Theta_{A}+\Theta_{\text{off}}
+(Angle is decided by AA and the radial offset)
+X1=R​cos⁡Θ,X2\displaystyle X_{1}=R\cos\Theta,X_{2}
+=R​sin⁡Θ,X=[X1X2]\displaystyle=R\sin\Theta,X=\begin{bmatrix}X_{1}\\
+X_{2}\end{bmatrix}
+(Convert to Cartesian coordinates)
+PyTorch code to generate Windmill dataset is provided in .
+Code for Windmill dataset
+⬇
+import math
+import torch
+# Constants
+num_arms = 4 # number of blades in the windmill
+max_th_offset = 0.5236 # max offset that can be added to the angle for shearing (= pi/6)
+r_max = 2 # length of the blade
+num_p = 20000 # number of points to be generated
+offset_wavelength = 6 # adjusts the complexity of the blade
+# Sample latent variables according to the causal graph.
+A = torch.bernoulli(torch.ones(num_points) * 0.6)
+if observational_data:
+B = A
+else:
+B = torch.bernoulli(torch.ones(num_points) * 0.5)
+# Convert A, B to X.
+th_A0 = torch.linspace(0, 2*math.pi, num_arms+1)[:-1]
+th_A1 = torch.linspace(0, 2*math.pi, num_arms+1)[:-1] + math.pi/num_arms
+# Choose a random arm for A=0 from possible arms. Likewise for A=1.
+th_A0 = th_A0[torch.randint(num_arms, (num_p,))]
+th_A1 = th_A1[torch.randint(num_arms, (num_p,))]
+# beta distribution with alpha=1, beta=3
+beta_dist = torch.distributions.beta.Beta(1, 2.5)
+# Sample r according to B. If B=0, sample a small r, else sample a large r.
+# r ranges from 0 to r_max
+B0_r = beta_dist.sample(torch.Size([num_p])) * r_max/2.
+B1_r = r_max - beta_dist.sample(torch.Size([num_p])) * r_max/2.
+r = B * B0_r + (1-B) * B1_r
+# Sample theta according to A.
+# Choose the theta arm according to A and then sample from this arm using a uniform distribution.
+# First we will have a cartwheel style.
+theta = torch.rand(num_p)*th_wid + th_A0*(1-A) + th_A1*A - th_wid/2.
+# Add an offset to theta according to r.
+th_offset_mod = torch.sin((r/r_max)*offset_wavelength*math.pi)
+th_offset = max_th_offset*th_offset_mod
+theta += th_offset
+x1 = r*torch.cos(theta)
+x2 = r*torch.sin(theta)
+data = torch.stack([x1, x2], dim=1)
+labels = torch.stack([A, B], dim=1).type(torch.long)
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

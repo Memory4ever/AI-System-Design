@@ -1,0 +1,591 @@
+KinyaColBERT: A Lexically Grounded Retrieval Model for Low-Resource Retrieval-Augmented Generation
+
+Antoine Nzeyimana
+
+Affiliation: University of Massachusetts Amherst
+
+Email: anthonzeyi@gmail.com
+
+Andre Niyongabo Rubungo
+
+Affiliation: Princeton University
+
+Email: niyongabor.andre@gmail.com
+
+Abstract
+
+The recent mainstream adoption of large language model (LLM) technology is enabling novel applications in the form of chatbots and virtual assistants across many domains. With the aim of grounding LLMs in trusted domains and avoiding the problem of hallucinations, retrieval-augmented generation (RAG) has emerged as a viable solution. In order to deploy sustainable RAG systems in low-resource settings, achieving high retrieval accuracy is not only a usability requirement but also a cost-saving strategy. Through empirical evaluations on a Kinyarwanda-language dataset, we find that the most limiting factors in achieving high retrieval accuracy are limited language coverage and inadequate sub-word tokenization in pre-trained language models. We propose a new retriever model, KinyaColBERT, which integrates two key concepts: late word-level interactions between queries and documents, and a morphology-based tokenization coupled with two-tier transformer encoding. This methodology results in lexically grounded contextual embeddings that are both fine-grained and self-contained. Our evaluation results indicate that KinyaColBERT outperforms strong baselines and leading commercial text embedding APIs on a Kinyarwanda agricultural retrieval benchmark. By adopting this retrieval strategy, we believe that practitioners in other low-resource settings can not only achieve reliable RAG systems but also deploy solutions that are more cost-effective.
+
+1 Introduction
+
+The progress in large language models (LLM) and mainstream adoption of the LLM technology are giving rise to many new applications in the form of chatbots or virtual assistants. The LLM technology has the potential to impact not only traditional Internet users, but also a large population of cellphone users in developing nations. This is made possible by the ability of LLMs to generate high-quality natural language as a response to commands or prompts. This language generating capability can be integrated into interactive voice response (IVR) systems that are accessible to feature phones commonly used in rural areas of many developing nations, thus improving access to information. Indeed, existing research in economics (Hodrab et al., 2016; Bahrini and Qaffas, 2019; Kurniawati, 2022) indicates the direct contribution of information and communication technologies to the economic growth in developing regions. Therefore, there is potential for LLM technology to have similar positive impact on important domains such education, healthcare and agriculture in the developing nations.
+
+One of the challenges of using LLMs in answering general questions is that LLMS sometimes hallucinate (Huang et al., 2025) and can generate non-factual answers. In order to combat LLM hallucination, retrieval-augmented generation (RAG) (Guu et al., 2020; Lewis et al., 2020) has been proposed as an effective approach in grounding LLM responses to factual data. This requires supplying the LLM prompt with additional data to use as a knowledge base for the LLM to consult while generating an answer. This form of LLM control is even more important when answering questions in specialized domains.
+
+Figure 1: Examples of conversation pipelines of IVR-based RAG systems. The upper pipeline retrieves passages from the knowledge base using native (i.e. low-resource) language, while the lower pipeline uses machine translation to perform passage retrieval with high-resource (e.g. English) language-based retrieval model.
+
+An important component of a RAG system is a retrieval model, whose function is to retrieve relevant documents to include in the knowledge base supplied to the LLM. Figure 1 shows the retrieval component (in green) in a typical conversation pipeline for an IVR-based RAG system. While high retrieval accuracy is generally needed for any RAG system, it is even more important for a RAG system to be deployed in developing regions with limited purchasing power because of the costs associated with using commercial LLM application programming interfaces (APIs). This is because most current LLM API prices are proportional to the number of supplied input and output tokens. When the retrieval model is not very accurate, more documents need to be retrieved and supplied to the LLM’s contextual knowledge base in order to have a higher chance of capturing the specific answer to the user’s query. This problem is exacerbated by the fact that many users in developing regions speak low-resource languages which are not evenly supported by leading pretrained multi-lingual retrieval and embedding models. One solution to deal with the low accuracy of pretrained multilingual retrieval models on low-resource languages is to use machine translation and perform retrieval in a high-resource language such as English. However, this solution can be inefficient because of the increased latency and translation cost, and the accuracy may also suffer from translation noise.
+
+Input: Ni ibihe bikoresho bishobora kwifashishwa mu kubundikira imishwi?
+
+Meaning: What tools and materials can be used to cover and keep chicks warm?
+
+mBERT tokenization:
+
+[‘Ni’, ‘ibi’, ‘##he’, ‘bi’, ‘##kor’, ‘##esh’, ‘##o’, ‘bis’, ‘##ho’, ‘##bora’,
+
+‘k’, ‘##wi’, ‘##fas’, ‘##his’, ‘##hwa’, ‘mu’, ‘ku’, ‘##bund’, ‘##iki’, ‘##ra’,
+
+‘im’, ‘##ish’, ‘##wi’, ‘?’]
+
+Morphological tokenization:
+
+[‘Ni’, ‘i-bi-he’, ‘bi-koresho’, ‘bi-shobor-a’, ‘ku-ii-fash-ish-w-a’, ‘mu’,
+
+‘ku-bundikir-a’,‘i-mi-shwi’, ‘?’]
+
+Literal translation:
+
+[‘It’s’, ‘what’, ‘tools’, ‘can’, ‘be helpful’, ‘in’, ‘to cover’, ‘chicks’, ‘?’]
+
+Table 1: Comparison between multi-lingual sub-word tokenization and morphological tokenization of a Kinyarwanda input text. The morphological tokenization results in lexically grounded sub-word tokens (i.e. morphemes).
+
+We hypothesize that the low retrieval accuracy of multi-lingual embedding and retrieval models comes from both the limited low-resource language coverage during multi-lingual pre-training and inadequate tokenization, especially for low-resource languages that are morphologically rich. For example, as shown in Table 1 for a Kinyarwanda input query, a multi-lingual sub-word tokenizer used by the multi-lingual BERT model (Devlin et al., 2019a) results in sub-word tokens that do not have any lexical meaning in the Kinyarwanda language. The representation challenge caused by inadequate sub-word tokenization has also been observed in other language model applications (Toraman et al., 2023; Ismayilzada et al., 2024; Soler et al., 2024). In contrast, when we use a morphological analyzer for tokenization, we get morphemes with specific meaning or specific grammatical function. This lexically grounded tokenization has allowed researchers to devise tokenizers and encoding architectures that are more semantically aligned with important applications in pre-trained language models (Hofmann et al., 2021; Nzeyimana and Niyongabo Rubungo, 2022; Bauwens and Delobelle, 2024) and machine translation (Gezmu and Nürnberger, 2023; Nzeyimana, 2024).
+
+In order to address the above challenges caused by low native retrieval accuracy, we propose to improve upon the popular ColBERT retrieval model Khattab and Zaharia (2020) with morphology-based tokenization, two-tier encoding architecture similar to KinyaBERT Nzeyimana and Niyongabo Rubungo (2022) and low-resource language monolingual pre-training. We find that morphology-based tokenization and two-tier encoding are more appropriate for ColBERT because they allow more word-aligned and semantically relevant similarity search. We hypothesize that the original max-similarity operator proposed in ColBERT Khattab and Zaharia (2020) risks matching spurious sub-word tokens that may not be semantically related. Experiments conducted on a Kinyarwanda agricultural knowledge base reveal that our proposed methodology outperforms both ColBERT baselines fine-tuned from multilingual BERT models and improves upon other text embedding models and leading commercial APIs. We name our methodology KinyaColBERT for combining ideas from ColBERT and KinyaBERT models.
+
+In brief, we make the following research contributions:
+
+•
+
+We evaluate the design choices for practical retrieval models in low-resource settings for domain-specific RAG systems.
+
+•
+
+We demonstrate that morphology-based tokenization and two-tier encoding architecture is more appropriate for ColBERT-type retrieval models.
+
+•
+
+On a new Kinyarwanda agricultural retrieval benchmark, we achieve retrieval performance exceeding that of existing multi-lingual retrieval and embedding models including commercial text embedding APIs.
+
+2 Related Work
+
+RAG has significantly advanced the effectiveness and reliability of LLMs. By integrating external, non-parametric knowledge sources with the internal knowledge of pre-trained LLMs, RAG enhances factual accuracy and reduces hallucinations Guu et al. (2020); Lewis et al. (2020); Shuster et al. (2021). It enables LLMs to retrieve and incorporate contextually relevant information during generation, shifting away from static, memory-limited responses. RAG systems have proven especially valuable in domains like healthcare Gokdemir et al. (2025) and finance Setty et al. (2024); Darji et al. (2024), where up-to-date or specialized knowledge is essential. Recent works continue to highlight RAG’s growing importance in addressing the limitations of standard LLMs and enabling more trustworthy AI applications Gao et al. (2023); Merola and Singh (2025).
+
+The effectiveness of RAG systems is closely coupled with the sophistication of their embedding and retrieval models, which have seen significant advances in both open-source and commercial spaces. These models transform text into dense vector embeddings, enabling efficient semantic similarity search, crucial for accurate information retrieval Lewis et al. (2020); Gao et al. (2023). Transformer-based architectures such as Sentence-BERT Reimers and Gurevych (2019) paved the way for high-quality retrieval, followed by powerful models such as JinaAI’s jina-embeddings-v2 Günther et al. (2023) and v3 Sturua et al. (2024), which support long contexts (up to 8192 tokens), multilingual capabilities, and task-specific LoRA adapters for improved clustering and classification. Multilingual E5 (mE5) Wang et al. (2024), trained on a billion multilingual sentence pairs, further improves multilingual retrieval across benchmarks such as MIRACL Zhang et al. (2023) through contrastive pretraining and instruction tuning. Commercial offerings like VoyageAI’s voyage-3 and voyage-large-2-instruct 11 1 https://docs.voyageai.com/docs/embeddings bring support for extended context lengths (up to 32k tokens) and lead benchmarks such as MTEB 22 2 https://huggingface.co/spaces/mteb/leaderboard. Collectively, these advances in embedding quality and retrieval precision continue to drive the success and applicability of RAG systems across diverse languages and domains.
+
+In the context of African NLP, general-purpose multilingual models like mBERT Devlin et al. (2019b) and XLM-R Conneau et al. (2020) laid important groundwork, but their limited exposure to African language data (e.g., <0.2% in XLM-R) often leads to underperformance in low-resource contexts. To address this, specialized models such as AfriBERTa Ogueji et al. (2021), KinyaBERT Nzeyimana and Niyongabo Rubungo (2022), AfroLM Dossou et al. (2022), and AfroXLM-R Alabi et al. (2022) have been developed, incorporating techniques like morphology-aware architectures and self-active learning to improve performance on tasks like NER, classification, and cross-lingual QA. These models demonstrate that even with limited data (e.g., AfriBERTa’s <1GB corpus), competitive results can be achieved by focusing on typologically similar languages and linguistic features. Resources like the AfriQA dataset Ogundepo et al. (2023) further highlight the challenges of retrieval and generation in African languages and underscore the need for robust multilingual and monolingual encoders tailored to low-resource settings.
+
+Deploying RAG systems in Africa and other developing regions faces critical economic and infrastructural challenges, including limited computational resources, unreliable connectivity, and data scarcity for local languages (Signé, 2025). To address these, lightweight models like InkubaLM (0.4B parameters) (Tonja et al., 2024) have been developed to support tasks like QA and translation in African languages using modest hardware, leveraging retrieval for external knowledge rather than storing all information parametrically. Domain-specific applications such as agricultural QA systems using few-shot prompting and cross-lingual retrieval Banda et al. (2025) demonstrate RAG’s potential in supporting socially impactful services. However, maximizing RAG’s effectiveness in these contexts requires careful design choices, including context-aware embeddings, local knowledge bases, and novel techniques like translative prompting (e.g., TraSe for Bangla) Ipa et al. (2025), making such work essential for equitable and sustainable AI deployment across Africa.
+
+3 KinyaColBERT retrieval model: Using lexically grounded embeddings for late query-document interactions
+
+In this section, we show that contextual word embeddings produced by a two-tier encoder architecture are more appropriate for the maximum similarity operator proposed in ColBERT (Khattab and Zaharia, 2020).
+
+Given token-level embeddings Eq∈ℛLq×EE_{q}\in\mathcal{R}^{L_{q}\times E} for a query qq of length LqL_{q} and Ed∈ℛLd×EE_{d}\in\mathcal{R}^{L_{d}\times E} for a document dd of length LdL_{d}, ColBERT proposes to compute query-document relevance scores using a maximum similarity operator given by Equation 1.
+
+s⁡(q,d)=∑i=1Lqmaxj∈[Ld]⁡Eqi.EdjT‖Eqi‖2​‖Edj‖2s(q,d)=\sum_{i=1}^{L_{q}}\max_{j\in[L_{d}]}{\frac{{E_{q}}_{i}.{E_{d}}_{j}^{T}}{\left\lVert{E_{q}}_{i}\right\rVert_{2}\left\lVert{E_{d}}_{j}\right\rVert_{2}}}
+
+(1)
+
+The embeddings EqE_{q} and EdE_{d} are separately produced by an encoder network fθ​(x)f_{\theta}(x) which is typically a fine-tuned BERT encoder (Devlin et al., 2019a). The fine-tuning process involves minimizing a softmax cross-entropy loss (Bruch et al., 2019) on triplet labels. The triplet labels come from a triplet dataset in which each sample comprises a query, a relevant document (i.e. positive label) and an irrelevant document (i.e. negative label). During ColBERT finetuning, the query sequence gets prepended with a special “query” header token [Q] and the document sequence gets prepended with a “document” header token [D]. In practice, relevance scores s⁡(q,d)s(q,d) are only computed for semantically relevant tokens while skipping stop words and punctuation marks.
+
+Figure 2: KinyaColBERT uses a morphological tokenizer and a two-tier self-attention encoder architecture that results in contextual word embeddings for each inflected form. The lower tier encoder uses self-attention between morphological details of each word (stem, affixes, a coarse-grained part-of-speech tag and a fine-grained morphological tag) while the upper tier encoder uses self-attention between each word embeddings at the sentence or document level. The resulting contextual word embeddings are then used to compute relevance score between queries and documents. Thye network encodes part of a sample query “Ni i-bi-he bi-koresho bi-shobor-a ku-ii-fash-ish-w-a mu ku-bundikir-a i-mi-shwi ?” (What tools and materials can be used to cover and keep chicks warm?).
+
+For a morphologically rich language such as Kinyarwanda, we adopt a two-tier encoder architecture in order to get more effective relevance scores. Specifically, we decompose the encoder network fθ​(x)f_{\theta}(x) into two tiers, i.e. Ex=fθ​(x)=fθS​(fθM​(x))E_{x}=f_{\theta}(x)=f_{\theta_{S}}(f_{\theta_{M}}(x)). In this formulation, the input text xx is first tokenized using a morphological analyzer, then passed to the lower tier encoder fθM(.)f_{\theta_{M}}(.) operating at the word morphology level and finally passed to an upper tier encoder fθS(.)f_{\theta_{S}}(.) operating at the sentence or document level. A detailed architectural example is given in Figure 2 and is closely similar to the method proposed by Nzeyimana and Niyongabo Rubungo (2022). The morphological encoder fθM(.)f_{\theta_{M}}(.) uses a self-attention encoder network (Vaswani et al., 2017) to contextualize word morphological details which include a stem, zero or more affixes, a coarse-grained part-of-speech (POS) tag and a fine-grained morphological tag. The sequence encoder fθS(.)f_{\theta_{S}}(.) concatenates morphological encodings corresponding to the stem, POS tag and a morphological tag to form an inflected form embedding. These embeddings, combined with sequence-positional encodings are then encoded using a larger self-attention network to produce final contextual word embeddings which are used to compute actual query-document relevance scores s⁡(q,d)s(q,d). During tokenization, special treatment can be applied to rare non-inflectional tokens such as proper names and numeric tokens, where they can be tokenized using a statistical sub-word tokenization algorithm like byte-pair encoding (BPE) (Sennrich et al., 2015).
+
+There are two main advantages for using a morphology-based architecture while computing query-document relevance scores. First, we are able to capture relevance scores between whole inflected forms rather than typical statistical sub-word tokens which may not have any lexical basis. This can be beneficial for morphologically rich languages (MRLs) like Kinyarwanda which largely use inflectional morphology with little compounding. The contextual word embeddings produced by this architecture can be thought of being both fine-grained (i.e. captured at the word level) and self-contained (i.e. encoding detailed inflectional morphology). A second advantage of using morphological representation in the retrieval model is that the produced morphological analyses allow efficient and systematic filtering of stop-words and tokens that have little semantic utility to the retrieval task. This is effectively done by ignoring entire part-of-speech categories such as prepositions and punctuation marks while computing relevance scores.
+
+4 Experiments
+
+Figure 3: Experimental mobile interface used by annotators to compose agricultural questions for a given knowledge base document. The red button with a microphone icon activates automatic speech recognition so that questions can be captured via automatic dictation.
+
+4.1 Evaluation dataset
+
+Our retrieval evaluation dataset is a set of public-domain agricultural knowledge documents published by Rwanda Agriculture and Animal Resources Development Board (RAB)33 3 https://www.rab.gov.rw/publications. These documents provide technical information in Kinyarwanda about farming practices (crops, livestock) and information related to agriculture extension services such as government subsidies and insurance plans. We extracted text from original PDF documents and organized the dataset into modules and topics. A module is a self-contained document about a given agricultural subject such as a specific crop or livestock. Each module has several sections about different topics such as farm preparation, fertilizer usage, pest control, or post-harvest practices. We chose this specific dataset because it is technical, domain-specific, and related to a sector with a high economic impact that can benefit from LLM technology. The final compiled dataset has about 1,025 topics spanning 60 modules.
+
+After compiling the above agricultural knowledge collection, we developed a related query dataset used to train and evaluate retrieval models. The query dataset comprises a set of casual questions related to the compiled agriculture topics. The query dataset was created by paid annotators who used a mobile application to record questions farmers would ask about the given agricultural topics. Five annotators with a background in the agriculture sector in Rwanda were recruited and trained to create typical questions. A mobile application interface used by the annotators is depicted in Figure 3. Once the application loads, the top panel shows textual contents of a topic from the agricultural collection, and annotators ask a typical question that the topic may cover. Annotators were instructed to ask diverse questions about each topic, using casual language that Kinyarwanda-speaking farmers may use while asking call center agents, sometimes adding additional information such as greetings, self-introduction, and so on. The data collection system included a speech recognition engine so that annotators were able to ask questions faster by speaking through the microphone. The topics presented to the annotators were scheduled in round-robin fashion, so questions and annotator contributions were evenly distributed among topics. The final query dataset comprises about 21,000 questions evenly distributed among the 1,025 topics.
+
+After gathering the topics collection and query dataset, we compiled a training dataset in triplet format, where each triplet has a query, the relevant passage (i.e. positive topic) and an irrelevant (i.e. negative topic) passage. To generate effective negative passages (i.e. irrelevant topics), for every query-positive passage pair, we sample 100 random topics other than the positive topic and make sure to include all other topics from the same module as the positive topic. We do this to allow the dataset to have enough hard negatives (Rajapakse et al., 2024) for more accurate retrieval. We randomly split the final triplet dataset into training (i.e. 19,000 query-topic pairs), validation (i.e. 196 query-topic pairs) and test (i.e. 329 query-topic pairs) sets while ensuring validation and test topics are exclusively part of the validation or test sets respectively.
+
+4.2 Model training
+
+For the morphology-based encoder pre-training, we use a large Kinyarwanda monolingual corpus containing 1.2 million documents (i.e. 18 million sentences or 2.8 GB of text) crawled and filtered from public domain websites and other documents. We use a free morphological analyzer for Kinyarwanda44 4 https://github.com/anzeyimana/DeepKIN (Nzeyimana, 2020) to parse and tokenize all Kinyarwanda text before model training. We pre-train the two-tier encoder model with 367M parameters using a masked language model objective. Since each embedding is generally aligned to the inflected form, the pre-training objective is to predict masked morphological details, including the stem, POS tag, morphological tag and the affixes. We use Adam optimizer (Kingma and Ba, 2014) with β1=0.9\beta_{1}=0.9 and β2=0.98\beta_{2}=0.98, a global batch size of 8192 documents, a peak learning rate of 0.00040.0004 with 3000 linear warm-up steps and linear decay afterwards. We pre-train the encoder for 50,000 gradient update steps. The whole pre-training process takes 21 days on 8 Nvidia RTX 4090 GPUs using PyTorch version 2.5 with distributed data parallelism (DDP) (Li et al., 2020).
+
+For KinyaColBERT retrieval model fine-tuning, we use the triplet dataset and fine-tune the pre-trained encoder for one epoch or 15,000 update steps. For this, we use AdamW optimizer (Loshchilov and Hutter, 2017) with β1=0.9\beta_{1}=0.9, β2=0.98\beta_{2}=0.98 and 0.01 weight decay. The batch size is set to 128 triplets. We use a peak learning rate of 0.00001 with 2,000 warm-up steps and a cosine decay afterwards. In order to evaluate the impact of the embedding dimension on retrieval performance, we fine-tune multiple KinyaColBERT models with varying embedding dimensions (i.e. 128, 256, 512, 768, 1024 and 1536). Each fine-tuning process takes about 7 hours on one Nvidia H200 GPU.
+
+4.3 Evaluation baselines
+
+We compare our KinyaColBERT model performance with three types of models, each using both our Kinyarwanda evaluation dataset and an English version of the same dataset obtained using Google Translate API55 5 https://cloud.google.com/translate. First, we use the original ColBERT model implementation with a base encoder being a Kinyarwanda-fine-tuned multi-lingual BERT model66 6 https://huggingface.co/Davlan/bert-base-multilingual-cased-finetuned-kinyarwanda. We fine-tune this model on our triplet dataset with two embedding dimensions of 128 and 1024. Second, we compare our model performance to three leading multi-lingual text embedding models (Wang et al., 2024; Chen et al., 2024; Sturua et al., 2024). With text embeddings provided by these models, we retrieve passages based on cosine similarity between query and passage embeddings after standard normalization. Finally, we also compare our model performance to leading remote text embedding APIs from OpenAI77 7 https://platform.openai.com/docs/guides/embeddings and Voyage AI1.
+
+5 Results
+
+Embed. Development Set Test Set
+
+Embedding Model/System Dim. Acc.@5 Acc.@10 MRR@10 Acc.@5 Acc.@10 MRR@10
+
+Multilingual Embedding Models (Kinyarwanda)
+
+ME5 (Wang et al., 2024) 1024 68.4 76.5 53.0 61.7 72.0 47.7
+
+BGE-M3 (Chen et al., 2024) 1024 48.5 57.1 35.3 58.1 70.5 44.8
+
+Jina-V3 (Sturua et al., 2024) 1024 34.7 38.3 22.5 31.9 38.6 24.2
+
+OpenAI Text Embedding API7 (Kinyarwanda)
+
+OpenAI-small 1536 47.4 54.1 35.8 33.1 42.6 25.0
+
+OpenAI-large 3072 33.2 40.8 27.0 46.2 59.0 33.4
+
+Voyage AI Text Embedding API1 (Kinyarwanda)
+
+Voyage-AI-base 1024 75.0 82.1 60.0 84.2 92.4 70.1
+
+Voyage-AI-large 1024 82.1 88.3 66.7 84.5 89.1 72.3
+
+ColBERT Baseline (Kinyarwanda)6
+
+ColBERT@128 (Khattab and Zaharia, 2020) 128 ×\times LL 86.2 90.8 78.9 75.7 79.6 62.9
+
+ColBERT@1024 (Khattab and Zaharia, 2020) 1024 ×\times LL 85.2 90.3 77.0 76.9 81.5 62.3
+
+This Work (Kinyarwanda)
+
+KinyaColBERT@128 128 ×\times LL 89.8 93.4 77.6 89.1 93.3 78.7
+
+KinyaColBERT@512 512 ×\times LL 93.9 94.9 85.3 96.4 97.9 89.1
+
+KinyaColBERT@1024 1024 ×\times LL 92.9 95.4 86.9 94.5 96.7 85.9
+
+Table 2: Main results comparing KinyaColBERT Kinyarwanda-language retrieval performance against various baselines. Only ColBERT baseline model is fine-tuned on our evaluation dataset. Best results are shown in bold. (Acc.@X: Top X accuracy; MRR@Y: Mean reciprocal rank for top Y retrieved passages.)
+
+(a) Kinyarwanda (original evaluation dataset)
+
+(b) English (machine translated version)
+
+Figure 4: Comparison of best retrieval performance across model variants.
+
+Figure 5: KinyaColBERT performance across token embedding dimensions in comparison to best baseline model performance on English (machine translated) version of the evaluation dataset.
+
+Embed. Development Set Test Set
+
+Embedding Model/System Dim. Acc.@5 Acc.@10 MRR@10 Acc.@5 Acc.@10 MRR@10
+
+Multilingual Embedding Models (English)
+
+ME5 (Wang et al., 2024) 1024 70.4 77.6 57.5 85.1 91.5 72.1
+
+BGE-M3 (Chen et al., 2024) 1024 68.4 78.1 57.1 87.2 92.4 75.5
+
+Jina-V3 (Sturua et al., 2024) 1024 67.3 75.0 55.2 86.6 93.6 76.2
+
+OpenAI Text Embedding API7 (English)
+
+OpenAI-small 1536 62.8 73.0 53.4 88.1 96.4 77.6
+
+OpenAI-large 3072 66.8 75.0 52.3 90.9 96.7 82.7
+
+Voyage AI Text Embedding API1 (English)
+
+Voyage-AI-base 1024 68.9 76.0 60.0 89.4 95.7 79.3
+
+Voyage-AI-large 1024 63.8 75.5 52.1 92.7 96.4 82.4
+
+ColBERT Baseline (English)88 8 https://huggingface.co/colbert-ir/colbertv1.9
+
+ColBERT@128 (Khattab and Zaharia, 2020) 128 ×\times LL 70.4 83.2 59.4 83.6 91.8 74.0
+
+ColBERT@1024 (Khattab and Zaharia, 2020) 1024 ×\times LL 72.4 83.2 59.4 84.8 92.1 74.4
+
+This Work (Kinyarwanda)
+
+KinyaColBERT@128 128 ×\times LL 89.8 93.4 77.6 89.1 93.3 78.7
+
+KinyaColBERT@512 512 ×\times LL 93.9 94.9 85.3 96.4 97.9 89.1
+
+KinyaColBERT@1024 1024 ×\times LL 92.9 95.4 86.9 94.5 96.7 85.9
+
+Table 3: Comparison between KinyaColBERT Kinyarwanda-language retrieval performance against English-language retrieval performance of various baselines. In this setup, our evaluation baseline was translated using Google Translate API5. We report performance using both top 5 and top 10 accuracies as well ass mean reciprocal rank for top 10 retrieved passages (MRR@10). Best results are shown in bold.
+
+Our main experimental results for Kinyarwanda-language retrieval performance are shown in Table 2. Overall, we find that KinyaColBERT model with 512-dimensional embedding vectors outperforms all baseline models, with mean reciprocal rank (top K=10, i.e. MRR@10) difference on the test set ranging from 16.8 to 64.9 percentage points. All local multilingual embedding models result in very poor performance on Kinyarwanda-language retrieval, indicating that they are not able to generate adequate embeddings for Kinyarwanda language. This poor performance is also very remarkable for OpenAI text embedding models, with their best embedding model showing a performance gap of up to 55.7% MRR@10 percentage points when compared to the KinyaColBERT model. In contrast, Voyage AI text embedding API shows moderate performance on this Kinyarwanda retrieval task. On the test set, for instance, it has the smallest performance drop of 16.8 MRR@10 percentage points compared to the KinyaColBERT model. For the text embedding APIs, ’large’ versions of the APIs generally perform better. For the basic ColBERT models finetuned on our evaluation dataset, we also find moderate performance, with a performance drop of 26.2 MRR@10 percentage points when compared to the KinyaColBERT model.
+
+In terms of processing efficiency, we cannot easily compare all models and systems. This is because the observed performance gaps vary and it doesn’t make sense to advocate a model that performs so poorly even if its inference speed is high. Also, the remote APIs from OpenAI and Voyage AI are not transparent about their computational cost, even though we observed much greater latencies compared to local models. That being said, we can focus on the embedding dimension as the main factor. In general, larger models (e.g. by embedding dimension) show higher performance empirically. For ColBERT- baseline and KinyaColBERT-types of models, this size difference is only on the final projection layer . Since ColBERT and KinyaColBERT models produce token-level embeddings, their embedding matrices are much larger compared to the embedding models which produce a single vector for each input text (query or document). However, most of the computation happens within the encoder network, and inference parameter count is a better indicator for computational cost. The local multilingual text embedding models we evaluated are based on 24-layer transformer encoders with more than 550 million parameters. KinyaColBERT uses 6 morphology encoder layers with 384 hidden dimensions and 11 sequence encoder layers of 1536 hidden dimensions, totaling 367 million parameters. The fine-tuned ColBERT baseline model originates from a multilingual BERT base model with 179 million parameters, thus being the least computationally demanding model among those we evaluated.
+
+Table 3 shows comparative results on the English version of our evaluation dataset translated with Google Translate API5. Generally, baseline models perform better on this version, even in the presence of potential translation noise. However, our KinyaColBERT model (i.e. with 512-dimensional embedding) still performs best, albeit with a much smaller performance gap ranging from 6.7 to 14.7 MRR@10 percentage points on the test set. Performance gaps can be better visualized with Figure 4 which shows performance across different metrics configurations.
+
+For KinyaColBERT, we also evaluated how the word embedding dimension affects model performance. As shown in Figure 5, our empirical experiments show that performance generally increases with embedding dimension up to some dimension beyond which we observe diminishing returns. On our evaluation dataset, we find that 512-dimensional embeddings have the best performance, but this value may need to be determined experimentally as it can vary from case to case.
+
+6 Conclusion
+
+In this work, we motivate the use of lexically grounded embeddings for information retrieval in the context of a low-resource and morphologically rich language, Kinyarwanda. Through monolingual encoder pre-training and fine-tuning on a triplet dataset, we show that retrieval accuracy can be significantly improved beyond baseline performance. Existing multilingual embedding and retrieval models often use inadequate sub-word tokenization, resulting in poor performance for Kinyarwanda-language retrieval. In order to reliably leverage existing multilingual embedding and retrieval models, one has to resort to machine translation, which can result in increased latency, translation noise, and inference costs of a retrieval-augmented generation (RAG) system. As low-resource domain-specific RAG systems become more common in the current large language model (LLM) paradigm, we hope that the results of this work will be useful to both researchers and practitioners.
+
+References
+
+Alabi et al. (2022)
+
+Jesujoba O Alabi, David Ifeoluwa Adelani, Marius Mosbach, and Dietrich Klakow. 2022.
+
+Adapting pre-trained language models to african languages via multilingual adaptive fine-tuning.
+
+arXiv preprint arXiv:2204.06487.
+
+Bahrini and Qaffas (2019)
+
+Raéf Bahrini and Alaa A Qaffas. 2019.
+
+Impact of information and communication technology on economic growth: Evidence from developing countries.
+
+Economies, 7(1):21.
+
+Banda et al. (2025)
+
+Fiskani Ella Banda, Vukosi Marivate, and Joyce Nakatumba-Nabende. 2025.
+
+A few-shot learning approach for a multilingual agro-information question answering system.
+
+Applied AI Letters, 6(2):e122.
+
+Bauwens and Delobelle (2024)
+
+Thomas Bauwens and Pieter Delobelle. 2024.
+
+Bpe-knockout: Pruning pre-existing bpe tokenisers with backwards-compatible morphological semi-supervision.
+
+In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pages 5810–5832.
+
+Bruch et al. (2019)
+
+Sebastian Bruch, Xuanhui Wang, Michael Bendersky, and Marc Najork. 2019.
+
+An analysis of the softmax cross entropy loss for learning-to-rank with binary relevance.
+
+In Proceedings of the 2019 ACM SIGIR international conference on theory of information retrieval, pages 75–78.
+
+Chen et al. (2024)
+
+Jianlv Chen, Shitao Xiao, Peitian Zhang, Kun Luo, Defu Lian, and Zheng Liu. 2024.
+
+Bge m3-embedding: Multi-lingual, multi-functionality, multi-granularity text embeddings through self-knowledge distillation.
+
+Preprint, arXiv:2402.03216.
+
+Conneau et al. (2020)
+
+Alexis Conneau, Kartikay Khandelwal, Naman Goyal, Vishrav Chaudhary, Guillaume Wenzek, Francisco Guzmán, Edouard Grave, Myle Ott, Luke Zettlemoyer, and Veselin Stoyanov. 2020.
+
+Unsupervised cross-lingual representation learning at scale.
+
+In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics, pages 8440–8451, Online. Association for Computational Linguistics.
+
+Darji et al. (2024)
+
+Abhishek Darji, Fenil Kheni, Dhruvil Chodvadia, Parth Goel, Dweepna Garg, and Bankim Patel. 2024.
+
+Enhancing financial risk analysis using rag-based large language models.
+
+In 2024 3rd International Conference on Automation, Computing and Renewable Systems (ICACRS), pages 754–760. IEEE.
+
+Devlin et al. (2019a)
+
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019a.
+
+Bert: Pre-training of deep bidirectional transformers for language understanding.
+
+In Proceedings of the 2019 conference of the North American chapter of the association for computational linguistics: human language technologies, volume 1 (long and short papers), pages 4171–4186.
+
+Devlin et al. (2019b)
+
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019b.
+
+BERT: Pre-training of deep bidirectional transformers for language understanding.
+
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), pages 4171–4186, Minneapolis, Minnesota. Association for Computational Linguistics.
+
+Dossou et al. (2022)
+
+Bonaventure FP Dossou, Atnafu Lambebo Tonja, Oreen Yousuf, Salomey Osei, Abigail Oppong, Iyanuoluwa Shode, Oluwabusayo Olufunke Awoyomi, and Chris Chinenye Emezue. 2022.
+
+Afrolm: A self-active learning-based multilingual pretrained language model for 23 african languages.
+
+arXiv preprint arXiv:2211.03263.
+
+Gao et al. (2023)
+
+Yunfan Gao, Yun Xiong, Xinyu Gao, Kangxiang Jia, Jinliu Pan, Yuxi Bi, Yixin Dai, Jiawei Sun, Haofen Wang, and Haofen Wang. 2023.
+
+Retrieval-augmented generation for large language models: A survey.
+
+arXiv preprint arXiv:2312.10997, 2:1.
+
+Gezmu and Nürnberger (2023)
+
+Andargachew Mekonnen Gezmu and Andreas Nürnberger. 2023.
+
+Morpheme-based neural machine translation models for low-resource fusion languages.
+
+ACM Transactions on Asian and Low-Resource Language Information Processing, 22(9):1–19.
+
+Gokdemir et al. (2025)
+
+Ozan Gokdemir, Carlo Siebenschuh, Alexander Brace, Azton Wells, Brian Hsu, Kyle Hippe, Priyanka V Setty, Aswathy Ajith, J Gregory Pauloski, Varuni Sastry, and 1 others. 2025.
+
+Hiperrag: High-performance retrieval augmented generation for scientific insights.
+
+arXiv preprint arXiv:2505.04846.
+
+Günther et al. (2023)
+
+Michael Günther, Jackmin Ong, Isabelle Mohr, Alaeddine Abdessalem, Tanguy Abel, Mohammad Kalim Akram, Susana Guzman, Georgios Mastrapas, Saba Sturua, Bo Wang, and 1 others. 2023.
+
+Jina embeddings 2: 8192-token general-purpose text embeddings for long documents.
+
+arXiv preprint arXiv:2310.19923.
+
+Guu et al. (2020)
+
+Kelvin Guu, Kenton Lee, Zora Tung, Panupong Pasupat, and Mingwei Chang. 2020.
+
+Retrieval augmented language model pre-training.
+
+In International conference on machine learning, pages 3929–3938. PMLR.
+
+Hodrab et al. (2016)
+
+Rami Hodrab, Mansoor Maitah, and Luboš Smutka. 2016.
+
+The effect of information and communication technology on economic growth: Arab world case.
+
+International Journal of Economics and Financial Issues, 6(2):765–775.
+
+Hofmann et al. (2021)
+
+Valentin Hofmann, Janet B Pierrehumbert, and Hinrich Schütze. 2021.
+
+Superbizarre is not superb: Derivational morphology improves bert’s interpretation of complex words.
+
+arXiv preprint arXiv:2101.00403.
+
+Huang et al. (2025)
+
+Lei Huang, Weijiang Yu, Weitao Ma, Weihong Zhong, Zhangyin Feng, Haotian Wang, Qianglong Chen, Weihua Peng, Xiaocheng Feng, Bing Qin, and 1 others. 2025.
+
+A survey on hallucination in large language models: Principles, taxonomy, challenges, and open questions.
+
+ACM Transactions on Information Systems, 43(2):1–55.
+
+Ipa et al. (2025)
+
+Atia Shahnaz Ipa, Mohammad Abu Tareq Rony, and Mohammad Shariful Islam. 2025.
+
+Empowering low-resource languages: TraSe architecture for enhanced retrieval-augmented generation in Bangla.
+
+In Proceedings of the 1st Workshop on Language Models for Underserved Communities (LM4UC 2025), pages 8–15, Albuquerque, New Mexico. Association for Computational Linguistics.
+
+Ismayilzada et al. (2024)
+
+Mete Ismayilzada, Defne Circi, Jonne Sälevä, Hale Sirin, Abdullatif Köksal, Bhuwan Dhingra, Antoine Bosselut, Duygu Ataman, and Lonneke van der Plas. 2024.
+
+Evaluating morphological compositional generalization in large language models.
+
+arXiv preprint arXiv:2410.12656.
+
+Khattab and Zaharia (2020)
+
+Omar Khattab and Matei Zaharia. 2020.
+
+Colbert: Efficient and effective passage search via contextualized late interaction over bert.
+
+In Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval, SIGIR ’20, page 39–48, New York, NY, USA. Association for Computing Machinery.
+
+Kingma and Ba (2014)
+
+Diederik P Kingma and Jimmy Ba. 2014.
+
+Adam: A method for stochastic optimization.
+
+arXiv preprint arXiv:1412.6980.
+
+Kurniawati (2022)
+
+Meta Ayu Kurniawati. 2022.
+
+Analysis of the impact of information communication technology on economic growth: empirical evidence from asian countries.
+
+Journal of Asian Business and Economic Studies, 29(1):2–18.
+
+Lewis et al. (2020)
+
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen-tau Yih, Tim Rocktäschel, and 1 others. 2020.
+
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+
+Advances in neural information processing systems, 33:9459–9474.
+
+Li et al. (2020)
+
+Shen Li, Yanli Zhao, Rohan Varma, Omkar Salpekar, Pieter Noordhuis, Teng Li, Adam Paszke, Jeff Smith, Brian Vaughan, Pritam Damania, and 1 others. 2020.
+
+Pytorch distributed: Experiences on accelerating data parallel training.
+
+arXiv preprint arXiv:2006.15704.
+
+Loshchilov and Hutter (2017)
+
+Ilya Loshchilov and Frank Hutter. 2017.
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101.
+
+Merola and Singh (2025)
+
+Carlo Merola and Jaspinder Singh. 2025.
+
+Reconstructing context: Evaluating advanced chunking strategies for retrieval-augmented generation.
+
+arXiv preprint arXiv:2504.19754.
+
+Nzeyimana (2020)
+
+Antoine Nzeyimana. 2020.
+
+Morphological disambiguation from stemming data.
+
+In Proceedings of the 28th International Conference on Computational Linguistics, pages 4649–4660, Barcelona, Spain (Online). International Committee on Computational Linguistics.
+
+Nzeyimana (2024)
+
+Antoine Nzeyimana. 2024.
+
+Low-resource neural machine translation with morphological modeling.
+
+arXiv preprint arXiv:2404.02392.
+
+Nzeyimana and Niyongabo Rubungo (2022)
+
+Antoine Nzeyimana and Andre Niyongabo Rubungo. 2022.
+
+KinyaBERT: a morphology-aware Kinyarwanda language model.
+
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pages 5347–5363, Dublin, Ireland. Association for Computational Linguistics.
+
+Ogueji et al. (2021)
+
+Kelechi Ogueji, Yuxin Zhu, and Jimmy Lin. 2021.
+
+Small data? no problem! exploring the viability of pretrained multilingual language models for low-resourced languages.
+
+In Proceedings of the 1st Workshop on Multilingual Representation Learning, pages 116–126, Punta Cana, Dominican Republic. Association for Computational Linguistics.
+
+Ogundepo et al. (2023)
+
+Odunayo Ogundepo, Tajuddeen R Gwadabe, Clara E Rivera, Jonathan H Clark, Sebastian Ruder, David Ifeoluwa Adelani, Bonaventure FP Dossou, Abdou Aziz Diop, Claytone Sikasote, Gilles Hacheme, and 1 others. 2023.
+
+Afriqa: Cross-lingual open-retrieval question answering for african languages.
+
+arXiv preprint arXiv:2305.06897.
+
+Rajapakse et al. (2024)
+
+Thilina Chaturanga Rajapakse, Andrew Yates, and Maarten de Rijke. 2024.
+
+Negative sampling techniques for dense passage retrieval in a multilingual setting.
+
+In Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval, SIGIR ’24, page 575–584, New York, NY, USA. Association for Computing Machinery.
+
+Reimers and Gurevych (2019)
+
+Nils Reimers and Iryna Gurevych. 2019.
+
+Sentence-bert: Sentence embeddings using siamese bert-networks.
+
+In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP), pages 3982–3992.
+
+Sennrich et al. (2015)
+
+Rico Sennrich, Barry Haddow, and Alexandra Birch. 2015.
+
+Neural machine translation of rare words with subword units.
+
+arXiv preprint arXiv:1508.07909.
+
+Setty et al. (2024)
+
+Spurthi Setty, Harsh Thakkar, Alyssa Lee, Eden Chung, and Natan Vidra. 2024.
+
+Improving retrieval for rag based question answering models on financial documents.
+
+arXiv preprint arXiv:2404.07221.
+
+Shuster et al. (2021)
+
+Kurt Shuster, Spencer Poff, Moya Chen, Douwe Kiela, and Jason Weston. 2021.
+
+Retrieval augmentation reduces hallucination in conversation.
+
+arXiv preprint arXiv:2104.07567.
+
+Signé (2025)
+
+Landry Signé. 2025.
+
+Leveraging ai and emerging technologies to unlock africa’s potential.
+
+Technical report, Brookings Institution.
+
+Soler et al. (2024)
+
+Aina Garí Soler, Matthieu Labeau, and Chloé Clavel. 2024.
+
+The impact of word splitting on the semantic content of contextualized word representations.
+
+Transactions of the Association for Computational Linguistics, 12:299–320.
+
+Sturua et al. (2024)
+
+Saba Sturua, Isabelle Mohr, Mohammad Kalim Akram, Michael Günther, Bo Wang, Markus Krimmel, Feng Wang, Georgios Mastrapas, Andreas Koukounas, Nan Wang, and 1 others. 2024.
+
+jina-embeddings-v3: Multilingual embeddings with task lora.
+
+arXiv preprint arXiv:2409.10173.
+
+Tonja et al. (2024)
+
+Atnafu Lambebo Tonja, Bonaventure FP Dossou, Jessica Ojo, Jenalea Rajab, Fadel Thior, Eric Peter Wairagala, Anuoluwapo Aremu, Pelonomi Moiloa, Jade Abbott, Vukosi Marivate, and 1 others. 2024.
+
+Inkubalm: A small language model for low-resource african languages.
+
+arXiv preprint arXiv:2408.17024.
+
+Toraman et al. (2023)
+
+Cagri Toraman, Eyup Halit Yilmaz, Furkan Şahinuç, and Oguzhan Ozcelik. 2023.
+
+Impact of tokenization on language models: An analysis for turkish.
+
+ACM Transactions on Asian and Low-Resource Language Information Processing, 22(4):1–21.
+
+Vaswani et al. (2017)
+
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin. 2017.
+
+Attention is all you need.
+
+Advances in neural information processing systems, 30.
+
+Wang et al. (2024)
+
+Liang Wang, Nan Yang, Xiaolong Huang, Linjun Yang, Rangan Majumder, and Furu Wei. 2024.
+
+Multilingual e5 text embeddings: A technical report.
+
+arXiv preprint arXiv:2402.05672.
+
+Zhang et al. (2023)
+
+Xinyu Zhang, Nandan Thakur, Odunayo Ogundepo, Ehsan Kamalloo, David Alfonso-Hermelo, Xiaoguang Li, Qun Liu, Mehdi Rezagholizadeh, and Jimmy Lin. 2023.
+
+MIRACL: A multilingual retrieval dataset covering 18 diverse languages.
+
+Transactions of the Association for Computational Linguistics, 11:1114–1131.

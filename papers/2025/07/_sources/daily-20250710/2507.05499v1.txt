@@ -1,0 +1,545 @@
+LoomNet: Enhancing Multi-View Image Generation via Latent Space Weaving
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related work
+2.1 Direct 3D Generation from a Single Image
+2.2 3D Inference via 2D Knowledge Distillation
+2.3 Multi-View Generation for 3D Reconstruction
+3 Method
+3.1 Per-View Splatting Stage
+3.2 Fusion Stage
+3.3 Weaving Stage
+3.4 Latent Rendering Stage
+3.5 Final Loss
+4 Experiments
+4.1 Implementation Details
+4.2 Dataset and Evaluation Protocol
+4.3 Baselines
+4.4 Discussion
+4.5 Ablation Study
+5 Limitations and Conclusion
+5.1 Limitations
+5.2 Conclusion
+References
+License: CC BY 4.0
+arXiv:2507.05499v1 [cs.CV] 07 Jul 2025
+LoomNet: Enhancing Multi-View Image Generation via Latent Space Weaving
+Giulio Federico
+Affiliation: University of Pisa, Italy
+Affiliation: CNR-ISTI, Pisa, Italy
+Email: ¡name.surname@isti.cnr.it
+Fabio Carrara
+Affiliation: CNR-ISTI, Pisa, Italy
+Claudio Gennaro
+Affiliation: CNR-ISTI, Pisa, Italy
+Giuseppe Amato
+Affiliation: CNR-ISTI, Pisa, Italy
+Marco Di Benedetto
+Affiliation: CNR-ISTI, Pisa, Italy
+Abstract
+Generating consistent multi-view images from a single image remains challenging. Lack of spatial consistency often degrades 3D mesh quality in surface reconstruction. To address this, we propose LoomNet, a novel multi-view diffusion architecture that produces coherent images by applying the same diffusion model multiple times in parallel to collaboratively build and leverage a shared latent space for view consistency. Each viewpoint-specific inference generates an encoding representing its own hypothesis of the novel view from a given camera pose, which is projected onto three orthogonal planes. For each plane, encodings from all views are fused into a single aggregated plane. These aggregated planes are then processed to propagate information and interpolate missing regions, combining the hypotheses into a unified, coherent interpretation. The final latent space is then used to render consistent multi-view images. LoomNet generates 16 high-quality and coherent views in just 15 seconds. In our experiments, LoomNet outperforms state-of-the-art methods on both image quality and reconstruction metrics, also showing creativity by producing diverse, plausible novel views from the same input.
+Figure 1:
+Given a set of desired novel perspectives of an input image, LoomNet rapidly generates consistent multi-view images by rendering within a shared latent space, built by forming per-view hypotheses of the scene (per-view splatting), fusing them to reach a discrete multi-view consensus (fusion stage), and finally refining it to create a coherent, spatially continuous latent representation (weaving stage).
+1 Introduction
+Humans, based on prior experience, possess a remarkable ability to perceive 3D structures from a single image. They can easily imagine how an object might appear from various viewpoints and, ultimately, infer its underlying 3D structure. However, transferring this ability to generative algorithms remains a significant challenge. This difficulty arises from two main factors: first, the limited diversity and representativeness of publicly available 3D datasets and second, the inherent complexity of accurately interpreting spatial structure and fine details from a single 2D perspective.
+Achieving this capability would profoundly benefit numerous applications, including augmented/virtual reality, robotic simulation and gaming by democratizing and significantly accelerating the creation of 3D models from single images. This would enable systems to perceive the potential volumetric structure of observed scenes, thereby enhancing their understanding of the physical world.
+Consequently, the task of generating consistent multi-view images from a single input image remains particularly challenging due to the limited 3D information inherent in a single 2D observation. Even minor inconsistencies among the generated images can severely degrade the quality of subsequent 3D shape reconstruction and appearance (texture) mapping, leading to incomplete geometry or distorted appearance, even when employing advanced rendering and reconstruction systems such as NeRF [29] and NeuS [47].
+Recent advances in 3D generation from a single image can be categorized into three main paradigms: (i) direct 3D model generation by training 3D generative models on 3D datasets [1, 2, 4, 6, 10, 11, 13, 18, 19, 24, 26, 31, 32, 33, 48, 49, 44, 30, 39, 20, 27]; (ii) distillation of pretrained 2D generative models to supervise 3D optimization [36, 5, 17, 28, 37, 38, 42, 43, 46, 51, 53, 52]; and (iii) multi-view synthesis from a single input image [22, 23, 16], followed by 3D reconstruction [29, 47].
+While direct generation suffers from limited data availability and distillation methods often require costly optimization, multi-view synthesis has emerged as a promising approach that balances quality and efficiency. However, maintaining consistency across synthesized views and obtaining a unified scene representation remain open challenges. Prior works such as SyncDreamer [23] introduce a global 3D feature volume to aggregate scene information for view consistency but are computationally intensive. More efficient methods like EpiDiff [16] enforce epipolar constraints to speed up generation but lack an explicit latent scene representation.
+In this paper, we focus on multi-view synthesis and propose a method to improve consistency across multiple views of the same scene. Our goal is to create a unified scene representation while keeping generation both high-quality and efficient. We train N diffusion models in parallel, each receiving the same input image but focusing on a different camera pose. Each model encodes its hypothesis of the scene from its viewpoint, projecting it onto three latent planes—a process we call per-view splatting. These planes are combined in a fusion stage to reach a shared agreement aligning visual and geometric information. Since this fused representation reflects only discrete consensus at sampled views, we introduce a weaving stage that refines and connects latent features, effectively “weaving” information across viewpoints into a seamless scene embedding. This process inspires the name of our method, LoomNet. Finally, all views are rendered from these shared latent planes, ensuring consistent and coherent multi-view generation (Figure 1).
+Our main contributions are:
+•
+A new multi-view diffusion architecture that enables efficient communication across views and shared rendering for strong consistency.
+•
+A unified 3D latent scene representation that supports downstream tasks.
+•
+State-of-the-art results in both image generation and 3D reconstruction (evaluated with PSNR, SSIM, LPIPS, Chamfer Distance and Volume IoU), with fast inference—producing 16 views in just 15 seconds.
+2 Related work
+2.1 Direct 3D Generation from a Single Image
+The first approach, motivated by the remarkable success of diffusion models [14] for 2D image generation, involves training generative models directly on 3D datasets. A series of research [1, 2, 4, 6, 10, 11, 13, 18, 19, 24, 26, 31, 32, 33, 48, 49, 44, 30, 39, 20, 27] have explored training 3D generative diffusion models from scratch on 3D assets, directly generating outputs such as point clouds [30, 26, 32, 44, 27], meshes [10, 24, 39, 20], or even neural radiance fields [48, 1, 4, 11, 13, 18, 19, 31, 9]. However, despite the continuous growth of public 3D datasets like Objaverse [7], their limited size remains insufficient to capture the diversity and complexity required for generalizable 3D generation, in contrast to the abundance of data available for 2D models. Consequently, these methods often exhibit limited generalizability, producing shapes restricted to specific categories and struggling to adapt to more intricate input conditions.
+2.2 3D Inference via 2D Knowledge Distillation
+Following the introduction of DreamFusion by Poole et al. [36], a growing number of works [5, 17, 28, 37, 38, 42, 43, 46, 51, 53, 52] have explored the distillation of pretrained 2D generative models to supervise the optimization of 3D scene parameters (e.g., NeRF, SDF, mesh). This is typically achieved via Score Distillation Sampling (SDS), which leverages the gradients of diffusion models to guide 3D reconstruction. Despite its effectiveness, this per-view optimization strategy presents several practical limitations. It often requires extensive hyperparameter tuning to mitigate common artifacts—such as duplicate geometry (Janus artifacts) and texture distortions—and tends to be computationally expensive, with optimization taking tens of minutes to hours per scene. Moreover, to fully leverage text-to-image models, these methods frequently rely on text prompt engineering or textual inversion to find suitable conditioning, further increasing complexity.
+2.3 Multi-View Generation for 3D Reconstruction
+Rather than relying on pretrained 2D generative models purely as priors for 3D content creation, recent works [22, 23, 16] have shifted toward directly fine-tuning such models to synthesize multi-view-consistent images from a single input view. These generated views are subsequently fed into 3D reconstruction pipelines [29, 47] to recover the object’s geometry. A key challenge in this paradigm lies in ensuring consistency across the synthesized views—a critical requirement for accurate and high-fidelity 3D reconstruction. For example Zero-1-to-3 [22] directly produce multiple novel views of an object given a single image prompt but without an explicit mechanism for cross-view communication or structural agreement, because each view is synthesized independently. The generated views often suffer from noticeable inconsistencies: this misalignment not only reduces visual fidelity, but also severely degrades the quality of subsequent 3D reconstruction. Indeed, even advanced reconstruction pipelines like One-2-3-45 [21] applies a neural reconstruction method for sparse views [25] to the multi-view images produced by Zero-1-to-3, but the lack of coherent cross-view structure leads to incomplete or geometrically implausible meshes. SyncDreamer [23] addresses this issue by introducing a global 3D feature volume that aggregates and synchronizes visual information across views during generation. However, this approach is computationally heavy, slow and also tends to produce low-quality images. In contrast, EpiDiff [16] enforces communication between views through epipolar constraints, achieving significantly higher efficiency and quality. Though EpiDiff achieves better quality and consistency, lacking a shared space makes it prone to incoherent error propagation. SyncDreamer’s shared space yields smoother but sometimes semantically wrong surfaces with coherent errors.
+3 Method
+Given an input view V0∈ℝH×W×3V^{0}\in\mathbb{R}^{H\times W\times 3} of an object, our goal is to generate NN additional views of the same object from different viewpoints, each defined by a rotation matrix R∈ℝ3×3R\in\mathbb{R}^{3\times 3} and a translation vector T∈ℝ3T\in\mathbb{R}^{3}. Formally, we aim to train a model ff to synthesize these novel views V1:NV^{1:N}, conditioned on the input view and the target camera poses
+V1:N=f(V0,[R,T]1:N).V^{1:N}=f\left(V^{0},[R,T]^{1:N}\right)\,.
+(1)
+This function is modeled via NN parallel instances of the same Latent Diffusion Model (LDM) [40] fθ1:Nf_{\theta}^{1:N}, each responsible for generating one view. In the LDM framework, images are first encoded into a latent space via an encoder ℰ\mathcal{E} and then reconstructed with a decoder 𝒟\mathcal{D}, enabling diffusion to be performed in latent space instead of RGB image space.
+In the multi-view generation setting, each model fθif_{\theta}^{i} approximates the reverse diffusion process q⁡(zt−1i∣zti,z0,[R,T]i)q(z_{t-1}^{i}\mid z_{t}^{i},z^{0},[R,T]^{i}). When learned correctly, starting from pure noise zTiz_{T}^{i}, the model denoises through 𝒯\mathcal{T} steps to recover a clean latent z0iz_{0}^{i}. Generation is conditioned on the reference latent z0=ℰ⁡(V0)z^{0}=\mathcal{E}(V^{0}) and the relative viewpoint transformation [R,T]i[R,T]^{i} with respect to the input view [R,T]0[R,T]^{0}. Decoding z0iz_{0}^{i} via 𝒟\mathcal{D} yields the synthesized view ViV^{i}.
+For example, Zero1-to-3 [22] trains the model by minimizing:
+ℒ⁡(θ)=𝔼z0,t,ε​[‖ε−fθi​(zti,z0,t,[R,T]i)‖22],\mathcal{L}(\theta)=\mathbb{E}_{z^{0},t,\varepsilon}\left[\left\|\varepsilon-f_{\theta}^{i}(z_{t}^{i},z^{0},t,[R,T]^{i})\right\|_{2}^{2}\right]\,,
+(2)
+where at each diffusion timestep t=1,…,𝒯t=1,\dots,\mathcal{T}, the model predicts a progressively denoised latent ztiz_{t}^{i} approaching z0iz_{0}^{i}. Each fθif_{\theta}^{i} is a UNet composed of 4 encoder blocks, a bottleneck and 4 decoder blocks, trained to remove noise from the input latent ztiz_{t}^{i}.
+To generate multiple consistent views of the same object, it is crucial that the models producing each view communicate during denoising. Consistent and coordinated synthesis can only be achieved if the noise removal process in each view is aware of the other views’ progress. To this end, we introduce in each decoder block a communication module among the NN UNets, aggregating information on how each model removes noise from its perspective. This module enables each UNet to adjust its output in a coordinated manner, accounting for others’ strategies to achieve the desired consistency. The module is integrated at each of the 4 decoder levels and consists of four stages: 1) per-view splatting, 2) fusion, 3) weaving and 4) latent rendering (the latter only in the final decoder level, see Figure 2).
+Figure 2: Architecture overview. Given an input image and target viewpoints, each model independently encodes its view via a shared UNet. At the bottleneck and decoder, the splatting, fusion and weaving stages aggregate information into a shared latent space, from which latent rendering produces the final views.
+3.1 Per-View Splatting Stage
+In this initial phase, each model produces, at a given diffusion timestep, its own hypothesis of the scene from its assigned viewpoint. This hypothesis is represented as a feature map F∈ℝH′×W′×CF\in\mathbb{R}^{H^{\prime}\times W^{\prime}\times C}, which may be more or less coarse depending on the decoder depth.
+The key idea is that if multiple cameras observe the same 3D point, that point can be used to aggregate pixel features from the corresponding feature maps of all observing views, enabling coherent synchronization during training.
+To share its hypothesis with other models, each feature map FF generates H′×W′H^{\prime}\times W^{\prime} rays: each ray originates from the camera center and propagates through the direction of a pixel in FF, intersecting a cube centered at the scene origin both on entry and exit (Figure 3).
+Figure 3: Extraction of rays from each model’s feature map for view sharing within a cube centered at the origin.
+Along each ray, MM points are uniformly sampled inside the cube. Each point acts as a probe that brings into space both the pixel feature it originates from and the geometric context of its camera (viewing direction and depth). For this reason, we associate each point qq with a feature vector fq∈ℝCf_{q}\in\mathbb{R}^{C}, obtained by concatenating the originating pixel feature fpixf_{\text{pix}}, the Harmonic Embedding ℋ⁡(⋅)\mathcal{H}(\cdot) of both the Plücker encoding of the ray direction and the depth of that point (Figure 5).
+These enriched and contextualized vectors fqf_{q} are then projected onto three distinct latent planes Π∈{X​Y,Y​Z,X​Z}\Pi\in\{XY,YZ,XZ\} via the projection function π⁡(q)∈ℝ2\pi(q)\in\mathbb{R}^{2}, indicating their position on each plane (Figure 4). Importantly, each view maintains its own set of three splatting planes, which remain separate from those of other views.
+Figure 4: Sampling along rays and splatting of points onto three distinct planes per view, preserving separation between projections of different cameras.
+Since the projection π⁡(q)\pi(q) depends on the 3D spatial location and camera geometry, the splatting process inherently encodes the originating camera’s orientation, thus providing spatially consistent feature encoding.
+The contribution of each fqf_{q} is distributed separately on each plane through a process we call inverse bilinear splatting (Figure 5), producing the splatted feature FΠ​(p)F_{\Pi}(p) at pixel pp of plane Π\Pi as:
+FΠ​(p)=∑q∈𝒩⁡(p)w⁡(p,q)⋅fq∑q∈𝒩⁡(p)w⁡(p,q)+ε,F_{\Pi}(p)=\frac{\sum_{q\in\mathcal{N}(p)}w(p,q)\cdot f_{q}}{\sum_{q\in\mathcal{N}(p)}w(p,q)+\varepsilon}\,,
+(3)
+where w⁡(p,q)∈[0,1]w(p,q)\in[0,1] is the bilinear weight based on the distance between pp and π⁡(q)\pi(q), ε\varepsilon is a small stability term, and 𝒩⁡(p)\mathcal{N}(p) denotes the set of points qq contributing to the four nearest pixels around pp.
+Figure 5: Each sampled point along the ray is enriched with the Harmonic Embedding of both the ray’s Plücker encoding and the sample depth, along with the pixel feature, before inverse bilinear splatting onto the planes.
+At the end of this stage, we obtain NN sets of XY, YZ, and XZ planes—one set per camera/model—each containing that viewpoint’s current scene hypothesis.
+Crucially, each model splats onto separate planes rather than shared ones. In the case where multiple views are splatted onto the same planes, features from different rays would overlap in the same pixels. Simple operations like summation or averaging would then cause detail loss and noise, which gets worse as the number of views NN increases. To avoid this, we design a dedicated fusion stage that merges features without destructive blending.
+3.2 Fusion Stage
+In this stage, the NN planes of each orientation—namely all XY, YZ and XZ planes—are fused separately to produce an initial visual consensus among the views.
+To avoid information loss, each pixel in the planes is aggregated using an attention-based strategy.
+Specifically, we introduce three additional learnable planes (one per orientation: XY, YZ and XZ), whose pixels are optimized during training.
+Each pixel in these fusion planes learns to aggregate the corresponding pixels from the NN homologous planes—e.g., each pixel in the XY fusion plane aggregates pixels at the same location from all NN XY planes—via cross-attention [45], where the learnable pixel acts as the query and the corresponding pixels from the NN planes serve as keys and values (Figure 6).
+Formally, let
+A∈ℝH×W×CA\in\mathbb{R}^{H\times W\times C}
+be one of the learnable fusion planes (e.g., the XY plane) and
+{Bi}i=1N,Bi∈ℝH×W×C\{B_{i}\}_{i=1}^{N},\quad B_{i}\in\mathbb{R}^{H\times W\times C}
+the corresponding NN non-learnable splatting planes of the same orientation (e.g., all XY planes from the NN views). We compute:
+qx,y=Ax,y​WQ,ki,x,y=Bi,x,y​WK,vi,x,y=Bi,x,y​WV,\displaystyle q_{x,y}=A_{x,y}W_{Q},\quad k_{i,x,y}=B_{i,x,y}W_{K},\quad v_{i,x,y}=B_{i,x,y}W_{V},
+(4)
+followed by cross-attention to update each pixel (x,y)(x,y) of AA:
+Ax,y′=CrossAttn(qx,y⏟query,{ki,x,y}i=1N⏟keys,{vi,x,y}i=1N⏟values),\displaystyle A^{\prime}_{x,y}=\mathrm{CrossAttn}\big(\underbrace{q_{x,y}}_{\text{query}},\quad\underbrace{\{k_{i,x,y}\}_{i=1}^{N}}_{\text{keys}},\quad\underbrace{\{v_{i,x,y}\}_{i=1}^{N}}_{\text{values}}\big),
+(5)
+and a final projection:
+Ax,y′′=Ax,y′​WO,\displaystyle A^{\prime\prime}_{x,y}=A^{\prime}_{x,y}W_{O},
+(6)
+where WQ,WK,WV∈ℝC×dW_{Q},W_{K},W_{V}\in\mathbb{R}^{C\times d} and WO∈ℝd×CW_{O}\in\mathbb{R}^{d\times C} are learnable projection matrices.
+Figure 6: Pixel-wise cross-attention between the NN splatting planes (top) and the learnable fusion plane (center), producing the final fused plane (bottom) that encodes a consistent visual and geometric synthesis across views.
+3.3 Weaving Stage
+The three learnable fusion planes obtained from the previous stage represent a discrete consensus across views by attentively aggregating information per orientation (XY, YZ, XZ).
+However, some pixels may remain empty or incomplete when no views contribute at those locations. To build a continuous and robust latent representation, we perform a weaving operation: an iterative, learned spatial refinement that integrates and smooths features across the planes.
+This process begins with applying AdaLayerNorm (AdaLN) [35, 34] independently to each plane, modulating features based on the current timestep to improve temporal consistency.
+Next, features from all planes are jointly processed via self-attention, allowing spatial locations of each plane to interact and exchange information across the other orientations and then be refined by an MLP.
+This weaving process is formally repeated as
+x′\displaystyle x^{\prime}
+=x+SelfAttention⁡(AdaLN⁡(x,t))\displaystyle=x+\mathrm{SelfAttention}(\mathrm{AdaLN}(x,t))
+(7)
+x′′\displaystyle x^{\prime\prime}
+=x′+MLP⁡(AdaLN⁡(x′,t)),\displaystyle=x^{\prime}+\mathrm{MLP}(\mathrm{AdaLN}(x^{\prime},t))\,,
+(8)
+where xx represents the spatial locations from all planes.
+The fusion and weaving stage are repeated multiple times within each decoder block, facilitating information integration and propagation between planes, improving spatial continuity and temporal coherence of the latent representation (Figure 7).
+Figure 7: From raw learnable fusion planes to attentive fusion with splatted planes, followed by weaving to interpolate and consolidate the final representation.
+3.4 Latent Rendering Stage
+At the final decoder level, the processed XY, YZ and XZ planes are reorganized into a triplane used for the final view rendering (Figure 8).
+For each ray, we uniformly sample MM points in space and interpolate features from the three planes. These features represent a point potentially observed by multiple views, thus encoding a shared global context that enforces consistency across viewpoints.
+Figure 8: Features sampled along each ray define a global context used by a decoder to refine the original features. Corrections are aggregated via a weighted average.
+For each source pixel pp, associated with a ray, let fpf_{p} be its original feature. We sample MM points along the ray; for each point m=1,…,Mm=1,\dots,M, we interpolate a global feature gm∈ℝdg_{m}\in\mathbb{R}^{d} from the three planes. Each pair (fp,gm)(f_{p},g_{m}) is processed by a MLP decoder DD, inspired by EG3D [3, 15]
+f~m=D([fp∥gm]),m=1,…,M,\tilde{f}_{m}=D\big([f_{p}\,\|\,g_{m}]\big),\quad m=1,\dots,M,
+where ∥\| denotes concatenation.
+The corrected features f~m\tilde{f}_{m} are then aggregated via a weighted average with normalized weights
+fpcorr=∑m=1Mwm​f~m,wm=exp⁡(L⁡(f~m))∑j=1Mexp⁡(L⁡(f~j)),\displaystyle f_{p}^{\mathrm{corr}}=\sum_{m=1}^{M}w_{m}\tilde{f}_{m},\quad w_{m}=\frac{\exp(L(\tilde{f}_{m}))}{\sum_{j=1}^{M}\exp(L(\tilde{f}_{j}))}\,,
+(9)
+where LL is a linear layer estimating each sample’s importance based on its feature.
+The resulting fpcorrf_{p}^{\mathrm{corr}} is the final, corrected pixel feature. The global features gmg_{m}, coming from points potentially visible from multiple views, act as spatial guides that steer the correction of fpf_{p} towards a representation coherent across views.
+After 𝒯\mathcal{T} diffusion steps, the final denoised latent features are decoded by 𝒟\mathcal{D} to produce the RGB view.
+3.5 Final Loss
+The objective function combines the original diffusion loss from Zero1-to-3 (2) with an additional Total Variation Loss (TVLoss) [41] applied to the learnable triplane fusion maps. This term acts as a spatial regularizer, penalizing abrupt local variations in the planes and encouraging smoothness and structural coherence in the learned features. The overall loss is defined as
+ℒtotal=ℒdiffusion+λ⋅T​V​(X​Y,Y​Z,X​Z),\mathcal{L}_{\text{total}}=\mathcal{L}_{\text{diffusion}}+\lambda\cdot TV(XY,YZ,XZ)\,,
+(10)
+where λTV\lambda_{\text{TV}} balances the regularization strength against the main diffusion objective.
+4 Experiments
+4.1 Implementation Details
+Each diffusion model is initialized with pre-trained weights from Zero-1-to-3 [22] and kept frozen to retain strong generalization ability; only the inter-model communication module is trained.
+During both the per-view splatting and latent rendering stages, M=16M=16 points are uniformly sampled along each ray inside a cube centered at the origin with side length S=1.5S=1.5. The shared triplane processed at all decoder levels has resolution 32×32×51232\times 32\times 512. Feature splatting planes per view start at resolution 64×64×C64\times 64\times C, where CC is the number of channels of the UNet at the current level, then downsampled to match the triplane resolution.
+Both fusion and weaving stages use 8 heads with size 64 for each head. Both stages are applied multiple times per decoder block, with 3, 4, 6 and 8 iterations respectively in the bottleneck and subsequent levels of the decoder. The total variation regularization weight is λ=0.001\lambda=0.001.
+Training runs on 4 NVIDIA H100 GPUs (80GB each) with an initial learning rate of 1×10−51\times 10^{-5} and batch size 2 per GPU.
+4.2 Dataset and Evaluation Protocol
+We train on the LVIS subset of Objaverse [7], which contains about 40K 3D models. For each object, we render 96 views at 256×256256\times 256 resolution from cameras positioned on six concentric rings at elevations −10∘-10^{\circ} to 40∘40^{\circ}, with azimuth sampled uniformly in [0∘,360∘][0^{\circ},360^{\circ}]. During training, we randomly select N=16 views per object.
+We evaluate on the Google Scanned Objects dataset [8], consisting of over 1000 real scanned models, following EPiDiff’s [16] protocol, that include two scenarios:
+1.
+Fixed elevation: elevation fixed at 30∘30^{\circ}, azimuth uniform in [0∘,360∘][0^{\circ},360^{\circ}].
+2.
+Variable elevation: elevation sampled between −10∘-10^{\circ} and 40∘40^{\circ}, azimuth uniform.
+We report standard image quality metrics for evaluation of multi-view generation: PSNR, SSIM [50] and LPIPS [54].
+To assess multi-view consistency, we reconstruct 3D meshes from generated views by extracting foreground masks using CarveKit and optimizing an Instant-NGP-based SDF [12] for 2000 steps (∼\sim1.5 min per object). We measure reconstruction quality with Chamfer Distance and Volumetric Intersection over Union.
+4.3 Baselines
+We compare against Zero-1-to-3 XL [22], One-2-3-45 [21], Point-E [32], Shap-E [18], SyncDreamer [23] and EpiDiff [16].
+One-2-3-45 builds on Zero123 to generate multi-view images, from which it derives an SDF representation. Point-E and Shap-E are 3D generative models by OpenAI trained on large proprietary datasets. For Point-E, we use the base1B diffusion model that generates point clouds, which we convert to SDFs using official models. For Shap-E, we employ STF rendering mode, enabling joint prediction of SDF and colors to generate colored meshes directly.
+4.4 Discussion
+LoomNet achieves state-of-the-art results in both multi-view synthesis and 3D reconstruction, outperforming recent methods across all key metrics (Tables 1, and 2). Visually, generated views are more coherent and geometries more accurate (Figures 9, 10).
+A key factor behind these results is the weaving stage, which spatially integrates views by filling unobserved latent regions via structured feature interpolation. This yields a shared, continuous and consistent latent space even under complex camera distributions.
+Notably, in the uniform setting with irregular camera positions, LoomNet’s performance remains nearly unchanged compared to the fixed elevation (30°) case, demonstrating the weaving stage’s ability to generalize and effectively aggregate spatially distant information.
+Moreover, our method is inference-efficient, running faster than many existing approaches while delivering superior quality.
+Figure 9: Qualitative comparison in generating novel views from a single image.
+Figure 10: Qualitative comparison in surface reconstruction from single image.
+Method
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+Runtime ↓
+Fixed Elevation
+Zero123 [22]
+17.79
+0.796
+0.201
+7s
+SyncDreamer [23]
+20.11
+0.829
+0.159
+60s
+EpiDiff [16]
+20.49
+0.855
+0.128
+17s
+LoomNet (ours)
+21.60
+0.901
+0.070
+15s
+Variable Elevation
+Zero123 [22]
+15.91
+0.772
+0.231
+7s
+SyncDreamer [23]
+15.90
+0.773
+0.246
+60s
+EpiDiff [16]
+18.83
+0.821
+0.163
+17s
+LoomNet (ours)
+21.11
+0.898
+0.080
+15s
+Table 1: Multi-View Synthesis Results. Quantitative comparison under two scenarios on the GSO dataset: Fixed Elevation (30° setting) and Variable Elevation (uniform setting). Metrics reported are PSNR (↑), SSIM (↑), LPIPS (↓) and Runtime (↓).
+Method
+Chamfer Dist. ↓
+Volume IoU ↑
+One-2-3-45 [21]
+0.0768
+0.2936
+Point-E [32]
+0.0570
+0.2027
+Shap-E [18]
+0.0689
+0.2473
+Zero123 [22]
+0.0543
+0.3358
+SyncDreamer [23]
+0.0496
+0.4149
+EpiDiff [16]
+0.0429
+0.4518
+LoomNet
+0.0260
+0.5366
+Table 2: Quantitative comparison of surface reconstruction. We report Chamfer Distance (↓) and Volume IoU (↑) on the GSO dataset.
+4.5 Ablation Study
+We perform the ablation study under the fixed-elevation setting, varying one component at a time. The reference setup (Table 3) uses latent rendering (LR) only at the final decoder layer, M=16 ray samples, positional encoding (PE) and cross-attention-based fusion of planes. Applying LR at all layers degrades quality. A simple fusion by averaging the planes reduces runtime and slightly degrades the other metrics. Halving samples marginally improves speed with minor quality loss. Removing PE causes the largest drop. Further details can be found in the supplementary materials.
+Model Variant
+PSNR ↑
+SSIM ↑
+LPIPS ↓
+Runtime ↓
+Reference Setup
+21.60
+0.901
+0.070
+15s
+LT at all decoder layers
+19.43
+0.837
+0.132
+16.5s
+Mean fusion of planes
+21.11
+0.864
+0.091
+12.5s
+M=8
+21.39
+0.890
+0.082
+14s
+w/o PE
+20.66
+0.844
+0.128
+14s
+Table 3: Ablation results. The first row shows the reference configuration. Each subsequent row modifies one element from this setup, as indicated.
+5 Limitations and Conclusion
+5.1 Limitations
+Despite outperforming existing methods both quantitatively and qualitatively, LoomNet has limitations. In particular, it is less effective than methods like SyncDreamer at propagating errors consistently across views. While SyncDreamer may generate less accurate and quality images, its shared latent space leads to higher inter-view consistency, often resulting in smoother—though sometimes less semantically accurate—meshes.
+Moreover, the 3D reconstruction process happens in two separate stages: view generation and reconstruction. A unified pipeline could further improve consistency and also efficiency.
+5.2 Conclusion
+We presented LoomNet, a multi-view diffusion model designed to improve cross-view consistency by enabling communication between independently generated viewpoints. Our approach leverages per-view splatting to project scene hypotheses onto latent planes, which are then fused and refined through a weaving stage into a unified latent scene embedding. This shared representation enables consistent latent rendering across views. Experimental results confirm that LoomNet achieves superior view coherence, resulting in significant improvements in 3D reconstruction quality, both in terms of mesh fidelity and mesh quality, while maintaining fast inference times.
+References
+[1]
+Titas Anciukevičius, Zexiang Xu, Matthew Fisher, Paul Henderson, Hakan Bilen, Niloy J Mitra, and Paul Guerrero.
+Renderdiffusion: Image diffusion for 3d reconstruction, inpainting and generation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 12608–12618, 2023.
+[2]
+Ziang Cao, Fangzhou Hong, Tong Wu, Liang Pan, and Ziwei Liu.
+Large-vocabulary 3d diffusion model with transformer.
+arXiv preprint arXiv:2309.07920, 2023.
+[3]
+Eric R Chan, Connor Z Lin, Matthew A Chan, Koki Nagano, Boxiao Pan, Shalini De Mello, Orazio Gallo, Leonidas J Guibas, Jonathan Tremblay, Sameh Khamis, et al.
+Efficient geometry-aware 3d generative adversarial networks.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 16123–16133, 2022.
+[4]
+Hansheng Chen, Jiatao Gu, Anpei Chen, Wei Tian, Zhuowen Tu, Lingjie Liu, and Hao Su.
+Single-stage diffusion nerf: A unified approach to 3d generation and reconstruction.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 2416–2425, 2023a.
+[5]
+Rui Chen, Yongwei Chen, Ningxin Jiao, and Kui Jia.
+Fantasia3d: Disentangling geometry and appearance for high-quality text-to-3d content creation.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 22246–22256, 2023b.
+[6]
+Yen-Chi Cheng, Hsin-Ying Lee, Sergey Tulyakov, Alexander G Schwing, and Liang-Yan Gui.
+Sdfusion: Multimodal 3d shape completion, reconstruction, and generation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 4456–4465, 2023.
+[7]
+Matt Deitke, Ruoshi Liu, Matthew Wallingford, Huong Ngo, Oscar Michel, Aditya Kusupati, Alan Fan, Christian Laforte, Vikram Voleti, Samir Yitzhak Gadre, et al.
+Objaverse-xl: A universe of 10m+ 3d objects.
+Advances in Neural Information Processing Systems, 36:35799–35813, 2023.
+[8]
+Laura Downs, Anthony Francis, Nate Koenig, Brandon Kinman, Ryan Hickman, Krista Reymann, Thomas B McHugh, and Vincent Vanhoucke.
+Google scanned objects: A high-quality dataset of 3d scanned household items.
+In 2022 International Conference on Robotics and Automation (ICRA), pages 2553–2560. IEEE, 2022.
+[9]
+Ziya Erkoç, Fangchang Ma, Qi Shan, Matthias Nießner, and Angela Dai.
+Hyperdiffusion: Generating implicit neural fields with weight-space diffusion.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 14300–14310, 2023.
+[10]
+Jun Gao, Tianchang Shen, Zian Wang, Wenzheng Chen, Kangxue Yin, Daiqing Li, Or Litany, Zan Gojcic, and Sanja Fidler.
+Get3d: A generative model of high quality 3d textured shapes learned from images.
+Advances In Neural Information Processing Systems, 35:31841–31854, 2022.
+[11]
+Jiatao Gu, Qingzhe Gao, Shuangfei Zhai, Baoquan Chen, Lingjie Liu, and Josh Susskind.
+Control3diff: Learning controllable 3d diffusion models from single-view images.
+In 2024 International Conference on 3D Vision (3DV), pages 685–696. IEEE, 2024.
+[12]
+Yuan-Chen Guo.
+Instant neural surface reconstruction, 2022.
+https://github.com/bennyguo/instant-nsr-pl.
+[13]
+Anchit Gupta, Wenhan Xiong, Yixin Nie, Ian Jones, and Barlas Oğuz.
+3dgen: Triplane latent diffusion for textured mesh generation.
+arXiv preprint arXiv:2303.05371, 2023.
+[14]
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems, 33:6840–6851, 2020.
+[15]
+Yicong Hong, Kai Zhang, Jiuxiang Gu, Sai Bi, Yang Zhou, Difan Liu, Feng Liu, Kalyan Sunkavalli, Trung Bui, and Hao Tan.
+Lrm: Large reconstruction model for single image to 3d.
+arXiv preprint arXiv:2311.04400, 2023.
+[16]
+Zehuan Huang, Hao Wen, Junting Dong, Yaohui Wang, Yangguang Li, Xinyuan Chen, Yan-Pei Cao, Ding Liang, Yu Qiao, Bo Dai, et al.
+Epidiff: Enhancing multi-view synthesis via localized epipolar-constrained diffusion.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9784–9794, 2024.
+[17]
+Ajay Jain, Ben Mildenhall, Jonathan T Barron, Pieter Abbeel, and Ben Poole.
+Zero-shot text-guided object generation with dream fields.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 867–876, 2022.
+[18]
+Heewoo Jun and Alex Nichol.
+Shap-e: Generating conditional 3d implicit functions.
+arXiv preprint arXiv:2305.02463, 2023.
+[19]
+Seung Wook Kim, Bradley Brown, Kangxue Yin, Karsten Kreis, Katja Schwarz, Daiqing Li, Robin Rombach, Antonio Torralba, and Sanja Fidler.
+Neuralfield-ldm: Scene generation with hierarchical latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 8496–8506, 2023.
+[20]
+Muheng Li, Yueqi Duan, Jie Zhou, and Jiwen Lu.
+Diffusion-sdf: Text-to-shape via voxelized diffusion.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 12642–12651, 2023.
+[21]
+Minghua Liu, Chao Xu, Haian Jin, Linghao Chen, Mukund Varma T, Zexiang Xu, and Hao Su.
+One-2-3-45: Any single image to 3d mesh in 45 seconds without per-shape optimization.
+Advances in Neural Information Processing Systems, 36:22226–22246, 2023a.
+[22]
+Ruoshi Liu, Rundi Wu, Basile Van Hoorick, Pavel Tokmakov, Sergey Zakharov, and Carl Vondrick.
+Zero-1-to-3: Zero-shot one image to 3d object.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 9298–9309, 2023b.
+[23]
+Yuan Liu, Cheng Lin, Zijiao Zeng, Xiaoxiao Long, Lingjie Liu, Taku Komura, and Wenping Wang.
+Syncdreamer: Generating multiview-consistent images from a single-view image.
+arXiv preprint arXiv:2309.03453, 2023c.
+[24]
+Zhen Liu, Yao Feng, Michael J Black, Derek Nowrouzezahrai, Liam Paull, and Weiyang Liu.
+Meshdiffusion: Score-based generative 3d mesh modeling.
+arXiv preprint arXiv:2303.08133, 2023d.
+[25]
+Xiaoxiao Long, Cheng Lin, Peng Wang, Taku Komura, and Wenping Wang.
+Sparseneus: Fast generalizable neural surface reconstruction from sparse views.
+In European Conference on Computer Vision, pages 210–227. Springer, 2022.
+[26]
+Shitong Luo and Wei Hu.
+Diffusion probabilistic models for 3d point cloud generation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 2837–2845, 2021.
+[27]
+Zhaoyang Lyu, Jinyi Wang, Yuwei An, Ya Zhang, Dahua Lin, and Bo Dai.
+Controllable mesh generation through sparse latent point diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 271–280, 2023.
+[28]
+Luke Melas-Kyriazi, Iro Laina, Christian Rupprecht, and Andrea Vedaldi.
+Realfusion: 360deg reconstruction of any object from a single image.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 8446–8455, 2023.
+[29]
+Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik, Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng.
+Nerf: Representing scenes as neural radiance fields for view synthesis.
+Communications of the ACM, 65(1):99–106, 2021.
+[30]
+Shentong Mo, Enze Xie, Ruihang Chu, Lanqing Hong, Matthias Niessner, and Zhenguo Li.
+Dit-3d: Exploring plain diffusion transformers for 3d shape generation.
+Advances in neural information processing systems, 36:67960–67971, 2023.
+[31]
+Norman Müller, Yawar Siddiqui, Lorenzo Porzi, Samuel Rota Bulo, Peter Kontschieder, and Matthias Nießner.
+Diffrf: Rendering-guided 3d radiance field diffusion.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 4328–4338, 2023.
+[32]
+Alex Nichol, Heewoo Jun, Prafulla Dhariwal, Pamela Mishkin, and Mark Chen.
+Point-e: A system for generating 3d point clouds from complex prompts.
+arXiv preprint arXiv:2212.08751, 2022.
+[33]
+Evangelos Ntavelis, Aliaksandr Siarohin, Kyle Olszewski, Chaoyang Wang, Luc V Gool, and Sergey Tulyakov.
+Autodecoding latent 3d diffusion models.
+Advances in Neural Information Processing Systems, 36:67021–67047, 2023.
+[34]
+William Peebles and Saining Xie.
+Scalable diffusion models with transformers.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 4195–4205, 2023.
+[35]
+Ethan Perez, Florian Strub, Harm De Vries, Vincent Dumoulin, and Aaron Courville.
+Film: Visual reasoning with a general conditioning layer.
+In Proceedings of the AAAI conference on artificial intelligence, 2018.
+[36]
+Ben Poole, Ajay Jain, Jonathan T Barron, and Ben Mildenhall.
+Dreamfusion: Text-to-3d using 2d diffusion.
+arXiv preprint arXiv:2209.14988, 2022.
+[37]
+Guocheng Qian, Jinjie Mai, Abdullah Hamdi, Jian Ren, Aliaksandr Siarohin, Bing Li, Hsin-Ying Lee, Ivan Skorokhodov, Peter Wonka, Sergey Tulyakov, et al.
+Magic123: One image to high-quality 3d object generation using both 2d and 3d diffusion priors.
+arXiv preprint arXiv:2306.17843, 2023.
+[38]
+Amit Raj, Srinivas Kaza, Ben Poole, Michael Niemeyer, Nataniel Ruiz, Ben Mildenhall, Shiran Zada, Kfir Aberman, Michael Rubinstein, Jonathan Barron, et al.
+Dreambooth3d: Subject-driven text-to-3d generation.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 2349–2359, 2023.
+[39]
+Xuanchi Ren, Jiahui Huang, Xiaohui Zeng, Ken Museth, Sanja Fidler, and Francis Williams.
+Xcube: Large-scale 3d generative modeling using sparse voxel hierarchies.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 4209–4219, 2024.
+[40]
+Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer.
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 10684–10695, 2022.
+[41]
+J Ryan Shue, Eric Ryan Chan, Ryan Po, Zachary Ankner, Jiajun Wu, and Gordon Wetzstein.
+3d neural field generation using triplane diffusion.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 20875–20886, 2023.
+[42]
+Jingxiang Sun, Bo Zhang, Ruizhi Shao, Lizhen Wang, Wen Liu, Zhenda Xie, and Yebin Liu.
+Dreamcraft3d: Hierarchical 3d generation with bootstrapped diffusion prior.
+arXiv preprint arXiv:2310.16818, 2023.
+[43]
+Junshu Tang, Tengfei Wang, Bo Zhang, Ting Zhang, Ran Yi, Lizhuang Ma, and Dong Chen.
+Make-it-3d: High-fidelity 3d creation from a single image with diffusion prior.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 22819–22829, 2023.
+[44]
+Arash Vahdat, Francis Williams, Zan Gojcic, Or Litany, Sanja Fidler, Karsten Kreis, et al.
+Lion: Latent point diffusion models for 3d shape generation.
+Advances in Neural Information Processing Systems, 35:10021–10039, 2022.
+[45]
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin.
+Attention is all you need.
+Advances in neural information processing systems, 30, 2017.
+[46]
+Haochen Wang, Xiaodan Du, Jiahao Li, Raymond A Yeh, and Greg Shakhnarovich.
+Score jacobian chaining: Lifting pretrained 2d diffusion models for 3d generation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 12619–12629, 2023a.
+[47]
+Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku Komura, and Wenping Wang.
+Neus: Learning neural implicit surfaces by volume rendering for multi-view reconstruction.
+arXiv preprint arXiv:2106.10689, 2021.
+[48]
+Tengfei Wang, Bo Zhang, Ting Zhang, Shuyang Gu, Jianmin Bao, Tadas Baltrusaitis, Jingjing Shen, Dong Chen, Fang Wen, Qifeng Chen, et al.
+Rodin: A generative model for sculpting 3d digital avatars using diffusion.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 4563–4573, 2023b.
+[49]
+Yu Wang, Xuelin Qian, Jingyang Huo, Tiejun Huang, Bo Zhao, and Yanwei Fu.
+Pushing the limits of 3d shape generation at scale.
+arXiv preprint arXiv:2306.11510, 2023c.
+[50]
+Zhou Wang, Alan C Bovik, Hamid R Sheikh, and Eero P Simoncelli.
+Image quality assessment: from error visibility to structural similarity.
+IEEE transactions on image processing, 13(4):600–612, 2004.
+[51]
+Zhengyi Wang, Cheng Lu, Yikai Wang, Fan Bao, Chongxuan Li, Hang Su, and Jun Zhu.
+Prolificdreamer: High-fidelity and diverse text-to-3d generation with variational score distillation.
+Advances in Neural Information Processing Systems, 36:8406–8441, 2023d.
+[52]
+Taoran Yi, Jiemin Fang, Junjie Wang, Guanjun Wu, Lingxi Xie, Xiaopeng Zhang, Wenyu Liu, Qi Tian, and Xinggang Wang.
+Gaussiandreamer: Fast generation from text to 3d gaussians by bridging 2d and 3d diffusion models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 6796–6807, 2024.
+[53]
+Xin Yu, Yuan-Chen Guo, Yangguang Li, Ding Liang, Song-Hai Zhang, and Xiaojuan Qi.
+Text-to-3d with classifier score distillation.
+arXiv preprint arXiv:2310.19415, 2023.
+[54]
+Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shechtman, and Oliver Wang.
+The unreasonable effectiveness of deep features as a perceptual metric.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 586–595, 2018.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

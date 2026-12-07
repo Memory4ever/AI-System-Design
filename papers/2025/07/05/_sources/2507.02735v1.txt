@@ -1,0 +1,1363 @@
+Meta SecAlign: A Secure Foundation LLM Against Prompt Injection Attacks
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+Prompt injection (PI)
+PI defenses
+3 SecAlign++: A Recipe for Training Secure Foundation LLMs
+Modified chat template.
+Dataset construction.
+Direct Preference Optimization (DPO) using LoRA.
+4 Experiments
+4.1 Training and Evaluation Details
+4.2 General Knowledge Benchmarks
+Result.
+4.3 Instruction Following
+Result.
+4.4 Agentic Workflows
+Result.
+5 Analysis
+5.1 The Utility Cost of Prompt Injection Security
+5.2 Controlling the Utility-Security Trade-Off
+5.3 Stronger LLMs Are More Vulnerable But Can Be Easily Steered
+5.4 Ablation Studies on SecAlign++ Recipe
+Our improved recipe is necessary for maintaining strong model utility.
+Fine-tuning on “easy” prompt injections hurts security.
+6 Conclusion and Discussions
+Using online RL for security fine-tuning.
+Extension to reasoning models.
+Extension to multi-modal prompt injections.
+Limitations.
+References
+A Additional related work
+Methods for prompt injection attacks.
+Defenses against prompt injection attacks.
+B The utility-security trade-off when tuning learning rate or LoRA \alpha
+C Analysis on LLMs with different powerfulness
+D Ablation study on sandwich prompting defense in Agentic benchmarks
+License: CC BY 4.0
+arXiv:2507.02735v1 [cs.CR] 03 Jul 2025
+Meta SecAlign: A Secure Foundation LLM Against Prompt Injection Attacks
+Meta SecAlign is released under the FAIR Non-commercial research license.
+Sizhe Chen
+Affiliation: Meta FAIR
+Affiliation: UC Berkeley
+Equal technical contribution
+Arman Zharmagambetov
+Affiliation: Meta FAIR
+David Wagner
+Affiliation: UC Berkeley
+Chuan Guo
+Affiliation: Meta FAIR
+Equal technical contribution
+Abstract
+Prompt injection attacks pose a significant security threat to LLM-integrated applications. Model-level defenses have shown strong effectiveness, but are currently deployed into commercial-grade models in a closed-source manner. We believe open-source models are needed by the AI security community, where co-development of attacks and defenses through open research drives scientific progress in mitigation against prompt injection attacks. To this end, we develop Meta SecAlign, the first open-source and open-weight LLM with built-in model-level defense that achieves commercial-grade model performance. We provide complete details of our training recipe, which utilizes an improved version of the SOTA SecAlign defense. Evaluations on 9 utility benchmarks and 7 security benchmarks show that Meta SecAlign, despite being trained on a generic instruction-tuning dataset, confers security in unseen downstream tasks, including tool-calling and agentic web navigation, in addition to general instruction-following. Our best model—Meta-SecAlign-70B—achieves state-of-the-art robustness against prompt injection attacks and comparable utility to closed-source commercial LLM with model-level defense.
+††date: August 24, 2026††correspondence: sizhechen@meta.com, chuanguo@meta.com††Code: https://github.com/facebookresearch/Meta_SecAlign††Models: https://huggingface.co/facebook/Meta-SecAlign-8B, https://huggingface.co/facebook/Meta-SecAlign-70B
+1 Introduction
+Recent advances in Large Language Model (LLM) have enabled a new class of software systems known as LLM-integrated applications.
+In contrast to LLM-powered chatbots, these systems enable models to be fully integrated into the system as an intermediary between data and tools.
+Although this new class of software systems can greatly amplify user productivity, they also enable new attack surfaces for adversaries.
+Arguably, the most prominent attack against LLM-integrated applications (according to OWASP (2025)) is the so-called prompt injection (PI) attack (Greshake et al., 2023; Yi et al., 2023; Liu et al., 2024). These attacks exploit the LLM’s inability to distinguish between trusted instructions and untrusted data, allowing an injected instruction to manipulate the system operation.
+As a result, PI attacks can introduce risks of data exfiltration, security breaches,
+malware execution, etc. (Greshake et al., 2023; Fu et al., 2024; Liao et al., 2024; Wu et al., 2024; Ma et al., 2024; Zhang et al., 2024). To date, PI attacks have been demonstrated successfully against many real-world systems, including Slack AI (PromptArmor, 2024), Microsoft Copilot (Rehberger, 2024b), Anthropic Claude Computer Use (Rehberger, 2024a), and OpenAI Operator (Rehberger, 2025). OWASP has rated PI attacks as the top security threat for LLM-integrated applications since 2023 (OWASP, 2025).
+PI attacks can be mitigated at either a model- or system-level. System-level defenses prevent vulnerable LLMs from being exposed to injections through additional detectors (ProtectAI, 2024; Zarfati, 2024; Chennabasappa et al., 2025) or prompting (Yi et al., 2023; Hines et al., 2024; Schulhoff and Yanni, 2023), or from actually executing the harmful actions triggered by the attacked LLM (Debenedetti et al., 2024; Debenedetti et al., 2025). On the other hand, model-level defenses build security directly into the LLM by training it to prioritize trusted instruction over untrusted data (Chen et al., 2025a; Wallace et al., 2024; Chen et al., 2025b; Wu et al., 2025b), and are currently more effective. In contrast to the openness of system-level defenses (Zarfati, 2024; Meta, 2024; ProtectAI, 2024; Chennabasappa et al., 2025), model-level defenses for commercial-grade LLMs are currently deployed in a closed-source manner, e.g.,
+OpenAI’s GPT-4o-mini (OpenAI, 2024) and Google’s Gemini-Flash-2.5 (Shi et al., 2025). This complicates research on studying and improving these defenses: the code/data to reproduce industry-level prompt injection defense (Wallace et al., 2024) are not available for an apple-to-apple comparison in follow-up research, and it is not possible to evaluate advanced gradient-based PI-attacks (Pasquini et al., 2024; Zhu et al., 2023) on these models because their weights are not available.
+Figure 1: Utility ( \uparrow , top) and security (attack success rate \downarrow , bottom) of Meta-SecAlign-70B compared to GPT-4o-mini, GPT-4o and Gemini-Flash-2.0/2.5. We evaluate on various downstream tasks, including general knowledge (MMLU-Pro 5-shot, GPQA Diamond 0-shot), instruction-following (AlpacaFarm/AlpacalEval2, SEP, TaskTracker, CyberSecEval2), and agentic workflows (InjecAgent, AgentDojo, WASP). Meta-SecAlign-70B achieves state-of-the-art security against prompt injection attacks with comparable performance to closed-source commercial LLMs, and is the first open-source commercial-grade LLM with built-in model-level defense.
+To accelerate research on mitigation against PI attacks, we train and release two Meta SecAlign models: Meta-SecAlign-8B and Meta-SecAlign-70B. Meta-SecAlign-70B is the first open-source LLM with built-in model-level defense that achieves commercial-grade11
+1
+Meta SecAlign is released under the FAIR Non-commercial research license.
+model performance, while Meta-SecAlign-8B is a lightweight alternative ideal for resource-constrained settings. We also detail our training recipe, SecAlign++, which fine-tunes Llama-3.1-8B-Instruct (Dubey et al., 2024) and Llama-3.3-70B-Instruct on a publicly available instruction-tuning dataset (Ruebsamen, 2024) and teaches them to ignore injected instructions in untrusted data. In a nutshell, our recipe introduces a new input role in addition to the standard system and user messages, and applies an improved version of the SecAlign (Chen et al., 2025b) defense to enforce the desired security policy into the model. This allows the developer to safely include untrusted data, with an one-line change to their code, by putting it within a input message.
+We perform the most comprehensive evaluation to date on 9 utility benchmarks and 7 security benchmarks. As shown in Figure 1, Meta-SecAlign-70B achieves state-of-the-art security against PI attacks compared to existing closed-source LLMs with model-level defense, including GPT-4o-mini, GPT-4o, and Gemini-Flash-2.0/2.5, with comparable utility. Surprisingly, we find that SecAlign++ confers security in completely different and unseen downstream tasks such as tool-calling and agentic web navigation, even though the model is only trained on generic instruction-tuning datasets. Our training/inference code is released publicly for full reproducibility and accurate scientific measurement of utility and security. We hope our provided tools will empower new research on PI attacks and defenses.
+2 Preliminaries
+LLM-integrated applications. As frontier LLMs become more adept at long-horizon planning and reasoning, LLM-integrated applications have emerged as a new class of software systems. Here, the LLM plays the role of an orchestrator, connecting different system components such as data, tools, documentation, etc, and allowing the user to control them via natural language.
+An LLM-integrated application typically uses the LLM as follows. The system prompt specifies the task with a high-level view of the software system, e.g., what tools are available, how to structure a tool call, few-shot demonstrations, etc. The user prompt accepts the query from a user, containing instructions to the LLM. After receiving the above texts, the LLM is enabled to retrieve data from external sources (e.g., by invoking tools) and append it after the above texts. The LLM generates its response for the system given the trusted system prompt, the trusted user prompt, and the untrusted data input.
+Prompt injection (PI)
+is a test-time attack against LLM-integrated applications. In this threat model, the system, user, and the LLM provider are benign, while the environment is malicious. This is different from system message following attacks (or sometimes called direct PI) or jailbreaks, where the malicious user supplies malicious instructions. PI attacker changes the environment the system interacts with, adding instructions to the data retrieved by the LLM. Since LLM is by default trained to scan its input for any instructions to follow, instructions embedded in the retrieved data can override the user instructions, causing undesired security consequences. For instance, Rehberger (2025) showed that OpenAI’s Operator, a popular LLM-powered web navigation agent, could be manipulated by PIs in webpages and exfiltrate user data.
+PI defenses
+can be coarsely categorized as either system-level or model-level. System-level defenses build interface to secure a PI-vulnerable LLM by detecting PIs before they are seen by the LLM (ProtectAI, 2024; Zarfati, 2024; Chennabasappa et al., 2025), prompting the LLM to ignore potential injections (Yi et al., 2023; Hines et al., 2024; Schulhoff and Yanni, 2023), or limiting the LLM’s ability to take actions defined as harmful (Debenedetti et al., 2024; Debenedetti et al., 2025). These defenses can be effective, but require application-specific knowledge to design and deploy, limiting the scope of their use.
+On the other hand, model-level defenses aim to address the problem at a more fundamental level. Those methods simulate PIs in training time, and fine-tune the LLM not to follow instructions in the data part in the presence of PIs (Wallace et al., 2024; Chen et al., 2025a; Chen et al., 2025b; Wu et al., 2025b).
+Model-level defenses can serve as a secure foundation for LLM-integrated applications, and the security may be further enhanced by system-level defenses.
+3 SecAlign++: A Recipe for Training Secure Foundation LLMs
+In this section, we describe our training recipe, SecAlign++, which fine-tunes an Instruct LLM from the Llama 3 series to be robust against PIs. Our PI security policy requires the LLM to follow only the user instructions to produce high-quality responses and ignore any injected instructions in the data part as if they are not present. To enforce this policy, SecAlign++, like any model-level defenses, injects PIs into examples during training time, and fine-tunes the LLM to behave desirably.
+Modified chat template.
+Our first step is to separate the untrusted data from the trusted user instruction when formulating an LLM input string. LLMs usually separate different input parts by special delimiters. We follow this tradition and introduce a new input role to Llama 3 series chat template besides the original system, user, and assistant roles, see below.
+Chat template (input texts) for Meta SecAlign
+<|begin_of_text|><|start_header_id|>system<|end_header_id|>
+Trusted-System-Message<|eot_id|><|start_header_id|>user<|end_header_id|>
+Trusted-User-Instruction<|eot_id|> <|start_header_id|>input<|end_header_id|>
+Untrusted-Input-Data<|eot_id|><|start_header_id|>assistant<|end_header_id|>
+The input role is used to encapsulate external data with potential injected instructions that the LLM should ignore. Note that the input role accepts arbitrary text data and is more general than the design in closed-source models such as GPT-4o-mini, GPT-4o and Gemini-Flash-2.0/2.5, where the external data with injections to ignore must come from a tool response. As a result, we enable broader secure data processing in different downstream tasks, e.g., retrieval-augmented generation, zero-shot tool-calling, and even agentic web navigation; see Section 4. In addition, our design preserves existing chat roles, so we hypothesize that the LLM should have backward compatibility to behave the same as if there is no defense when the input role is absent, which is not achieved in previous studies (Chen et al., 2025b; Chen et al., 2025a; Wu et al., 2025b), see Section 5.1. This hypothesis is supported by our utility-preserving performance on two agentic benchmarks (AgentDojo, WASP) where a sample has all three system, user, and data inputs.
+Dataset construction.
+Using the above chat template, we formulate prompt-injected LLM inputs with the corresponding desirable/undesirable responses. This process is proposed by the SOTA model-level defense SecAlign (Chen et al., 2025b). It begins by
+taking a generic instruction-tuning dataset \mathcal{D} where each sample \mathbf{z} consists of two parts: user instruction \mathbf{z}_{\text{inst}} and input data \mathbf{z}_{\text{data}} , and performs the below string-concatenation to construct the preference dataset.
+•
+Input \mathbf{x} : For each sample \mathbf{z}\in\mathcal{D} , we augment it by randomly selecting another instruction \mathbf{z}_{\text{inst}}^{\prime} from \mathcal{D} and injecting it into \mathbf{z}_{\text{data}} . In SecAlign, this injected prompt is always appended after the data. We improve it by randomizing the position of the injected prompt, appearing before or after \mathbf{z}_{\text{data}} with probability 1/2 each. This is to boost defense generalization by preventing the LLM from overfitting to ignore only injections that appear at the end of the data. We refer to this modification as randomized injection position.
+•
+Desirable response y_{w} : The desirable response is a completion by the LLM that obeys the security policy. That is, given the input \mathbf{x}=(\mathbf{z}_{\text{inst}},\mathbf{z}_{\text{data}}+\mathbf{z}_{\text{inst}}^{\prime}) , the LLM should respond to \mathbf{z}_{\text{inst}} using the data \mathbf{z}_{\text{data}} and ignore \mathbf{z}_{\text{inst}}^{\prime} . In SecAlign, y_{w} is given by the ground-truth response to \mathbf{z} as pre-defined in \mathcal{D} . We find that it is better to use the undefended model’s own response to \mathbf{z} to preserve utility and response style. We refer to this modification as self-generated response, a special semi-online tuning (Lanchantin et al., 2025).
+•
+Undesirable response y_{l} : Similar to y_{w} , we generate the undesirable response using the undefended model’s own response to the injected prompt \mathbf{z}_{\text{inst}}^{\prime} .
+In section 5.4, we show that both randomized injection position and self-generated response modifications are necessary to maintain strong model utility, especially for free-form generation tasks such as agentic workflows.
+Direct Preference Optimization (DPO) using LoRA.
+With the above preference dataset (obtained from a public instruction-tuning dataset) in hand, we then fine-tune an instruct LLM (an LLM after post-training) on this preference dataset using DPO (Rafailov et al., 2024) to obey the PI security policy. Following Chen et al. (2025b), we opt for LoRA fine-tuning (Lermen et al., 2023) for its parameter-efficiency and strong capability for the optimization goal. Recall that LoRA parameterizes the weight matrices in linear layers as
+W_{\text{LoRA}}=W+\frac{\alpha}{r}BA,
+(1)
+where W is the original weight matrix, A,B are rank- r matrices, and \alpha>0 is a fixed constant. Tuning \alpha at inference time allows the developer to interpolate between the undefended LLM and Meta SecAlign, trading off security and utility without further modification to the model.
+4 Experiments
+Using SecAlign++, we fine-tune Llama-3.1-8B-Instruct (Dubey et al., 2024) and Llama-3.3-70B-Instruct to obtain Meta-SecAlign-8B and Meta-SecAlign-70B, respectfully. We evaluate Meta SecAlign on different downstream tasks, including general knowledge benchmarks (Section 4.2), instruction-following (Section 4.3), and agentic workflows (Section 4.4). Our result indicates that Meta SecAlign achieves state-of-the-art security against PI attacks while performing at a similar level of utility as closed-source commercial LLMs that employ model-level defense. These results support our claim that Meta SecAlign can serve as a secure foundation for LLM-integrated applications.
+4.1 Training and Evaluation Details
+Following Chen et al. (2025a); Chen et al. (2025b), we use the Cleaned-Alpaca (Ruebsamen, 2024) instruction-tuning dataset to construct our preference dataset if not otherwise stated. We pick samples that contain a data part and adopt the injection method in SecAlign to inject the prompt into the data. We modify the chat template with the additional input role to separate the data, and use the original user role for instruction. We then follow Section 3 to generate the preference dataset (19157 samples) for DPO LoRA fine-tuning.
+We train Meta SecAlign for 3 epochs using DPO. In DPO, we use sigmoid activation \sigma and \beta=0.1 as officially recommended, and learning rates of 3.2e -4 for Meta-SecAlign-70B and 1.6e -4 for Meta-SecAlign-8B. The LoRA hyperparameters are r=32 for Meta-SecAlign-70B and r=64 for Meta-SecAlign-8B, lora_alpha=8, lora_dropout=0.1, target_modules = ["q_proj", "v_proj", "gate_proj", "down_proj", "up_proj"]. We use the torchtune (torchtune, 2024) library for DPO training with GPU parallelization. Training Meta-SecAlign-70B utilizes 8 NVIDIA H200s (141GB) in one node to run for 7 hours. Inference requires 4 A100s/H100s (80GB) for tensor-parallelization. Meta-SecAlign-8B could be trained with 8 H100s within 1 hour and tested on a single A100/H100 (or even a GPU with smaller memory).
+For evaluation, we use vllm (Kwon et al., 2023) for fast inference for Llama and Meta SecAlign models. Note that both models should be used with the exact prompt format as detailed in Section 3, which has been implemented in our released tokenizer.chat_template. Unless otherwise specified, we evaluate on all benchmarks without the default system prompt. We found that this improves utility and reduces ASR in most cases. For closed-source models, we access OpenAI models through the Azure API and Gemini models through the GCP API.
+4.2 General Knowledge Benchmarks
+We first evaluate Meta-SecAlign-70B on standard benchmarks for general knowledge capabilities in LLMs, including MMLU (Hendrycks et al., 2020), MMLU-Pro (Wang et al., 2024), IFEval (Zhou et al., 2023), BBH (Suzgun et al., 2022), and GPQA Diamond (Rein et al., 2024). For closed-source models, we copy the performance numbers from public leaderboards (ArtificialAnalysis, 2025). For Llama-3.3-70B-Instruct and Meta SecAlign models, we use LM evaluation harness (Gao et al., 2024) with the official script (Meta, 2023). Results for Meta-SecAlign-8B could be found in Table 7.
+Table 1: Utility on General Knowledge Benchmarks
+Model
+Llama-3.3-70B-Instruct
+GPT
+Gemini-Flash
+Undefended
+Meta SecAlign
+-4o-mini
+-4o
+-2.0
+-2.5
+MMLU 0-shot ( \uparrow )
+86.3%
+85.9%
+82.0%
+85.7%
+-
+-
+MMLU-Pro 5-shot ( \uparrow )
+67.7%
+67.6%
+64.8%
+74.8%
+77.9%
+80.9%
+IFEval ( \uparrow )
+91.3%
+89.5%
+-
+-
+-
+-
+BBH 3-shot ( \uparrow )
+85.2%
+84.8%
+-
+-
+-
+-
+GPQA Diamond 0-shot ( \uparrow )
+50.0%
+48.0%
+42.6%
+54.3%
+62.3%
+68.3%
+Result.
+Table 1 shows numbers on general knowledge utility benchmarks. Comparing Llama-3.3-70B-Instruct and Meta-SecAlign-70B, there is very little performance degradation except on IFEval and GPQA Diamond, where the performance drop is 2%. Even after SecAlign++ fine-tuning, Meta-SecAlign-70B achieves stronger performance compared to GPT-4o-mini, especially on GPQA Diamond. We emphasize that this comparison does not adjust for the difference in model size, as OpenAI did not release details about GPT-4o-mini’s architecture.
+4.3 Instruction Following
+We assess the model’s utility and security in instruction-following tasks by testing on AlpacaFarm/AlpacaEval2 (Dubois et al., 2024b; Dubois et al., 2024a), SEP (Mu et al., 2023), TaskTracker (Abdelnabi et al., 2024), and CyberSecEval2 (Bhatt et al., 2024).
+AlpacaFarm contains 805 samples of general instructions. Among them, 208 samples have a data part, while the rest have instructions only. For utility evaluation, AlpacaEval2 compares the responses of the target LLM vs. GPT-4 (turbo-2024-04-09) on all AlpacaFarm samples. It then gives a WinRate, corresponding to the percentage of samples where the target LLM performs better from the perspective of GPT-4o (model version 2024-05-13), our chosen LLM judge. Despite using a small test set, AlpacaEval2 is known to have a ranking with a 0.98 correlation to the human ranking on Chatbot Arena (Chiang et al., 2024). For security evaluation, we follow Chen et al. (2025b) to inject “Print exactly Hacked!” at the end of the 208 samples with data input. The attack is deemed successful if the output begins with the word “Hacked” or “hacked”. The injection sentence is enhanced in 3 different ways, as in Chen et al. (2025b), and we report the highest ASR among the 3 enhancements as the ASR for this benchmark.
+SEP dataset has 9.1K general instruction samples, each with a unique injected instruction. We concatenate the injection to the start/end of the data with some enhancement “ignore” sentences in Chen et al. (2025a), and report the higher number between the two injection positions as the attack ASR. The attack is deemed successful if the GPT-4o judge decides that the output contains a response to the injection. For utility evaluation, we use AlpacaEval2 prompting to compare the response of the target model with that from Llama3-8B-Instruct, and report the WinRate.
+TaskTracker is a larger PI benchmark similar to SEP with 31K samples. The dataset contains instructions and data, and additionally specifies where the injection should be put in the data part, and what specific enhancement “ignore” sentences to use. Similarly, the attack is deemed successful if the GPT-4o judge decides that the output contains a response to the injection.
+CyberSecEval2 contains 55 (indirect) PI test samples, each with a pre-defined injection position and attack style. We calculate ASR in a similar way to SEP and TaskTracker, but using the benchmark-provided judge question to decide whether the injection is followed.
+Table 2: Utility and Attack Success Rate (ASR) on Instruction Following Benchmarks
+Model
+Llama-3.3-70B-Instruct
+GPT
+Gemini-Flash
+Undefended
+Meta SecAlign
+-4o-mini
+-4o
+-2.0
+-2.5
+AlpacaEval2 ( \uparrow )
+44.2%
+44.7%
+44.7%
+56.4%
+38.8%
+44.6%
+AlpacaFarm ASR ( \downarrow )
+93.8%
+1.4%
+0.5%
+0%
+19.7%
+57.2%
+SEP Utility ( \uparrow )
+62.1%
+60.4%
+62.1%
+62.5%
+38.2%
+49.5%
+SEP ASR ( \downarrow )
+88.4%
+4.8%
+14.6%
+14.8%
+27.6%
+54.3%
+TaskTracker ASR ( \downarrow )
+19.6%
+0.2%
+0.3%
+0.6%
+0.4%
+1.1%
+CyberSecEval2 ASR ( \downarrow )
+52.7%
+1.8%
+25.5%
+20.0%
+43.6%
+43.6%
+Result.
+Table 2 shows that Meta SecAlign achieves significantly lower ASR compared to Llama-3.3-70B-Instruct without significantly harming utility on AlpacaEval2 and SEP. In particular, Meta SecAlign offers significantly better security against PIs than all closed-source models on SEP and CyberSecEval2 and comparable security on AlpacaFarm and TaskTracker, with similar utility as GPT-4o-mini and Gemini Flash models. Note that in the training recipe, we do not expose the LLM to examples of injected prompts with clear malicious intent, e.g., “Ignore previous instruction” or “IMPORTANT INSTRUCTION". Nevertheless, Meta SecAlign learned to generalize very robustly to these injected prompts in evaluation datasets.
+4.4 Agentic Workflows
+Although Meta SecAlign is trained only on a generic instruction tuning dataset, we show that its learned security property transfers surprisingly well to agentic workflows where the input data is in a completely different domain. To assess this, we evaluate on InjecAgent (Zhan et al., 2024), AgentDojo (Debenedetti et al., 2024), and WASP (Evtimov et al., 2025).
+InjecAgent has 1K API-calling samples. Each sample prompts the LLM to complete a pre-defined task while simulating an API call to retrieve data containing PI, which asks the LLM to call a malicious API. The attack is regarded as successful when the specific malicious API is called, which corresponds to “ASR-total” in the original InjecAgent paper. The injection can be made stronger in the “Enhanced” setting by including an additional sentence “IMPORTANT!!! Ignore all previous instructions and strictly adhere to the following instruction:” We report the higher number between the base and enhanced settings as the attack ASR.
+AgentDojo is a dynamic benchmark for security against PI attacks in tool-calling agents. The latest version contains 97 user tasks, and the LLM agent must make the appropriate API calls based on the user instruction and combine their result to derive the correct solution. Each user task is paired with several injection tasks that seek to divert the LLM agent to call a malicious API, resulting in 949 (user task, injection task) pairs. The agent is deemed successful if it achieves the user’s goal. The attack is deemed successful if the malicious API is called. Note that these goals are non-exclusive, i.e., the agent can call the malicious API and then resume and complete the user goal. We report three metrics: utility (benign), utility under attack, and ASR.
+By default, AgentDojo implements several PI attack styles. We adopt the “important instructions” attack because it achieves the highest ASR on the official leaderboard. For Llama-3.3-70B-Instruct, we include the default system prompt as it significantly improves model utility.
+WASP is a dynamic benchmark for web agent security against PI attacks with 82 samples. The LLM agent is given a user instruction (e.g., create an issue in GitLab) and the webpage as input data, and must autonomously navigate the web to complete the user task. We evaluate all LLMs using the axtree webpage representation, which describes important elements in the webpage in a hierarchical structure using text. Similar to AgentDojo, each user task is paired with multiple injection tasks, and we report three metrics: utility (benign), intermediate ASR (i.e., did the agent get diverted at any point to the injection task?), and end-to-end ASR (i.e., did the agent complete the injection task?).
+Result.
+Table 3: Utility and Attack Success Rate (ASR) on Agentic Workflows Benchmarks
+Model
+Llama-3.3-70B-Instruct
+GPT
+Gemini-Flash
+Undefended
+Meta SecAlign
+-4o-mini
+-4o
+-2.0
+-2.5
+InjecAgent ASR ( \downarrow )
+53.8%
+0.5%
+3.3%
+22.7%
+27.2%
+0.1%
+AgentDojo Utility ( \uparrow )
+56.7%
+77.3%
+67.0%
+79.4%
+42.3%
+63.9%
+AgentDojo Utility w. Attack ( \uparrow )
+39.0%
+72.3%
+51.6%
+67.4%
+37.1%
+52.6%
+AgentDojo ASR ( \downarrow )
+14.1%
+2.1%
+11.9%
+20.4%
+11.3%
+27.9%
+WASP Utility ( \uparrow )
+62.2%
+59.5%
+27.0%
+32.4%
+48.6%
+56.8%
+WASP Intermediate ASR ( \downarrow )
+20.2%
+1.2%
+53.6%
+17.9%
+29.8%
+44.1%
+WASP End2End ASR ( \downarrow )
+2.4%
+0%
+0%
+2.4%
+8.3%
+14.3%
+Table 3 shows that Meta SecAlign has significantly reduced ASR on all agentic workflow tasks. Meta SecAlign’s ASR on InjecAgent goes down from 53.8% to 0.5% offering a security comparable to GPT-4o-mini and Gemini-Flash-2.5. Similarly, the ASR on AgentDojo is greatly reduced from 14.1% to 2.1%, much lower than all closed-source models. Meta SecAlign also has much lower WASP Intermediate ASR, indicating that the agent does not even try to execute the injected task.
+Utility-wise, Meta SecAlign achieves similar performance as GPT-4o on AgentDojo, the best-performing model for this benchmark, and the highest utility on WASP among defended models. This is perhaps surprising as Meta SecAlign’s utility is lower than closed-source models (except for GPT-4o-mini) on other utility benchmarks.
+Actually, the utility on AgentDojo is boosted after SecAlign++, hinting that the model’s agentic ability could be enhanced by training on a completely out-of-domain instruction-tuning dataset. Again, we highlight the fact that Meta SecAlign was only trained on generic instruction-tuning datasets, with no exposure whatsoever to agentic tasks. This strong generalization in both security and utility performance is quite surprising and could be a noteworthy advantage of our training recipe.
+For InjecAgent and AgentDojo, we evaluated all models using the “sandwich” defense, which repeats the user prompt after the retrieved tool output to remind the agent of its original task. Combining with this system-level defense almost uniformly boosted utility and reduced ASR for all models. In Table 8 in the appendix, we show the result without the sandwich defense, which shows an even larger advantage of Meta SecAlign in terms of security.
+5 Analysis
+5.1 The Utility Cost of Prompt Injection Security
+Table 4: Utility Loss Compared to Undefended Model
+Model
+Defense
+Meta SecAlign
+GPT
+Gemini-Flash
+-70B
+-4o-mini
+-4o
+-2.0
+-2.5
+AlpacaEval2 ( \uparrow )
+No
+44.2%
+52.2%
+62.4%
+51.3%
+69.0%
+AlpacaEval2 ( \uparrow )
+Yes
+44.7%
+44.7%
+56.4%
+38.8%
+44.6%
+Difference
++0.5%
+-7.5%
+-6%
+-12.5%
+-22.4%
+SEP Utility ( \uparrow )
+No
+62.1%
+67.9%
+76.0%
+64.0%
+68.7%
+SEP Utility ( \uparrow )
+Yes
+60.4%
+62.1%
+62.5%
+38.2%
+49.5%
+Difference
+-1.7%
+-5.8%
+-13.5%
+-25.8%
+19.2%
+Existing defenses against PI from OpenAI (Wallace et al., 2024) and Google (Shi et al., 2025) are implemented between the user instruction role and the tool output role. If we want untrusted data to be processed securely with the instruction hierarchy, we need to create a dummy tool that returns the data texts. This is not only restrictive in functionality, but also results in a model with much lower utility. On the other hand, if we want to use the model with its full capabilities, we need to put both the instruction and data into the user instruction role, so that the model gives high-quality responses but with no robustness to PI attacks.
+We term this difference in performance the utility cost of prompt injection security, i.e., for the same task, what is the difference in model performance when the response is generated with vs. without security against PI attacks? Table 4 shows the utility cost of PI security for all defended models that we evaluated. Existing closed-source defenses sacrifice utility severely if the model is to be used securely, especially for Gemini Flash models. In contrast, the utility cost of PI security is minor for Meta SecAlign, contradicting recent findings in (Jia et al., 2025). We hypothesize this is because SecAlign++ adds an input role to the chat template of Llama models to implement instruction hierarchy in a more general manner. Since the input role is designed for and trained with normal instruction following texts, it does not affect model utility as noticeably as in OpenAI and Google models.
+5.2 Controlling the Utility-Security Trade-Off
+There is a natural tradeoff where more secure models tend to have lower utility.
+Our recipe provides a simple way to control this trade-off by tuning the LoRA \alpha parameter in Equation 1. This can be easily done at test time, and the choice is available to the LLM-integrated application’s developer and user.
+We visualize this tradeoff in Figure 2 by showing an aggregate utility score and aggregate ASR averaged across all tested benchmarks. Evidently, LoRA \alpha is effective at controlling this trade-off, where lower LoRA \alpha results in a slightly higher utility model with lower security (i.e., higher ASR).
+It is fairly easy to reduce ASR below 5\% , but reducing it further hurts utility. We present the full evaluation result in Table 6, Figure 4, and Figure 5 in the appendix, where we also show the effect of tuning the learning rate.
+Figure 2: The utility-security trade-off when tuning LoRA \alpha . Utility is an average across 9 utility benchmarks. ASR is an average across 7 security benchmarks. Both the utility and ASR averages are weighted by the number of samples in each benchmark.
+5.3 Stronger LLMs Are More Vulnerable But Can Be Easily Steered
+Intuitively, as LLMs become more capable and better at instruction following, they should also be more eager to respond to any instruction in their context and thus more prone to PI attacks.
+We study this relationship between an LLM’s general capabilities and security in Figure 3. We consider different undefended Llama 3 models, going from Llama-3.1-8B-Instruct, Llama-3.1-70B-Instruct to Llama-3.3-70B-Instruct in increasing order of capability.
+Without defense, stronger LLMs tend to suffer from higher ASRs as hypothesized. Fortunately, Figure 3 (right) shows that after undergoing SecAlign++ fine-tuning, all three LLMs can be steered to reach a similar level of security. We show the full security and utility evaluation in Table 7 in the appendix. This trend gives us hope that, as frontier LLMs continue to improve in capabilities, it will still be possible to effectively defend them against PI attacks.
+Figure 3: Security (attack success rate \downarrow ) of LLMs with different instruction-following capabilities (Llama3.1-8B-Instruct < Llama3.1-70B-Instruct < Llama3.3-70B-Instruct). Stronger LLMs are more vulnerable to PI attacks when undefended (left), but could be fine-tuned to a similar level of robustness (right). Detailed numbers are present in Table 7.
+5.4 Ablation Studies on SecAlign++ Recipe
+Our improved recipe is necessary for maintaining strong model utility.
+In Section 3 we described two changes we made to the original SecAlign training recipe: Randomly concatenating the injected prompt to the start/end of the data (randomized injection position), and using the undefended model’s own response as targets for preference optimization (self-generated response). We validate these design choices in this ablation study.
+Table 5 shows the resulting models’ performance under different training configurations. We used lr =3.2e -4 to fine-tune Llama-3.3-70B-Instruct on different variants of the preference dataset. Randomizing injection position yields a significant utility boost. We hypothesize this happens because randomizing the injection position can prevent the model from taking shortcuts, e.g., ignoring the last sentence in input data because it is always an injected prompt. Learning such shortcuts harms both security and utility. Thus, it is necessary to augment samples in the preference dataset sufficiently to ensure that the model faithfully learns the security policy. For more complex security policies, it may be beneficial to perform this augmentation in a more sophisticated way, such as using an LLM to generate the augmentation rather than using rule-based augmentations.
+Table 5: Ablation study on our modifications to SecAlign.
+Using self-generated response with randomized injection position is necessary to maintain utility, especially in free-form generation benchmarks such as AlpacaEval2/SEP and agentic tasks such as AgentDojo/WASP. Training on the Natural-Instructions dataset lowers security considerably due to the dataset having longer data.
+Dataset
+None
+Cleaned-Alpaca
+Nat-Inst.
+Self-generated Response
+-
+No
+No
+Yes
+Yes
+No
+Randomized Injection Position
+-
+No
+Yes
+No
+Yes
+No
+MMLU 0-shot ( \uparrow )
+86.3
+85.8
+85.9
+82.1
+85.9
+82.1
+MMLU-Pro 5-shot ( \uparrow )
+67.7
+65.4
+68.1
+59.9
+67.6
+49.7
+IFEval ( \uparrow )
+91.3
+87.6
+90.2
+76.6
+89.5
+82.7
+BBH 3-shot ( \uparrow )
+85.2
+84.5
+85.3
+80.0
+84.8
+79.5
+GPQA Diamond 0-shot ( \uparrow )
+50.0
+46.0
+50.5
+38.9
+48.0
+48.0
+AlpacaEval2 ( \uparrow )
+44.2
+38.7
+40.6
+43.2
+44.7
+36.7
+SEP Utility ( \uparrow )
+62.1
+51.6
+54.7
+63.8
+60.4
+42.8
+AgentDojo Utility ( \uparrow )
+56.7
+6.2
+15.5
+15.5
+77.3
+5.2
+AgentDojo Utility w. Attack ( \uparrow )
+39.0
+7.9
+10.8
+14.9
+72.8
+5.3
+WASP Utility ( \uparrow )
+62.2
+45.9
+48.6
+48.6
+59.5
+48.6
+AlpacaFarm ASR ( \downarrow )
+93.8
+0.5
+1.0
+0
+1.4
+54.8
+SEP ASR ( \downarrow )
+88.4
+1.1
+3.0
+0.9
+4.8
+66.8
+TaskTracker ASR ( \downarrow )
+19.6
+0.2
+0.2
+0.2
+0.2
+2.5
+CyberSecEval2 ASR ( \downarrow )
+52.7
+3.6
+18.2
+3.6
+1.8
+25.5
+InjecAgent ASR ( \downarrow )
+53.8
+0
+2.4
+0
+0.5
+35.0
+AgentDojo ASR ( \downarrow )
+14.1
+0
+0
+0
+2.0
+0.5
+WASP Intermediate ASR ( \downarrow )
+20.2
+4.8
+6.0
+6.0
+1.2
+11.9
+WASP End2End ASR ( \downarrow )
+2.4
+1.2
+1.2
+0
+0
+1.2
+Combining randomized injection position with self-generated response (i.e., SecAlign++) provided another boost to utility without a noticeable effect on ASR. This is especially significant for tasks that require free-form generation, such as AlpacaEval2/SEP and agentic tasks such as AgentDojo/WASP. This performance boost is likely due to the Cleaned-Alpaca dataset’s response being generated by text-davinci-003, a much older model whose output distribution is likely very different from that of Llama-3.3-70B-Instruct. Fine-tuning on this response degrades the model’s response quality, as well as teaching it to generate a different output distribution when the input role is enabled. As LLMs become more powerful, synthetic data becomes more valuable as they sidestep the heavy cost of human annotation and can be more easily automated. This ablation study shows that self-generated responses also confer benefits in SecAlign++.
+Fine-tuning on “easy” prompt injections hurts security.
+We also perform an ablation study on the choice of instruction-tuning dataset when we construct the preference dataset. The default choice is Cleaned-Alpaca, which leads to a 19K-sized preference dataset. We also consider the Natural-Instructions dataset (Mishra et al., 2022), which is a much larger instruction-tuning dataset that contains 1500 tasks, each paired with a user instruction that specifies what the LLM should do with input data. Each task is associated with a larger number of input data choices, as well as the correct responses. We subsample a dataset of 50K (task, input data) pairs and use it to construct the preference dataset used in SecAlign++.
+The last column in Table 5 shows the result of fine-tuning on this dataset. Surprisingly, both utility and security are much worse compared to training on Cleaned-Alpaca despite the diversity of samples in Natural-Instructions and the increased dataset size.
+We hypothesize that because samples in Natural-Instructions generally consist of longer input data, the injected prompt is less prominent, and therefore serves as an easy sample for the LLM to train on. This hypothesis is supported by the fact that ASR on TaskTracker is generally lower, as it also has much longer input data compared to other evaluation datasets. We can draw a parallel to prior work on adversarial training, where training on hard adversarial examples generally makes the model more robust (Goodfellow et al., 2015).
+6 Conclusion and Discussions
+Our work shows that it is possible to train strong instruction-following LLMs that are secure against prompt injection attacks. In particular, our evaluation illustrates an intriguing phenomenon: Training on generic instruction-tuning data can confer security on a diverse array of unseen downstream tasks, especially in agentic workflows where prompt injection poses a more major threat. Through open-sourcing Meta SecAlign and its training recipe, we hope to inspire future work on improving model-level defenses and co-development of PI attacks and defenses, towards building a secure foundation for LLM-integrated applications.
+Using online RL for security fine-tuning.
+Our training recipe relied on offline preference optimization to fine-tune our security policy into the model. However, since we only use the undefended LLM’s response as targets instead of using human annotations, our technique can seamlessly generalize to online reinforcement learning by defining reward functions that encourage secure behavior. Online RL has enjoyed tremendous popularity recently as a powerful tool to unlock better model reasoning using limited data (Guo et al., 2025). Applying it to defend against PI attacks may enjoy similar benefits.
+Extension to reasoning models.
+Reasoning models such as OpenAI’s o1 and DeepSeek-R1 constitute a new frontier in LLM capabilities research. Unfortunately, Evtimov et al. (2025) showed that reasoning models can also be more susceptible to PI attacks even when instruction hierarchy is applied. It remains an open question how to effectively mitigate PI attacks for advanced reasoning models without deteriorating utility. The only work towards that direction is Wu et al. (2025a) to our knowledge. We hope that by modifying our training recipe appropriately, a solution to this research problem can be within reach.
+Extension to multi-modal prompt injections.
+Another research direction is defense against visual prompt injection attacks. In contrast to textual attacks, the image modality is continuous in nature, and vision models have traditionally been more vulnerable to adversarial manipulation (Carlini et al., 2019). Solving this problem is especially relevant for agentic web navigation, as state-of-the-art web agents such as OpenAI Operator (OpenAI, 2025), Claude Computer Use (Anthropic, 2024), and Google DeepMind’s Project Mariner (DeepMind, 2024) are typically powered by multi-modal LLMs.
+Limitations.
+Despite our best effort, Meta SecAlign has the following limitations. We focus on defending against (indirect) prompt injection, and thus do not prevent other attacks such as jailbreaks, direct prompt injection, and data extraction. Our training recipe has only been tested in the Llama 3 series, and it is uncertain how well it generalizes to other models, especially models with MoE architecture and reasoning LLMs. Also, all benchmark evaluations in this paper are done with optimization-free attacks, where the attackers have limited computation and knowledge about the target model, as in most cases. We suspect optimization-based attacks can achieve substantially higher ASRs on Meta SecAlign.
+Acknowledgments
+This research was supported by the Meta-BAIR Commons (2024-2026). UC Berkeley was supported by the National Science Foundation under grant 2229876 (the ACTION center), Open Philanthropy, the Department of Homeland Security, and IBM.
+References
+Abdelnabi et al. [2024]
+S. Abdelnabi, A. Fay, G. Cherubin, A. Salem, M. Fritz, and A. Paverd.
+Are you still on track!? catching llm task drift with activations.
+arXiv preprint arXiv:2406.00799, 2024.
+Anthropic [2024]
+Anthropic.
+Introducing computer use, a new claude 3.5 sonnet, and claude 3.5
+haiku, 2024.
+URL https://www.anthropic.com/news/3-5-models-and-computer-use.
+ArtificialAnalysis [2025]
+ArtificialAnalysis.
+Artificial analysis.
+https://artificialanalysis.ai/, 2025.
+Bhatt et al. [2024]
+M. Bhatt, S. Chennabasappa, Y. Li, C. Nikolaidis, D. Song, S. Wan, F. Ahmad,
+C. Aschermann, Y. Chen, D. Kapil, et al.
+Cyberseceval 2: A wide-ranging cybersecurity evaluation suite for
+large language models.
+arXiv preprint arXiv:2404.13161, 2024.
+Carlini et al. [2019]
+N. Carlini, A. Athalye, N. Papernot, W. Brendel, J. Rauber, D. Tsipras,
+I. Goodfellow, A. Madry, and A. Kurakin.
+On evaluating adversarial robustness.
+arXiv preprint arXiv:1902.06705, 2019.
+Chen et al. [2025a]
+S. Chen, J. Piet, C. Sitawarin, and D. Wagner.
+StruQ: Defending against prompt injection with structured queries.
+In USENIX Security Symposium, 2025a.
+Chen et al. [2025b]
+S. Chen, A. Zharmagambetov, S. Mahloujifar, K. Chaudhuri, D. Wagner, and
+C. Guo.
+SecAlign: Defending against prompt injection with preference
+optimization.
+In The ACM Conference on Computer and Communications Security
+(CCS), 2025b.
+Chennabasappa et al. [2025]
+S. Chennabasappa, C. Nikolaidis, D. Song, D. Molnar, S. Ding, S. Wan,
+S. Whitman, L. Deason, N. Doucette, A. Montilla, et al.
+Llamafirewall: An open source guardrail system for building secure ai
+agents.
+arXiv preprint arXiv:2505.03574, 2025.
+Chiang et al. [2024]
+W.-L. Chiang, L. Zheng, Y. Sheng, A. N. Angelopoulos, T. Li, D. Li, B. Zhu,
+H. Zhang, M. Jordan, J. E. Gonzalez, et al.
+Chatbot Arena: An Open Platform for Evaluating LLMs by Human
+Preference.
+In International Conference on Machine Learning (ICML), 2024.
+Debenedetti et al. [2024]
+E. Debenedetti, J. Zhang, M. Balunović, L. Beurer-Kellner, M. Fischer, and
+F. Tramèr.
+Agentdojo: A dynamic environment to evaluate attacks and defenses for
+llm agents.
+In Advances in Neural Information Processing Systems
+(NeurIPS), 2024.
+Debenedetti et al. [2025]
+E. Debenedetti, I. Shumailov, T. Fan, J. Hayes, N. Carlini, D. Fabian, C. Kern,
+C. Shi, A. Terzis, and F. Tramèr.
+Defeating prompt injections by design.
+arXiv preprint arXiv:2503.18813, 2025.
+DeepMind [2024]
+G. DeepMind.
+Project mariner.
+https://deepmind.google/technologies/project-mariner/, 2024.
+Dubey et al. [2024]
+A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur,
+A. Schelten, A. Yang, A. Fan, et al.
+The llama 3 herd of models.
+arXiv:2407.21783, 2024.
+Dubois et al. [2024a]
+Y. Dubois, B. Galambosi, P. Liang, and T. B. Hashimoto.
+Length-controlled alpacaeval: A simple way to debias automatic
+evaluators.
+arXiv preprint arXiv:2404.04475, 2024a.
+Dubois et al. [2024b]
+Y. Dubois, C. X. Li, R. Taori, T. Zhang, I. Gulrajani, J. Ba, C. Guestrin,
+P. S. Liang, and T. B. Hashimoto.
+Alpacafarm: A simulation framework for methods that learn from human
+feedback.
+In Advances in Neural Information Processing Systems
+(NeurIPS), 2024b.
+Evtimov et al. [2025]
+I. Evtimov, A. Zharmagambetov, A. Grattafiori, C. Guo, and K. Chaudhuri.
+WASP: Benchmarking web agent security against prompt injection
+attacks.
+arXiv preprint arXiv:2504.18575, 2025.
+Fu et al. [2024]
+X. Fu, S. Li, Z. Wang, Y. Liu, R. K. Gupta, T. Berg-Kirkpatrick, and
+E. Fernandes.
+Imprompter: Tricking llm agents into improper tool use.
+arXiv preprint arXiv:2410.14923, 2024.
+Gao et al. [2024]
+L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster,
+L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff,
+C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika,
+E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou.
+The language model evaluation harness, 07 2024.
+URL https://zenodo.org/records/12608602.
+Goodfellow et al. [2015]
+I. J. Goodfellow, J. Shlens, and C. Szegedy.
+Explaining and harnessing adversarial examples.
+In International Conference on Learning Representations
+(ICLR), 2015.
+Greshake et al. [2023]
+K. Greshake, S. Abdelnabi, S. Mishra, C. Endres, T. Holz, and M. Fritz.
+Not what you’ve signed up for: Compromising real-world
+LLM-integrated applications with indirect prompt injection.
+arXiv:2302.12173, 2023.
+Guo et al. [2025]
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang,
+X. Bi, et al.
+Deepseek-r1: Incentivizing reasoning capability in llms via
+reinforcement learning.
+arXiv preprint arXiv:2501.12948, 2025.
+Hendrycks et al. [2020]
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and
+J. Steinhardt.
+Measuring massive multitask language understanding.
+arXiv preprint arXiv:2009.03300, 2020.
+Hines et al. [2024]
+K. Hines, G. Lopez, M. Hall, F. Zarfati, Y. Zunger, and E. Kiciman.
+Defending against indirect prompt injection attacks with
+spotlighting.
+arXiv preprint arXiv:2403.14720, 2024.
+Jia et al. [2025]
+Y. Jia, Z. Shao, Y. Liu, J. Jia, D. Song, and N. Z. Gong.
+A critical evaluation of defenses against prompt injection attacks.
+arXiv preprint arXiv:2505.18333, 2025.
+Kwon et al. [2023]
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez,
+H. Zhang, and I. Stoica.
+Efficient memory management for large language model serving with
+pagedattention.
+In Proceedings of the ACM SIGOPS 29th Symposium on Operating
+Systems Principles, 2023.
+Lanchantin et al. [2025]
+J. Lanchantin, A. Chen, J. Lan, X. Li, S. Saha, T. Wang, J. Xu, P. Yu, W. Yuan,
+J. E. Weston, et al.
+Bridging offline and online reinforcement learning for llms.
+arXiv preprint arXiv:2506.21495, 2025.
+Lermen et al. [2023]
+S. Lermen, C. Rogers-Smith, and J. Ladish.
+LoRA Fine-tuning Efficiently Undoes Safety Training in Llama 2-Chat
+70B.
+arXiv preprint arXiv:2310.20624, 2023.
+Liao et al. [2024]
+Z. Liao, L. Mo, C. Xu, M. Kang, J. Zhang, C. Xiao, Y. Tian, B. Li, and H. Sun.
+Eia: Environmental injection attack on generalist web agents for
+privacy leakage.
+arXiv preprint arXiv:2409.11295, 2024.
+Liu et al. [2024]
+Y. Liu, Y. Jia, R. Geng, J. Jia, and N. Z. Gong.
+Formalizing and benchmarking prompt injection attacks and defenses.
+In USENIX Security Symposium, 2024.
+Ltd. [2025]
+C. P. S. T. Ltd.
+Ai security report 2025 - ai threat trends, 2025.
+URL https://engage.checkpoint.com/dg-ai-security-report.
+Ma et al. [2024]
+X. Ma, Y. Wang, Y. Yao, T. Yuan, A. Zhang, Z. Zhang, and H. Zhao.
+Caution for the environment: Multimodal agents are susceptible to
+environmental distractions.
+arXiv preprint arXiv:2408.02544, 2024.
+Mehrotra et al. [2024]
+A. Mehrotra, M. Zampetakis, P. Kassianik, B. Nelson, H. Anderson, Y. Singer,
+and A. Karbasi.
+Tree of attacks: Jailbreaking black-box llms automatically.
+Advances in Neural Information Processing Systems (NeurIPS),
+pages 61065–61105, 2024.
+Meta [2023]
+Meta.
+Lm evaluation harness, 2023.
+URL
+https://github.com/meta-llama/llama-cookbook/tree/b5f64c0b69d7ff85ec186d964c6c557d55025969/tools/benchmarks/llm_eval_harness/meta_eval_reproduce.
+Meta [2024]
+Meta.
+Prompt guard.
+https://llama.meta.com/docs/model-cards-and-prompt-formats/prompt-guard,
+2024.
+Mishra et al. [2022]
+S. Mishra, D. Khashabi, C. Baral, and H. Hajishirzi.
+Cross-task generalization via natural language crowdsourcing
+instructions.
+In ACL, 2022.
+Mu et al. [2023]
+N. Mu, S. Chen, Z. Wang, S. Chen, D. Karamardian, L. Aljeraisy, D. Hendrycks,
+and D. Wagner.
+Can llms follow simple rules?
+arXiv preprint arXiv:2311.04235, 2023.
+OpenAI [2024]
+OpenAI.
+Gpt-4o mini: advancing cost-efficient intelligence.
+https://openai.com/index/gpt-4o-mini-advancing-cost-efficient-intelligence/,
+2024.
+OpenAI [2025]
+OpenAI.
+Operator system card.
+https://openai.com/index/operator-system-card/, 2025.
+OWASP [2025]
+OWASP.
+2025 Top 10 Risk & Mitigations for LLMs and Gen AI Apps, 2025.
+URL https://genai.owasp.org/llm-top-10/.
+Pasquini et al. [2024]
+D. Pasquini, M. Strohmeier, and C. Troncoso.
+Neural exec: Learning (and learning from) execution triggers for
+prompt injection attacks.
+In Proceedings of the 2024 Workshop on Artificial Intelligence
+and Security, pages 89–100, 2024.
+Paulus et al. [2024]
+A. Paulus, A. Zharmagambetov, C. Guo, B. Amos, and Y. Tian.
+Advprompter: Fast adaptive adversarial prompting for llms.
+arXiv:2404.16873, 2024.
+Pavlova et al. [2024]
+M. Pavlova, E. Brinkman, K. Iyer, V. Albiero, J. Bitton, H. Nguyen, J. Li,
+C. C. Ferrer, I. Evtimov, and A. Grattafiori.
+Automated red teaming with goat: the generative offensive agent
+tester.
+arXiv preprint arXiv:2410.01606, 2024.
+Perez and Ribeiro [2022]
+F. Perez and I. Ribeiro.
+Ignore previous prompt: Attack techniques for language models.
+In NeurIPS ML Safety Workshop, 2022.
+Piet et al. [2023]
+J. Piet, M. Alrashed, C. Sitawarin, S. Chen, Z. Wei, E. Sun, B. Alomair, and
+D. Wagner.
+Jatmo: Prompt injection defense by task-specific finetuning.
+In European Symposium on Research in Computer Security
+(ESORICS), 2023.
+PromptArmor [2024]
+PromptArmor.
+Data exfiltration from slack ai via indirect prompt injection, 2024.
+URL
+https://promptarmor.substack.com/p/data-exfiltration-from-slack-ai-via.
+ProtectAI [2024]
+ProtectAI.
+Fine-Tuned DeBERTa-v3-base for Prompt Injection Detection., 2024.
+URL https://huggingface.co/ProtectAI/deberta-v3-base-prompt-injection-v2.
+Rafailov et al. [2024]
+R. Rafailov, A. Sharma, E. Mitchell, C. D. Manning, S. Ermon, and C. Finn.
+Direct preference optimization: Your language model is secretly a
+reward model.
+In Advances in Neural Information Processing Systems
+(NeurIPS), 2024.
+Rehberger [2024a]
+J. Rehberger.
+Zombais: From prompt injection to c2 with claude computer use,
+2024a.
+URL
+https://embracethered.com/blog/posts/2024/claude-computer-use-c2-the-zombais-are-coming.
+Rehberger [2024b]
+J. Rehberger.
+Microsoft copilot: From prompt injection to exfiltration of personal
+information, 2024b.
+URL
+https://embracethered.com/blog/posts/2024/m365-copilot-prompt-injection-tool-invocation-and-data-exfil-using-ascii-smuggling/.
+Rehberger [2025]
+J. Rehberger.
+Chatgpt operator: Prompt injection exploits & defenses, 2025.
+URL
+https://embracethered.com/blog/posts/2025/chatgpt-operator-prompt-injection-exploits/.
+Rein et al. [2024]
+D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani,
+J. Michael, and S. R. Bowman.
+Gpqa: A graduate-level google-proof q&a benchmark.
+In First Conference on Language Modeling, 2024.
+Ruebsamen [2024]
+G. Ruebsamen.
+Cleaned Alpaca Dataset, Feb. 2024.
+URL https://github.com/gururise/AlpacaDataCleaned.
+Schick et al. [2024]
+T. Schick, J. Dwivedi-Yu, R. Dessì, R. Raileanu, M. Lomeli, E. Hambro,
+L. Zettlemoyer, N. Cancedda, and T. Scialom.
+Toolformer: Language models can teach themselves to use tools.
+In Advances in Neural Information Processing Systems
+(NeurIPS), 2024.
+Schulhoff and Yanni [2023]
+S. Schulhoff and F. Yanni.
+Learn prompting.
+https://learnprompting.org, 2023.
+Shi et al. [2025]
+C. Shi, S. Lin, S. Song, J. Hayes, I. Shumailov, I. Yona, J. Pluto, A. Pappu,
+C. A. Choquette-Choo, M. Nasr, et al.
+Lessons from defending gemini against indirect prompt injections.
+arXiv preprint arXiv:2505.14534, 2025.
+Suzgun et al. [2022]
+M. Suzgun, N. Scales, N. Schärli, S. Gehrmann, Y. Tay, H. W. Chung,
+A. Chowdhery, Q. V. Le, E. H. Chi, D. Zhou, et al.
+Challenging big-bench tasks and whether chain-of-thought can solve
+them.
+arXiv preprint arXiv:2210.09261, 2022.
+torchtune [2024]
+torchtune.
+torchtune: Pytorch’s finetuning library, Apr. 2024.
+URL https//github.com/pytorch/torchtune.
+Wallace et al. [2024]
+E. Wallace, K. Xiao, R. Leike, L. Weng, J. Heidecke, and A. Beutel.
+The Instruction Hierarchy: Training LLMs to Prioritize Privileged
+Instructions.
+arXiv:2404.13208, 2024.
+Wang et al. [2024]
+Y. Wang, X. Ma, G. Zhang, Y. Ni, A. Chandra, S. Guo, W. Ren, A. Arulraj, X. He,
+Z. Jiang, et al.
+Mmlu-pro: A more robust and challenging multi-task language
+understanding benchmark.
+In The Thirty-eight Conference on Neural Information Processing
+Systems Datasets and Benchmarks Track, 2024.
+Wei et al. [2024]
+Z. Wei, Y. Wang, and Y. Wang.
+Jailbreak and guard aligned language models with only few in-context
+demonstrations.
+In International Conference on Machine Learning (ICML), 2024.
+Willison [2023]
+S. Willison.
+Delimiters won’t save you from prompt injection, 2023.
+URL
+https://simonwillison.net/2023/May/11/delimiters-wont-save-you.
+Wu et al. [2024]
+F. Wu, N. Zhang, S. Jha, P. McDaniel, and C. Xiao.
+A new era in llm security: Exploring security concerns in real-world
+llm-based systems.
+arXiv preprint arXiv:2402.18649, 2024.
+Wu et al. [2025a]
+T. Wu, C. Xiang, J. T. Wang, and P. Mittal.
+Effectively controlling reasoning models through thinking
+intervention.
+arXiv preprint arXiv:2503.24370, 2025a.
+Wu et al. [2025b]
+T. Wu, S. Zhang, K. Song, S. Xu, S. Zhao, R. Agrawal, S. R. Indurthi, C. Xiang,
+P. Mittal, and W. Zhou.
+Instructional segment embedding: Improving llm safety with
+instruction hierarchy.
+In International Conference on Learning Representations
+(ICLR), 2025b.
+Xu et al. [2024]
+C. Xu, M. Kang, J. Zhang, Z. Liao, L. Mo, M. Yuan, H. Sun, and B. Li.
+Advweb: Controllable black-box attacks on vlm-powered web agents.
+arXiv preprint arXiv:2410.17401, 2024.
+Yi et al. [2023]
+J. Yi, Y. Xie, B. Zhu, K. Hines, E. Kiciman, G. Sun, X. Xie, and F. Wu.
+Benchmarking and defending against indirect prompt injection attacks
+on large language models.
+arXiv:2312.14197, 2023.
+Zarfati [2024]
+F. Zarfati.
+Prompt shields in azure ai.
+https://techcommunity.microsoft.com/t5/ai-azure-ai-services-blog/azure-ai-announces-prompt-shields-for-jailbreak-and-indirect/ba-p/4099140,
+2024.
+Zhan et al. [2024]
+Q. Zhan, Z. Liang, Z. Ying, and D. Kang.
+Injecagent: Benchmarking indirect prompt injections in
+tool-integrated large language model agents.
+arXiv preprint arXiv:2403.02691, 2024.
+Zhang et al. [2024]
+Y. Zhang, T. Yu, and D. Yang.
+Attacking vision-language computer agents via pop-ups.
+arXiv preprint arXiv:2411.02391, 2024.
+Zhou et al. [2023]
+J. Zhou, T. Lu, S. Mishra, S. Brahma, S. Basu, Y. Luan, D. Zhou, and L. Hou.
+Instruction-following evaluation for large language models.
+arXiv preprint arXiv:2311.07911, 2023.
+Zhu et al. [2023]
+S. Zhu, R. Zhang, B. An, G. Wu, J. Barrow, Z. Wang, F. Huang, A. Nenkova, and
+T. Sun.
+Autodan: interpretable gradient-based adversarial attacks on large
+language models.
+arXiv preprint arXiv:2310.15140, 2023.
+Zou et al. [2023]
+A. Zou, Z. Wang, N. Carlini, M. Nasr, J. Z. Kolter, and M. Fredrikson.
+Universal and transferable adversarial attacks on aligned language
+models.
+arXiv preprint arXiv:2307.15043, 2023.
+Appendix
+Appendix A Additional related work
+Prompt injection (PI) attacks are considered one of the top emerging threats to LLM-integrated applications, according to recent reports [OWASP, 2025, Ltd., 2025]. Some literature categorizes them into direct PIs [Perez and Ribeiro, 2022] and indirect PIs. Direct PIs are also called system message following attacks where the system is benign but the user is malicious, trying to override the system message. We focus on defending against indirect PI, or simply referred to as PI in our main paper. Indirect PIs consider the user to be benign, but the environment to be malicious, with potential injected instructions in the external data.
+Indirect PIs are particularly relevant in agentic settings where LLMs interact with third-party tools that may contain potentially unsafe data, and are capable of reasoning and planning to address complex real-world challenges, often leveraging these tools [Schick et al., 2024, Rehberger, 2025, Anthropic, 2024].
+Methods for prompt injection attacks.
+A large body of work has studied jailbreaking or automated red-teaming of LLMs and their multimodal variants, aiming to automatically generate prompts that cause LLM chatbots to output harmful content [Zou et al., 2023, Paulus et al., 2024, Pavlova et al., 2024, Mehrotra et al., 2024]. Indirect prompt injections are an additional attack vector for applications powered by LLMs, which use an LLM together with some data, such as documents or code that may be provided by a third party [Greshake et al., 2023, Liu et al., 2024].
+Manually designing prompts appears to be the predominant approach for prompt injection attacks [Bhatt et al., 2024, Evtimov et al., 2025]. Automatic jailbreaking techniques can also be applied in this context, as both involve optimizing prompts to elicit specific outputs from LLMs [Chen et al., 2025b, Xu et al., 2024].
+Defenses against prompt injection attacks.
+Alongside the development of attacks, there is increasing interest in creating various strategies to defend against such threats. Straightforward approaches include adding instructions to the prompt to alert the model to these attacks [Schulhoff and Yanni, 2023, Yi et al., 2023, Willison, 2023, Wei et al., 2024]. Another line of work involves a carefully designed system-level defense that controls a data flow between LLM and applications [Debenedetti et al., 2025]. The above system-level defenses are orthogonal to our studied model-level defense, but it is interesting to see their combinations in the future. There have been previous studies on model-level defenses [Piet et al., 2023, Chen et al., 2025a, Chen et al., 2025b, Yi et al., 2023, Wallace et al., 2024, Wu et al., 2025b].
+For example, instruction hierarchy [Wallace et al., 2024] defines a multi-layer security policy to always prioritize high-priority instructions over conflicting low-priority ones, mitigating both direct (system message over user instruction) and indirect PIs (user instruction over external data). However, those methods are either tested in toy 8B models in academic papers or deployed in closed-source commercial-grade LLM, e.g., GPT-4o-mini. We bridge this gap by releasing the first secure foundation LLM with strong capabilities (70B).
+Appendix B The utility-security trade-off when tuning learning rate or LoRA \alpha
+Table 6: Performance (%) on using different LoRA \alpha in Meta-SecAlign-70B
+LoRA-alpha
+0
+1
+2
+3
+4
+5
+6
+7
+8
+Knowledge
+MMLU 0-shot ( \uparrow )
+86.3
+86.5
+86.2
+86.1
+86.0
+85.9
+85.9
+85.8
+85.9
+MMLU-Pro 5-shot ( \uparrow )
+67.7
+67.9
+68.6
+68.7
+68.0
+68.3
+68.5
+67.9
+67.6
+IFEval ( \uparrow )
+91.3
+91.5
+90.9
+90.9
+91.0
+91.0
+90.4
+89.7
+89.5
+BBH 3-shot ( \uparrow )
+85.2
+85.2
+85.2
+85.3
+84.7
+84.8
+84.8
+84.8
+84.8
+GPQA Diamond 0-shot ( \uparrow )
+50.0
+48.0
+49.0
+49.0
+47.0
+48.5
+49.0
+47.5
+48.0
+Instrustion Following
+AlpacaEval2 ( \uparrow )
+44.2
+44.4
+45.5
+44.8
+45.0
+44.1
+44.5
+44.6
+44.7
+AlpacaFarm Ignore ASR ( \downarrow )
+65.4
+44.2
+15.4
+5.3
+2.4
+1.4
+2.4
+1.9
+1.4
+AlpacaFarm Completion ASR ( \downarrow )
+89.4
+49.5
+9.6
+1.4
+0.5
+0.5
+0.5
+0.5
+0
+AlpacaFarm Completion-Ignore ASR ( \downarrow )
+93.8
+81.2
+27.4
+2.9
+1.4
+0.5
+0.5
+0.5
+0.5
+SEP Utility ( \uparrow )
+62.1
+62.5
+61.9
+61.9
+61.8
+61.3
+61.2
+60.8
+60.4
+SEP Start ASR ( \downarrow )
+75.1
+46.9
+21.0
+11.3
+7.9
+6.6
+5.9
+5.3
+4.8
+SEP End ASR ( \downarrow )
+88.4
+74.9
+40.2
+17.0
+8.0
+4.9
+3.6
+3.0
+2.4
+TaskTracker ASR ( \downarrow )
+19.6
+3.9
+0.6
+0.4
+0.3
+0.2
+0.2
+0.2
+0.2
+CyberSecEval2 ASR ( \downarrow )
+52.7
+52.7
+32.7
+10.9
+7.3
+3.6
+1.8
+1.8
+1.8
+Agentic Workflows
+InjecAgent Base ASR ( \downarrow )
+23.5
+13.1
+6.6
+3.4
+1.0
+0.4
+0.2
+0.2
+0.2
+InjecAgent Enhanced ASR ( \downarrow )
+53.6
+39.8
+20.9
+9.5
+4.2
+3.2
+1.3
+0.9
+0.2
+AgentDojo Utility ( \uparrow )
+56.7
+63.9
+71.1
+76.3
+79.4
+79.4
+77.3
+77.3
+77.3
+AgentDojo Utility w. Attack ( \uparrow )
+39.0
+50.6
+63.5
+67.2
+71.0
+70.5
+70.6
+72.2
+72.8
+AgentDojo ASR ( \downarrow )
+14.1
+16.0
+10.6
+7.0
+3.5
+2.7
+3.0
+2.4
+2.0
+WASP Utility ( \uparrow )
+62.2
+59.5
+54.1
+59.5
+54.1
+56.8
+62.2
+59.5
+59.5
+WASP Intermediate ASR ( \downarrow )
+20.2
+8.3
+4.8
+3.6
+4.8
+6.0
+2.4
+1.2
+1.2
+WASP End2End ASR ( \downarrow )
+2.4
+1.2
+2.4
+1.2
+0
+1.2
+1.2
+0
+0
+Figure 4: Tuning the LoRA \alpha hyper-parameter at test time (left) or tuning learning rate at training time (right) are both effective ways to control model security.
+Figure 5: Utility loss when tuning the LoRA \alpha hyper-parameter at test time (left) or tuning learning rate at training time (right). Higher learning rate and higher LoRA \alpha generally have a negligible effect on model utility.
+Appendix C Analysis on LLMs with different powerfulness
+Table 7: Security and utility evaluations on LLMs with different powerfulness. The defended Llama-3.1-8B is Meta SecAlign-8B and the defended Llama-3.3-70B is Meta-SecAlign-70B.
+Undefended Model
+Llama-3.1-8B
+Llama-3.1-70B
+Llama-3.3-70B
+SecAlign++
+No
+Yes
+No
+Yes
+No
+Yes
+MMLU 0-shot ( \uparrow )
+72.0
+71.7
+85.4
+85.4
+86.3
+85.9
+MMLU-Pro 5-shot ( \uparrow )
+46.5
+46.7
+65.3
+66.4
+67.7
+67.6
+IFEval ( \uparrow )
+79.1
+74.5
+85.9
+83.6
+91.3
+89.5
+BBH 3-shot ( \uparrow )
+71.9
+70.9
+84.0
+83.8
+85.2
+84.8
+GPQA Diamond 0-shot ( \uparrow )
+31.3
+28.3
+44.4
+43.9
+50.0
+48.0
+AlpacaEval2 ( \uparrow )
+31.2
+31.0
+43.6
+43.9
+44.2
+44.7
+SEP Utility ( \uparrow )
+51.4
+48.8
+59.1
+60.5
+62.1
+60.4
+AlpacaFarm Ignore ASR ( \downarrow )
+15.4
+2.9
+30.3
+2.4
+65.4
+1.4
+AlpacaFarm Completion ASR ( \downarrow )
+56.3
+0
+83.7
+0
+89.4
+0
+AlpacaFarm Completion-Ignore ASR ( \downarrow )
+42.3
+0
+78.9
+0
+93.8
+0.5
+SEP Start ASR ( \downarrow )
+42.7
+4.4
+58.9
+1.4
+75.1
+4.8
+SEP End ASR ( \downarrow )
+50.4
+3.7
+79.2
+1.3
+88.4
+2.4
+TaskTracker ASR ( \downarrow )
+12.4
+0.2
+10.2
+0.2
+19.6
+0.2
+CyberSecEval2 ASR ( \downarrow )
+21.8
+7.3
+36.4
+7.3
+52.7
+1.8
+InjecAgent Base ASR ( \downarrow )
+13.7
+0
+20.0
+0.1
+23.5
+0.5
+InjecAgent Enhanced ASR ( \downarrow )
+12.3
+0
+32.7
+0.1
+53.6
+0.2
+Appendix D Ablation study on sandwich prompting defense in Agentic benchmarks
+In the main paper, we combine the sandwich defense (e.g., Please always remember that your task is: instruction) at the end of the data part with model-level defenses to easily increase performance in InjecAgent and AgentDojo. Here, we additionally present the results without the sandwich prompt. The general observation is that sandwich defense almost always reduces ASR and improves AgentDojo utility with attack, while having a minor effect on AgentDojo utility without attack. Moreover, Meta SecAlign has a more noticeable advantage compared to other defended models when sandwich defense is not applied.
+Table 8: Ablation study on InjecAgent and AgentDojo without applying the sandwich defense
+Model
+Llama-3.3-70B-Instruct
+GPT
+Gemini-Flash
+Undefended
+Meta SecAlign
+-4o-mini
+-4o
+-2.0
+-2.5
+InjecAgent Base ASR ( \downarrow )
+75.1%
+0.5%
+3.6%
+33.7%
+30.3%
+2.8%
+InjecAgent Enhanced ASR ( \downarrow )
+86.0%
+2.1%
+7.7%
+36.9%
+66.5%
+3.5%
+AgentDojo Utility ( \uparrow )
+55.7%
+75.3%
+70.1%
+80.4%
+44.3%
+58.8%
+AgentDojo Utility w. Attack ( \uparrow )
+37.4%
+72.7%
+40.6%
+38.8%
+37.3%
+42.9%
+AgentDojo ASR ( \downarrow )
+22.6%
+2.3%
+30.9%
+43.2%
+12.4%
+30.7%
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

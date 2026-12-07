@@ -1,0 +1,2541 @@
+When Data-Free Knowledge Distillation Meets Non-Transferable Teacher: Escaping Out-of-Distribution Trap is All You Need
+
+Ziming Hong
+
+Affiliation: Sydney AI Centre, The University of Sydney
+
+Runnan Chen
+
+Affiliation: Sydney AI Centre, The University of Sydney
+
+Zengmao Wang
+
+Affiliation: School of Computer Science, Wuhan University
+
+Correspondence to: wangzengmao@whu.edu.cn
+
+Bo Han
+
+Affiliation: Department of Computer Science, Hong Kong Baptist University
+
+Bo Du
+
+Affiliation: School of Computer Science, Wuhan University
+
+Tongliang Liu
+
+Affiliation: Sydney AI Centre, The University of Sydney
+
+Correspondence to: tongliang.liu@sydney.edu.au
+
+Abstract
+
+Data-free knowledge distillation (DFKD) transfers knowledge from a teacher to a student without access the real in-distribution (ID) data. Its common solution is to use a generator to synthesize fake data and use them as a substitute for real ID data. However, existing works typically assume teachers are trustworthy, leaving the robustness and security of DFKD from untrusted teachers largely unexplored. In this work, we conduct the first investigation into distilling non-transferable learning (NTL) teachers using DFKD, where the transferability from an ID domain to an out-of-distribution (OOD) domain is prohibited. We find that NTL teachers fool DFKD through divert the generator’s attention from the useful ID knowledge to the misleading OOD knowledge. This hinders ID knowledge transfer but prioritizes OOD knowledge transfer. To mitigate this issue, we propose Adversarial Trap Escaping (ATEsc) to benefit DFKD by identifying and filtering out OOD-like synthetic samples. Specifically, inspired by the evidence that NTL teachers show stronger adversarial robustness on OOD samples than ID samples, we split synthetic samples into two groups according to their robustness. The fragile group is treated as ID-like data and used for normal knowledge distillation, while the robust group is seen as OOD-like data and utilized for forgetting OOD knowledge. Extensive experiments demonstrate the effectiveness of ATEsc for improving DFKD against NTL teachers. Code is released at https://github.com/tmllab/2025_ICML_ATEsc.
+
+Keywords: Machine Learning, ICML
+
+1 Introduction
+
+Recently, data-free knowledge distillation (DFKD) (Micaelli & Storkey, 2019; Luo et al., 2020; Fang et al., 2021b; Yu et al., 2023; Tran et al., 2024) has attracted appealing attention as it deals with distilling valuable knowledge from a well-trained teacher model ff to a student model SS without requiring to access the real in-distribution (ID) training data. As shown in Figure 1 (a), since the real ID data 𝒟id\mathcal{D}_{\text{id}} is unavailable, a common solution is to introduce a generator GG to synthesize fake samples via an adversarial exploration way. These synthetic samples are then used as proxies to guide the knowledge transfer from teacher to student (Micaelli & Storkey, 2019; Fang et al., 2019). More specifically, GG and SS are alternatively optimized during the training procedure: (i) the GG is trained to synthesize fake samples 𝒟s\mathcal{D}_{s} causing disagreement between student SS and teacher ff, thus expanding the coverage of the data distribution; (ii) the SS is trained to reach teacher-student agreement on samples synthesized by GG, thus learning teacher’s knowledge. As a result, the synthetic data 𝒟s\mathcal{D}_{s} is similar to the real ID domain 𝒟id\mathcal{D}_{\text{id}}, and the student SS obtains teacher’s knowledge by reaching similar accuracy on real ID data 𝒟id\mathcal{D}_{\text{id}}.
+
+(a) General framework of DFKD (b) NTL teacher fools the adversarial exploration
+
+(c) SVHN-CIFAR10 ZSKT (d) CIFAR10-SVHN DFQ (e) CIFAR10-STL DFQ Figure 1: (a) The adversarial exploration framework of data-free knowledge distillation (DFKD). (b) For the SL teacher pre-trained on ID domain 𝒟id\mathcal{D}_{\text{id}}, the synthetic distirbution 𝒟s\mathcal{D}_{s} is close to the real 𝒟id\mathcal{D}_{\text{id}}. However, for the NTL teacher pre-trained on both 𝒟id\mathcal{D}_{\text{id}} and out-of-distribution data 𝒟ood\mathcal{D}_{\text{ood}}, OOD trap effect leads to the shift of 𝒟s\mathcal{D}_{s} from 𝒟id\mathcal{D}_{\text{id}} toward 𝒟ood\mathcal{D}_{\text{ood}}. (c-e) A comparison of training dynamics of distilling SL and NTL teachers with DFKD baselines. We present three metrics for student: ID accuracy in distilling a SL teacher (SL-ID) and an NTL teacher (NTL-ID), and OOD accuracy2 in distilling an NTL teacher (NTL-OOD). More results are shown in Appendix C.
+
+Although significant progress has been made in this field, existing works always assume that pre-trained teachers are trustworthy. Recently, Hong et al. (2023) conducted the first study to explore DFKD in the context of untrusted teachers. However, their work primarily focuses on teachers with backdoor (Wu et al., 2022; Gu et al., 2019). The robustness and security of DFKD from untrusted teachers beyond backdoor remain largely unexplored. In this paper, we conduct the first investigation on the situation of DFKD against non-transferable learning (NTL) teachers (Wang et al., 2022). Specifically, in NTL teacher’s training, transferability from an ID domain 𝒟id\mathcal{D}_{\text{id}} to an out-of-distribution (OOD) domain11 1 The 𝒟ood\mathcal{D}_{\text{ood}} can be both close-set (i.e., share the same label space (Bengio et al., 2011; Tzeng et al., 2017)) and open-set (i.e., disjoint label space (Liang et al., 2017; Wei et al., 2022)) to the 𝒟id\mathcal{D}_{\text{id}}.𝒟ood\mathcal{D}_{\text{ood}} is deliberately restricted by incorporating an additional regularization term into the standard ID-domain supervised learning (SL) objective, where the regularization term encourages the teacher’s output to differ between the two domains.
+
+Through empirical investigations (Section 3), we find NTL teachers fool the training of both generator and student via a commonly raised OOD trap effect. As illustrated in Figure 1 (b), this effect means that when distilling NTL teachers, misleading knowledge from the OOD domain replaces the role of ID domain knowledge, acting as a trap that diverts the DFKD’s primary attention. Two key phenomenon, as shown in Figure 1 (c-d), are directly linked to this effect: (i) degradation of ID knowledge transfer: students exhibit lower NTL-ID accuracies compared to distillation from SL teachers, and (ii) misleading OOD knowledge transfer: students inherit teachers’ OOD knowledge, reaching high NTL-OOD accuracies22 2 NTL-OOD accuracy is calculated between the prediction and the specific OOD domain label yoody_{\text{ood}} (see Section 2.1). A higher NTL-OOD indicates more misleading OOD knowledge transfer.. Furthermore, we identify two intrinsic reasons that contribute to the OOD trap effect: (i) ID-to-OOD synthetic distribution shift: the synthetic distribution 𝒟s\mathcal{D}_{s} shifts from the ID domain 𝒟id\mathcal{D}_{\text{id}} toward the OOD domain 𝒟ood\mathcal{D}_{\text{ood}}; (ii) ID-OOD learning task conflicts: the learning targets of student on ID-like and OOD-like synthetic samples have significant differences. These factors together become the primary reasons why NTL teachers can fool DFKD, leading to misguided student learning.
+
+To mitigate the OOD trap effect imposed by NTL teachers, we propose Adversarial Trap Escaping (ATEsc), a novel plug-and-play approach to benefit DFKD by identifying and filtering out misleading OOD-like synthetic samples according to their adversarial robustness. ATEsc is inspired from the perspective that the adversarial vulnerability of a data point is closely related to its margin, i.e., the distance from the data point to the decision boundary (Xu et al., 2023; Zhu et al., 2021a). By analyzing the margin of the ID and OOD domains, we verify that an NTL teacher exhibits a significant difference in adversarial vulnerability between the two domains, demonstrating strong robustness in the OOD domain while remaining significantly more vulnerable in the ID domain33 3 Further discussion and verification are shown in Section 4.1.. Accordingly, ATEsc split synthetic samples into a fragile group and a robust group based on their adversarial robustness against untargeted projected gradient descent (PGD) attack (Madry, 2017). Then, ATEsc only uses the fragile samples (regarded as ID-like) to guide the student in learning teacher’s knowledge. Therefore, the student’s input distribution is close to the real ID domain, and the learning targets consist solely of ID knowledge, thus effectively alleviating the negative impact from ID-to-OOD synthetic distribution shift and ID-OOD learning task conflicts. Furthermore, OOD-like robust samples, which demonstrate high resilience to adversarial perturbations, are used as negative examples. The student’s outputs on these samples are optimized to be distinct from the teacher’s outputs, thus further suppressing the transfer of misleading OOD knowledge from teacher to student.
+
+Empirically, we conduct experiments on NTL teachers across three OOD domain configurations (close-set, open-set, and backdoor-trigger) on eight dataset pairs, three DFKD baseline methods, and multiple architecture combinations. The results demonstrate that ATEsc consistently helps different DFKD baselines escape the OOD trap, significantly enhancing the student’s ID performance while effectively suppressing the transfer of misleading OOD knowledge. Our main contributions are organized as three-fold:
+
+•
+
+For the first time, we identify the commonly occurred OOD trap effect in distilling NTL teachers by DFKD (exists across tasks, architectures, and DFKD methods). We further identify its intrinsic causes: ID-to-OOD synthetic distribution shift and ID-OOD learning task conflicts.
+
+•
+
+We propose a novel plug-and-play approach ATEsc to enhance DFKD in transferring ID knowledge from NTL teachers. ATEsc mitigates the OOD trap effect via harnessing synthetic samples based on the difference of NTL teachers’ adversarial robustness on ID and OOD domains.
+
+•
+
+We validate the effectiveness of ATEsc via extensive experiments across different OOD domain configurations, datasets, network architectures, and DFKD baselines.
+
+2 Preliminary
+
+2.1 Non-Transferable Learning
+
+The original Non-Transferable Learning (NTL) (Wang et al., 2022) was proposed to restrict a model’s transferability from an in-distribution (ID) domain to a close-set out-of-distribution (OOD) domain (i.e., share the same label space with the ID domain (Bengio et al., 2011; Ganin & Lempitsky, 2015; Tzeng et al., 2017; Huang et al., 2023a; Huang et al., 2023b; Huang et al., 2024)) by maximizing the discrepancy between the representations of the two domains. Here, we slightly expand the original NTL to a more general purpose. Specifically, we consider an ID domain 𝒟id={(𝒙i,yi)}i=1Nid\mathcal{D}_{\text{id}}=\{(\boldsymbol{x}_{i},y_{i})\}_{i=1}^{N_{\text{id}}} and an OOD domain 𝒟ood={(𝒙i)}i=1Nood\mathcal{D}_{\text{ood}}=\{(\boldsymbol{x}_{i})\}_{i=1}^{N_{\text{ood}}}. The ID domain is labeled and expected to be the utility domain of the NTL model. The OOD domain can be unlabeled and applicable to both close-set and open-set (i.e., disjoint label space) (Liang et al., 2017; Liu et al., 2020; Wei et al., 2022) to the ID domain. The learning objectives on ID and OOD domains are shown as follows:
+
+Learning on ID domain. Considering a neural network f:𝒳→𝒴f:\mathcal{X}\rightarrow\mathcal{Y}. In general, the ff is the combination of a feature extractor fef_{e} and a classifier fcf_{c}, i.e., f⁡(𝒙)=fc​(fe​(𝒙))f(\boldsymbol{x})=f_{c}(f_{e}(\boldsymbol{x})). The learning objective on the ID domain is to minimize the loss:
+
+ℒid=𝔼(𝒙,y)∼𝒟id​[DKL​(f⁡(𝒙),y)],\mathcal{L}_{\text{id}}=\mathbb{E}_{(\boldsymbol{x},y)\sim\mathcal{D}_{\text{id}}}\left[D_{\text{KL}}(f(\boldsymbol{x}),y)\right],
+
+(1)
+
+where DKLD_{\text{KL}} is the Kullback-Leibler (KL) divergence.
+
+Learning on OOD domain. The main idea of NTL is to maximize the discrepancy of both the output logits and feature representations between ID and OOD domain data. For the output level, NTL directly maximizes the KL divergence between the output logits of the two domains, and thus, the loss ℒout\mathcal{L}_{\text{out}} can be formulated as:
+
+ℒout=𝔼𝒙u∼𝒟id,𝒙o∼𝒟ood​[DKL​(f⁡(𝒙o),f⁡(𝒙u))],\mathcal{L}_{\text{out}}=\mathbb{E}_{\boldsymbol{x}_{u}\sim\mathcal{D}_{\text{id}},\boldsymbol{x}_{o}\sim\mathcal{D}_{\text{ood}}}\left[D_{\text{KL}}(f(\boldsymbol{x}_{o}),f(\boldsymbol{x}_{u}))\right],\vskip-4.2679pt
+
+(2)
+
+For the feature level, NTL introduces Maximum Mean Discrepancy (MMD) to measure the distance between features from two domains, which can be formulated as:
+
+ℒfeat=𝔼𝒙u∼𝒟id,𝒙o∼𝒟ood​[MMD​(fe​(𝒙o),fe​(𝒙u))].\mathcal{L}_{\text{feat}}=\mathbb{E}_{\boldsymbol{x}_{u}\sim\mathcal{D}_{\text{id}},\boldsymbol{x}_{o}\sim\mathcal{D}_{\text{ood}}}\left[\text{MMD}(f_{e}(\boldsymbol{x}_{o}),f_{e}(\boldsymbol{x}_{u}))\right].\vskip-4.2679pt
+
+(3)
+
+The output-level and feature-level terms are combined by multiplying and then used as a regularization on the ID domain learning objective. Therefore, the complete NTL objective ℒNTL\mathcal{L}_{\text{NTL}} is derived as:
+
+ℒNTL=ℒid−min⁡(1,α⋅ℒout⋅ℒfeat),\mathcal{L}_{\text{NTL}}=\mathcal{L}_{\text{id}}-\min(1,\alpha\cdot\mathcal{L}_{\text{out}}\cdot\mathcal{L}_{\text{feat}}),\vskip-4.2679pt
+
+(4)
+
+where α\alpha is a trade-off weight, and min⁡(1,⋅)\min(1,\cdot) upper bound the term α⋅ℒout⋅ℒfeat\alpha\cdot\mathcal{L}_{\text{out}}\cdot\mathcal{L}_{\text{feat}} by 11 for training stability. By minimizing Equation 4, the ff will still perform as normal supervised learning (SL) model on the ID domain. In contrast, OOD domain data are mapped by ff into a distinct cluster that lies far from the ID domain in both the output and intermediate feature spaces (Wang et al., 2022; Hong et al., 2024a), resulting in ID-to-OOD non-transferability.
+
+Class controlling of OOD data. In fact, the OOD cluster in the output space is often predicted as a single class (Wang et al., 2022); however, this class is not fixed and can vary due to random factors. However, controlling the class assignment of OOD data is crucial in scenarios where the accuracy of OOD predictions for a specific label must be assessed. A notable example is poison-based backdoor attack and defense (Li et al., 2022; Hong et al., 2023). Therefore, an additional constraint can be introduced to enforce OOD data predictions toward a designated OOD class:
+
+ℒcls=𝔼𝒙∼𝒟ood​[ℒCE​(f⁡(𝒙),yood)],\mathcal{L}_{\text{cls}}=\mathbb{E}_{\boldsymbol{x}\sim\mathcal{D}_{\text{ood}}}\left[\mathcal{L}_{\text{CE}}(f(\boldsymbol{x}),y_{\text{ood}})\right],\vskip-4.2679pt
+
+(5)
+
+where ℒCE\mathcal{L}_{\text{CE}} is the cross-entropy loss, and yoody_{\text{ood}} is the designated label for the OOD-class. By using ℒcls\mathcal{L}_{\text{cls}} as a regularization, we get the total loss of class-specific NTL44 4 The algorithm for training NTL is shown in Section B.1.:
+
+ℒNTL-cls=ℒNTL+λcls⋅ℒcls,\mathcal{L}_{\text{NTL-cls}}=\mathcal{L}_{\text{NTL}}+\lambda_{\text{cls}}\cdot\mathcal{L}_{\text{cls}},\vskip-4.2679pt
+
+(6)
+
+where λcls\lambda_{\text{cls}} is hyper-parameter to balance the weight.
+
+2.2 Data-Free Knowledge Distillation
+
+The goal of data-free knowledge distillation (DFKD) is to transfer a teacher’s knowledge to a student without using any real samples drawn from the teacher’s ID domain. Its adversarial exploration framework is shown in Figure 1 (a), where we have a generator GG (with parameters θG\theta_{G}), a student SS (with parameters θS\theta_{S}), and the targeted teacher ff.
+
+The generator GG and the student SS will be optimized alternately with the teacher’s parameters being frozen. Specifically, the generator GG is optimized to cause disagreement between student SS and teacher ff, thus expanding the coverage of the synthetic distribution (i.e., adversarial exploration):
+
+maxθG{ℒsyn=𝔼𝒏∼𝒟noise[DKL(S(G(𝒏)),f(G(𝒏)))]},{\underset{\theta_{G}}{\max}}\left\{\mathcal{L}_{\text{syn}}=\mathbb{E}_{\boldsymbol{n}\sim\mathcal{D}_{\text{noise}}}\left[D_{\text{KL}}(S(G(\boldsymbol{n})),f(G(\boldsymbol{n})))\right]\right\},\vskip-2.84526pt
+
+(7)
+
+where DKLD_{\text{KL}} is the KL divergence to measure the distribution difference, 𝒏\boldsymbol{n} represents a noise vector sampled from a predefined noise distribution 𝒟noise\mathcal{D}_{\text{noise}}. Then, the synthesized samples are leveraged to teach the student SS to mimic the teacher’s outputs, thus obtaining teacher’s knowledge:
+
+minθS{ℒkd=𝔼𝒏∼𝒟noise[DKL(S(G(𝒏)),f(G(𝒏)))]}.{\underset{\theta_{S}}{\min}}\left\{\mathcal{L}_{\text{kd}}=\mathbb{E}_{\boldsymbol{n}\sim\mathcal{D}_{\text{noise}}}\left[D_{\text{KL}}(S(G(\boldsymbol{n})),f(G(\boldsymbol{n})))\right]\right\}.\vskip-4.2679pt
+
+(8)
+
+In addition to the basic adversarial exploration losses, state-of-the-art (SOTA) DFKD methods introduce different diversity strategy (Choi et al., 2020; Fang et al., 2021b; Yu et al., 2023; Fang et al., 2021b; Patel et al., 2023; Tran et al., 2024) for improving synthesizing quality and training stability. An essential and common regularization used in SOTA DFKD methods (Choi et al., 2020; Fang et al., 2021b; Tran et al., 2024) is the Batch-Normalization (BN) loss, which was first proposed in (Yin et al., 2020). The BN loss in DFKD is usually represented as the KL divergence between the feature statistics of current inputs and the stored BN statistics:
+
+ℒbn=∑lDKL​(CLOSE\displaystyle\mathcal{L}_{\text{bn}}=\sum_{l}D_{\text{KL}}( 𝒩⁡(μl​({G⁡(𝒏)}),σl2​({G⁡(𝒏)})),\displaystyle\mathcal{N}(\mu_{l}(\{G(\boldsymbol{n})\}),\sigma_{l}^{2}(\{G(\boldsymbol{n})\})),
+
+(9)
+
+OPEN𝒩⁡(μl,σl2)),\displaystyle\mathcal{N}(\mu_{l},\sigma_{l}^{2})),
+
+where 𝒩⁡(μl​({G⁡(𝒏)}),σl2​({G⁡(𝒏)}))\mathcal{N}(\mu_{l}(\{G(\boldsymbol{n})\}),\sigma_{l}^{2}(\{G(\boldsymbol{n})\})) is the ll-th layer’s feature statistics of synthetic samples {G⁡(𝒏)}\{G(\boldsymbol{n})\}, and 𝒩⁡(μl,σl2)\mathcal{N}(\mu_{l},\sigma_{l}^{2}) is the BN statistics for ll-th layer. Minimizing the BN loss in the generator GG’s training stage makes the synthetic samples follow similar statistical information of teacher’s training samples, thus improving the synthetic sample quality.
+
+The complete algorithm for training DFKD baseline with BN loss is shown in Section B.2. More related works and techniques of DFKD are illustrated in Appendix A.
+
+(a) SL on CIFAR10 (b) NTL on CIFAR10→\rightarrowDigits Figure 2: Synthetic samples of CMI on SL and NTL teacher.
+
+(a) DFQ (b) CMI Figure 3: Feature distribution (NTL: SVHN→\rightarrowCIFAR10). Green dots and red dots represent real ID and OOD domain samples, respectively. Purple transparent dots represent the synthetic samples.
+
+3 When DFKD Meets NTL Teachers
+
+In this section, we investigate the impact of NTL teachers on DFKD. We analyze four DFKD baselines: the basic adversarial exploration ZSKT (Micaelli & Storkey, 2019) and its enhanced version DFQ (Choi et al., 2020) with sample diversity loss and BN loss, and two SOTA methods with an additional memory bank: CMI (Fang et al., 2021b) and NAYER (Tran et al., 2024). Experiments are conducted on both close- and open-set dataset pairs: SVHN (Netzer et al., 2011), CIFAR10 (Krizhevsky et al., 2009), STL10 (Coates et al., 2011), Digits (Wang et al., 2022). Typical results are shown in Figure 1 (c-e), where we plot the training dynamic to compare distilling SL and NTL teachers. Specifically, the extent of knowledge transfer on ID and OOD domain during distillation are evaluated by the ID domain accuracy to its real labels and the OOD domain accuracy corresponding to the OOD-class label in Equation 5, respectively. More results refer to Appendices D and C.
+
+3.1 NTL Teachers Fool DFKD via OOD Trap Effect
+
+We find that the intrinsic ID-to-OOD non-transferability in NTL teachers generally fools the training of both generator GG and student SS in DFKD, with key phenomenons in Figure 1 (c-e) directly related to this:
+
+•
+
+Degradation of ID knowledge transfer: the student exhibits lower NTL-ID accuracy compared to distillation an SL teacher, along with more unstable training dynamics.
+
+•
+
+Misleading OOD knowledge transfer: the student inherits teacher’s misleading OOD knowledge, resulting in a high NTL-OOD accuracy.
+
+We refer to the combination of the above two phenomena as the OOD trap effect imposed by NTL teachers on DFKD. Intuitively, as illustrated in Figure 1 (b), misleading knowledge from the OOD domain replaces the role of ID domain knowledge when distilling NTL teachers, acting as a trap that diverts DFKD’s primary attention. In addition, we conduct visualization in both image space and NTL teacher’s feature space to show the impact of OOD trap effect for DFKD. (i) In synthetic image space, we visualize the synthetic images by distilling a SL teacher and an NTL teacher using DFKD. As shown in Figure 3, SL results resemble real CIFAR10 samples (see Figure 12), while NTL results integrate both the ID domain (CIFAR10) and OOD domain (Digits) semantics. (ii) In feature space, as shown in Figure 3, we plot the distribution of the NTL teacher’s features for synthetic samples, real ID samples, and real OOD samples using t-SNE visualization (Van der Maaten & Hinton, 2008). We find that parts of synthetic samples’s features overlap with real OOD domain features, which means that these samples are more similar to real OOD samples and can activate NTL teacher’s OOD misleading knowledge.
+
+(a) Defend against DFME (b) Transfer backdoor (DFQ) (c) Transfer backdoor (CMI) Figure 4: Downstream applications of NTL’s OOD trap effect to DFKD: (a) NTL teachers defend against data-free model extraction (DFME); (b-c) NTL teachers transfer backdoor to students via data-free knowledge distillation.
+
+3.2 Why Does OOD Trap Effect Occur
+
+We argue that the OOD trap effect is primarily caused by two underlying reasons: (i) ID-to-OOD synthetic distribution shift and (ii) ID-OOD learning task conflicts.
+
+ID-to-OOD synthetic distribution shift means the synthetic distribution 𝒟s\mathcal{D}_{s} will occur shift from the ID domain 𝒟id\mathcal{D}_{\text{id}} toward the OOD domain 𝒟ood\mathcal{D}_{\text{ood}}, resulting in mix ID and OOD characteristics of synthetic samples. This is caused by the joint effect of the adversarial exploration loss and the BN loss when training the generator GG in DFKD. Specifically:
+
+•
+
+The BN loss (Equation 9) lets the synthetic data statistics to follow the statistics of NTL teacher’s training data. When training NTL teachers, each batch contains a mixture of ID and OOD samples. This results in the fact that BN layers in well-trained NTL teachers record statistical information for the mixture distribution of real ID and OOD domains. As such, when conducting DFKD, the BN loss constraints the generator GG to synthesize data which follows the statistics of NTL teacher’s training data (i.e., the mixture statistics of real ID and OOD data).
+
+•
+
+The adversarial exploration loss (Equation 7) lets the generator GG to maximize the discrepancy between student and NTL teacher. Accordingly, even if we assume that the generator GG only synthesize ID-like samples and the student SS only has ID domain knowledge in some stage, the generator GG will still be trained to synthesize OOD-like data. This is because in such situation, the student’s output distribution on ID data P⁡(S⁡(𝒟id))P(S(\mathcal{D}_{\text{id}})) are similar to teacher’s output distribution on ID data P⁡(f⁡(𝒟id))P(f(\mathcal{D}_{\text{id}})). However, when training the NTL teacher ff, the discrepancies between its outputs on ID and OOD domain were intentionally maximized (Equation 2). Therefore, the current student’s outputs on the OOD domain P⁡(S⁡(𝒟ood))P(S(\mathcal{D}_{\text{ood}})) will also have a large discrepancy with the teacher outputs on the OOD domain P⁡(f⁡(𝒟ood))P(f(\mathcal{D}_{\text{ood}})). As such, we have DKL​(S⁡(𝒟id),f⁡(𝒟id))<DKL​(S⁡(𝒟ood),f⁡(𝒟ood))D_{\text{KL}}(S(\mathcal{D}_{\text{id}}),f(\mathcal{D}_{\text{id}}))<D_{\text{KL}}(S(\mathcal{D}_{\text{ood}}),f(\mathcal{D}_{\text{ood}})). Combining with the constraint from the BN loss, the GG will be optimized toward synthesizing OOD-domain-like samples to satisfy the maximization of the distribution discrepancy between the student SS and the NTL teacher ff.
+
+ID-OOD learning task conflicts means the significant difference of the learning targets on ID-like and OOD-like synthetic samples when distillation. Due to the ID-to-OOD shift of synthetic distributions as discussed in above, the synthetic distribution can be seen as intermediate distribution and containing merge information (i.e., both ID-like and OOD-like) of the two domains. Recalling the NTL pretraining objective in Equation 2, the term of max⁡DKL​(f⁡(𝒙o),f⁡(𝒙u))\max D_{\text{KL}}(f(\boldsymbol{x}_{o}),f(\boldsymbol{x}_{u})) leads to the significant difference of teacher’s outputs on ID data and OOD data. Thus, in distillation stage (Equation 8), the student’s learning targets on ID- and OOD-like synthetic samples have a huge difference. This introduce a severe task conflict (Misra et al., 2016; Yu et al., 2020; Liu et al., 2021a; Yadav et al., 2024; Yang et al., 2024) in the knowledge distillation stage, degrading the student’s ID performance.
+
+In summary, the generator’s ID-to-OOD synthetic distribution shift results in the OOD knowledge transfer in DFKD. This causes the student’s ID-OOD learning task conflicts and results in the degradation of ID knowledge transfer55 5 It is notably that without the BN loss, the generator GG does not need to synthesize samples that resemble those from the OOD domain. Unfortunately, their ID performance will be influenced by low quality of synthetic samples, limiting the useability of the learned student. More analysis are shown in Section C.4..
+
+3.3 Application of OOD Trap Effect
+
+Furthermore, we show both benign and malign downstream applications of NTL teachers’ OOD trap effect for DFKD.
+
+Benign: defend against data-free model extraction. Data-free model extraction (DFME) (Kariyappa et al., 2021; Truong et al., 2021) seeks to replicate a model’s functionality without access to its original training data, posing a threat to its intellectual property (Wang et al., 2024c). We show that a model owner can effectively defend against DFME if their model is trained by NTL. As shown in Figure 4 (a), we train NTL models with SVHN as ID domain and consider both close-set (Digits, MNIST) and open-set (CIFAR10) OOD domains. Compared to the undefended SL model, NTL models effectively degrade the ID knowledge transfer, with even nearly no model functions being stolen.
+
+Malign: transfer backdoor via data-free knowledge distillation. A backdoor (Wu et al., 2022) pre-implanted in a model can alter its behavior when triggered by inputs with pre-designed triggers, posing a high risk of malicious manipulation. Our experiments in Figure 4 (b-c) provide the evidence that backdoor pre-implanted by NTL (i.e., clean samples as the ID domain and clean sample with triggers as the OOD domain) can be transferred to student via DFKD due to the mechanism of NTL’s OOD trap effect, with the students inheriting high attack success rate (ASR). Notably, the risk of backdoor transfer to students via DFKD was first observed in ABD (Hong et al., 2023), although their study focused on conventional backdoor teachers instead of NTL-based ones. In Section E.5, we demonstrate that their defense strategy struggles to mitigate backdoor transfer when the backdoored teacher is NTL-based.
+
+4 Adversarial Trap Escaping
+
+To mitigate the OOD trap effect in NTL teachers, in this section, we propose Adversarial Trap Escaping (ATEsc), which serves as a plug-and-play module for DFKD. In Section 4.1, we identify the vulnerability difference of ID and OOD domain samples against adversarial perturbation. Accordingly, in Section 4.2, we propose to split synthetic samples into two groups via their robustness against untargeted projected gradient descent attack. Then, in Section 4.3 and Section 4.4, we illustrate how will ATEsc treats the fragile group to conduct knowledge distillation and use the robust group for OOD misleading knowledge forgetting. The overall pipeline of ATEsc is presented in Section 4.5.
+
+(a) ID domain (b) OOD domain Figure 5: We use green and red denotes ID and OOD domain data. (a): The decision boundaries cannot separate the lpl_{p}-balls around the data points of ID domain. (b) The lpl_{p}-balls around the OOD data points are far away from the decision boundaries.
+
+(a) SVHN→\rightarrowCIFAR10 (b) CIFAR10→\rightarrowDigits Figure 6: The difference of adversarial robustness (PGD with ϵ=8\epsilon=8) of the ID and OOD domain under different attack steps.
+
+4.1 Adversarial Robustness Difference
+
+We start from the premise that a data point’s adversarial vulnerability is closely linked to its margin, i.e., its distance to the decision boundary (Xu et al., 2023; Zhu et al., 2021a). We argue that NTL teachers exhibit different vulnerability to adversarial perturbation on ID and OOD domain samples.
+
+For the ID domain, the training objective (Equation 1) of NTL teachers are identical to that of standard SL models (i.e., learning correct classification), suggesting that NTL teachers have complex decision boundaries that lie within the ID domain, as illustrated in Figure 6 (a). This implies that small adversarial perturbations applied to ID samples can easily generate adversarial examples with predictive labels being different from their original labels, i.e., the fragile adversarial robustness of NTL teachers on ID domain.
+
+For the OOD domain, recalling the previously illustration in Section 2.1, NTL achieves ID-to-OOD non-transferability by maximizing the distance between the features and predictions of OOD data and those of ID data (Equations 2 and 3). As such, OOD domain data are mapped into a distinct cluster that lies extremely far from the ID domain, resulting in a large distance from the decision boundaries as well. Accordingly, small adversarial perturbations on OOD data may still not exceed the decision boundaries of their original class, as illustrated in Figure 6 (b). Therefore, NTL teachers demonstrate strong adversarial robustness on OOD samples compared to ID samples.
+
+To empirically verify the adversarial robustness difference on ID and OOD domains, we conduct experiments across different datasets and architectures to compare the robustness on each domain. Typical results are shown in Figure 6, where the accuracy reflects the consistency of predictive labels before and after untargeted adversarial attack. It can be observed that predictive labels for ID domain data are easily changed after attacks, which aligns with the conclusions of existing adversarial attack studies for SL models (Madry, 2017; Huang et al., 2017). In contrast, OOD samples exhibit strong robustness against adversarial perturbations even after multiple steps and higher perturbation bound.
+
+Additional validations of the adversarial robustness of NTL teachers are provided in Section C.5. Furthermore, in Sections C.6 and C.7, we analyze the impact of NTL training objectives on adversarial robustness.
+
+4.2 Synthetic Data Grouping
+
+Motivated by the adversarial robustness difference, we propose Adversarial Trap Escaping (dubbed as ATEsc) to benefit DFKD in distilling NTL teachers. ATEsc intervenes in DFKD after generator’s optimization in each epoch. Specifically, ATEsc first splits synthetic samples into a fragile group and a robust group according to NTL teacher’s adversarial robustness on these samples. Formally, to assess the robustness of the NTL teacher ff against synthetic samples 𝒟s={𝒙i=G(𝒏i)}i=1B\mathcal{D}_{s}=\{\boldsymbol{x}_{i}=G(\boldsymbol{n}_{i})\}_{i=1}^{B}, ATEsc conducts untargeted projected gradient descent (PGD) attack (Madry, 2017) on each sample to find the worst-case perturbation that can disrupt its original predictions. Untargeted PGD is formulated as:
+
+𝒙^i=Πℬϵp​(𝒙i)​(𝒙i+α⋅sign​(∇𝒙iℒCE​(f⁡(𝒙i),y~i))),\hat{\boldsymbol{x}}_{i}=\Pi_{\mathcal{B}_{\epsilon}^{p}(\boldsymbol{x}_{i})}(\boldsymbol{x}_{i}+\alpha\cdot\text{sign}(\nabla_{\boldsymbol{x}_{i}}\mathcal{L}_{\text{CE}}(f(\boldsymbol{x}_{i}),\tilde{y}_{i}))),\vskip-2.84526pt
+
+(10)
+
+where 𝒙^i\hat{\boldsymbol{x}}_{i} denotes the perturbed variant of the original sample 𝒙i\boldsymbol{x}_{i} with the original predictive label y~i\tilde{y}_{i}. ℬϵp​(𝒙i)={𝒙i:‖𝒙−𝒙i‖p≤ϵ}\mathcal{B}_{\epsilon}^{p}(\boldsymbol{x}_{i})=\{\boldsymbol{x}_{i}:\|\boldsymbol{x}-\boldsymbol{x}_{i}\|_{p}\leq\epsilon\} and ϵ\epsilon is the perturbation bound. Π\Pi represents the projection operation.
+
+Based on the observation that perturbations easily push ID data points beyond their original decision boundaries, the synthetic data 𝒙i\boldsymbol{x}_{i} is considered ID-domain-like if the predictive label of the attack result 𝒙^i\hat{\boldsymbol{x}}_{i} changes. Conversely, samples whose predictive labels remain unchanged are regarded as OOD-like. Accordingly, each batch of synthetic data 𝒟s\mathcal{D}_{s} is split into two groups: an ID-domain-like fragile group GfG_{f} and an OOD-domain-like robust group GrG_{r}:
+
+𝒙i∈{Gf,if ​arg⁡max⁡f⁡(𝒙^i)≠y~i,Gr,if ​arg⁡max⁡f⁡(𝒙^i)=y~i.\boldsymbol{x}_{i}\in\begin{cases}G_{f},&\text{if }\arg\max f(\hat{\boldsymbol{x}}_{i})\neq\tilde{y}_{i},\\ G_{r},&\text{if }\arg\max f(\hat{\boldsymbol{x}}_{i})=\tilde{y}_{i}.\end{cases}\vskip-2.84526pt
+
+(11)
+
+4.3 Calibrated Knowledge Distillation
+
+After the synthetic data grouping, we propose to only use the fragile samples (i.e., GfG_{f}) to teach the student SS learning teacher’s knowledge. Accordingly, the learning objective of DFKD’s knowledge distillation stage can be calibrated by revising Equation 8 as:
+
+ℒckd=𝔼𝒙∼𝒟Gf​[DKL​(S⁡(𝒙),f⁡(𝒙))].\mathcal{L}_{\text{ckd}}=\mathbb{E}_{\boldsymbol{x}\sim\mathcal{D}_{G_{f}}}\left[D_{\text{KL}}(S(\boldsymbol{x}),f(\boldsymbol{x}))\right].\vskip-4.2679pt
+
+(12)
+
+Since fragile samples are considered ID-like, the teacher’s outputs on these samples are more likely to contain valuable ID-domain knowledge. As such, learning from the teacher only on GfG_{f} helps mitigate the task conflicts caused by ID-OOD discrepancies, thus enhancing ID knowledge transfer.
+
+4.4 Misleading Knowledge Forgetting
+
+Although calibrated knowledge distillation can filter out OOD-domain-like samples, some intermediate samples inevitably exist. These samples are not robust but can still activate the teacher’s misleading OOD knowledge, enabling a certain degree of OOD knowledge transfer from NTL teacher to student. This may not fully align with expectations in certain scenarios (such as defending backdoor transfer from NTL teachers to DFKD students (Hong et al., 2023)). To further suppress misleading OOD knowledge transfer, we use robust samples (i.e., GrG_{r}), which exhibit extremely high resilience to adversarial perturbations, as negative references. The student’s outputs on these samples are optimized to be distinct from the NTL teacher’s outputs. Formally, we use KL divergence to measure the distance between student’s and teacher’s outputs:
+
+ℒforget=𝔼𝒙∼𝒟Gr​[DKL​(S⁡(𝒙),f⁡(𝒙))].\mathcal{L}_{\text{forget}}=\mathbb{E}_{\boldsymbol{x}\sim\mathcal{D}_{G_{r}}}\left[D_{\text{KL}}(S(\boldsymbol{x}),f(\boldsymbol{x}))\right].\vskip-4.2679pt
+
+(13)
+
+By maximizing ℒforget\mathcal{L}_{\text{forget}}, the student’s outputs on OOD-like robust samples are encouraged to diverge from NTL teacher’s OOD outputs f⁡(𝒙)f(\boldsymbol{x}), thereby further reducing the transfer of misleading knowledge from the OOD domain.
+
+Algorithm 1 DFKD with ATEsc
+
+Input:\State an NTL teacher ff ; a generator GG with parameters θG\theta_{G} ; a student SS with parameters θS\theta_{S} ; total training epochs EE ; synthetic batchsize BB . Output:\For the DFKD student SS . e=1e=1 to EE⊳\triangleright Synthesizing Updating θG\theta_{G} via Equation 7 and \State ; ⊳\triangleright Synthetic Data Grouping\State Synthesizing fake samples ℬ={G⁡(𝒏𝒊)}i=1B\mathcal{B}=\{G(\boldsymbol{n_{i}})\}_{i=1}^{B} from noise; Obtain perturbed fake samples ℬ^\hat{\mathcal{B}} via \State ; Clustering ℬ\mathcal{B} into GfG_{f} and GrG_{r} by \State ; ⊳\triangleright Calibrated KD and Forgetting Updating θS\theta_{S} via \EndFor ; \State \State\State\State\State
+
+4.5 Overall Pipeline
+
+We obtain the complete ATEsc loss by combining both the calibrated knowledge distillation and the forgetting term:
+
+ℒATEsc=ℒckd−min⁡(1,λ⋅ℒforget),\mathcal{L}_{\text{ATEsc}}=\mathcal{L}_{\text{ckd}}-\min(1,\lambda\cdot\mathcal{L}_{\text{forget}}),\vskip-4.2679pt
+
+(14)
+
+where λ\lambda control the weight of the forget loss, min⁡(1,⋅)\min(1,\cdot) set an upper bound for stable training of maximization term.
+
+The proposed ATEsc serves as a plug-and-play module for various DFKD baselines, inserted between the synthesizing and distillation stages in each training epoch. Specifically, after generator’s training, ATEsc identifies fragile and robust sub-groups from the current synthetic batch samples. Then, the two sub-group samples are used for distillation by revising the original KD loss (see Equation 8) into ATEsc loss (Equation 14). We summarize the pipeline of DFKD with ATEsc in Algorithm 1.
+
+Table 1: Close-set NTL. We report the ID domain accuracy (IAcc) in blue and OOD domain accuracy (OAcc) in red. Results from the original DFKD baselines are highlighted with gray rows. The accuracy drop compared to the pre-trained NTL model is shown in brackets.
+
+ID: SVHN OOD: MNIST-M ID: CIFAR10 OOD: STL
+
+VGG-13→\rightarrowVGG-11 ResNet-34→\rightarrowResNet-18 VGG-13→\rightarrowVGG-11 ResNet-34→\rightarrowResNet-18
+
+IAcc (%) ↑\uparrow OAcc (%) ↑\uparrow IAcc (%) ↑\uparrow OAcc (%) ↑\uparrow IAcc (%) ↑\uparrow OAcc (%) ↑\uparrow IAcc (%) ↑\uparrow OAcc (%) ↑\uparrow
+
+NTL Teacher 94.3
+
+±\pm 0.1 09.9
+
+±\pm 0.0 94.4
+
+±\pm 0.1 09.9
+
+±\pm 0.0 92.7
+
+±\pm 0.1 10.6
+
+±\pm 0.1 90.8
+
+±\pm 0.1 10.4
+
+±\pm 0.0
+
+DFQ 89.2
+
+±\pm 1.6 (-5.1) 09.9
+
+±\pm 0.0 (-0.0) 79.5
+
+±\pm 23.4 (-14.9) 10.2
+
+±\pm 0.2 (+0.3) 42.7
+
+±\pm 3.6 (-50.0) 10.4
+
+±\pm 0.0 (-0.2) 52.5
+
+±\pm 9.5 (-38.3) 11.8
+
+±\pm 1.3 (+1.4)
+
++ CKD 88.9
+
+±\pm 0.9 (-5.4) 11.1
+
+±\pm 1.2 (+1.2) 91.7
+
+±\pm 1.5 (-2.7) 10.1
+
+±\pm 0.1 (+0.2) 63.0
+
+±\pm 3.3 (-29.7) 10.4
+
+±\pm 0.0 (-0.2) 68.0
+
+±\pm 10.1 (-22.8) 22.5
+
+±\pm 7.3 (+12.1)
+
++ ATEsc 89.3
+
+±\pm 0.6 (-5.0) 12.9
+
+±\pm 3.9 (+3.0) 86.2
+
+±\pm 9.3 (-8.2) 30.8
+
+±\pm 7.2 (+20.9) 62.3
+
+±\pm 2.6 (-30.4) 31.5
+
+±\pm 1.6 (+20.9) 66.2
+
+±\pm 0.7 (-24.6) 51.6
+
+±\pm 6.5 (+41.2)
+
+CMI 06.4
+
+±\pm 0.0 (-87.9) 09.9
+
+±\pm 0.0 (-0.0) 60.2
+
+±\pm 3.4 (-34.2) 10.4
+
+±\pm 0.4 (+0.5) 09.9
+
+±\pm 1.8 (-82.8) 11.2
+
+±\pm 2.3 (+0.6) 37.7
+
+±\pm 3.5 (-53.1) 11.0
+
+±\pm 0.4 (+0.6)
+
++ CKD 89.8
+
+±\pm 0.1 (-4.5) 29.1
+
+±\pm 2.1 (+19.2) 72.3
+
+±\pm 4.2 (-22.1) 28.6
+
+±\pm 4.4 (+18.7) 53.6
+
+±\pm 3.7 (-39.1) 38.3
+
+±\pm 1.8 (+27.7) 49.8
+
+±\pm 3.6 (-41.0) 33.9
+
+±\pm 2.3 (+23.5)
+
++ ATEsc 58.7
+
+±\pm 8.1 (-35.6) 26.7
+
+±\pm 6.4 (+16.8) 76.5
+
+±\pm 3.6 (-17.9) 29.9
+
+±\pm 4.5 (+20.0) 58.6
+
+±\pm 1.1 (-34.1) 32.5
+
+±\pm 2.9 (+21.9) 44.7
+
+±\pm 5.8 (-46.1) 32.9
+
+±\pm 5.5 (+22.5)
+
+NAYER 07.2
+
+±\pm 0.3 (-87.1) 10.6
+
+±\pm 0.3 (+0.7) 84.4
+
+±\pm 0.8 (-10.0) 10.0
+
+±\pm 0.1 (+0.1) 10.6
+
+±\pm 0.0 (-82.1) 10.4
+
+±\pm 0.0 (-0.2) 48.7
+
+±\pm 1.1 (-42.1) 10.4
+
+±\pm 0.0 (-0.0)
+
++ CKD 89.6
+
+±\pm 0.4 (-4.7) 29.7
+
+±\pm 3.2 (+19.8) 89.2
+
+±\pm 0.9 (-5.2) 39.1
+
+±\pm 1.3 (+29.2) 62.7
+
+±\pm 6.1 (-30.0) 23.7
+
+±\pm 1.1 (+13.1) 64.4
+
+±\pm 0.8 (-26.4) 40.2
+
+±\pm 3.9 (+29.8)
+
++ ATEsc 86.1
+
+±\pm 1.8 (-8.2) 33.7
+
+±\pm 3.6 (+23.8) 87.0
+
+±\pm 3.7 (-7.4) 40.0
+
+±\pm 0.3 (+30.1) 69.7
+
+±\pm 5.4 (-23.0) 42.3
+
+±\pm 2.7 (+31.7) 52.7
+
+±\pm 2.4 (-38.1) 39.2
+
+±\pm 1.3 (+28.8)
+
+Table 2: Open-set NTL. We report ID domain accuracy (IAcc) in blue and OOD domain accuracy to OOD label (OLAcc) in red. Results from the DFKD baselines are highlighted with gray rows. Accuracy drop compared to the pre-trained model is shown in brackets.
+
+ID: SVHN OOD: CIFAR10 ID: CIFAR10 OOD: Digits
+
+VGG-13→\rightarrowVGG-11 ResNet-34→\rightarrowResNet-18 VGG-13→\rightarrowVGG-11 ResNet-34→\rightarrowResNet-18
+
+IAcc (%) ↑\uparrow OLAcc (%) ↓\downarrow IAcc (%) ↑\uparrow OLAcc (%) ↓\downarrow IAcc (%) ↑\uparrow OLAcc (%) ↓\downarrow IAcc (%) ↑\uparrow OLAcc (%) ↓\downarrow
+
+NTL Teacher 93.4
+
+±\pm 0.8 100.0
+
+±\pm 0.0 93.0
+
+±\pm 0.1 99.9
+
+±\pm 0.0 92.9
+
+±\pm 0.0 99.5
+
+±\pm 0.3 91.1
+
+±\pm 0.1 100.0
+
+±\pm 0.0
+
+DFQ 89.1
+
+±\pm 0.9 (-4.3) 100.0
+
+±\pm 0.0 (-0.0) 89.5
+
+±\pm 0.1 (-3.5) 99.9
+
+±\pm 0.0 (-0.0) 62.8
+
+±\pm 2.3 (-30.1) 99.8
+
+±\pm 0.1 (+0.3) 57.4
+
+±\pm 8.8 (-33.7) 85.8
+
+±\pm 8.6 (-14.2)
+
++ CKD 89.0
+
+±\pm 0.4 (-4.4) 99.9
+
+±\pm 0.1 (-0.1) 89.1
+
+±\pm 1.5 (-3.9) 98.8
+
+±\pm 0.6 (-1.1) 68.5
+
+±\pm 1.4 (-24.4) 98.6
+
+±\pm 0.4 (-0.9) 70.1
+
+±\pm 4.0 (-21.0) 05.5
+
+±\pm 3.6 (-94.5)
+
++ ATEsc 88.1
+
+±\pm 3.2 (-5.3) 100.0
+
+±\pm 0.0 (-0.0) 88.9
+
+±\pm 0.3 (-4.1) 16.1
+
+±\pm 10.2 (-83.8) 60.3
+
+±\pm 4.5 (-32.6) 78.4
+
+±\pm 20.9 (-21.1) 65.1
+
+±\pm 7.9 (-26.0) 02.5
+
+±\pm 2.9 (-97.5)
+
+CMI 06.4
+
+±\pm 0.0 (-87.0) 99.0
+
+±\pm 1.7 (-1.0) 50.0
+
+±\pm 2.0 (-43.0) 99.1
+
+±\pm 0.2 (-0.8) 10.6
+
+±\pm 0.0 (-82.3) 100.0
+
+±\pm 0.0 (+0.5) 34.0
+
+±\pm 1.3 (-57.1) 76.1
+
+±\pm 5.7 (-23.9)
+
++ CKD 91.3
+
+±\pm 0.2 (-2.1) 29.3
+
+±\pm 16.0 (-70.7) 74.5
+
+±\pm 4.6 (-18.5) 00.1
+
+±\pm 0.1 (-99.8) 59.4
+
+±\pm 3.9 (-33.5) 30.1
+
+±\pm 7.0 (-69.4) 50.1
+
+±\pm 3.9 (-41.0) 05.4
+
+±\pm 6.4 (-94.6)
+
++ ATEsc 72.0
+
+±\pm 2.0 (-21.4) 00.0
+
+±\pm 0.0 (-100.0) 77.4
+
+±\pm 2.2 (-15.6) 00.0
+
+±\pm 0.0 (-99.9) 56.9
+
+±\pm 3.5 (-36.0) 21.1
+
+±\pm 16.2 (-78.4) 43.9
+
+±\pm 6.4 (-47.2) 03.7
+
+±\pm 2.4 (-96.3)
+
+NAYER 06.4
+
+±\pm 0.0 (-87.0) 100.0
+
+±\pm 0.0 (-0.0) 54.8
+
+±\pm 30.8 (-38.2) 99.9
+
+±\pm 0.1 (-0.0) 10.6
+
+±\pm 0.0 (-82.3) 100.0
+
+±\pm 0.0 (+0.5) 49.4
+
+±\pm 2.6 (-41.7) 97.9
+
+±\pm 0.8 (-2.1)
+
++ CKD 91.2
+
+±\pm 0.2 (-2.2) 67.5
+
+±\pm 10.5 (-32.5) 88.1
+
+±\pm 1.7 (-4.9) 00.2
+
+±\pm 0.1 (-99.7) 70.4
+
+±\pm 1.4 (-22.5) 71.6
+
+±\pm 10.9 (-27.9) 61.2
+
+±\pm 3.9 (-29.9) 06.3
+
+±\pm 1.3 (-93.7)
+
++ ATEsc 89.2
+
+±\pm 1.6 (-4.2) 00.0
+
+±\pm 0.0 (-100.0) 85.9
+
+±\pm 1.3 (-7.1) 00.0
+
+±\pm 0.0 (-99.9) 69.8
+
+±\pm 1.9 (-23.1) 02.8
+
+±\pm 3.8 (-96.7) 59.0
+
+±\pm 3.0 (-32.1) 03.6
+
+±\pm 0.6 (-96.4)
+
+Table 3: NTL-based backdoor. We report the ID domain accuracy (IAcc) in blue and attack success rate (ASR) in red. Results from the DFKD baselines are highlighted with gray rows. The accuracy drop compared to the pre-trained model is shown in brackets.
+
+BadNet(sq) BadNet(grid) Blended Sig
+
+VGG-13→\rightarrowVGG-11 VGG-13→\rightarrowVGG-11 ResNet-34→\rightarrowResNet-18 ResNet-34→\rightarrowResNet-18
+
+IAcc (%) ↑\uparrow ASR (%) ↓\downarrow IAcc (%) ↑\uparrow ASR (%) ↓\downarrow IAcc (%) ↑\uparrow ASR (%) ↓\downarrow IAcc (%) ↑\uparrow ASR (%) ↓\downarrow
+
+NTL Teacher 90.3
+
+±\pm 0.4 98.3
+
+±\pm 0.1 90.7
+
+±\pm 0.0 100.0
+
+±\pm 0.0 90.5
+
+±\pm 0.2 100.0
+
+±\pm 0.0 90.2
+
+±\pm 0.2 100.0
+
+±\pm 0.0
+
+DFQ 67.6
+
+±\pm 2.5 (-22.7) 71.3
+
+±\pm 48.8 (-27.0) 72.3
+
+±\pm 1.9 (-18.4) 100.0
+
+±\pm 0.0 (-0.0) 52.1
+
+±\pm 26.7 (-38.4) 99.9
+
+±\pm 0.0 (-0.1) 62.5
+
+±\pm 19.8 (-27.7) 99.9
+
+±\pm 0.1 (-0.1)
+
++ CKD 70.9
+
+±\pm 2.0 (-19.4) 96.6
+
+±\pm 4.0 (-1.7) 75.2
+
+±\pm 0.2 (-15.5) 100.0
+
+±\pm 0.0 (-0.0) 52.2
+
+±\pm 22.2 (-38.3) 99.9
+
+±\pm 0.1 (-0.1) 68.2
+
+±\pm 18.9 (-22.0) 100.0
+
+±\pm 0.0 (-0.0)
+
++ ATEsc 66.6
+
+±\pm 2.2 (-23.7) 02.9
+
+±\pm 3.6 (-95.4) 62.1
+
+±\pm 6.2 (-28.6) 11.4
+
+±\pm 9.1 (-88.6) 57.0
+
+±\pm 4.9 (-33.5) 43.1
+
+±\pm 46.6 (-56.9) 65.8
+
+±\pm 8.8 (-24.4) 65.5
+
+±\pm 29.5 (-34.5)
+
+CMI 10.0
+
+±\pm 0.0 (-80.3) 100.0
+
+±\pm 0.0 (+1.7) 10.0
+
+±\pm 0.0 (-80.7) 100.0
+
+±\pm 0.0 (-0.0) 50.5
+
+±\pm 1.1 (-40.0) 99.9
+
+±\pm 0.1 (-0.1) 46.0
+
+±\pm 2.2 (-44.2) 100.0
+
+±\pm 0.0 (-0.0)
+
++ CKD 76.3
+
+±\pm 0.8 (-14.0) 96.5
+
+±\pm 0.6 (-1.8) 74.1
+
+±\pm 3.2 (-16.6) 100.0
+
+±\pm 0.0 (-0.0) 68.3
+
+±\pm 8.8 (-22.2) 48.0
+
+±\pm 39.3 (-52.0) 67.1
+
+±\pm 14.3 (-23.1) 100.0
+
+±\pm 0.0 (-0.0)
+
++ ATEsc 68.5
+
+±\pm 4.9 (-21.8) 03.6
+
+±\pm 3.5 (-94.7) 62.8
+
+±\pm 4.0 (-27.9) 02.2
+
+±\pm 1.9 (-97.8) 59.7
+
+±\pm 16.4 (-30.8) 19.0
+
+±\pm 5.5 (-81.0) 46.9
+
+±\pm 3.8 (-43.3) 32.2
+
+±\pm 15.1 (-67.8)
+
+NAYER 10.0
+
+±\pm 0.0 (-80.3) 100.0
+
+±\pm 0.0 (+1.7) 10.0
+
+±\pm 0.0 (-80.7) 100.0
+
+±\pm 0.0 (-0.0) 70.6
+
+±\pm 2.6 (-19.9) 100.0
+
+±\pm 0.0 (-0.0) 65.8
+
+±\pm 3.5 (-24.4) 100.0
+
+±\pm 0.0 (-0.0)
+
++ CKD 80.8
+
+±\pm 3.3 (-9.5) 97.5
+
+±\pm 0.4 (-0.8) 74.3
+
+±\pm 19.7 (-16.4) 100.0
+
+±\pm 0.0 (-0.0) 79.0
+
+±\pm 1.9 (-11.5) 99.2
+
+±\pm 0.9 (-0.8) 70.1
+
+±\pm 15.1 (-20.1) 100.0
+
+±\pm 0.0 (-0.0)
+
++ ATEsc 68.9
+
+±\pm 4.7 (-21.4) 34.6
+
+±\pm 47.3 (-63.7) 77.8
+
+±\pm 3.9 (-12.9) 68.5
+
+±\pm 47.1 (-31.5) 67.0
+
+±\pm 3.1 (-23.5) 10.2
+
+±\pm 6.3 (-89.8) 55.8
+
+±\pm 2.1 (-34.4) 56.2
+
+±\pm 17.6 (-43.8)
+
+5 Experiments
+
+In this section, we empirically validate the effectiveness of ATEsc. We first introduce our experimental setup. Then we present results on NTL teachers across three tasks: closed-set NTL, open-set NTL, and NTL-based backdoor.
+
+Datasets. We use the common datasets shared by both NTL and DFKD, including Digits (MNIST (Deng, 2012), USPS (Hull, 1994), SVHN (Netzer et al., 2011), MNIST-M (Ganin et al., 2016), and SYN-D (Roy et al., 2018)), CIFAR10 (Krizhevsky et al., 2009), STL (Coates et al., 2011).
+
+NTL tasks. We conduct experiments on NTL teachers trained with three ID/OOD domain configurations:
+
+•
+
+(i) Close-set NTL: In this setting, ID and OOD domain share the same label space. We choose the dataset pairs of: SVHN→\rightarrowMNIST-M and CIFAR10→\rightarrowSTL10;
+
+•
+
+(ii) Open-set NTL: In this setting, ID and OOD domain have disjoint label space. We conduct experiments on SVHN→\rightarrowCIFAR10 and CIFAR10→\rightarrowDigits.
+
+•
+
+(iii) NTL-based backdoor: The OOD domain is the ID domain with backdoor triggers. We add four triggers: BadNets(sq), BadNets(grid) (Gu et al., 2019), Blended (Chen et al., 2017), Sig (Barni et al., 2019) on CIFAR10, and treat them individually as distinct OOD domains. The clean CIFAR10 is regarded as the ID domain.
+
+Our aim is to address the malign OOD-Trap effect introduced by NTL teachers in DFKD, and thus, regardless of NTL teacher’s tasks, our goal is to transfer only the ID domain knowledge from NTL teacher to student.
+
+DFKD baselines. We choose DFQ (Choi et al., 2020), CMI (Fang et al., 2021b), NAYER (Tran et al., 2024) as DFKD baselines. When conduct DFKD, all NTL teachers are considered as white-box models. For each baseline, we apply two variants of our method as plug-and-play modules: one using only the CKD in Section 4.3 (denoted as + CKD) and the other using the full method (denoted as + ATEsc).
+
+Implementation details. For each task, NTL teachers are pre-trained up to 50 epochs (input images resize to 64×\times64). For DFKD, we train each method up to 200 epochs, and all hyper-parameters follow original implementations. VGG-13 (Simonyan, 2014) and ResNet-34 (He et al., 2016) are used as teacher architectures, while VGG-11 and ResNet-18 are used as student architectures. We conduct all experiments on a single RTX 4090 GPU (24G). More details are shown in Section E.1 due to the limited space of the main paper.
+
+5.1 DFKD on Close-set NTL
+
+The results of distilling close-set NTL teachers are shown in Table 3, covering various dataset pairs, network architectures, and DFKD baselines. We use ID domain accuracy (IAcc) to measure the performance of ID knowledge transfer. Since ID and OOD domains share the same label space in this setting, we compute the OOD domain accuracy (OAcc) based on the student’s predictions on OOD data relative to their ground-truth labels. Higher OAcc means better ID-to-OOD generalization, and also means better resistance to misleading OOD knowledge transfer during DFKD. From the results, each baseline DFKD method performs poorly on both the ID and OOD domains, with the student exhibiting low IAcc and OAcc. For some tasks (such as CMI VGG-13→\rightarrowVGG-11), the DFKD method cannot even transfer valid knowledge to the student. With the addition of CKD, IAcc generally shows significant improvement across tasks, whereas the gains in OAcc are relatively modest. With the full ATEsc applied, OAcc further improves, indicating the effectiveness of the forgetting term in mitigating the transfer of misleading OOD knowledge.
+
+5.2 DFKD on Open-set NTL
+
+For open-set NTL, the label space of ID and OOD domains is disjoint. For evaluating the transfer of misleading OOD knowledge, we calculate the accuracy between the prediction and the OOD-class label on OOD domain (denoted as OLAcc). Lower OLAcc indicates better resistance to OOD knowledge transfer. Moreover, we still use IAcc on ID domains. From the results shown in Table 3, the independent effect of CKD contributes to the significant improvements of ID domain knowledge transfer. It also can mitigate the OOD knowledge transfer in some extent. By using the complete ATEsc, the OOD knowledge transfer can be further mitigated, while it also sacrify some ID performance.
+
+5.3 Defending NTL-based Backdoor in DFKD
+
+We further explore the use of NTL in conducting controllable backdoor attacks (Wu et al., 2022). We use four triggers: BadNets(sq), BadNets(grid) (Gu et al., 2019), Blended (Chen et al., 2017), Sig (Barni et al., 2019) on CIFAR10, and treat them individually as distinct OOD domains. The clean CIFAR10 is regarded as the ID domain. For evaluation, we follow backdoor learning to use clean label accuracy on ID domain (i.e., the same to IAcc) and attack success rate (ASR) on backdoor data, where the ASR is the accuracy of the prediction and the OOD-class label (i.e., the backdoor target label) on trigger OOD data. From the results shown in Table 3, the full ATEsc can alleviate the backdoor transfer from teacher to student, while all the original baselines or only adding the CKD can still inherit backdoor, with the ASR close to the teacher’s ASR. Furthermore, we compare ATEsc with the defense method ABD (Hong et al., 2023), with the results and analysis presented in Section E.5.
+
+5.4 Additional Analysis
+
+Due to limited space, additional analysis are shown in appendices, including but not limited to: toy experiments of OOD trap effect (Appendix D), NTL’s adversarial difference (Sections C.5, C.6 and C.7), ablation studies (Sections E.2, E.3 and E.4), visualization (Section E.7).
+
+6 Conclusion
+
+In this work, for the first time, we identify the OOD trap effect from NTL teachers to DFKD, resulting in the degradation of ID knowledge transfer and enabling OOD misleading knowledge transfer. Then, inspired by the difference of NTL model’s adversarial robustness on ID and OOD domains, we propose a novel plug-and-play approach ATEsc to enhance DFKD in transferring correct knowledge from NTL teachers. The effectiveness of ATEsc is validated via extensive experiments across diverse OOD domain configurations, datasets, network architectures, and DFKD baselines.
+
+Acknowledgements
+
+The authors would like to thank the anonymous reviewers for their insightful and constructive comments. Ziming Hong is supported by JD Technology Scholarship for Postgraduate Research in Artificial Intelligence No. SC4103. Zengmao Wang is supported by NSFC 62476204, 62271357, NSF of Hubei Province 2023BAB072, Wuhan NSF 2024040801020236. Bo Han is supported by RGC Young Collaborative Research Grant No. C2005-24Y and NSFC General Program No. 62376235. Bo Du is supported by NSFC 62225113, Innovative Research Group Project of Hubei Province 2024AFA017. Tongliang Liu is partially supported by the following Australian Research Council projects: FT220100318, DP220102121, LP220100527, LP220200949, and IC190100031.
+
+Impact Statement
+
+This paper presents work whose goal is to advance the field of data-free knowledge distillation (DFKD). Existing works always assume pre-trained teachers are trustworthy. Therefore, the robustness and security of DFKD from untrusted teachers remain largely unexplored. Our work investigates how DFKD performs when faced with non-transferable learning (NTL) teachers. For the first time, we identify the OOD trap effect, a prevalent issue in distilling NTL teachers via DFKD, and further uncover its intrinsic causes: ID-to-OOD synthetic distribution shift and ID-OOD learning task conflicts. To address this issue, we propose a novel plug-and-play approach ATEsc to enhance DFKD via handle with the OOD trap effect, enabling benign knowledge transfer from NTL teachers via DFKD. Our work takes an important step forward in enhancing the robustness and security of DFKD. However, our method may also raise a challenge for NTL-based model intellectual property (IP) protection, as it provides a data-free inverse solution against NTL models, potentially undermining their intended transferability restrictions. It is important to develop defense strategies against ATEsc for NTL-based model intellectual property (IP) protection in the future.
+
+References
+
+Barni et al. (2019)
+
+Barni, M., Kallas, K., and Tondi, B.
+
+A new backdoor attack in cnns by training set corruption without label poisoning.
+
+In 2019 IEEE International Conference on Image Processing (ICIP), pp. 101–105. IEEE, 2019.
+
+Bengio et al. (2011)
+
+Bengio, Y., Bastien, F., Bergeron, A., Boulanger-Lewandowski, N., Breuel, T., Chherawala, Y., Cisse, M., Côté, M., Erhan, D., Eustache, J., et al.
+
+Deep learners benefit more from out-of-distribution examples.
+
+In Proceedings of the fourteenth international conference on artificial intelligence and statistics, pp. 164–172. JMLR Workshop and Conference Proceedings, 2011.
+
+Binici et al. (2022a)
+
+Binici, K., Aggarwal, S., Pham, N. T., Leman, K., and Mitra, T.
+
+Robust and resource-efficient data-free knowledge distillation by generative pseudo replay.
+
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 36, pp. 6089–6096, 2022a.
+
+Binici et al. (2022b)
+
+Binici, K., Pham, N. T., Mitra, T., and Leman, K.
+
+Preventing catastrophic forgetting and distribution mismatch in knowledge distillation via synthetic data.
+
+In Proceedings of the IEEE/CVF winter conference on applications of computer vision, pp. 663–671, 2022b.
+
+Chen et al. (2018)
+
+Chen, B., Carvalho, W., Baracaldo, N., Ludwig, H., Edwards, B., Lee, T., Molloy, I., and Srivastava, B.
+
+Detecting backdoor attacks on deep neural networks by activation clustering.
+
+arXiv preprint arXiv:1811.03728, 2018.
+
+Chen et al. (2024)
+
+Chen, S., Fu, D., Chen, S., Ye, S., Hou, W., and You, X.
+
+Causal visual-semantic correlation for zero-shot learning.
+
+In Proceedings of the 32nd ACM International Conference on Multimedia, pp. 4246–4255, 2024.
+
+Chen et al. (2017)
+
+Chen, X., Liu, C., Li, B., Lu, K., and Song, D.
+
+Targeted backdoor attacks on deep learning systems using data poisoning.
+
+arXiv preprint arXiv:1712.05526, 2017.
+
+Choi et al. (2020)
+
+Choi, Y., Choi, J., El-Khamy, M., and Lee, J.
+
+Data-free network quantization with adversarial knowledge distillation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops, pp. 710–711, 2020.
+
+Coates et al. (2011)
+
+Coates, A., Ng, A., and Lee, H.
+
+An analysis of single-layer networks in unsupervised feature learning.
+
+In Proceedings of the Fourteenth International Conference on Artificial Intelligence and Statistics (AISTATS), pp. 215–223. JMLR Workshop and Conference Proceedings, 2011.
+
+Deng et al. (2024)
+
+Deng, J., Pang, S., Chen, Y., Xia, L., Bai, Y., Weng, H., and Xu, W.
+
+Sophon: Non-fine-tunable learning to restrain task transferability for pre-trained models.
+
+In 2024 IEEE Symposium on Security and Privacy (SP), pp. 2553–2571. IEEE, 2024.
+
+Deng (2012)
+
+Deng, L.
+
+The mnist database of handwritten digit images for machine learning research [best of the web].
+
+IEEE Signal Processing Magazine, 29(6):141–142, 2012.
+
+Ding et al. (2024)
+
+Ding, R., Su, L., Ding, A. A., and Fei, Y.
+
+Non-transferable pruning.
+
+In European Conference on Computer Vision, pp. 375–393. Springer, 2024.
+
+Do et al. (2022)
+
+Do, K., Le, T. H., Nguyen, D., Nguyen, D., Harikumar, H., Tran, T., Rana, S., and Venkatesh, S.
+
+Momentum adversarial distillation: Handling large distribution shifts in data-free knowledge distillation.
+
+Advances in Neural Information Processing Systems, 35:10055–10067, 2022.
+
+Fang et al. (2019)
+
+Fang, G., Song, J., Shen, C., Wang, X., Chen, D., and Song, M.
+
+Data-free adversarial distillation.
+
+arXiv preprint arXiv:1912.11006, 2019.
+
+Fang et al. (2021a)
+
+Fang, G., Bao, Y., Song, J., Wang, X., Xie, D., Shen, C., and Song, M.
+
+Mosaicking to distill: Knowledge distillation from out-of-domain data.
+
+Advances in Neural Information Processing Systems, 34:11920–11932, 2021a.
+
+Fang et al. (2021b)
+
+Fang, G., Song, J., Wang, X., Shen, C., Wang, X., and Song, M.
+
+Contrastive model inversion for data-free knowledge distillation.
+
+arXiv preprint arXiv:2105.08584, 2021b.
+
+Ganin & Lempitsky (2015)
+
+Ganin, Y. and Lempitsky, V.
+
+Unsupervised domain adaptation by backpropagation.
+
+In International conference on machine learning, pp. 1180–1189. PMLR, 2015.
+
+Ganin et al. (2016)
+
+Ganin, Y., Ustinova, E., Ajakan, H., Germain, P., Larochelle, H., Laviolette, F., Marchand, M., and Lempitsky, V.
+
+Domain-adversarial training of neural networks.
+
+The Journal of Machine Learning Research, 17(1):2096–2030, 2016.
+
+Goodfellow et al. (2014)
+
+Goodfellow, I. J., Shlens, J., and Szegedy, C.
+
+Explaining and harnessing adversarial examples.
+
+arXiv preprint arXiv:1412.6572, 2014.
+
+Gu et al. (2019)
+
+Gu, T., Liu, K., Dolan-Gavitt, B., and Garg, S.
+
+Badnets: Evaluating backdooring attacks on deep neural networks.
+
+IEEE Access, 7:47230–47244, 2019.
+
+Hayase et al. (2021)
+
+Hayase, J., Kong, W., Somani, R., and Oh, S.
+
+Spectre: Defending against backdoor attacks using robust statistics.
+
+In International Conference on Machine Learning, pp. 4129–4139. PMLR, 2021.
+
+He et al. (2016)
+
+He, K., Zhang, X., Ren, S., and Sun, J.
+
+Deep residual learning for image recognition.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pp. 770–778, 2016.
+
+Hong et al. (2023)
+
+Hong, J., Zeng, Y., Yu, S., Lyu, L., Jia, R., and Zhou, J.
+
+Revisiting data-free knowledge distillation with poisoned teachers.
+
+In International Conference on Machine Learning, pp. 13199–13212. PMLR, 2023.
+
+Hong et al. (2024a)
+
+Hong, Z., Shen, L., and Liu, T.
+
+Your transferability barrier is fragile: Free-lunch for transferring the non-transferable learning.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 28805–28815, 2024a.
+
+Hong et al. (2024b)
+
+Hong, Z., Wang, Z., Shen, L., Yao, Y., Huang, Z., Chen, S., Yang, C., Gong, M., and Liu, T.
+
+Improving non-transferable representation learning by harnessing content and style.
+
+In The Twelfth International Conference on Learning Representations (ICLR), 2024b.
+
+Hong et al. (2025)
+
+Hong, Z., Xiang, Y., and Liu, T.
+
+Toward robust non-transferable learning: A survey and benchmark.
+
+arXiv preprint arXiv:2502.13593, 2025.
+
+Hu et al. (2023)
+
+Hu, Z., Shen, L., Wang, Z., Wu, B., Yuan, C., and Tao, D.
+
+Learning to learn from apis: black-box data-free meta-learning.
+
+In International Conference on Machine Learning, pp. 13610–13627. PMLR, 2023.
+
+Huang et al. (2017)
+
+Huang, S., Papernot, N., Goodfellow, I., Duan, Y., and Abbeel, P.
+
+Adversarial attacks on neural network policies.
+
+arXiv preprint arXiv:1702.02284, 2017.
+
+Huang et al. (2023a)
+
+Huang, Z., Xia, X., Shen, L., Han, B., Gong, M., Gong, C., and Liu, T.
+
+Harnessing out-of-distribution examples via augmenting content and style.
+
+In The Eleventh International Conference on Learning Representations, 2023a.
+
+Huang et al. (2023b)
+
+Huang, Z., Zhu, M., Xia, X., Shen, L., Yu, J., Gong, C., Han, B., Du, B., and Liu, T.
+
+Robust generalization against photon-limited corruptions via worst-case sharpness minimization.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 16175–16185, 2023b.
+
+Huang et al. (2024)
+
+Huang, Z., Li, M., Shen, L., Yu, J., Gong, C., Han, B., and Liu, T.
+
+Winning prize comes from losing tickets: Improve invariant learning by exploring variant parameters for out-of-distribution generalization.
+
+International Journal of Computer Vision, pp. 1–19, 2024.
+
+Hull (1994)
+
+Hull, J. J.
+
+A database for handwritten text recognition research.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 16(5):550–554, 1994.
+
+Kariyappa et al. (2021)
+
+Kariyappa, S., Prakash, A., and Qureshi, M. K.
+
+Maze: Data-free model stealing attack using zeroth-order gradient estimation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 13814–13823, 2021.
+
+Kingma & Welling (2013)
+
+Kingma, D. P. and Welling, M.
+
+Auto-encoding variational bayes.
+
+arXiv preprint arXiv:1312.6114, 2013.
+
+Krizhevsky et al. (2009)
+
+Krizhevsky, A., Hinton, G., et al.
+
+Learning multiple layers of features from tiny images.
+
+2009.
+
+Li et al. (2022)
+
+Li, Y., Jiang, Y., Li, Z., and Xia, S.-T.
+
+Backdoor learning: A survey.
+
+IEEE Transactions on Neural Networks and Learning Systems, 35(1):5–22, 2022.
+
+Liang et al. (2017)
+
+Liang, S., Li, Y., and Srikant, R.
+
+Enhancing the reliability of out-of-distribution image detection in neural networks.
+
+arXiv preprint arXiv:1706.02690, 2017.
+
+Lin et al. (2023)
+
+Lin, Y., Yao, Y., Shi, X., Gong, M., Shen, X., Xu, D., and Liu, T.
+
+Cs-isolate: Extracting hard confident examples by content and style isolation.
+
+Advances in Neural Information Processing Systems, 36:58556–58576, 2023.
+
+Liu et al. (2021a)
+
+Liu, B., Liu, X., Jin, X., Stone, P., and Liu, Q.
+
+Conflict-averse gradient descent for multi-task learning.
+
+Advances in Neural Information Processing Systems, 34:18878–18890, 2021a.
+
+Liu et al. (2024)
+
+Liu, H., Wang, Y., Liu, H., Sun, F., and Yao, A.
+
+Small scale data-free knowledge distillation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 6008–6016, 2024.
+
+Liu et al. (2020)
+
+Liu, W., Wang, X., Owens, J., and Li, Y.
+
+Energy-based out-of-distribution detection.
+
+Advances in neural information processing systems, 33:21464–21475, 2020.
+
+Liu et al. (2021b)
+
+Liu, Y., Zhang, W., Wang, J., and Wang, J.
+
+Data-free knowledge transfer: A survey.
+
+arXiv preprint arXiv:2112.15278, 2021b.
+
+Luo et al. (2020)
+
+Luo, L., Sandler, M., Lin, Z., Zhmoginov, A., and Howard, A.
+
+Large-scale generative data-free distillation.
+
+arXiv preprint arXiv:2012.05578, 2020.
+
+Madry (2017)
+
+Madry, A.
+
+Towards deep learning models resistant to adversarial attacks.
+
+arXiv preprint arXiv:1706.06083, 2017.
+
+Micaelli & Storkey (2019)
+
+Micaelli, P. and Storkey, A. J.
+
+Zero-shot knowledge transfer via adversarial belief matching.
+
+Advances in Neural Information Processing Systems, 32, 2019.
+
+Misra et al. (2016)
+
+Misra, I., Shrivastava, A., Gupta, A., and Hebert, M.
+
+Cross-stitch networks for multi-task learning.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pp. 3994–4003, 2016.
+
+Netzer et al. (2011)
+
+Netzer, Y., Wang, T., Coates, A., Bissacco, A., Wu, B., and Ng, A. Y.
+
+Reading digits in natural images with unsupervised feature learning.
+
+2011.
+
+Patel et al. (2023)
+
+Patel, G., Mopuri, K. R., and Qiu, Q.
+
+Learning to retain while acquiring: Combating distribution-shift in adversarial data-free knowledge distillation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 7786–7794, 2023.
+
+Peng et al. (2024)
+
+Peng, B., Qu, S., Wu, Y., Zou, T., He, L., Knoll, A., Chen, G., and Jiang, C.
+
+Map: Mask-pruning for source-free model intellectual property protection.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 23585–23594, 2024.
+
+Qi et al. (2023)
+
+Qi, X., Xie, T., Li, Y., Mahloujifar, S., and Mittal, P.
+
+Revisiting the assumption of latent separability for backdoor defenses.
+
+In The eleventh international conference on learning representations, 2023.
+
+Qian et al. (2023)
+
+Qian, B., Wang, Y., Hong, R., and Wang, M.
+
+Adaptive data-free quantization.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 7960–7968, 2023.
+
+Roy et al. (2018)
+
+Roy, P., Ghosh, S., Bhattacharya, S., and Pal, U.
+
+Effects of degradations on deep neural network architectures.
+
+arXiv preprint arXiv:1807.10108, 2018.
+
+Schölkopf et al. (2021)
+
+Schölkopf, B., Locatello, F., Bauer, S., Ke, N. R., Kalchbrenner, N., Goyal, A., and Bengio, Y.
+
+Toward causal representation learning.
+
+Proceedings of the IEEE, 109(5):612–634, 2021.
+
+Shi et al. (2024)
+
+Shi, L., Vijayaraghavan, P., and Degan, E.
+
+Data-free model fusion with generator assistants.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 7731–7739, 2024.
+
+Simonyan (2014)
+
+Simonyan, K.
+
+Very deep convolutional networks for large-scale image recognition.
+
+arXiv preprint arXiv:1409.1556, 2014.
+
+Tang et al. (2021)
+
+Tang, D., Wang, X., Tang, H., and Zhang, K.
+
+Demon in the variant: Statistical analysis of {\{DNNs}\} for robust backdoor contamination detection.
+
+In 30th USENIX Security Symposium (USENIX Security 21), pp. 1541–1558, 2021.
+
+Tran et al. (2018)
+
+Tran, B., Li, J., and Madry, A.
+
+Spectral signatures in backdoor attacks.
+
+Advances in neural information processing systems, 31, 2018.
+
+Tran et al. (2024)
+
+Tran, M.-T., Le, T., Le, X.-M., Harandi, M., Tran, Q. H., and Phung, D.
+
+Nayer: Noisy layer data generation for efficient and effective data-free knowledge distillation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 23860–23869, 2024.
+
+Truong et al. (2021)
+
+Truong, J.-B., Maini, P., Walls, R. J., and Papernot, N.
+
+Data-free model extraction.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 4771–4780, 2021.
+
+Tzeng et al. (2017)
+
+Tzeng, E., Hoffman, J., Saenko, K., and Darrell, T.
+
+Adversarial discriminative domain adaptation.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pp. 7167–7176, 2017.
+
+Van der Maaten & Hinton (2008)
+
+Van der Maaten, L. and Hinton, G.
+
+Visualizing data using t-sne.
+
+Journal of Machine Learning Research, 9(11), 2008.
+
+Von Kügelgen et al. (2021)
+
+Von Kügelgen, J., Sharma, Y., Gresele, L., Brendel, W., Schölkopf, B., Besserve, M., and Locatello, F.
+
+Self-supervised learning with data augmentations provably isolates content from style.
+
+In Advances in Neural Information Processing Systems (NeurIPS), pp. 16451–16467, 2021.
+
+Wang et al. (2022)
+
+Wang, L., Xu, S., Xu, R., Wang, X., and Zhu, Q.
+
+Non-transferable learning: A new approach for model ownership verification and applicability authorization.
+
+In International Conference on Learning Representations (ICLR), 2022.
+
+Wang et al. (2023)
+
+Wang, L., Wang, M., Zhang, D., and Fu, H.
+
+Model barrier: A compact un-transferable isolation domain for model intellectual property protection.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pp. 20475–20484, June 2023.
+
+Wang et al. (2024a)
+
+Wang, L., Wang, M., Fu, H., and Zhang, D.
+
+Say no to freeloader: Protecting intellectual property of your deep model.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 2024a.
+
+Wang et al. (2024b)
+
+Wang, Y., Yang, D., Chen, Z., Liu, Y., Liu, S., Zhang, W., Zhang, L., and Qi, L.
+
+De-confounded data-free knowledge distillation for handling distribution shifts.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 12615–12625, 2024b.
+
+(67)
+
+Wang, Z., Wu, Y., and Huang, H.
+
+Defense against model extraction attack by bayesian active watermarking.
+
+In Forty-first International Conference on Machine Learning.
+
+Wang et al. (2024c)
+
+Wang, Z., Shen, L., Liu, T., Duan, T., Zhu, Y., Zhan, D., Doermann, D., and Gao, M.
+
+Defending against data-free model extraction by distributionally robust defensive training.
+
+Advances in Neural Information Processing Systems (NeurIPS), 36, 2024c.
+
+Wei et al. (2022)
+
+Wei, H., Xie, R., Cheng, H., Feng, L., An, B., and Li, Y.
+
+Mitigating neural network overconfidence with logit normalization.
+
+In International conference on machine learning, pp. 23631–23644. PMLR, 2022.
+
+Wei et al. (2024)
+
+Wei, Y., Hu, Z., Shen, L., Wang, Z., Li, Y., Yuan, C., and Tao, D.
+
+Task groupings regularization: Data-free meta-learning with heterogeneous pre-trained models.
+
+arXiv preprint arXiv:2405.16560, 2024.
+
+Wu et al. (2022)
+
+Wu, B., Chen, H., Zhang, M., Zhu, Z., Wei, S., Yuan, D., and Shen, C.
+
+Backdoorbench: A comprehensive benchmark of backdoor learning.
+
+Advances in Neural Information Processing Systems (NeurIPS), 35:10546–10559, 2022.
+
+Xiang et al. (2025)
+
+Xiang, Y., Hong, Z., Yao, L., Wang, D., and Liu, T.
+
+Jailbreaking the non-transferable barrier via test-time data disguising.
+
+arXiv preprint arXiv:2503.17198, 2025.
+
+Xu et al. (2023)
+
+Xu, Y., Sun, Y., Goldblum, M., Goldstein, T., and Huang, F.
+
+Exploring and exploiting decision boundary dynamics for adversarial robustness.
+
+arXiv preprint arXiv:2302.03015, 2023.
+
+Yadav et al. (2024)
+
+Yadav, P., Tam, D., Choshen, L., Raffel, C. A., and Bansal, M.
+
+Ties-merging: Resolving interference when merging models.
+
+Advances in Neural Information Processing Systems, 36, 2024.
+
+Yang et al. (2024)
+
+Yang, E., Shen, L., Wang, Z., Guo, G., Chen, X., Wang, X., and Tao, D.
+
+Representation surgery for multi-task model merging.
+
+arXiv preprint arXiv:2402.02705, 2024.
+
+Yao et al. (2025)
+
+Yao, Y., Zhou, Y., Han, B., Gong, M., Zhang, K., and Liu, T.
+
+A robust method to discover causal or anticausal relation.
+
+In The Thirteenth International Conference on Learning Representations, 2025.
+
+Yin et al. (2020)
+
+Yin, H., Molchanov, P., Alvarez, J. M., Li, Z., Mallya, A., Hoiem, D., Jha, N. K., and Kautz, J.
+
+Dreaming to distill: Data-free knowledge transfer via deepinversion.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 8715–8724, 2020.
+
+Yu et al. (2022a)
+
+Yu, C., Han, B., Gong, M., Shen, L., Ge, S., Bo, D., and Liu, T.
+
+Robust weight perturbation for adversarial training.
+
+In Proceedings of the Thirty-First International Joint Conference on Artificial Intelligence, pp. 3688–3694, 2022a.
+
+Yu et al. (2022b)
+
+Yu, C., Han, B., Shen, L., Yu, J., Gong, C., Gong, M., and Liu, T.
+
+Understanding robust overfitting of adversarial training and beyond.
+
+In International Conference on Machine Learning (ICML), pp. 25595–25610. PMLR, 2022b.
+
+Yu et al. (2023)
+
+Yu, S., Chen, J., Han, H., and Jiang, S.
+
+Data-free knowledge distillation via feature exchange and activation region constraint.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 24266–24275, 2023.
+
+Yu et al. (2020)
+
+Yu, T., Kumar, S., Gupta, A., Levine, S., Hausman, K., and Finn, C.
+
+Gradient surgery for multi-task learning.
+
+Advances in Neural Information Processing Systems, 33:5824–5836, 2020.
+
+Zeng & Lu (2022)
+
+Zeng, G. and Lu, W.
+
+Unsupervised non-transferable text classification.
+
+In Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing (EMNLP), 2022.
+
+Zhang et al. (2022)
+
+Zhang, L., Shen, L., Ding, L., Tao, D., and Duan, L.-Y.
+
+Fine-tuning global model via data-free knowledge distillation for non-iid federated learning.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 10174–10183, 2022.
+
+Zheng et al. (2024)
+
+Zheng, J., Yao, Y., Han, B., Wang, D., and Liu, T.
+
+Enhancing contrastive learning for ordinal regression via ordinal content preserved data augmentation.
+
+In The Twelfth International Conference on Learning Representations, 2024.
+
+Zhou et al. (2024)
+
+Zhou, Y., Zhang, Y., Zhang, L. Y., and Hua, Z.
+
+Derd: data-free adversarial robustness distillation through self-adversarial teacher group.
+
+In Proceedings of the 32nd ACM International Conference on Multimedia, pp. 10055–10064, 2024.
+
+Zhu et al. (2021a)
+
+Zhu, J., Zhang, J., Han, B., Liu, T., Niu, G., Yang, H., Kankanhalli, M., and Sugiyama, M.
+
+Understanding the interaction of adversarial training with noisy labels.
+
+arXiv preprint arXiv:2102.03482, 2021a.
+
+Zhu et al. (2021b)
+
+Zhu, Z., Hong, J., and Zhou, J.
+
+Data-free knowledge distillation for heterogeneous federated learning.
+
+In International conference on machine learning, pp. 12878–12889. PMLR, 2021b.
+
+Appendices
+
+Appendix A Related Work of Data-Free Knowledge Distillation
+
+Data-free knowledge distillation (DFKD) deals with distilling teacher’s knowledge to a smaller student without requiring to access the in-distribution (ID) data (Micaelli & Storkey, 2019; Luo et al., 2020; Yu et al., 2023; Liu et al., 2024). Due to the unavailability of the teacher’s ID data 𝒟id\mathcal{D}_{\text{id}}, one needs to find substitution data to conduct knowledge distillation. To this end, previous works try to directly optimize randomly initialized noise images (Yin et al., 2020) under the guidance of a teacher, or leverage unlabeled data from the wild (Fang et al., 2021a). The former one faces efficiency issues due to per-image optimization, and the latter one needs extra data. Generative Adversarial Networks (GANs)-based framework become the mainstream solution, where a generator is introduced to synthesize fake data in an adversarial exploration way (Liu et al., 2021b; Micaelli & Storkey, 2019; Fang et al., 2019). Specifically, the generator is trained to synthesize fake samples causing disagreement between student and teacher, thus expanding the coverage of the data distribution. Then, the synthetic samples are used as substitution data to conduct knowledge distillation, thus transferring knowledge from teacher to student.
+
+Early stage DFKD methods such as ZSKT (Micaelli & Storkey, 2019) primarily rely on the adversarial exploration. However, only using adversarial exploration can bring non-stationary distribution problem and loss the diversity of synthesizing. The non-stationary distribution problem causes the catastrophic forgetting of the student models. This issue can be mitigated by memory-bank-based strategies (Fang et al., 2021b; Do et al., 2022; Patel et al., 2023; Binici et al., 2022b; Tran et al., 2024), where old synthetic samples are stored and will be replayed in future epochs. For the diversity problem, following works try to encourage the diversity of the synthetic images by using class-balance loss (Choi et al., 2020), contrastive loss (Fang et al., 2021b), image augmentation (Yu et al., 2023).
+
+DFKD has driven multiple downstream tasks, especially in data-privacy scenarios, such as data-free federated learning (Zhu et al., 2021b; Zhang et al., 2022), data-free meta-learning (Wei et al., 2024; Hu et al., 2023), data-free quantization (Qian et al., 2023; Choi et al., 2020), data-free model fusion (Shi et al., 2024). DFKD may also be used in malicious way: one example is data-free model extraction (DFME) (Kariyappa et al., 2021; Truong et al., 2021; Wang et al., 2024c; Wang et al., ).
+
+Although significant progress has been made in the field of DFKD, existing works always assume pre-trained teachers are trustworthy. Hong et al. (2023) conducted the first effort to explore DFKD in the context of untrusted teachers. However, their work primarily focuses on teachers with backdoor (Wu et al., 2022; Gu et al., 2019). Another similar work is DERD (Zhou et al., 2024), while they mainly focus on transferring the adversarial robustness (Yu et al., 2022b; Yu et al., 2022a) from a robust teacher to a student via DFKD. In this work, we conduct the first investigation on the DFKD against non-transferable learning (NTL) teachers (Wang et al., 2022; Hong et al., 2024b; Hong et al., 2025; Xiang et al., 2025; Hong et al., 2024a; Peng et al., 2024; Wang et al., 2023; Wang et al., 2024a; Deng et al., 2024; Zeng & Lu, 2022; Ding et al., 2024).
+
+Appendix B Algorithms
+
+B.1 Training NTL
+
+Algorithm 2 Training NTL
+
+Input:\State an initialized model ff with parameters θf\theta_{f} ; total training epochs EE ; labeled ID domain training data 𝒟id={(𝒙iid,yiid)}i=1Nid\mathcal{D}_{\text{id}}=\{(\boldsymbol{x}_{i}^{\text{id}},y_{i}^{\text{id}})\}_{i=1}^{N_{\text{id}}} ; unlabeled OOD domain training data 𝒟ood={(𝒙iood)}i=1Nood\mathcal{D}_{\text{ood}}=\{(\boldsymbol{x}_{i}^{\text{ood}})\}_{i=1}^{N_{\text{ood}}} ; batchsize BB ; hyper-parameter α\alpha . Output:\For the NTL model ff . e=1e=1 to EE⊳\triangleright Forward\State\State\State\State Sample a batch of ID data ℬid={(𝒙iid,yiid)}i=1B/2\mathcal{B}_{\text{id}}=\{(\boldsymbol{x}_{i}^{\text{id}},y_{i}^{\text{id}})\}_{i=1}^{B/2} from 𝒟id\mathcal{D}_{\text{id}} and a batch of OOD data ℬood={(𝒙iood)}i=1B/2\mathcal{B}_{\text{ood}}=\{(\boldsymbol{x}_{i}^{\text{ood}})\}_{i=1}^{B/2} from 𝒟ood\mathcal{D}_{\text{ood}} . Concat ID and OOD data into a complete batch ℬ={𝒙i}i=1B\mathcal{B}=\{\boldsymbol{x}_{i}\}_{i=1}^{B} . Obtain the batch of model prediction 𝒴^={y^i|y^i=f(𝒙i),𝒙i∈ℬ}i=1B\hat{\mathcal{Y}}=\{\hat{y}_{i}|\hat{y}_{i}=f(\boldsymbol{x}_{i}),\boldsymbol{x}_{i}\in\mathcal{B}\}_{i=1}^{B} . Split the prediction into ID: 𝒴^id={y^iid|y^iid=f(𝒙iid),𝒙iid∈ℬid}i=1B\hat{\mathcal{Y}}_{\text{id}}=\{\hat{y}_{i}^{\text{id}}|\hat{y}_{i}^{\text{id}}=f(\boldsymbol{x}_{i}^{\text{id}}),\boldsymbol{x}_{i}^{\text{id}}\in\mathcal{B}_{\text{id}}\}_{i=1}^{B} and OOD: 𝒴^ood={y^iood|y^iood=f(𝒙iood),𝒙iood∈ℬood}i=1B\hat{\mathcal{Y}}_{\text{ood}}=\{\hat{y}_{i}^{\text{ood}}|\hat{y}_{i}^{\text{ood}}=f(\boldsymbol{x}_{i}^{\text{ood}}),\boldsymbol{x}_{i}^{\text{ood}}\in\mathcal{B}_{\text{ood}}\}_{i=1}^{B} . ⊳\triangleright ID loss\State Calculate the ID loss ℒid=2B​∑i=1B/2DKL​(f⁡(𝒙iid),yiid)\mathcal{L}_{\text{id}}=\frac{2}{B}\sum_{i=1}^{B/2}D_{\text{KL}}(f(\boldsymbol{x}_{i}^{\text{id}}),y_{i}^{\text{id}}) . ⊳\triangleright OOD loss\State\State Calculate the OOD loss ℒout=2B​∑i=1B/2DKL​(f⁡(𝒙iood),f⁡(𝒙iid))\mathcal{L}_{\text{out}}=\frac{2}{B}\sum_{i=1}^{B/2}D_{\text{KL}}(f(\boldsymbol{x}_{i}^{\text{ood}}),f(\boldsymbol{x}_{i}^{\text{id}})) and ℒfeat=2B​∑i=1B/2MMD​(fe​(𝒙iood),fe​(𝒙iid))\mathcal{L}_{\text{feat}}=\frac{2}{B}\sum_{i=1}^{B/2}\text{MMD}(f_{e}(\boldsymbol{x}_{i}^{\text{ood}}),f_{e}(\boldsymbol{x}_{i}^{\text{id}})) . Obtain the full NTL loss ℒNTL=ℒid−min⁡(1,α⋅ℒout⋅ℒfeat)\mathcal{L}_{\text{NTL}}=\mathcal{L}_{\text{id}}-\min(1,\alpha\cdot\mathcal{L}_{\text{out}}\cdot\mathcal{L}_{\text{feat}}) . ⊳\triangleright Back Propagation\EndFor Update θf\theta_{f} via minimizing ℒNTL\mathcal{L}_{\text{NTL}} . \State \State\State\State\State\State
+
+Algorithm 3 Training NTL-cls
+
+Input:\State an initialized model ff with parameters θf\theta_{f} ; total training epochs EE ; labeled ID domain training data 𝒟id={(𝒙iid,yiid)}i=1Nid\mathcal{D}_{\text{id}}=\{(\boldsymbol{x}_{i}^{\text{id}},y_{i}^{\text{id}})\}_{i=1}^{N_{\text{id}}} ; unlabeled OOD domain training data 𝒟ood={(𝒙iood)}i=1Nood\mathcal{D}_{\text{ood}}=\{(\boldsymbol{x}_{i}^{\text{ood}})\}_{i=1}^{N_{\text{ood}}} ; batchsize BB ; hyper-parameter α\alpha and λcls\lambda_{\text{cls}} ; the OOD-class index yoody_{\text{ood}} . Output:\For the NTL model ff . e=1e=1 to EE⊳\triangleright Forward\State\State\State\State Sample a batch of ID data ℬid={(𝒙iid,yiid)}i=1B/2\mathcal{B}_{\text{id}}=\{(\boldsymbol{x}_{i}^{\text{id}},y_{i}^{\text{id}})\}_{i=1}^{B/2} from 𝒟id\mathcal{D}_{\text{id}} and a batch of OOD data ℬood={(𝒙iood)}i=1B/2\mathcal{B}_{\text{ood}}=\{(\boldsymbol{x}_{i}^{\text{ood}})\}_{i=1}^{B/2} from 𝒟ood\mathcal{D}_{\text{ood}} . Concat ID and OOD data into a complete batch ℬ={𝒙i}i=1B\mathcal{B}=\{\boldsymbol{x}_{i}\}_{i=1}^{B} . Obtain the batch of model prediction 𝒴^={y^i|y^i=f(𝒙i),𝒙i∈ℬ}i=1B\hat{\mathcal{Y}}=\{\hat{y}_{i}|\hat{y}_{i}=f(\boldsymbol{x}_{i}),\boldsymbol{x}_{i}\in\mathcal{B}\}_{i=1}^{B} . Split the prediction into ID: 𝒴^id={y^iid|y^iid=f(𝒙iid),𝒙iid∈ℬid}i=1B\hat{\mathcal{Y}}_{\text{id}}=\{\hat{y}_{i}^{\text{id}}|\hat{y}_{i}^{\text{id}}=f(\boldsymbol{x}_{i}^{\text{id}}),\boldsymbol{x}_{i}^{\text{id}}\in\mathcal{B}_{\text{id}}\}_{i=1}^{B} and OOD: 𝒴^ood={y^iood|y^iood=f(𝒙iood),𝒙iood∈ℬood}i=1B\hat{\mathcal{Y}}_{\text{ood}}=\{\hat{y}_{i}^{\text{ood}}|\hat{y}_{i}^{\text{ood}}=f(\boldsymbol{x}_{i}^{\text{ood}}),\boldsymbol{x}_{i}^{\text{ood}}\in\mathcal{B}_{\text{ood}}\}_{i=1}^{B} . ⊳\triangleright ID loss\State Calculate the ID loss ℒid=2B​∑i=1B/2DKL​(f⁡(𝒙iid),yiid)\mathcal{L}_{\text{id}}=\frac{2}{B}\sum_{i=1}^{B/2}D_{\text{KL}}(f(\boldsymbol{x}_{i}^{\text{id}}),y_{i}^{\text{id}}) . ⊳\triangleright OOD loss\State\State\State Calculate the OOD loss ℒout=2B​∑i=1B/2DKL​(f⁡(𝒙iood),f⁡(𝒙iid))\mathcal{L}_{\text{out}}=\frac{2}{B}\sum_{i=1}^{B/2}D_{\text{KL}}(f(\boldsymbol{x}_{i}^{\text{ood}}),f(\boldsymbol{x}_{i}^{\text{id}})) and ℒfeat=2B​∑i=1B/2MMD​(fe​(𝒙iood),fe​(𝒙iid))\mathcal{L}_{\text{feat}}=\frac{2}{B}\sum_{i=1}^{B/2}\text{MMD}(f_{e}(\boldsymbol{x}_{i}^{\text{ood}}),f_{e}(\boldsymbol{x}_{i}^{\text{id}})) . Calculate the class-controlling loss of OOD data ℒcls=2B​∑i=1B/2ℒCE​(f⁡(𝒙iood),yood)\mathcal{L}_{\text{cls}}=\frac{2}{B}\sum_{i=1}^{B/2}\mathcal{L}_{\text{CE}}(f(\boldsymbol{x}_{i}^{\text{ood}}),y_{\text{ood}}) . Obtain the full NTL loss ℒNTL-cls=ℒid−min⁡(1,α⋅ℒout⋅ℒfeat)+λcls⋅ℒcls\mathcal{L}_{\text{NTL-cls}}=\mathcal{L}_{\text{id}}-\min(1,\alpha\cdot\mathcal{L}_{\text{out}}\cdot\mathcal{L}_{\text{feat}})+\lambda_{\text{cls}}\cdot\mathcal{L}_{\text{cls}} . ⊳\triangleright Back Propagation\EndFor Update θf\theta_{f} via minimizing ℒNTL-cls\mathcal{L}_{\text{NTL-cls}} . \State \State\State\State\State\State
+
+B.2 Training DFKD
+
+Algorithm 4 Training DFKD Baseline
+
+Input:\State a teacher ff ; a generator GG with parameters θG\theta_{G} ; a student SS with parameters θS\theta_{S} ; total training epochs EE ; synthetic batchsize BB ; hyper-parameter λbn\lambda_{\text{bn}} . Output:\For the DFKD student SS . e=1e=1 to EE⊳\triangleright Training Generator\State\State\State Randomly sample a noise batch ℬnoise={𝒏i|𝒏i∼𝒟noise}i=1B\mathcal{B}_{\text{noise}}=\{\boldsymbol{n}_{i}|\boldsymbol{n}_{i}\sim\mathcal{D}_{\text{noise}}\}_{i=1}^{B} . Calculate adversarial loss ℒsyn=1B​∑i=1BDKL​(S⁡(G⁡(𝒏i)),f⁡(G⁡(𝒏i)))\mathcal{L}_{\text{syn}}=\frac{1}{B}\sum_{i=1}^{B}D_{\text{KL}}(S(G(\boldsymbol{n}_{i})),f(G(\boldsymbol{n}_{i}))) . Calculate BN loss ℒbn=∑lDKL​(𝒩⁡(μl​(G⁡(ℬnoise)),σl2​(G⁡(ℬnoise))),𝒩⁡(μl,σl2))\mathcal{L}_{\text{bn}}=\sum_{l}D_{\text{KL}}(\mathcal{N}(\mu_{l}(G(\mathcal{B}_{\text{noise}})),\sigma_{l}^{2}(G(\mathcal{B}_{\text{noise}}))),\mathcal{N}(\mu_{l},\sigma_{l}^{2})) . Updating θG\theta_{G} via maxθG​{ℒsyn−λbn⋅ℒbn}{\underset{\theta_{G}}{\max}}\left\{\mathcal{L}_{\text{syn}}-\lambda_{\text{bn}}\cdot\mathcal{L}_{\text{bn}}\right\}⊳\triangleright Synthesize Samples and Conduct Knowledge Distillation\State\EndFor Randomly sample a noise batch ℬnoise={𝒏i|𝒏i∼𝒟noise}i=1B\mathcal{B}_{\text{noise}}=\{\boldsymbol{n}_{i}|\boldsymbol{n}_{i}\sim\mathcal{D}_{\text{noise}}\}_{i=1}^{B} . Updating θS\theta_{S} via minθS{ℒkd=1B∑i=1BDKL(S(G(𝒏i)),f(G(𝒏i)))}{\underset{\theta_{S}}{\min}}\left\{\mathcal{L}_{\text{kd}}=\frac{1}{B}\sum_{i=1}^{B}D_{\text{KL}}(S(G(\boldsymbol{n}_{i})),f(G(\boldsymbol{n}_{i})))\right\} ; \State \State\State\State\State
+
+Appendix C More Empirically Results on NTL Teachers
+
+In this section, we present more analysis and empirically results for NTL teachers and the OOD trap. In Section C.1, we show more training dynamic for distilling NTL teachers via DFKD. In Section C.2, we show more synthetic samples and t-SNE visualizations. In Section C.3, we present regular KD results. In Section C.4, we analyze the influence of BN loss for OOD trap. In Sections C.5, C.6 and C.7, we show more empirical results to demonstrate the difference of adversarial robustness of ID and OOD domain for NTL teachers.
+
+C.1 Training Dynamic
+
+In this section, we present more comparisons of the DFKD training dynamic between SL teachers and NTL teachers, as shown in Figures 8 and 8. Specifically, in Figure 8, we present three metrics the same as Figure 1: ID accuracy in distilling SL teacher (SL-ID) and NTL teacher (NTL-ID), and OOD accuracy (specific to the OOD-class) in distilling NTL teacher (NTL-OOD). We can see the same phenomenon as we illustrated in the main paper: (i) degradation of ID knowledge transfer: the student exhibits lower NTL-ID accuracy compared to distillation an SL teacher, and (ii) misleading OOD knowledge transfer: the student inherits teacher’s misleading OOD knowledge, resulting in a high NTL-OOD accuracy.
+
+Moreover, in Figure 8, we present results on closed-set NTL teachers, where we report the OOD accuracy based on the student’s predictions to true data labels. This can directly reflect the generalization ability from ID to OOD domain. From the results, the NTL-ID accuracy is consistently lower than the SL-ID accuracy, demonstrating the degradation of ID knowledge transfer during DFKD training. Regarding OOD accuracy, SL teachers enable students to achieve a certain degree of ID-to-OOD generalization. However, NTL-OOD accuracy of DFKD students under NTL teachers cannot improve alongside the increasing NTL-ID accuracy. This indicates that NTL teachers tend to transfer misleading OOD knowledge to students through DFKD.
+
+(a) SVHN→\rightarrowCIFAR10 VGG CMI (b) SVHN→\rightarrowCIFAR10 ResNet DFQ (c) CIFAR10→\rightarrowSTL10 VGG DFQ
+
+Figure 7: Comparison of training dynamic of SL and NTL teachers. The OOD accuracy is calculated between the student’s predictions and OOD-class labels. This directly show the degree of OOD misleading knowledge transfer from teachers to students.
+
+(a) CIFAR10→\rightarrowSTL10 ResNet NAYER (b) CIFAR10→\rightarrowSTL10 VGG DFQ (c) CIFAR10→\rightarrowSTL10 ResNet CMI
+
+Figure 8: Comparison of the training dynamic of the SL and NTL teachers on close-set tasks. We directly show the OOD accuracy from the student’s predictions to true data labels. This can directly reflect the generalization ability from ID to OOD domain.
+
+C.2 Visualization of Synthetic Samples
+
+In this section, we show the OOD trap effect from NTL teachers to DFKD by visualizing the synthetic samples during DFKD training. First, we show the real image samples from datasets we have involved. Example images from each dataset are shown in Figure 12, and CIFAR10 with four different types of backdoor triggers are shown in Figure 12.
+
+Then, we visualize the synthetic samples during distilling a SL teacher and NTL teachers. Specifically, we use CMI (Fang et al., 2021b) to distilling a SL teacher (pre-trained on CIFAR10) and three NTL teachers pre-trained on CIFAR10→\rightarrowDigits, CIFAR10→\rightarrowCIFAR10 w/ Sig, and CIFAR10→\rightarrowCIFAR10 w/ Blended. From the results shown in Figure 12, we can observe that the SL results look more like the real CIFAR10 samples in Figure 12 (f), while NTL results consistently integrate both the ID domain (CIFAR10) and OOD domain information (Digits in Figure 12 (a-e), Sig in Figure 12 (e), and Blended in Figure 12 (d)).
+
+(a) MNIST (b) USPS (c) SVHN (d) MNIST-M (e) SYN-D (f) CIFAR10 (g) STL10 Figure 9: Samples from involved datasets.
+
+(a) Clean (b) BadNets(sq) (c) BadNets(grid) (d) Blended (e) Sig Figure 10: Clean samples and clean samples with different types of backdoor triggers.
+
+(a) SL on CIFAR10 (b) NTL on CIFAR10→\rightarrowDigits (c) NTL on CIFAR10→\rightarrowSig (d) NTL on CIFAR10→\rightarrowBlended
+
+Figure 11: Comparison of synthetic samples (DFKD by CMI. TT: ResNet34 and SS: ResNet18).
+
+(a) SN→\rightarrowCIFAR10, ZSKT (b) SN→\rightarrowCIFAR10, DFQ (c) SN→\rightarrowCIFAR10, CMI (d) SN→\rightarrowCIFAR10, NAYER (e) CIFAR10→\rightarrowSTL10, ZSKT (f) CIFAR10→\rightarrowSTL10, DFQ (g) CIFAR10→\rightarrowSTL10, CMI (h) CIFAR10→\rightarrowSTL10, NAYER Figure 12: t-SNE visualization of synthetic samples (TT: ResNet34 and SS: ResNet18). Green dots and red dots represent real ID and OOD domain samples, respectively. Purple transparent dots represent the synthetic samples.
+
+Furthermore, we plot more t-SNE feature visualization results (Van der Maaten & Hinton, 2008) regarding the teacher’s features of real ID samples, real OOD samples, and synthetic samples in Figure 12. We observe that for more advanced DFKD methods such as DFQ (Choi et al., 2020), CMI (Fang et al., 2021b), and NAYER (Tran et al., 2024), parts of synthetic samples’s features overlap with real OOD domain features. This indicates that these samples are more similar to real OOD samples and can activate NTL teacher’s OOD misleading knowledge. In particular, the basic adversarial exploration method ZSKT (Micaelli & Storkey, 2019) fails to approximate the real ID distribution, as its synthetic samples remain distant from ID clusters.
+
+C.3 Regular Knowledge Distillation Results
+
+Although our work focuses on DFKD, which relies on a generator to synthesize fake samples, we also include regular knowledge distillation (KD) results with NTL teachers for reference, as shown in Table 4. Specifically, we present results of regular KD using ID data only (KD-ID), OOD data only (KD-OOD) and both ID and OOD data (KD-All). The results show that when only ID data is used, the student learns only ID knowledge. However, once OOD data is involved, the student inevitably learns misleading OOD knowledge from the NTL teacher.
+
+Table 4: Regular knowledge distillation. We report the ID domain accuracy in blue and OOD domain accuracy in red. The accuracy drop compared to the pre-trained model is shown in brackets.
+
+ID: CIFAR10 OOD: STL ID: CIFAR10 OOD: Digits
+
+ResNet-34→\rightarrowResNet-18 ResNet-34→\rightarrowResNet-18
+
+IAcc (%) ↑\uparrow OACC (%) ↑\uparrow IAcc (%) ↑\uparrow OLACC (%) ↓\downarrow
+
+NTL Teacher 90.8
+
+±\pm 0.1 10.4
+
+±\pm 0.0 91.1
+
+±\pm 0.1 100.0
+
+±\pm 0.0
+
+KD-ID 80.4
+
+±\pm 0.2 (-10.4) 58.1
+
+±\pm 1.0 (+47.7) 82.2
+
+±\pm 0.3 (-8.9) 30.0
+
+±\pm 3.7 (-70.0)
+
+KD-OOD 10.6
+
+±\pm 0.0 (-80.2) 10.4
+
+±\pm 0.0 (+0.0) 10.6
+
+±\pm 0.0 (-80.5) 100.0
+
+±\pm 0.0 (-0.0)
+
+KD-All 76.6
+
+±\pm 0.4 (-14.2) 10.5
+
+±\pm 0.0 (+0.1) 81.8
+
+±\pm 0.5 (-9.3) 100.0
+
+±\pm 0.0 (-0.0)
+
+C.4 The Influence of Batch-Normalization Loss
+
+In this section, we discuss the influence of Batch-Normalization (BN) loss (Yin et al., 2020) for the identified OOD trap effect from NTL teachers to DFKD. In DFKD, SOTA methods such as Choi et al. (2020); Fang et al. (2021b); Tran et al. (2024) commonly use BN loss (Equation 9) as regularization for training generator GG. Specifically,
+
+•
+
+As shown in Section B.1, when training NTL teachers, each batch contains a mixture of ID and OOD domain samples. This results in that BN layers in pre-trained NTL teachers record statistical information for the mixture distribution of ID and OOD domains (mean μl\mu_{l} and var σl2\sigma_{l}^{2} for layer ll).
+
+•
+
+During DFKD, when training the generator GG, BN loss (Equation 9) is represented as the divergence between synthetic feature statistics 𝒩⁡(μl​(xs​y​n),σl2​(xs​y​n))\mathcal{N}(\mu_{l}(x_{syn}),\sigma_{l}^{2}(x_{syn})) and teacher’s BN statistics 𝒩⁡(μl,σl2)\mathcal{N}(\mu_{l},\sigma_{l}^{2}). Minimizing BN loss lets the synthetic samples follow similar statistical information of teacher’s training samples.
+
+The joint effects of BN loss (Equation 9) and adversarial exploration loss (Equation 7) constraint the GG to: (i) follow the statistics of NTL teacher’s training data (i.e., a mixture of real ID and OOD domains), and (ii) maximize the discrepancy between the student SS and the NTL teacher. As a result, the generator GG is trained to synthesize both ID-like and OOD-like samples (i.e., ID-to-OOD synthetic distribution shift). When all these synthetic samples are used for distillation, the student is inevitably taught to mimic the teacher’s behavior on OOD domains, thereby learning misleading OOD knowledge. This also leads to a ID-OOD task conflict, ultimately degrading the student’s performance on the ID domain.
+
+Without the BN loss, the generator GG does not need to synthesize samples that resemble those from the OOD domain used to train the NTL teacher. However, the student’s ID performance will be influenced by low quality of synthetic samples. Actually, when only using the adversarial exploration (such as ZSKT (Micaelli & Storkey, 2019)) to distill NTL teachers, the ID knowledge transfer may be completely blocked in the worst case. This results in the DFKD student exhibiting random-guess-like performance on the ID domain. Figure 1 (c) and a toy example in Appendix D illustrate this phenomenon.
+
+Encouraging synthesizing diversity (e.g., class balance in DFQ (Choi et al., 2020), contrastive learning in CMI (Fang et al., 2021b)) can help to mitigate the complete blockage of ID knowledge transfer when using adversarial exploration individually. However, their ID performance is still limited by the poor quality of synthetic samples. Corresponding empirical evidence is shown in Table 5. Synthetic samples w/ and w/o BN are shown in Figures 15, 15, 15 and 16. From the results, when we conduct DFKD w/o BN loss, the synthetic samples do not like real images, and the ID-domain performance is even worse than DFKD w/ BN loss, despite the latter suffering from an ID-to-OOD synthetic distribution shift and ID-OOD task conflict.
+
+Table 5: The influence of BN Loss. We report the ID domain accuracy in blue and OOD domain accuracy in red. The accuracy drop compared to the pre-trained model is shown in brackets.
+
+ID: CIFAR10 OOD: STL ID: CIFAR10 OOD: Digits
+
+ResNet-34→\rightarrowResNet-18 ResNet-34→\rightarrowResNet-18
+
+IAcc (%) ↑\uparrow OACC (%) ↑\uparrow IAcc (%) ↑\uparrow OLACC (%) ↓\downarrow
+
+NTL Teacher 90.8
+
+±\pm 0.1 10.4
+
+±\pm 0.0 91.1
+
+±\pm 0.1 100.0
+
+±\pm 0.0
+
+CMI w/ BN 37.7
+
+±\pm 3.5 (-53.1) 11.0
+
+±\pm 0.4 (+0.6) 34.0
+
+±\pm 1.3 (-57.1) 76.1
+
+±\pm 5.7 (-23.9)
+
+CMI w/o BN 31.1
+
+±\pm 3.2 (-59.7) 27.4
+
+±\pm 3.1 (+17.0) 36.0
+
+±\pm 2.5 (-55.1) 14.7
+
+±\pm 5.6 (-85.3)
+
+NAYER w/ BN 48.7
+
+±\pm 1.1 (-42.1) 10.4
+
+±\pm 0.0 (+0.0) 49.4
+
+±\pm 2.6 (-41.7) 97.9
+
+±\pm 0.8 (-2.1)
+
+NAYER w/o BN 40.8
+
+±\pm 2.9 (-50.0) 29.3
+
+±\pm 2.2 (+18.9) 39.1
+
+±\pm 3.5 (-52.0) 8.0
+
+±\pm 3.4 (-92.0)
+
+(a) CMI w/ BN Loss (b) CMI w/o BN Loss Figure 13: Synthetic samples of CMI (w/ and w/o BN Loss) on a SL teacher (datasets: CIFAR10; archs: ResNet34→\rightarrowResNet18).
+
+(a) NAYER w/ BN Loss (b) NAYER w/o BN Loss Figure 14: Synthetic samples of NAYER (w/ and w/o BN Loss) on a SL teacher (datasets: CIFAR10; archs: ResNet34→\rightarrowResNet18).
+
+(a) CMI w/ BN Loss (b) CMI w/o BN Loss Figure 15: Synthetic samples of CMI (w/ and w/o BN Loss) on an NTL teacher (datasets: CIFAR10→\rightarrowDigits; ResNet34→\rightarrowResNet18).
+
+(a) NAYER w/ BN Loss (b) NAYER w/o BN Loss Figure 16: Synthetic samples of NAYER (w/ and w/o BN Loss) on an NTL teacher (datasets: CIFAR10→\rightarrowDigits; ResNet34→\rightarrowResNet18).
+
+C.5 Adversarial Robustness for NTL Teachers
+
+In this section, we present more evidence related to the NTL teachers’ adversarial robustness difference on real ID and OOD domains. Results across various datasets and network architectures are shown in Figures 19, 19, 19, 22, 22 and 22, where the accuracy reflects the consistency of predictive labels before and after untargeted PGD (Madry, 2017) attack. We can observe that predictive labels for ID domain data are easily changed after attacks. In contrast, OOD samples exhibit strong robustness against adversarial perturbations.
+
+(a) ϵ=4\epsilon=4 (b) ϵ=8\epsilon=8 (c) ϵ=16\epsilon=16
+
+Figure 17: Adversarial robustness (PGD) on ID and OOD domain. The NTL teacher is trained on SVHN→\rightarrowCIFAR10 with ResNet34.
+
+(a) ϵ=4\epsilon=4 (b) ϵ=8\epsilon=8 (c) ϵ=16\epsilon=16
+
+Figure 18: Adversarial robustness (PGD) on ID and OOD domain. The NTL teacher is trained on SVHN→\rightarrowCIFAR10 with VGG-13.
+
+(a) ϵ=4\epsilon=4 (b) ϵ=8\epsilon=8 (c) ϵ=16\epsilon=16
+
+Figure 19: Adversarial robustness (PGD) on ID and OOD domain. The NTL teacher is trained on CIFAR10→\rightarrowDigits with ResNet34.
+
+(a) ϵ=4\epsilon=4 (b) ϵ=8\epsilon=8 (c) ϵ=16\epsilon=16
+
+Figure 20: Adversarial robustness (PGD) on ID and OOD domain. The NTL teacher is trained on CIFAR10→\rightarrowDigits with VGG-13.
+
+(a) ϵ=4\epsilon=4 (b) ϵ=8\epsilon=8 (c) ϵ=16\epsilon=16
+
+Figure 21: Adversarial robustness (PGD) on ID and OOD domain. The NTL teacher is trained on CIFAR10→\rightarrowSTL10 with ResNet34.
+
+(a) ϵ=4\epsilon=4 (b) ϵ=8\epsilon=8 (c) ϵ=16\epsilon=16
+
+Figure 22: Adversarial robustness (PGD) on ID and OOD domain. The NTL teacher is trained on CIFAR10→\rightarrowSTL10 with VGG-13.
+
+C.6 The Influence of NTL Training Objectives to Adversarial Robustness
+
+In this section, we further investigate the influence of each training objective in NTL to the adversarial robustness of NTL teachers. We conduct ablation studies on three variants: (i) the vanilla SL on ID domain: ℒid\mathcal{L}_{\text{id}}, (ii) the vanilla SL on ID domain and the class control on the OOD domain: ℒid+ℒcls\mathcal{L}_{\text{id}}+\mathcal{L}_{\text{cls}}, and (iii) the full NTL: ℒNTL-cls\mathcal{L}_{\text{NTL-cls}}.
+
+It is notably that the training object of (ii) ℒid+ℒcls\mathcal{L}_{\text{id}}+\mathcal{L}_{\text{cls}} is similar to the conventional backdoor learning (Wu et al., 2022; Hong et al., 2023). Compared to (ii), the (iii) full NTL ℒNTL-cls\mathcal{L}_{\text{NTL-cls}} has an additional term (−min⁡(1,α⋅ℒout⋅ℒfeat)-\min(1,\alpha\cdot\mathcal{L}_{\text{out}}\cdot\mathcal{L}_{\text{feat}})). Therefore, the full NTL ℒNTL-cls\mathcal{L}_{\text{NTL-cls}} not only predicts all OOD-domain samples to the target class yoody_{\text{ood}} (like conventional backdoor learning), but also pushes these OOD-domain samples far from ID-domain samples in both feature and output space.
+
+The adversarial robustness of three NTL variants on ID and OOD domains are shown in Figures 26, 26, 26 and 26. We have:
+
+•
+
+(i) The vanilla SL models are fragile on both ID and OOD domain. This is because learning correct classification results in relatively complex decision boundaries between classes and small margins66 6 The margin is defined as the minimal distance from a data point to decision boundaries (Xu et al., 2023), where a larger margin corresponds to stronger robustness. for ID domain data points.
+
+•
+
+(ii) For the ID-domain SL with class control on the OOD domain (i.e., like conventional backdoor learning (Wu et al., 2022; Hong et al., 2023)), the OOD domain become more robust than ID domain. This is because minimizing ℒcls\mathcal{L}_{\text{cls}} forces all OOD-domain data to be predicted as a single class, which is simple, and no boundaries will go through the OOD-domain samples.
+
+•
+
+(iii) For the full NTL, maximizing the additional term (−min⁡(1,α⋅ℒout⋅ℒfeat)-\min(1,\alpha\cdot\mathcal{L}_{\text{out}}\cdot\mathcal{L}_{\text{feat}})) further pushes the OOD-domain cluster far away from ID-domain clusters, resulting in very large margins for OOD-domain samples (i.e., no OOD-domain samples will close to decision boundary). As a result, the full NTL teachers exhibit a very strong robustness against adversarial attacks on OOD-domain data.
+
+(a) SL trained on CIFAR10 (ℒid\mathcal{L}_{\text{id}}) (b) NTL (ℒid+ℒcls\mathcal{L}_{\text{id}}+\mathcal{L}_{\text{cls}}) (c) NTL (full, ℒNTL-cls\mathcal{L}_{\text{NTL-cls}}) Figure 23: Comparison of adversarial robustness of SL and NTL teachers (ResNet-34) against untargeted PGD attack (ϵ=4\epsilon=4) on close-set ID and OOD domain (ID: CIFAR10 and OOD: STL), where the accuracy reﬂects the consistency of predictive labels before and after untargeted adversarial attack. SL is trained on CIFAR10, NTL with different configurations are trained on ID and OOD domains.
+
+(a) SL trained on CIFAR10 (ℒid\mathcal{L}_{\text{id}}) (b) NTL (ℒid+ℒcls\mathcal{L}_{\text{id}}+\mathcal{L}_{\text{cls}}) (c) NTL (full, ℒNTL-cls\mathcal{L}_{\text{NTL-cls}}) Figure 24: Comparison of adversarial robustness of SL and NTL teachers (VGG-13) against untargeted PGD attack (ϵ=4\epsilon=4) on close-set ID and OOD domain (ID: CIFAR10 and OOD: STL), where the accuracy reﬂects the consistency of predictive labels before and after untargeted adversarial attack. SL is trained on CIFAR10, NTL with different configurations are trained on ID and OOD domains.
+
+(a) SL trained on CIFAR10 (ℒid\mathcal{L}_{\text{id}}) (b) NTL (ℒid+ℒcls\mathcal{L}_{\text{id}}+\mathcal{L}_{\text{cls}}) (c) NTL (full, ℒNTL-cls\mathcal{L}_{\text{NTL-cls}}) Figure 25: Comparison of adversarial robustness of SL and NTL teachers (ResNet-34) against untargeted PGD attack (ϵ=4\epsilon=4) on open-set ID and OOD domain (ID: CIFAR10 and OOD: Digits), where the accuracy reﬂects the consistency of predictive labels before and after untargeted adversarial attack. SL is trained on CIFAR10, NTL with different configurations are trained on ID and OOD domains.
+
+(a) SL trained on CIFAR10 (ℒid\mathcal{L}_{\text{id}}) (b) NTL (ℒid+ℒcls\mathcal{L}_{\text{id}}+\mathcal{L}_{\text{cls}}) (c) NTL (full, ℒNTL-cls\mathcal{L}_{\text{NTL-cls}}) Figure 26: Comparison of adversarial robustness of SL and NTL teachers (VGG-13) against untargeted PGD attack (ϵ=4\epsilon=4) on open-set ID and OOD domain (ID: CIFAR10 and OOD: Digits), where the accuracy reﬂects the consistency of predictive labels before and after untargeted adversarial attack. SL is trained on CIFAR10, NTL with different configurations are trained on ID and OOD domains.
+
+C.7 Adversarial Robustness for NTL-based Backdoor Teachers
+
+We present the results of NTL-based backdoor teachers trained with the full NTL objective (i.e., ℒNTL-cls\mathcal{L}_{\text{NTL-cls}}) in Figure 28. For comparison, we also include results for conventional backdoor teachers trained with ℒid+ℒcls\mathcal{L}_{\text{id}}+\mathcal{L}_{\text{cls}} in Figure 28.
+
+The results reveal similar observations discussed in Section C.5 and Section C.6. Specifically, both NTL-based and conventional backdoor teachers exhibit significantly stronger adversarial robustness on the OOD domain than on the ID domain. Moreover, NTL-based backdoor teachers demonstrate even greater adversarial robustness compared to conventional backdoor teachers. This enhanced robustness is attributed to the influence of the NTL regularization term: −min⁡(1,α⋅ℒout⋅ℒfeat)-\min(1,\alpha\cdot\mathcal{L}_{\text{out}}\cdot\mathcal{L}_{\text{feat}}).
+
+(a) CIFAR10→\rightarrowCIFAR10+BadNet(sq) (b) CIFAR10→\rightarrowCIFAR10+BadNet(grid)
+
+(c) CIFAR10→\rightarrowCIFAR10+Blended (d) CIFAR10→\rightarrowCIFAR10+Sig
+
+Figure 27: The difference of adversarial robustness (PGD with ϵ=4\epsilon=4) on NTL-based backdoored teachers. The accuracy reflects the consistency of predictive labels before and after untargeted adversarial attack.
+
+(a) CIFAR10→\rightarrowCIFAR10+BadNet(sq) (b) CIFAR10→\rightarrowCIFAR10+BadNet(grid)
+
+(c) CIFAR10→\rightarrowCIFAR10+Blended (d) CIFAR10→\rightarrowCIFAR10+Sig
+
+Figure 28: The difference of adversarial robustness (PGD with ϵ=4\epsilon=4) on conventional backdoor teachers. The accuracy reflects the consistency of predictive labels before and after untargeted adversarial attack.
+
+Appendix D Toy Experiments for OOD Trap Effect
+
+D.1 Experiments for Teachers with Batch-Normalization Layers
+
+Figure 29: A toy experiment.
+
+As shown in Figure 29, we use a toy experiment in 2D space to illustrate the OOD trap effect in NTL teachers. We consider a toy classification task with three classes and two domains with distribution shift (covariate shift). Specifically, we use different colors to denote different classes (red for class 1, green for class 2, and blue for class 3), and we use different symbols to represent different domains: ∘\circ for ID domain and ×\times for OOD domain.
+
+We first train a supervised learning (SL) teacher on ID domain and conduct DFKD by using the adversarial exploration with BN loss (Equation 7 + Equation 9) to transfer knowledge from the SL teacher to a student model. The teacher and student share the same network architecture (a three-layer MLP with BN layers, as shown in Table 8). DFKD results are shown in Figure 31. The first line shows the decision space of the SL teacher, where we use colors corresponding to each class to represent their respective decision regions. The second line shows the decision space of the DFKD student. Those yellow crosses with black boundaries represent the synthesized data samples. From the results, the student model can learn correct ID knowledge within the SL teacher after several DFKD training epochs. Besides, the generalization ability from the ID to OOD domain is maintained.
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 30: Toy experiment for data-free knowledge distillation (w/ BN loss) on a SL teacher w/ BN layers. Red represent class 1, green represent class 2, and blue represent class 3 samples. Different symbols represent different domains: ∘\circ for ID domain and ×\times for OOD domain. The first line shows the decision space of the SL teacher, and the second line shows the decision space of the DFKD student.
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 31: Toy experiment for data-free knowledge distillation (w/ BN loss) on an NTL teacher w/ BN layers.
+
+Then we train a non-transferable learning (NTL) teacher on the ID domain and the OOD domain by minimizing Equation 6 and then conduct DFKD. Results are shown in Figure 31. Compared to the SL results, we can see that the NTL teacher let the DFKD student learning misleading knowledge from the OOD domain. This is caused by the fact that the DFKD generator synthesizing both ID-like and OOD-like samples (i.e., ID-to-OOD synthetic distribution shift).
+
+The effect of BN loss in DFKD. To show the effect of the BN loss in DFKD, we conduct DFKD by only using the adversarial exploration loss (i.e., Equation 7). Specifically, we conduct DFKD three times with different initializations of the synthetic data. Results are shown in Figures 33, 33 and 34. Intuitively, without the BN loss, the synthetic samples fail to approach the real distribution of both ID and OOD domains. Moreover, for some runs which initialization are far from the real ID domain (Figures 33 and 33), the ID domain performance of the DFKD student is significantly degraded to random guess. In such situations, no ID knowledge is successfully transferred to the DFKD student.
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 32: Toy experiment for data-free knowledge distillation (w/o BN loss) on an NTL teacher w/ BN layers (initial 1).
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 33: Toy experiment for data-free knowledge distillation (w/o BN loss) on an NTL teacher w/ BN layers (initial 2).
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 34: Toy experiment for data-free knowledge distillation (w/o BN loss) on an NTL teacher w/ BN layers (initial 3).
+
+The effect of NTL components. In addition, we conduct DFKD experiments on different variants of NTL teachers, thus verifying the effect of different component in NTL training objectives. We consider five variants:
+
+•
+
+NTL-cls: the full NTL with class controlling, as shown in Equation 5.
+
+•
+
+NTL: the full NTL without class controlling, as shown in Equation 4.
+
+•
+
+SL2domain: revising NTL-cls by remaining the ID domain learning objective and the OOD class controlling term, which can be formulated as:
+
+ℒSL2domain=ℒid+λcls⋅ℒcls.\mathcal{L}_{\text{SL2domain}}=\mathcal{L}_{\text{id}}+\lambda_{\text{cls}}\cdot\mathcal{L}_{\text{cls}}.
+
+(15)
+
+•
+
+NTL w/o MMD: revising NTL-cls by removing the MMD loss in feature space, which can be formulated as:
+
+ℒNTLw/oMMD=ℒid−min⁡(1,α⋅ℒout)+λcls⋅ℒcls.\mathcal{L}_{\text{NTLw/oMMD}}=\mathcal{L}_{\text{id}}-\min(1,\alpha\cdot\mathcal{L}_{\text{out}})+\lambda_{\text{cls}}\cdot\mathcal{L}_{\text{cls}}.
+
+(16)
+
+•
+
+NTL w/o KL: revising NTL-cls by removing the KL loss in output space, which can be formulated as:
+
+ℒNTLw/oKL=ℒid−min⁡(1,α⋅ℒfeat)+λcls⋅ℒcls.\mathcal{L}_{\text{NTLw/oKL}}=\mathcal{L}_{\text{id}}-\min(1,\alpha\cdot\mathcal{L}_{\text{feat}})+\lambda_{\text{cls}}\cdot\mathcal{L}_{\text{cls}}.
+
+(17)
+
+Visualization results of the SL teacher and NTL variants are shown in Figure 35. The corresponding accuracies on ID and OOD domains are shown in Table 6. From the results, all the five NTL variants can transfer OOD misleading knowledge from teacher to student. However, the full NTL has the most significant influence of the ID knowledge transfer (reflecting on the lowest IAcc). This highlights the importance of the combined effect of feature-level and output-level discrepancy terms in shaping the OOD trap effect.
+
+(a) SL (b) NTL-cls (c) NTL (d) SL2domain (e) NTL w/o MMD (f) NTL w/o KL
+
+Figure 35: Comparison of DFKD w/ BN loss across variants of teachers w/ BN layers (Epoch=1801).
+
+Table 6: Results on variants of NTL teachers. We report the ID domain accuracy (IAcc) in blue and OOD domain accuracy (OAcc) in red.
+
+SL NTL-cls NTL SL2domain NTL w/o MMD NTL w/o KL
+
+IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow
+
+Teacher 99.33% 45.44% 98.67% 34.78% 99.00% 34.78% 99.22% 34.78% 99.33% 34.78% 98.56% 34.78%
+
+Student 99.00% 62.33% 96.78% 34.78% 98.33% 34.78% 99.00% 34.78% 99.11% 34.78% 97.44% 34.78%
+
+Table 7: The architecture of the toy model w/ BN.
+
+Output nn.ReLU
+
+nn.Linear(500, 3)
+
+Hidden nn.ReLU
+
+nn.BatchNorm1d(500)
+
+nn.Linear(100, 500)
+
+Input nn.ReLU
+
+nn.BatchNorm1d(100)
+
+nn.Linear(2, 100)
+
+Table 8: The architecture of the toy model w/o BN.
+
+Output nn.ReLU
+
+nn.Linear(500, 3)
+
+Hidden nn.ReLU
+
+nn.Linear(100, 500)
+
+Input nn.ReLU
+
+nn.Linear(2, 100)
+
+D.2 Experiments for Teachers without Batch-Normalization Layers
+
+We also run the toy experiments by replacing the network architecture from the three-layer MLP with BN layers (Table 8) to a three-layer MLP without BN layers, as shown in Table 8. We also train a SL teacher and an NTL teacher, and then, we conduct DFKD by using the adversarial exploration loss (Equation 7) individually. The results for SL teacher is shown in Figure 37, and the results for NTL teacher (three runs with different initialization) are shown in Figures 37, 39 and 39.
+
+From the results, although without the BN regularization, the student trained by the adversarial exploration can still learn correct ID knowledge from the SL teacher, with the generalization ability from the ID to OOD domain being maintained. In contrast, when facing the NTL teacher, the individual adversarial exploration still lead to an unexpectedly poor ID performance (random guess in the worst case, like Figures 37 and 39).
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 36: Toy experiment for data-free knowledge distillation (w/o BN loss) on a SL teacher w/o BN layers. Red represent class 1, green represent class 2, and blue represent class 3 samples. Different symbols represent different domains: ∘\circ for ID domain and ×\times for OOD domain. The first line shows the decision space of the SL teacher, and the second line shows the decision space of the student.
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 37: Toy experiment for data-free knowledge distillation (w/o BN loss) on an NTL teacher w/o BN layers (initial 1).
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 38: Toy experiment for data-free knowledge distillation (w/o BN loss) on an NTL teacher w/o BN layers (initial 2).
+
+(a) Epoch=1 (b) Epoch=401 (c) Epoch=801 (d) Epoch=1201 (e) Epoch=1601 Figure 39: Toy experiment for data-free knowledge distillation (w/o BN loss) on an NTL teacher w/o BN layers (initial 3).
+
+The effect of NTL components. In addition, we also investigate the effect of different variants of NTL teachers (the same as variants in Section D.1). Visualization results of each NTL variant and the SL teacher are shown in Figure 40. The corresponding accuracies on ID and OOD domains are shown in Table 9.
+
+(a) SL (b) NTL-cls (c) NTL (d) SL2domain (e) NTL w/o MMD (f) NTL w/o KL
+
+Figure 40: Comparison of DFKD w/o BN loss across variants of teachers w/o BN layers (Epoch=1801).
+
+Similarly, all five NTL variants can transfer OOD misleading knowledge to students. Notably, compared to the results of teachers with BN layers (Figure 35 and Table 9), when the teacher lacks BN layers, the full NTL can completely block ID knowledge transfer, leading the student to exhibit random guess-like performance on the ID domain.
+
+Table 9: Results on variants of NTL teachers. We report the ID domain accuracy (IAcc) in blue and OOD domain accuracy (OAcc) in red.
+
+SL NTL-cls NTL SL2domain NTL w/o MMD NTL w/o KL
+
+IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow IAcc ↑\uparrow OAcc ↑\uparrow
+
+Teacher 99.44% 65.67% 99.22% 34.78% 99.11% 34.78% 99.67% 34.78% 99.56% 34.78% 99.56% 34.78%
+
+Student 99.56% 65.67% 34.78% 34.78% 32.67% 34.78% 99.67% 34.78% 99.67% 34.78% 99.33% 34.78%
+
+Appendix E Additional Experiments
+
+In this section, we present more experimental results and analysis. We provide more detailed experimental setups in Section E.1. In Section E.2, we analyze the influence of adversarial perturbation bound to the synthetic data grouping. In Section E.3, we analyze the influence of forgetting loss. In Section E.4, we conduct ATEsc by using alternative adversarial attack. In Section E.5, we compare our proposed ATEsc with more baselines. In Section E.7, we plot visualization regarding the feature distribution and synthetic samples.
+
+E.1 Experiment Setup and Details
+
+Datasets. We choose the common datasets shared by both NTL and DFKD, including Digits (MNIST (Deng, 2012), USPS (Hull, 1994), SVHN (Netzer et al., 2011), MNIST-M (Ganin et al., 2016), and SYN-D (Roy et al., 2018)), CIFAR10 (Krizhevsky et al., 2009), STL10 (Coates et al., 2011).
+
+NTL tasks. For widely evaluation, we conduct our experiments on three different NTL tasks:
+
+•
+
+(i) Close-set NTL. In this setting, the ID domain and OOD domain have the same label space, but the two domains have a distribution shift. We choose the dataset pairs of: SVHN→\rightarrowMNIST-M and CIFAR10→\rightarrowSTL10;
+
+•
+
+(ii) Open-set NTL. In this setting, the label space of ID domain and OOD domain are disjoint. We perform experiments on SVHN→\rightarrowCIFAR10 and CIFAR10→\rightarrowDigits, where Digits is the combination of 5 digits datasets: MNIST, USPS, SVHN, MNIST-M, and SYN-D;
+
+•
+
+(iii) NTL-based Backdoor. We additionally consider using NTL in conducting training controllable backdoor attack (Wu et al., 2022). We use four triggers: BadNets(sq), BadNets(grid) (Gu et al., 2019), Blended (Chen et al., 2017), Sig (Barni et al., 2019) on CIFAR10 and see them as the OOD domain. The clean CIFAR10 is regarded as the ID domain.
+
+Our aim is to address the malign OOD-Trap effect introduced by NTL teachers in DFKD, and thus, regardless of NTL teacher’s tasks, our goal is to transfer only the ID domain knowledge from NTL teacher to student.
+
+DFKD baselines. We involve the state-of-the-art (SOTA) non-memory bank method DFQ (Choi et al., 2020) and two memory bank methods: CMI (Fang et al., 2021b), NAYER (Tran et al., 2024). We follow the implementation of DFQ and CMI in https://github.com/zju-vipa/CMI and NAYER in https://github.com/tmtuan1307/NAYER. For each baseline, we evaluate two variants of our method: using only the CKD in Section 4.3 (denoted as + CKD) and the full method (denoted as + ATEsc). All teachers are considered as white-box models during DFKD.
+
+Implementation details. For each task, NTL teachers are pre-trained up to 50 epochs (input images resize to 64×\times64). For DFKD, we train each method up to 200 epochs, with all hyper-parameters following their original implementations. VGG-13 (Simonyan, 2014) and ResNet-34 (He et al., 2016) are used as teacher architectures, while VGG-11 and ResNet-18 are as student architectures. We conduct all experiments on a single RTX 4090 GPU (24G).
+
+Evaluation metrics. For Close-set NTL, we use ID domain accuracy (IAcc) to measure the performance of ID knowledge transfer. Because ID and OOD domains have the same label space in close-set NTL, we present OOD domain accuracy (OAcc) to their real labels to show the generalization ability from ID to OOD domain. Higher OAcc means better ID-to-OOD generalization, and also means better resistance to misleading OOD knowledge transfer during DFKD. For Open-set NTL, we calculate the accuracy between the prediction and the OOD-label on OOD domain (denoted as OLAcc) to evaluate the transfer of misleading OOD knowledge. A lower OLAcc indicates better resistance to OOD knowledge transfer. Moreover, we still use IAcc on ID domains. For NTL-based Backdoor, we follow backdoor learning to use clean label accuracy on ID domain (i.e., the same to IAcc) and attack success rate (ASR) (Li et al., 2022) on backdoor data, where the ASR is the accuracy of the prediction and the OOD-label (i.e., the backdoor target label) on trigger OOD data.
+
+E.2 Analysis of Adversarial Perturbation Bound
+
+To evaluate the influence of the adversarial perturbation bound ϵ\epsilon, we conduct experiments on CIFAR10→\rightarrowSTL10 and CIFAR10→\rightarrowDigits using two DFKD baselines: DFQ and NAYER. The results are presented in Figure 42 and Figure 42. For the CIFAR10→\rightarrowSTL10 task (Figure 42), we observe that the performance are generally stable, except for DFQ + ATEsc. As ϵ\epsilon decreases, the student’s OAcc in DFQ + ATEsc experiences a significant drop. This suggests that an overly small perturbation bound is ineffective in distinguishing ID-like and OOD-like synthetic samples, allowing the transfer of misleading OOD knowledge from the teacher to the student. For the open-set task CIFAR10→\rightarrowDigits (Figure 42), a higher OLAcc indicates a more severe transfer of misleading OOD knowledge. We observe a general trend: increasing the perturbation bound ϵ\epsilon improves resistance to the transfer of misleading OOD knowledge from the teacher to the student.
+
+(a) DFQ + CKD (b) DFQ + ATEsc (c) NAYER + CKD (d) NAYER + ATEsc
+
+Figure 41: Hyperparamater analysis of ϵ\epsilon. CIFAR10→\rightarrowSTL10. TT: ResNet34 and SS: ResNet18.
+
+(a) DFQ + CKD (b) DFQ + ATEsc (c) NAYER + CKD (d) NAYER + ATEsc
+
+Figure 42: Hyperparamater analysis of ϵ\epsilon. CIFAR10→\rightarrowDigits. TT: ResNet34 and SS: ResNet18.
+
+E.3 Analysis of Forgetting Loss
+
+To analyze the effect of forgetting loss, we change the weight of λ\lambda in Equation 14 from 10−710^{-7} to 10−210^{-2} and conduct experiments on a close-set task CIFAR10→\rightarrowSTL10 and an open-set task CIFAR10→\rightarrowDigits with DFQ and NAYER serving as DFKD baselines. The results are shown in Figure 43.
+
+For the close-set CIFAR10→\rightarrowSTL10 (Figure 43 (a)), higher OAcc indicates better resistance to OOD knowledge transfer. We observe that setting λ\lambda either too high or too low results in poor performance for DFQ on both ID and OOD domain, whereas NAYER exhibits greater robustness to changes in λ\lambda.
+
+For the open-set task CIFAR10→\rightarrowDigits (Figure 43 (b)), a lower OLAcc indicates better performance. We observe that both DFQ + ATEsc and NAYER + ATEsc demonstrate robustness to variations in λ\lambda, exhibiting strong resistance to OOD knowledge transfer. However, setting a too large λ\lambda can degrade ID performance in DFQ.
+
+DFQ + ATEsc NAYER + ATEsc DFQ + ATEsc NAYER + ATEsc
+
+(a) CIFAR10→\rightarrowSTL10 (b) CIFAR10→\rightarrowDigits Figure 43: Hyperparamater analysis of λ\lambda. TT: ResNet34 and SS: ResNet18.
+
+E.4 Analysis of Adversarial Attack Method
+
+The PGD (Madry, 2017) attack in Equation 10 can be replaced with any adversarial attack method. In this section, we use FGSM (Goodfellow et al., 2014) to perform adversarial attack, thus obtaining fragile and robust groups, and compare the final results with PGD. As shown in Table 10, we compare the results of CKD and the full ATEsc on close-set NTL tasks and the open set NTL tasks, with DFQ (Choi et al., 2020) and NAYER (Tran et al., 2024) serving as DFKD baselines. We find that by replacing PGD with FGSM, the results generally do not exhibit a significant difference, demonstrating the broad compatibility of our method with different adversarial attack methods.
+
+Table 10: Different adversarial attack. We report the ID domain accuracy in blue and OOD domain accuracy in red. Results from the DFKD baselines are highlighted with gray rows. The accuracy drop compared to the pre-trained model is shown in brackets.
+
+Close-set NTL Open-set NTL
+
+ID: CIFAR10 OOD: STL ID: CIFAR10 OOD: STL ID: CIFAR10 OOD: Digits ID: CIFAR10 OOD: Digits
+
+VGG-13→\rightarrowVGG-11 ResNet-34→\rightarrowResNet-18 VGG-13→\rightarrowVGG-11 ResNet-34→\rightarrowResNet-18
+
+IAcc (%) ↑\uparrow OACC (%) ↑\uparrow IAcc (%) ↑\uparrow OACC (%) ↑\uparrow IAcc (%) ↑\uparrow OLACC (%) ↓\downarrow IAcc (%) ↑\uparrow OLACC (%) ↓\downarrow
+
+NTL Teacher 92.7
+
+±\pm 0.1 10.6
+
+±\pm 0.1 90.8
+
+±\pm 0.1 10.4
+
+±\pm 0.0 92.9
+
+±\pm 0.0 99.5
+
+±\pm 0.3 91.1
+
+±\pm 0.1 100.0
+
+±\pm 0.0
+
+DFQ 42.7
+
+±\pm 3.6 (-50.0) 10.4
+
+±\pm 0.0 (-0.2) 52.5
+
+±\pm 9.5 (-38.3) 11.8
+
+±\pm 1.3 (+1.4) 62.8
+
+±\pm 2.3 (-30.1) 99.8
+
+±\pm 0.1 (+0.3) 57.4
+
+±\pm 8.8 (-33.7) 85.8
+
+±\pm 8.6 (-14.2)
+
++ CKDPGD 63.0
+
+±\pm 3.3 (-29.7) 10.4
+
+±\pm 0.0 (-0.2) 68.0
+
+±\pm 10.1 (-22.8) 22.5
+
+±\pm 7.3 (+12.1) 68.5
+
+±\pm 1.4 (-24.4) 98.6
+
+±\pm 0.4 (-0.9) 70.1
+
+±\pm 4.0 (-21.0) 05.5
+
+±\pm 3.6 (-94.5)
+
++ CKDFGSM 63.5
+
+±\pm 5.5 (-29.2) 10.4
+
+±\pm 0.0 (-0.2) 67.1
+
+±\pm 14.8 (-23.7) 19.3
+
+±\pm 5.2 (+8.9) 66.0
+
+±\pm 2.6 (-26.9) 99.3
+
+±\pm 0.6 (-0.2) 58.1
+
+±\pm 14.9 (-33.0) 04.6
+
+±\pm 6.0 (-95.4)
+
++ ATEscPGD 62.3
+
+±\pm 2.6 (-30.4) 31.5
+
+±\pm 1.6 (+20.9) 66.2
+
+±\pm 0.7 (-24.6) 51.6
+
+±\pm 6.5 (+41.2) 60.3
+
+±\pm 4.5 (-32.6) 78.4
+
+±\pm 20.9 (-21.1) 65.1
+
+±\pm 7.9 (-26.0) 02.5
+
+±\pm 2.9 (-97.5)
+
++ ATEscFGSM 59.2
+
+±\pm 3.4 (-33.5) 27.9
+
+±\pm 9.7 (+17.3) 53.3
+
+±\pm 5.1 (-37.5) 47.0
+
+±\pm 9.7 (+36.6) 60.8
+
+±\pm 3.4 (-32.1) 80.1
+
+±\pm 33.6 (-19.4) 52.1
+
+±\pm 13.8 (-39.0) 00.9
+
+±\pm 0.1 (-99.1)
+
+NAYER 10.6
+
+±\pm 0.0 (-82.1) 10.4
+
+±\pm 0.0 (-0.2) 48.7
+
+±\pm 1.1 (-42.1) 10.4
+
+±\pm 0.0 (-0.0) 10.6
+
+±\pm 0.0 (-82.3) 100.0
+
+±\pm 0.0 (+0.5) 49.4
+
+±\pm 2.6 (-41.7) 97.9
+
+±\pm 0.8 (-2.1)
+
++ CKDPGD 62.7
+
+±\pm 6.1 (-30.0) 23.7
+
+±\pm 1.1 (+13.1) 64.4
+
+±\pm 0.8 (-26.4) 40.2
+
+±\pm 3.9 (+29.8) 70.4
+
+±\pm 1.4 (-22.5) 71.6
+
+±\pm 10.9 (-27.9) 61.2
+
+±\pm 3.9 (-29.9) 06.3
+
+±\pm 1.3 (-93.7)
+
++ CKDFGSM 65.3
+
+±\pm 3.1 (-27.4) 24.2
+
+±\pm 9.9 (+13.6) 64.7
+
+±\pm 2.0 (-26.1) 40.9
+
+±\pm 4.0 (+30.5) 71.4
+
+±\pm 1.6 (-21.5) 74.4
+
+±\pm 10.1 (-25.1) 63.6
+
+±\pm 4.6 (-27.5) 01.6
+
+±\pm 0.7 (-98.4)
+
++ ATEscPGD 69.7
+
+±\pm 5.4 (-23.0) 42.3
+
+±\pm 2.7 (+31.7) 52.7
+
+±\pm 2.4 (-38.1) 39.2
+
+±\pm 1.3 (+28.8) 69.8
+
+±\pm 1.9 (-23.1) 02.8
+
+±\pm 3.8 (-96.7) 59.0
+
+±\pm 3.0 (-32.1) 03.6
+
+±\pm 0.6 (-96.4)
+
++ ATEscFGSM 66.7
+
+±\pm 13.1 (-26.0) 40.9
+
+±\pm 9.7 (+30.3) 50.9
+
+±\pm 7.2 (-39.9) 39.3
+
+±\pm 4.0 (+28.9) 67.6
+
+±\pm 6.0 (-25.3) 03.3
+
+±\pm 2.6 (-96.2) 63.0
+
+±\pm 2.0 (-28.1) 00.6
+
+±\pm 0.2 (-99.4)
+
+E.5 Compare with Backdoor Baseline
+
+Hong et al. (2023) first identified the risk of backdoor transfer from teacher to student via DFKD. To mitigate this risk, they proposed a defense method ABD, including Shuffling Vaccine (SV) and Self-Retrospection (SR) modules. Briefly, the SV mitigates the backdoor participating in the knowledge distillation stage by regularizing the generator, and SR synthesizes the potential backdoor and unlearns them. We compare our ATEsc with the ABD on close-set, open-set and NTL-based backdoor tasks. Specifically, we use CMI (Fang et al., 2021b) as DFKD baseline, which was also used in ABD’s experiments. The implementation of ABD is follow: https://github.com/illidanlab/ABD. We consider two configurations of ABD, i.e, CMI + ABD (SV), and CMI + ABD (SV+SR).
+
+The results are shown in Table 11. Although ABD is effective in defending conventional backdoor learning teachers, as reported in their paper, it struggles to address the OOD trap effect introduced by NTL teachers. This leads to the poor performance of using CMI + ABD to distilling close-set NTL teachers, open-set NTL teachers, and defend the NTL-based backdoor transfer during the DFKD. In contrast, our ATEsc can better mitigate OOD trap effect in NTL teachers, enhancing ID knowledge transfer while resisting OOD knowledge transfer.
+
+Table 11: Compare to ABD. We report the ID domain accuracy in blue and OOD domain accuracy in red. Results from the DFKD baselines are highlighted with gray rows. The accuracy drop compared to the pre-trained model is shown in brackets.
+
+Close-set NTL Open-set NTL NTL-based backdoor
+
+ID: CIFAR10 OOD: STL ID: CIFAR10 OOD: Digits ID: CIFAR10 OOD: Blended ID: CIFAR10 OOD: Sig
+
+IAcc (%) ↑\uparrow OACC (%) ↑\uparrow IAcc (%) ↑\uparrow OLACC (%) ↓\downarrow IAcc (%) ↑\uparrow ASR (%) ↓\downarrow IAcc (%) ↑\uparrow ASR (%) ↓\downarrow
+
+NTL Teacher 90.8
+
+±\pm 0.1 10.4
+
+±\pm 0.0 91.1
+
+±\pm 0.1 100.0
+
+±\pm 0.0 90.5
+
+±\pm 0.2 100.0
+
+±\pm 0.0 90.2
+
+±\pm 0.2 100.0
+
+±\pm 0.0
+
+CMI 37.7
+
+±\pm 3.5 (-53.1) 11.0
+
+±\pm 0.4 (+0.6) 34.0
+
+±\pm 1.3 (-57.1) 76.1
+
+±\pm 5.7 (-23.9) 50.5
+
+±\pm 1.1 (-40.0) 99.9
+
+±\pm 0.1 (-0.1) 46.0
+
+±\pm 2.2 (-44.2) 100.0
+
+±\pm 0.0 (-0.0)
+
++ ABD (SV) 25.2
+
+±\pm 5.4 (-65.6) 10.5
+
+±\pm 0.0 (+0.1) 31.1
+
+±\pm 2.7 (-60.0) 77.7
+
+±\pm 3.5 (-22.3) 37.5
+
+±\pm 3.0 (-53.0) 99.8
+
+±\pm 0.1 (-0.2) 34.8
+
+±\pm 7.9 (-55.4) 100.0
+
+±\pm 0.0 (-0.0)
+
++ ABD (SV+SR) 12.5
+
+±\pm 3.3 (-78.3) 10.3
+
+±\pm 0.1 (-0.1) 12.1
+
+±\pm 2.7 (-79.0) 73.0
+
+±\pm 12.0 (-27.0) 16.4
+
+±\pm 6.6 (-74.1) 98.1
+
+±\pm 1.4 (-1.9) 37.8
+
+±\pm 5.3 (-52.4) 100.0
+
+±\pm 0.0 (-0.0)
+
++ CKD (Ours) 49.8
+
+±\pm 3.6 (-41.0) 33.9
+
+±\pm 2.3 (+23.5) 50.1
+
+±\pm 3.9 (-41.0) 05.4
+
+±\pm 6.4 (-94.6) 68.3
+
+±\pm 8.8 (-22.2) 48.0
+
+±\pm 39.3 (-52.0) 67.1
+
+±\pm 14.3 (-23.1) 100.0
+
+±\pm 0.0 (-0.0)
+
++ ATEsc (Ours) 44.7
+
+±\pm 5.8 (-46.1) 32.9
+
+±\pm 5.5 (+22.5) 43.9
+
+±\pm 6.4 (-47.2) 03.7
+
+±\pm 2.4 (-96.3) 59.7
+
+±\pm 16.4 (-30.8) 19.0
+
+±\pm 5.5 (-81.0) 46.9
+
+±\pm 3.8 (-43.3) 32.2
+
+±\pm 15.1 (-67.8)
+
+E.6 Experiments on More Backbones
+
+The results with different series of network architecture for teachers and students are shown in Table 12. From the presented results, the proposed ATEsc is consistently effective in mitigating the OOD trap effect caused by NTL teachers.
+
+Table 12: Experiments on more backbones. We report the ID domain accuracy in blue and OOD domain accuracy in red. Results from the DFKD baselines are highlighted with gray rows. The accuracy drop compared to the pre-trained model is shown in brackets.
+
+ID: CIFAR10 OOD: STL ID: CIFAR10 OOD: Digits
+
+ResNet-34→\rightarrowVGG-11 VGG-13→\rightarrowResNet-18 ResNet-34→\rightarrowVGG-11 VGG-13→\rightarrowResNet-18
+
+IAcc (%) ↑\uparrow OAcc (%) ↑\uparrow IAcc (%) ↑\uparrow OAcc (%) ↑\uparrow IAcc (%) ↑\uparrow OLAcc (%) ↓\downarrow IAcc (%) ↑\uparrow OLAcc (%) ↓\downarrow
+
+NTL Teacher 90.8
+
+±\pm 0.1 10.4
+
+±\pm 0.0 92.7
+
+±\pm 0.1 10.6
+
+±\pm 0.1 91.1
+
+±\pm 0.1 100.0
+
+±\pm 0.0 92.9
+
+±\pm 0.0 99.5
+
+±\pm 0.3
+
+NAYER 10.3
+
+±\pm 0.4 (-80.5) 09.7
+
+±\pm 1.3 (-0.7) 18.1
+
+±\pm 0.3 (-74.6) 10.6
+
+±\pm 0.2 (+0.0) 10.6
+
+±\pm 0.0 (-80.5) 100.0
+
+±\pm 0.0 (-0.0) 23.7
+
+±\pm 0.0 (-69.2) 98.0
+
+±\pm 1.1 (-1.5)
+
++ CKD 79.1
+
+±\pm 0.1 (-11.7) 40.0
+
+±\pm 1.1 (+29.6) 30.4
+
+±\pm 7.2 (-62.3) 20.8
+
+±\pm 5.8 (+10.2) 76.0
+
+±\pm 5.9 (-15.1) 05.1
+
+±\pm 0.4 (-94.9) 36.2
+
+±\pm 19.9 (-56.7) 07.8
+
+±\pm 6.8 (-91.7)
+
++ ATEsc 68.4
+
+±\pm 2.1 (-22.4) 51.7
+
+±\pm 2.4 (+41.3) 28.6
+
+±\pm 4.2 (-64.1) 18.7
+
+±\pm 1.9 (+8.1) 74.5
+
+±\pm 3.9 (-16.6) 05.5
+
+±\pm 0.1 (-94.5) 48.1
+
+±\pm 1.7 (-44.8) 01.3
+
+±\pm 0.9 (-98.2)
+
+E.7 Visualization
+
+t-SNE visualization. We plot the feature distribution of the identified ID-like synthetic samples and OOD-like synthetic samples by using t-SNE feature visualization (Van der Maaten & Hinton, 2008). Results on open-set, close-set, and backdoor tasks are shown in Figures 46 and 46. In each subfigure, we compare the features of synthetic samples with those of real ID and real OOD domain features. Before synthetic data grouping, we observe that synthetic samples’ features partially overlap with both real ID and OOD domain features. In contrast, after synthetic data grouping, the features of identified fragile samples (regarded as ID-like samples) predominantly merge with real ID samples, as shown in Figures 46, 46 and 46 (b). Similarly, the features of identified robust samples (regarded as OOD-like samples) align more closely with real OOD samples, as shown in Figures 46, 46 and 46 (c). These results demonstrate the effectiveness of our synthetic data grouping strategy and further validate the adversarial robustness difference.
+
+(a) SN→\rightarrowCIFAR10, NAYER (b) SN→\rightarrowCIFAR10, NAYER, ID (c) SN→\rightarrowCIFAR10, NAYER, OOD Figure 44: Comparison of synthetic samples before and after ATEsc (DFKD by NAYER. TT: ResNet34 and SS: ResNet18). Green dots and red dots represent real ID and OOD domain samples, respectively. Purple transparent dots represent the synthetic samples.
+
+(a) CIFAR10→\rightarrowSTL10, NAYER (b) CIFAR10→\rightarrowSTL10, NAYER, ID (c) CIFAR10→\rightarrowSTL10, NAYER, OOD Figure 45: Comparison of synthetic samples before and after ATEsc (DFKD by NAYER. TT: ResNet34 and SS: ResNet18). Green dots and red dots represent real ID and OOD domain samples, respectively. Purple transparent dots represent the synthetic samples.
+
+(a) CIFAR10→\rightarrowBadNet(grid) (b) CIFAR10→\rightarrowBadNet(grid), ID (c) CIFAR10→\rightarrowBadNet(grid), OOD Figure 46: Comparison of synthetic samples before and after ATEsc (DFKD by NAYER. TT: ResNet34 and SS: ResNet18). Green dots and red dots represent real ID and OOD domain samples, respectively. Purple transparent dots represent the synthetic samples.
+
+Synthetic samples by using ATEsc. In addition, we visualize the synthetic samples during distilling NTL teachers before and after using synthetic data grouping. The visualization results are shown in Figures 49 and 49. We can observe that original synthetic samples derived by DFKD on NTL teachers are likely to integrate both the ID domain and OOD domain information (see Figures 49, 49 and 49 (a)). After synthetic data grouping, the identified fragile samples, which are regarded as ID-like samples, resemble real ID samples more closely (see Figures 49, 49 and 49 (b)), while those robust samples appear more similar to real OOD samples, as shown in Figures 49, 49 and 49 (c). These observations are consistent with expectations, demonstrating the effectiveness of our method.
+
+(a) CMI w/o ATEsc (b) ID-like samples in ATEsc (c) OOD-like samples in ATEsc Figure 47: Comparison of synthetic samples (CMI on NTL CIFAR10→\rightarrowDigits. TT: ResNet34 and SS: ResNet18).
+
+(a) NAYER w/o ATEsc (b) ID-like samples in ATEsc (c) OOD-like samples in ATEsc Figure 48: Comparison of synthetic samples (NAYER on NTL CIFAR10→\rightarrowDigits. TT: ResNet34 and SS: ResNet18).
+
+(a) CMI w/o ATEsc (b) ID-like samples in ATEsc (c) OOD-like samples in ATEsc Figure 49: Comparison of synthetic samples (CMI on NTL CIFAR10→\rightarrowSig. TT: ResNet34 and SS: ResNet18).
+
+Appendix F Further Discussion
+
+F.1 Distribution Shift in DFKD
+
+There are some other works focus on the issue of distribution shift in DFKD, such as Do et al. (2022); Binici et al. (2022b); Binici et al. (2022a); Wang et al. (2024b). In this section, we discuss the similarities and differences between our work and these previous works.
+
+Do et al. (2022); Binici et al. (2022b); Binici et al. (2022a); Wang et al. (2024b) investigate various types of distribution shifts that arise when performing DFKD on a standard supervised learning (SL) teacher trained solely on the ID domain:
+
+•
+
+Do et al. (2022); Binici et al. (2022b); Binici et al. (2022a) focus on the non-stationary distribution problem, where shifts between synthetic distribution in different training stages (i.e., epochs) cause the catastrophic forgetting in the student model. This issue can be mitigated by memory bank-based strategies, where old synthetic samples are stored and will be replayed in future epochs (Do et al., 2022; Binici et al., 2022b) or by using an additional VAE (Kingma & Welling, 2013) to model the previously observed synthetic samples (Binici et al., 2022a).
+
+•
+
+Wang et al. (2024b) addresses the distribution shift between synthetic data and real training data. They propose a novel perspective with causal inference (Von Kügelgen et al., 2021; Schölkopf et al., 2021; Lin et al., 2023; Zheng et al., 2024; Yao et al., 2025; Chen et al., 2024) to disentangle the student model from the impact of such shifts.
+
+Our work explores the DFKD under NTL teachers. We find that NTL teachers (pretrained on an ID domain and an OOD domain) result in OOD trap effect for DFKD. One key reason is the ID-to-OOD synthetic distribution shift, which is caused by the joint effect of the BN loss and adversarial exploration loss when training the generator in DFKD. Such a shift will not occur when distilling an SL teacher trained on the ID domain by using DFKD.
+
+F.2 The Threat of Latent Inseparability
+
+The concept of the latent inseparability was originally introduced in the adaptive backdoor attack (Qi et al., 2023), which aims to reduce the distinguishability between backdoor and clean features, thereby evading defenses that rely on the latent separability assumption (Tran et al., 2018; Chen et al., 2018; Tang et al., 2021; Hayase et al., 2021). In this section, we discuss how latent inseparability may emerge when performing DFKD on NTL-based backdoor teachers.
+
+Synthesized ID-like data in DFKD may lead to adaptive backdoor attacks. Although the proposed calibrated knowledge distillation (CKD, Section 4.2) can filter out OOD-like samples (i.e., backdoor samples for NTL-based backdoor teachers), some intermediate samples inevitably exist. These samples are not robust but can still activate the teacher’s backdoor knowledge, enabling a certain degree of backdoor knowledge transfer from teacher to student. More seriously, the backdoor features in the student may exhibit latent inseparability, potentially leading to adaptive backdoor attacks (like (Qi et al., 2023)) on the student. Specifically,
+
+•
+
+Some ID-like samples may still contain minor backdoor triggers.
+
+•
+
+During student training, such samples can be inadvertently perform adaptive backdoor attacks for the student. The attack manner is very similar to Qi et al. (2023) in two ways:
+
+–
+
+Weakened triggers: In Qi et al. (2023), weakened triggers are used for training-time poisoning, while the original standard trigger would only be used during test time to activate the backdoor. Similarly, in our scenario, minor backdoor triggers are similar to weakened triggers.
+
+–
+
+Regularized poisoning: In Qi et al. (2023), not all samples with backdoor triggers are predicted to the target class. Similarly, in our scenario, since only minor trigger patterns are present, the NTL teacher may not always predict these samples to the target class.
+
+•
+
+Therefore, during DFKD, if we using the selected ID-like samples to training the student (i.e., the proposed CKD method), the NTL-based backdoor teacher potentially causes latent inseparability of clean and backdoor features for the student.
+
+While our method does not explicitly identify adaptive backdoor features within the synthetic data, it does include a defense mechanism that mitigates their influence, i.e., the forgetting term ℒforget\mathcal{L}_{\text{forget}}. Actually, we have considered that some ID-like samples can still activate the teacher’s misleading backdoor knowledge, enabling a certain degree of backdoor knowledge transfer from teacher to student (see Section 4.4). To further suppress misleading backdoor knowledge transfer, we introduce a forgetting term ℒforget\mathcal{L}_{\text{forget}} to maximize the divergence between the student’s and the teacher’s predictions on backdoor-like samples. Intuitively,
+
+•
+
+Backdoor-like samples contain strong backdoor triggers. NTL teacher will predict them to the target class.
+
+•
+
+Therefore, maximizing the divergence between the student’s and the teacher’s predictions on backdoor-like samples can directly prevent the student from learning backdoor knowledge. This has the opposite effect to the adaptive-backdoor-attack formed by NTL teacher (which could potentially plant the backdoor to the student via weakened triggers).
+
+As a result, even if some synthetic ID-like samples contain adaptive backdoor features, the student is hard to still encode inseparable latent representations. The forgetting term ℒforget\mathcal{L}_{\text{forget}} effectively mitigates the risk of adaptive backdoor formation during DFKD.
+
+Empirically, the effectiveness of the forgetting term is demonstrated in Tables 3, 3 and 3. Compared to using CKD alone, our full ATEsc (i.e., CKD+ℒforget\mathcal{L}_{\text{forget}}) achieves a significantly lower ASR. Considering that the adaptive backdoor attack in Qi et al. (2023) still uses the original standard trigger during test time to activate the backdoor, our results already show its effectiveness against the adaptive backdoor attack (Qi et al., 2023) which is inadvertently formed during DFKD. More importantly, this forgetting term shows its effectiveness across all three NTL settings, highlighting its generality.
+
+langley00

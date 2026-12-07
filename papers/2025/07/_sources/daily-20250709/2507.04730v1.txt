@@ -1,0 +1,373 @@
+CueLearner: Bootstrapping and local policy adaptation from relative feedback
+
+Giulio Schiavi
+
+Affiliation: Autonomous Systems Lab, ETH Zurich, Switzerland
+
+Andrei Cramariuc
+
+Affiliation: Robotics Systems Lab, ETH Zurich, Switzerland.
+
+Lionel Ott
+
+Affiliation: Autonomous Systems Lab, ETH Zurich, Switzerland
+
+Roland Siegwart ††thanks: Correspondence: gschiavi@ethz.ch††thanks: This work was partially supported by the HILTI Group.††thanks: We wish to thank Pascal Roth (RSL, ETH Zurich) for his help in the setup of the Orbit simulation, and Helen Oleynikova (ASL, ETH Zurich) for her help in reviewing the manuscript. Affiliation: Autonomous Systems Lab, ETH Zurich, Switzerland
+
+Abstract
+
+Human guidance has emerged as a powerful tool for enhancing reinforcement learning (RL). However, conventional forms of guidance such as demonstrations or binary scalar feedback can be challenging to collect or have low information content, motivating the exploration of other forms of human input. Among these, relative feedback (i.e., feedback on how to improve an action, such as “more to the left”) offers a good balance between usability and information richness. Previous research has shown that relative feedback can be used to enhance policy search methods. However, these efforts have been limited to specific policy classes and use feedback inefficiently. In this work, we introduce a novel method to learn from relative feedback and combine it with off-policy reinforcement learning. Through evaluations on two sparse-reward tasks, we demonstrate our method can be used to improve the sample efficiency of reinforcement learning by guiding its exploration process. Additionally, we show it can adapt a policy to changes in the environment or the user’s preferences. Finally, we demonstrate real-world applicability by employing our approach to learn a navigation policy in a sparse reward setting.
+
+I INTRODUCTION
+
+While reinforcement learning (RL) has achieved impressive results in multiple domains, it still suffers from several fundamental challenges, particularly when dealing with sparse or non-informative rewards. To address these difficulties, many works have introduced human guidance in the form of demonstrations [1, 2], action advice [3], binary scalar feedback [4, 5], or preference feedback [6]. Compared with manually designing reward-shaping functions, these human-in-the-loop approaches have the potential to streamline the learning process and reduce engineering efforts. Each human input modality, however, presents unique trade-offs. For example, while demonstrations and action advice provide rich guidance to the agent, they are often challenging to produce as they require an expert and teleoperation infrastructure. Conversely, binary scalar scores and preferences are much easier to implement, but they convey less information and thus necessitate larger amounts of data.
+
+An input modality that has, until now, received comparatively little attention is relative feedback. Relative feedback consists of guidance that suggests an improvement direction for the last action rather than dictating exact actions (e.g., “more to the left”). Compared with demonstrations and scalar/preference feedback, relative feedback offers a compromise: it does not require an expert trainer to provide the correct action, but still indicates a clear improvement direction for the agent, essentially providing a gradient in the action space. This could make it ideal for cases in which we want to guide RL exploration, or finetune a policy a posteriori, but do not have access to demonstrations or we expect them to be imprecise. Previous works have explored using relative feedback in combination with behavior cloning [7, 8], or to bias a policy during deployment [9, 10]. However, current methods which apply relative feedback to reiforcement learning [8] are not comparible with deep RL, and use human labels inefficiently.
+
+In this work, we propose a novel method to integrate relative feedback with off-policy deep reinforcement learning. Our method works by learning a feedback model from human labels, which is then used to refine the actions proposed by the agent. We use this to steer the agent’s exploration during training or to refine its actions during deployment, allowing it to better adapt to changes in the environment. In constrast with other approaches that learn a feedback model [11, 8], ours is compatible with deep RL. Moreover, our feedback model can fully replace the human trainer, allowing us to generalize a small number of annotations to novel states. Our contributions are:
+
+1.
+
+We propose a novel method to integrate relative feedback with off-policy reinforcement learning.
+
+2.
+
+We show that our approach effectively guides exploration in sparse reward tasks with a limited number of human annotations, and compare its label efficiency against other methods of guiding exploration which are found in the literature.
+
+3.
+
+We show that our approach can also be used to adapt existing policies, achieving similar label efficiency as learning a residual from optimal corrections while requiring less precise annotations.
+
+4.
+
+Finally, we demonstrate real-life applicability by using our method to learn a navigation policy in a sparse-reward setting, and deploying it in the real world.
+
+II RELATED WORK
+
+In this section, we discuss prior work on reinforcement learning with human feedback, human-in-the-loop reinforcement learning, and methods that employ relative feedback.
+
+II-A Reinforcement Learning with Human Input
+
+Deep reinforcement learning, if performed without policy priors, requires many iterations to explore the solution space sufficiently. In addition, it is often challenging to explicitly define a sufficiently informative reward function, either because the task is inherently ambiguous or because, in real-world training scenarios, the agent does not have access to privileged information that might otherwise simplify the reward design. To sidestep this problem, a large number of works [12, 13, 14, 6, 15, 16] assume no access to a traditional explicit environment reward and instead, attempt to learn a reward function from human input. In TAMER (Training an Agent Manually via Evaluative Reinforcement) [13], the agent receives a binary scalar reward from a human trainer and then attempts to estimate the trainer’s reward function by assuming the provided feedback is a point estimate [14]. Feedback in the form of preferences has also gained popularity, as human trainers find making relative comparisons easier than giving absolute judgments [6]. These methods estimate and refine the reward function by iteratively querying preferences between pairs of trajectory segments [15, 6, 16]. Finally, Inverse Reinforcement Learning methods [12] attempt to estimate the environment reward from a set of task demonstrations. The main drawback of all the aforementioned approaches is that they can require a large number of human annotations to estimate a robust and unambiguous reward function.
+
+II-B Human-in-the-Loop Reinforcement Learning
+
+A more general approach is to allow the agent to use both feedback from a trainer and from the environment. In these cases, human input can still be used to guide the learning process or add certain biases, while access to the environment reward reduces the need for human data. For example, a large family of works uses demonstrations or binary scalar feedback to provide an additional reward signal [1, 17, 4]. Other methods leverage the ability of off-policy RL algorithms to learn from data beyond what the agent collects itself. This makes it possible to integrate a human teacher who assists the agent, by steering it toward valuable experiences or critical transitions. For example, this teacher can provide initial demonstrations [2] or offer action advice for specific states [18]. However, directly using human input in this way can be inefficient. Instead, a more scalable alternative is to train an auxiliary policy that imitates the human teacher, which can then generalize to novel states without human supervision. This approach has been successfully applied to demonstrations [19], action advice [3] and scalar feedback [4, 5]. Our method is similar to those in this latter family. Compared with demonstration-based or action-advice methods, relative feedback reduces trainer effort by removing the need to provide optimal actions. Instead, it uses simple multiple-choice inputs like scalar feedback, but offers richer guidance by indicating how to improve actions. This makes it a promising middle ground—more informative than scalar feedback while remaining easy to use.
+
+II-C Learning with Relative Feedback
+
+Several works have explored relative feedback—also termed “relative correction” or “directional feedback”[8, 11, 20, 10]. For instance, Shi et al.[10] bias behavior cloning (BC) policies with natural language instructions (e.g., “tilt your hand more to the left”), though this approach is limited to test-time adaptation and requires specific training of the BC policy. The work most similar to ours is that by Celemin et al.[11]. These authors demonstrate using relative feedback to update the parameters of a policy parametrized as the linear combination of basis functions. The human trainer supplies the direction of the error between the action executed by the agent and the desired action, while the magnitude of the error is inferred by a linear model trained on the feedback history for each state. The same authors further extend their work by combining feedback-induced policy updates with task rewards in an actor-only policy search approach [8]. This approach provides a solid foundation, but is not without limitations. The method by Celemin et al. is not compatible with deep reinforcement learning [8], which restricts it application to relatively simple tasks. Moreover, the human trainer is always required to supply the error direction, limiting the number of distinct states for which we can use human guidance. In contrast, our method is fully compatible with modern deep RL methods, and can tackle complex tasks with high-dimensional state-spaces. Moreover, our proposed feedback model can infer both the direction and magnitude of the action error. As a result, we can generalize feedback to novel states without further querying the human trainer.
+
+III PROBLEM SETTING
+
+We consider an agent that operates in an environment modeled as a Markov Decision Process (MDP) defined by the tuple (S,A,P,R)(S,A,P,R), where SS and AA refer to the continuous state and action spaces respectively, P:S×A×S→[0,1]P:S\times A\times S\rightarrow[0,1] is the state transition probability function, and R:S×A→ℝR:S\times A\rightarrow\mathbb{R} is the reward function. At each timestep tt the agent executes an action a∈Aa\in A given a state observation s∈Ss\in S and receives a scalar reward R⁡(s,a)R(s,a). The action-value function Q:S×A→ℝQ:S\times A\rightarrow\mathbb{R} is defined as:
+
+Q(s,a)=𝔼[∑t=0∞γtR(st,at)∣s0=s,a0=a]Q(s,a)=\mathbb{E}\left[\sum_{t=0}^{\infty}\gamma^{t}R(s_{t},a_{t})\mid s_{0}=s,a_{0}=a\right]
+
+(1)
+
+where γ∈[0,1]\gamma\in[0,1] is the discount factor. After each action, the agent can query a trainer for feedback in the form of a normalized gradient hh in action space (i.e. the relative feedback/improvement direction):
+
+h∈∇A={∂Q∂a/‖∂Q∂a‖2if a is nonoptimal𝟎otherwiseh\in\nabla A=\begin{cases}\frac{\partial Q}{\partial a}\bigg/\left\|\frac{\partial Q}{\partial a}\right\|_{2}&\text{if $a$ is nonoptimal}\\ \mathbf{0}&\text{otherwise}\end{cases}
+
+(2)
+
+IV METHOD
+
+Our method works by learning a feedback model to approximate the human annotator. We then use it to guide exploration in off-policy reinforcement learning or to refine a trained policy. In this section, we will first address how we train the feedback model. Then, we will explain how we integrate it in our two use-cases.
+
+IV-A Learning a feedback model
+
+Given an agent acting according to an policy πB​(s)\pi_{B}(s) (which we will call the “base policy”), we collect NN tuples of relative feedback (s,a,h)(s,a,h) from a trainer. We learn a model of the feedback ϕθ\phi_{\theta}, where ϕθ\phi_{\theta} is a deep neural network parametrized by θ\theta, by optimizing the following L2 loss:
+
+L⁡(θ)=1N​∑i=1N‖ϕθ​(si,ai)−ϵ⋅hi‖2L(\theta)=\frac{1}{N}\sum_{i=1}^{N}\left\|\phi_{\theta}(s_{i},a_{i})-\epsilon\cdot h_{i}\right\|^{2}
+
+(3)
+
+where ϵ\epsilon is a hyperparameter which controls the strength of the feedback. Once we have learned the feedback model ϕθ\phi_{\theta}, we can apply it iteratively to refine the actions of the agent without needing to query the human trainer again. Formally, let a0=πB​(s)a_{0}=\pi_{B}(s) be the base policy’s action for a given state ss. We define the sequence
+
+ak+1=ak+ϕθ(s,ak),k=0,1,2,…a_{k+1}=a_{k}+\phi_{\theta}\bigl(s,\,a_{k}\bigr),\quad k=0,1,2,\dots
+
+(4)
+
+and continue refining the proposed action until one of the following conditions is met:
+
+1.
+
+The L2 distance between successive refinements is below a threshold τ\tau:
+
+‖ak+1−ak‖2<τ\|\,a_{k+1}-a_{k}\|_{2}\;<\;\tau
+
+(5)
+
+2.
+
+A maximum number of iterations KmaxK_{\max} is reached.
+
+where τ\tau and KmaxK_{\max} are task-dependent tuning parameters. We define the refined action arefined=aKa_{\text{refined}}=a_{K} where K≤KmaxK\leq K_{\max} is the iteration at which the sequence at Equation 4 stops. In practice, this iterative refinement procedure suffers from compounding errors. The distribution of the state-action pairs for which we have feedback data depends on the base policy πB\pi_{B}. Each refinement step shifts actions away from this distribution, making the predictions on the model less reliable. We address this into two ways. The first is by iteratively retraining the feedback model via Dataset Aggregation [21], collecting new feedback for the refined actions at each iteration. In addition, if we have prior knowledge that the optimal action lies close to the base policy’s proposal a0a_{0}, we can bound the L2 distance between the refined action and a0a_{0}:
+
+∥arefined−a0∥2≤τmax,\bigl\lVert a_{\text{refined}}-a_{0}\bigr\rVert_{2}\;\leq\;\tau_{\max},
+
+(6)
+
+and enforce this by clipping each action in the refinement sequence defined in Equation 4 to be within the ball of radius τmax\tau_{\max} around a0a_{0}.
+
+IV-B Guiding exploration
+
+All reinforcement learning (RL) methods struggle with sparse rewards, where informative feedback signals are infrequent and hard to discover. However, off-policy reinforcement learning methods offer a distinct advantage: they do not require training exclusively on on-policy data. We can therefore leverage relative feedback to guide the RL agent and gather more informative transitions which are then included in the replay buffer. We first train a feedback model ϕθ\phi_{\theta} based on labels from a trainer (see previous section). To ensure good coverage of the action space we use a uniformly random base policy during this process:
+
+πB​(a∣s)=Uniform​(A),a∈A.\pi_{B}(a\mid s)=\text{Uniform}(A),\quad a\in A.
+
+(7)
+
+We then use the learned feedback model to refine the agent’s actions during RL training, guiding it towards more informative transitions which are added to the replay buffer. We empirically find that providing guidance every second episode balances the agent’s own exploration with feedback-guided exploration. Formally, on such guided episodes, we obtain an initial action from the RL policy,
+
+a0=πR​L​(s),a_{0}=\pi_{RL}(s),
+
+(8)
+
+and apply the feedback model to obtain the refined action arefineda_{\text{refined}}. The refined action is then executed in the environment. We cut off guidance after a predetermined number of episodes. Compared with previous approaches using relative feedback to guide exploration in reinforcement learning [8], in this stage the feedback model fully substitues the human trainer. This makes it possible to generalize a handful of labels to new points in the state-action space, without burdening the human trainer.
+
+IV-C Post-hoc adaptation
+
+In the previous section, we have explained how we use a feedback model, trained on human labels, to guide the exploration of a reinforcement learning agent. However, once a policy is learned and deployed, we might find that some corrections are necessary, either because the agent or environment changed, or because the user’s preferences changed. Rather than re-learning the policy from scratch or finetuning the network weights, we can again use a similar strategy to refine the policy’s actions towards a desired behavior. Specifically, let the base policy be:
+
+πB​(a∣s)=πto adapt​(s)\pi_{B}(a\mid s)=\pi_{\text{to adapt}}(s)
+
+(9)
+
+We collect relative feedback labels from a trainer and learn a feedback model, as described in Section IV-A. As previously mentioned, we train iteratively using feedback collected on the base policy, as well as feedback on the actions refined in subsequent iterations, which makes the feedback model robust to compounding errors. In the end, the feedback model learns to robustly refine the actions of the base policy, adapting them to our new preferences (we again use the iterative procedure in Section IV-A to infer the refined action). We note that, while previous methods [8, 11] use relative feedback to update the parameters of the policy directly, we instead learn a separate action refinement module. This makes our method agnostic to the parametrization of the base policy, increasing generality.
+
+V EXPERIMENTAL SETUP
+
+Fig. 1: Setup and initial configuration of our billiards task. To prevent the agent from overfitting, we add a small Gaussian disturbance to the initial positions of the target balls.
+
+Fig. 2: Top-view and side-view of our navigation environment in the Orbit simulator [22]. The robot (red) navigates towards the goal position (yellow). The green dots visualize the lidar observation.
+
+We test our method on two sparse-reward tasks: a simplified billiards game and map-less navigation of a quadruped. Both tasks challenge conventional RL: in billiards, most actions do not lead to any reward, while in the quadruped navigation task, the reward is only provided upon reaching the goal, making it sparse and delayed. We deliberately avoid adding additional reward terms, to evaluate whether our method is effective even in extremely sparse reward scenarios. Furthermore, the two tasks vary significantly in their state spaces and dynamics, allowing us to assess our method’s capacity to generalize across diverse problem domains. We conduct the majority of tests in simulation, but then validate our method through a real-world deployment.
+
+V-A Billiards task
+
+We simulate a billiards table with three target balls and one cue ball, as illustrated in Figure 1. The goal is to pocket all target balls in as few moves as possible. At each step, the agent observes the positions of all balls and chooses the direction to strike the cue ball in (represented as a unit-vector in ℝ2\mathbb{R}^{2}). It receives a reward of 11 if a target ball was pocketed, 00 otherwise. We measure policy performance in this task by the average step reward, corresponding to the probability of pocketing a ball at each step.
+
+V-B Navigation task
+
+We simulate a quadruped robot (ANYmal [23]) in a procedurally-generated 3D environment. The task is to navigate to a goal without collisions. At each step, the robot receives a 2D lidar scan observation (270∘270^{\circ} f.o.v. and 1∘1^{\circ} angular resolution), its position relative to the goal, and a vector containing its three previous actions. The agent then chooses a movement direction. The robot has access to a low-level locomotion controller, which takes as input the desired movement direction and outputs joint commands. The goal is placed between 5 and 15 meters away. The agent receives a reward of 1010 for reaching the goal, −10-10 for a collision, and 00 otherwise. A visualization of the environment is shown in Figure 2. Performance is measured by the success rate and collision rate, which are respectively the percentages of episodes where the agent reaches the goal without timing out and those terminated due to a collision.
+
+V-C Feedback generation
+
+Although our method is designed for human feedback, relying on human annotators for the required number of experiments and random seed runs would be impractical. Therefore, we implement oracles for both tasks to efficiently and repeatably query feedback labels (both demonstrations and relative feedback). For the billiards task, we train an agent using our baseline (double deep Q-learning [24]). For the navigation task, we use an oracle based on probabilistic roadmaps [25]. We nevertheless confirm the feasibility of our approach with actual human feedback in our final real-world navigation experiment.
+
+VI EXPERIMENTS
+
+In this section, we begin by evaluating how our method can bootstrap the exploration process of an RL agent, and compare it against alternative forms of human feedback. We then evaluate our method in the adaptation use case and compare its label efficiency with residual learning from optimal corrections. Finally, we demonstrate the real-world feasibility of our method by training a navigation policy with actual human feedback and deploying it on hardware. Throughout all experiments (with the exception of real-world deployment), we report the average validation performance across five independent policies, each initialized with a unique random seed.
+
+VI-A Guiding exploration
+
+Previous work has shown that off-policy RL can be guided by auxiliary teacher policies learned from demonstrations [19, 3] or binary scalar scores [5]. Demonstrations are more label-efficient but can require expert teachers and teleoperation setups. Scalar feedback is easier to implement but less informative, needing more human annotations. Relative feedback offers a middle ground, requiring no demonstrations yet providing richer guidance than scalar feedback. We compare our method’s label efficiency with both approaches. We are particularly interested in the comparison with scalar feedback, since it requires a similar level of labeling effort. In contrast, demonstrations serve as an upper bound on performance, as each label conveys significantly more information. We also benchmark the behavior of the RL agent without guidance, as well as an agent where exploration is guided by a simple heuristic (e.g., hitting the closest ball or walking toward the goal). We do not compare our method with Celemin et al. [8], as their approach is not compatible with deep RL. In all experiments, the RL agent is implemented as a double deep Q-learning (DDQN) [24] policy, which we choose for its ease of use. For the navigation task, we additionally use an n-step temporal difference update [26] to allow the sparse reward signal to better propagate through the value function. We simulate human feedback using the oracles described in Section V-C. We report hyperparameters in the Appendix References.
+
+Our results are summarized in Figure 3 and Figure 4. We observe the billiards task is more difficult than navigation, requiring ten times more steps to converge. In this task, we find that our method outperforms the pure RL agent using a moderate amount of relative feedback labels (500 to 1000), reducing the number of training steps needed by around a third. Compared with scalar feedback, our method requires five times less labels to achieve the same speedup. We also outperform using a heuristic, suggesting our feedback model can capture more complex or informative behavior. Interestingly, our method performs similarly to or slighly better than guidance from demonstrations. In the navigation task, the sparse rewards make traditional RL ineffective. In contrast, our method successfully guides exploration with 350–500 relative feedback labels without additional reward shaping. Again, we significantly outperform scalar feedback, requiring almost ten times less labels to reach the same performance. In this task, demonstrations require far fewer labels (only 50 to 100). This is likely because a simple and imprecise strategy of heading towards the goal (which is a unimodal strategy easily learned from demonstrations) works very well. This is supported by the performance of the heuristic closely mirroring that of the demonstrations.
+
+In summary, we find that guiding exploration using relative feedback is significantly more label-efficient compared with scalar feedback, despite similar per-label complexity. The label requirement of our method is practical for actual usage (in a later experiment, collecting 500 relative feedback labels took us 40 minutes). Interestingly, while relative feedback requires more labels than demonstrations on the navigation task, it performs comparably in the more challenging billiards task, despite placing a lower burden on the trainer. As a side note, from a computational standpoint our method adds only minimal overhead compared to the pure RL baseline.
+
+Fig. 3: Average validation performance on the billiards task. Our approach outperforms RL with no guidance. It also slighly outperforms guidance with demonstrations with the same amount of labels, while scalar feedback requires five times more labels.
+
+Fig. 4: Average validation performance in the quadruped navigation task. In this task RL without guidance is ineffective due to the sparse reward. Guidance from demonstrations requires the smallest amount of labels, likely because only a few are needed to learn to go towards the goal. Our method using relative feedback is effective from 350 labels, while scalar feedback requires ten times more labels.
+
+VI-B Post-hoc adaptation - Billiards
+
+In the next set of experiments, we adapt the previously learned billiards and navigation policies to changes in the environment or in user preferences. We examine six different adaptation scenarios, three for each task. In the first three scenarios, we alter the billiards task in three ways: we simulate embodiment changes by adding a constant bias to each action, sensor calibration errors by adding a bias to the ball observations, and environment shifts by slightly changing the direction of gravity in the simulation. We compare our method to two baselines:
+
+1.
+
+Finetuning the RL policy on the new environment, which provides a lower bound on adaptation speed without human feedback.
+
+2.
+
+Learning a residual policy (i.e. learning to directly predict the needed correction), which uses optimal corrective demonstrations and serves as an upper bound on achievable performance.
+
+For both our method and the residual learning baseline, we find that trying to infer a global residual results in instability. To address this, we impose bounds on the residual of ±1 °\pm$1\text{\,}\mathrm{\SIUnitSymbolDegree}$ for the embodiment adaptation and of ±0.3 °\pm$0.3\text{\,}\mathrm{\SIUnitSymbolDegree}$ for the other two scenarios (see Equation 6). Selecting these bounds requires some estimation, but we find they are intuitive to choose (as they correspond to meaningful physical quantities) and are robust to small variations. Our results are summarized in Figure 5. Even though RL finetuning eventually recovers all lost performance, our method adapts around one order of magnitude faster. Notably, while we cannot fully restore the original performance due to the imposed bounds, our method achieves similar label efficiency and nearly the same final performance as the residual-based learning baseline, demonstrating our approach can efficiently reach the best achievable adaptation within the given constraints while requiring far less precise annotations.
+
+Fig. 5: Comparison of four approaches – no adaptation, RL finetuning, residual learning from optimal corrections, and our method – on three billiard environment changes. Performance is expressed as a percentage of the original reward and averaged over five seeds. While our method does not fully recover the original performance, it adapts more rapidly than RL finetuning. It also achieves results on par with residual learning, indicating it is label-efficient and can reach the best possible result within the adaptation bounds.
+
+VI-C Post-hoc adaptation - Navigation
+
+In the next two experiments we evaluate adaptation to environment changes in the navigation task. In the first, we simulate a small sensor miscalibration by rotating the lidar signal by a constant 15 °15\text{\,}\mathrm{\SIUnitSymbolDegree}. In the second, we test the limits of our method by attempting to adapt to an environment that differs substantially from the training conditions. The difference between the new and training environment can be seen by comparing Figures 6 and 2.
+
+In the first case, we find that 500 relative feedback labels are enough to restore a substantial portion of the policy’s performance. For instance, introducing lidar rotation error reduces the policy’s success rate from 93%93\% to 72%72\%, but our method improves it back to 82%82\%. Note that, like in the billiards task, we use a bound of ±60 °\pm$60\text{\,}\mathrm{\SIUnitSymbolDegree}$ on the adaptation to improve stability. Our results are summarized in Table I. Unfortunately, our approach struggles to improve performance in the second case, when we attempt to adapt to an environment that significantly deviates from the original training conditions. If we impose a bound of ±60 °\pm$60\text{\,}\mathrm{\SIUnitSymbolDegree}$ on the residual, it merely preserves performance, and with a more generous limit (up to ±180 °\pm$180\text{\,}\mathrm{\SIUnitSymbolDegree}$), it actually worsens the results. To understand why this is the case, we replace the learned feedback model with our probabilistic roadmap oracle, retaining the same bounds on action adjustments. The oracle also fails to improve performance when restricted to ±60 °\pm$60\text{\,}\mathrm{\SIUnitSymbolDegree}$, while it does help when allowed to deviate actions by up to ±180 °\pm$180\text{\,}\mathrm{\SIUnitSymbolDegree}$ (see Table II). This implies that improving performance requires correcting the base policy’s actions by more than ±60 °\pm$60\text{\,}\mathrm{\SIUnitSymbolDegree}$. These results suggest that our method is well-suited for making localized adjustments, but is less effective in scenarios that require extensive global modifications.
+
+Policy Success Rate
+
+(Collision Rate)
+
+Original w/o lidar offset 93% (2%)
+
+Original w lidar offset 72% (24%)
+
+Human feedback refinement w lidar offset 82% (15%)
+
+TABLE I: Comparison between the performance of the policy on the original environment it was trained on versus performance on the environment with the miscalibrated lidar, versus using relative feedback to compensate for the miscalibration. With a small number of labels (500), we can recover a significant amount of the lost performance.
+
+Policy Success Rate
+
+(Collision Rate)
+
+Original w/o adaptation 68% (4%)
+
+Human feedback refinement w ±60 °\pm$60\text{\,}\mathrm{\SIUnitSymbolDegree}$ bound 65% (8%)
+
+Human feedback refinement w ±180 °\pm$180\text{\,}\mathrm{\SIUnitSymbolDegree}$ bound 61% (21%)
+
+PRM oracle refinement w ±60 °\pm$60\text{\,}\mathrm{\SIUnitSymbolDegree}$ bound 73% (3%)
+
+PRM oracle refinement w ±180 °\pm$180\text{\,}\mathrm{\SIUnitSymbolDegree}$ bound 93% (3%)
+
+TABLE II: Performance comparison of adaptation strategies in the new environment. Our method (human feedback refinement) preserves performance under a ±60 °\pm$60\text{\,}\mathrm{\SIUnitSymbolDegree}$ action refinement limit but worsens it under ±180 °\pm$180\text{\,}\mathrm{\SIUnitSymbolDegree}$. Meanwhile, the probabilistic roadmap (PRM) oracle – an upper bound on achievable adaptation – only improves performance under a ±180 °\pm$180\text{\,}\mathrm{\SIUnitSymbolDegree}$ bound. This indicates that this scenario requires global action adaptation, which our method is not suited to learn.
+
+Fig. 6: The environment used for our adaptation experiment. Compared with the procedurally generated training environments (Figure 2) it is more diverse, presents thinner obstacles, rooms with doorways, and narrow corridors.
+
+In our last simulation experiment, we demonstrate that our method can use relative feedback to enforce user preferences. We deploy the learned navigation policy in a corridor-like environment with obstacles and we provide feedback to consistently favor obstacle avoidance on a preferred side. With around 500 feedback labels, the policy reliably avoids obstacles on the chosen side (right or left) without reducing overall navigation success. The success rate of the original policy is 80%80\% and avoids obstacles to the right or left with equal probability (48%48\% each, with of 4%4\% “mixed” cases). After incorporating the feedback, the success rate of the policy remains high, averaging at 83%83\% (average of “left” and “right” policies). The updated policies demonstrate a strong alignment with the user preferences, avoiding obstacles to the preferred side (either right or left) in 96%96\% of cases. We show some qualitative trajectory comparisons in Figure 7. This suggests that, in simple scenarios, our method can be used to enforce user preferences without leading to a drop in policy performance.
+
+Fig. 7: Qualitative trajectory comparisons illustrating the adaptation of policies to user preferences using relative feedback. Left: original policy. Center: adapted to avoid obtacles on the right. Left: adapted to prefer avoidance on the left.
+
+VI-D Real-world experiment
+
+In this final experiment, we show our method enables a real-world practitioner to bootstrap a navigation policy through feedback and deploy it on a real robot. Instead of relying on an oracle, we provide the feedback ourselves via a multiple choice interface. We select whether the current action:
+
+1.
+
+Is already optimal.
+
+2.
+
+Should be adjusted counterclockwise.
+
+3.
+
+Should be adjusted clockwise.
+
+We are able to collect 500 human labels in less than 40 minutes, and these are more than sufficient to bootstrap policy learning. We then deploy the resulting policy, navigating an ANYmal robot through a real-world obstacle course, as depicted in Figure 8. Our qualitative observations show that, despite being trained entirely in simulation without any additional sensor calibration or sim-to-real adaptations, the policy transfers effectively to the real world. It handles sensor noise well, traverses obstacle courses with minimal collisions, and experiences only minor scrapes, which arise from discrepancies between the real robot’s physical geometry and the simplified collision bodies used in simulation. This provides strong evidence that our training method produces high-quality policies without compromising performance.
+
+Fig. 8: We use our policy to navigate an ANYmal though several obstacle courses, of which we show several examples in this figure. Videos of the tests are available in the supplementary.
+
+VII CONCLUSIONS
+
+In this work, we tackled the problem of robotic learning using relative feedback. We introduced a novel method to learn a relative feedback model from human labels. We showed this feedback model can be integrated with off-policy RL, to improve sample-efficiency in sparse reward scenarios by guiding exploration. Through simulation experiments, we showed our method requires a practical amount of human annotations to be effective. We showed our method is significantly more label-efficient than using scalar feedback, and on some tasks perfoms comparably or slighly better than using guidance from demonstrations. We additionally showed our method can be further used during deployment to adapt the policy. In this case, our method is significantly more data-efficient than finetuning the RL policy without guidance, and has comparable label efficiency to residual learning from optimal demonstrations. Finally, we showed our method is straightforward to apply in real-world training scenarios, requiring minimal effort to produce a policy that is ready for deployment. We believe its ease of implementation, combined with its moderate-to-low data requirements and integration with reinforcement learning, makes our method an interesting new tool for robot learning, particularly in cases where access to optimal demonstrations from an expert is limited.
+
+Acknowledgments
+
+We acknowledge the use of artificial-intelligence-based tools as writing aids (editing and grammar enhancement) in the preparation of this manuscript. All intellectual content and conclusions remain the sole responsibility of the authors.
+
+References
+
+[1]
+
+A. Rajeswaran, V. Kumar, A. Gupta, G. Vezzani, J. Schulman, E. Todorov, and S. Levine, “Learning Complex Dexterous Manipulation with Deep Reinforcement Learning and Demonstrations,” in Proceedings of Robotics: Science and Systems (RSS), 2018.
+
+[2]
+
+T. Hester, M. Vecerik, O. Pietquin, M. Lanctot, T. Schaul, B. Piot, D. Horgan, J. Quan, A. Sendonaris, I. Osband, G. Dulac-Arnold, J. Agapiou, J. Z. Leibo, and A. Gruslys, “Deep q-learning from demonstrations,” in Proceedings of the Thirty-Second AAAI Conference on Artificial Intelligence and Thirtieth Innovative Applications of Artificial Intelligence Conference and Eighth AAAI Symposium on Educational Advances in Artificial Intelligence, ser. AAAI’18/IAAI’18/EAAI’18. AAAI Press, 2018.
+
+[3]
+
+E. Ilhan, J. Gow, and D. P. Liebana, “Action advising with advice imitation in deep reinforcement learning,” in Adaptive Agents and Multi-Agent Systems, 2021. [Online]. Available: https://api.semanticscholar.org/CorpusID:233296282
+
+[4]
+
+R. Arakawa, S. Kobayashi, Y. Unno, Y. Tsuboi, and S. ichi Maeda, “Dqn-tamer: Human-in-the-loop reinforcement learning with intractable feedback,” 2018.
+
+[5]
+
+W. B. Knox and P. Stone, “Combining manual feedback with subsequent mdp reward signals for reinforcement learning.” in AAMAS, vol. 10, 2010, pp. 5–12.
+
+[6]
+
+K. Lee, L. M. Smith, and P. Abbeel, “PEBBLE: feedback-efficient interactive reinforcement learning via relabeling experience and unsupervised pre-training,” CoRR, vol. abs/2106.05091, 2021. [Online]. Available: https://arxiv.org/abs/2106.05091
+
+[7]
+
+R. Pérez-Dattari, C. Celemin, J. R. del Solar, and J. Kober, “Interactive learning with corrective feedback for policies based on deep neural networks,” in International Symposium on Experimental Robotics, 2018. [Online]. Available: https://api.semanticscholar.org/CorpusID:52902162
+
+[8]
+
+C. Celemin, G. J. Maeda, J. R. del Solar, J. Peters, and J. Kober, “Reinforcement learning of motor skills using policy search and human corrective advice,” The International Journal of Robotics Research, vol. 38, pp. 1560 – 1580, 2019. [Online]. Available: https://api.semanticscholar.org/CorpusID:199530701
+
+[9]
+
+Y. Cui, S. Karamcheti, R. Palleti, N. Shivakumar, P. Liang, and D. Sadigh, “No, to the right: Online language corrections for robotic manipulation via shared autonomy,” Proceedings of the 2023 ACM/IEEE International Conference on Human-Robot Interaction, 2023. [Online]. Available: https://api.semanticscholar.org/CorpusID:255341638
+
+[10]
+
+L. X. Shi, Z. Hu, T. Z. Zhao, A. Sharma, K. Pertsch, J. Luo, S. Levine, and C. Finn, “Yell at your robot: Improving on-the-fly from language corrections,” arXiv preprint arXiv: 2403.12910, 2024.
+
+[11]
+
+C. Celemin and J. R. del Solar, “An interactive framework for learning continuous actions policies based on corrective feedback,” Journal of Intelligent & Robotic Systems, vol. 95, no. 1, pp. 77–97, Jul. 2019. [Online]. Available: https://doi.org/10.1007/s10846-018-0839-z
+
+[12]
+
+A. Y. Ng and S. J. Russell, “Algorithms for inverse reinforcement learning,” in Proceedings of the Seventeenth International Conference on Machine Learning, ser. ICML ’00. San Francisco, CA, USA: Morgan Kaufmann Publishers Inc., 2000, p. 663–670.
+
+[13]
+
+W. B. Knox and P. Stone, “Interactively shaping agents via human reinforcement: The TAMER framework,” in The Fifth International Conference on Knowledge Capture, September 2009.
+
+[14]
+
+J. MacGlashan, M. K. Ho, R. Loftin, B. Peng, G. Wang, D. L. Roberts, M. E. Taylor, and M. L. Littman, “Interactive learning from policy-dependent human feedback,” in Proceedings of the 34th International Conference on Machine Learning, ser. Proceedings of Machine Learning Research, D. Precup and Y. W. Teh, Eds., vol. 70. PMLR, 06–11 Aug 2017, pp. 2285–2294. [Online]. Available: https://proceedings.mlr.press/v70/macglashan17a.html
+
+[15]
+
+P. F. Christiano, J. Leike, T. Brown, M. Martic, S. Legg, and D. Amodei, “Deep reinforcement learning from human preferences,” in Advances in Neural Information Processing Systems, I. Guyon, U. V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett, Eds., vol. 30. Curran Associates, Inc., 2017.
+
+[16]
+
+J. Hejna and D. Sadigh, “Few-shot preference learning for human-in-the-loop rl,” in Conference on Robot Learning, 2022. [Online]. Available: https://api.semanticscholar.org/CorpusID:253546930
+
+[17]
+
+V. G. Goecks, G. M. Gremillion, V. J. Lawhern, J. Valasek, and N. R. Waytowich, “Integrating behavior cloning and reinforcement learning for improved performance in sparse reward environments,” in Adaptive Agents and Multi-Agent Systems, 2019. [Online]. Available: https://api.semanticscholar.org/CorpusID:218603792
+
+[18]
+
+F. Cruz, P. Wüppen, S. Magg, A. Fazrie, and S. Wermter, “Agent-advising approaches in an interactive reinforcement learning scenario,” in 2017 Joint IEEE International Conference on Development and Learning and Epigenetic Robotics (ICDL-EpiRob), 2017, pp. 209–214.
+
+[19]
+
+N. Hansen, Y. Lin, H. Su, X. Wang, V. Kumar, and A. Rajeswaran, “Modem: Accelerating visual model-based reinforcement learning with demonstrations,” arXiv preprint, 2022.
+
+[20]
+
+H. Liu, A. Chen, Y. Zhu, A. Swaminathan, A. Kolobov, and C.-A. Cheng, “Interactive robot learning from verbal correction,” 2023.
+
+[21]
+
+S. Ross, G. Gordon, and D. Bagnell, “A reduction of imitation learning and structured prediction to no-regret online learning,” in Proceedings of the Fourteenth International Conference on Artificial Intelligence and Statistics, ser. Proceedings of Machine Learning Research, G. Gordon, D. Dunson, and M. Dudík, Eds., vol. 15. Fort Lauderdale, FL, USA: PMLR, 11–13 Apr 2011, pp. 627–635. [Online]. Available: https://proceedings.mlr.press/v15/ross11a.html
+
+[22]
+
+M. Mittal, C. Yu, Q. Yu, J. Liu, N. Rudin, D. Hoeller, J. L. Yuan, R. Singh, Y. Guo, H. Mazhar, A. Mandlekar, B. Babich, G. State, M. Hutter, and A. Garg, “Orbit: A unified simulation framework for interactive robot learning environments,” IEEE Robotics and Automation Letters, vol. 8, no. 6, pp. 3740–3747, 2023.
+
+[23]
+
+M. Hutter, C. Gehring, D. Jud, A. Lauber, C. D. Bellicoso, V. Tsounis, J. Hwangbo, K. Bodie, P. Fankhauser, M. Bloesch, R. Diethelm, S. Bachmann, A. Melzer, and M. Hoepflinger, “Anymal - a highly mobile and dynamic quadrupedal robot,” in 2016 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2016, pp. 38–44.
+
+[24]
+
+H. Van Hasselt, A. Guez, and D. Silver, “Deep reinforcement learning with double q-learning,” in Proceedings of the AAAI conference on artificial intelligence, vol. 30, no. 1, 2016.
+
+[25]
+
+L. Kavraki, P. Svestka, J.-C. Latombe, and M. Overmars, “Probabilistic roadmaps for path planning in high-dimensional configuration spaces,” IEEE Transactions on Robotics and Automation, vol. 12, no. 4, pp. 566–580, 1996.
+
+[26]
+
+R. Sutton and A. Barto, “Reinforcement learning: An introduction,” IEEE Transactions on Neural Networks, vol. 9, no. 5, pp. 1054–1054, 1998.
+
+Billiards Task
+
+We train the DDQN policy using an MLP with layers [400, 400, 400, 300, 300, 300], a 1:1 gradient-to-environment step ratio, an SGD optimizer (learning rate 0.1), and a discount factor of 0.0. The feedback model is an MLP with layers [400, 400, 300, 300], trained from scratch every 10 new feedback labels using Adam (learning rate 0.001). The feedback strength hyperparameter is set to ϵ=5∘\epsilon=5^{\circ} for guided exploration, and ϵ=0.1∘\epsilon=0.1^{\circ} for post-hoc adaptation. For demonstration and scalar feedback baselines, the auxiliary guidance policy uses the same hyperparameters as the relative feedback model. For the scalar feedback baseline, we assign a positive label to any action within 5∘5^{\circ} of the correct one, as this yields the best performance.
+
+Navigation Task
+
+We train the DDQN policy using an MLP with layers [400, 400, 400, 300, 300, 300], a 1:1 gradient-to-environment step ratio, an SGD optimizer (learning rate 0.001), and a discount factor of 0.995. The feedback model is shared with the billiards task. The feedback strength hyperparameter is ϵ=20 °\epsilon=$20\text{\,}\mathrm{\SIUnitSymbolDegree}$ for guided exploration experiments, and ϵ=2 °\epsilon=$2\text{\,}\mathrm{\SIUnitSymbolDegree}$ for the post-hoc adaptation experiments. For the scalar feedback baseline, we assign a positive label to all actions within 20∘20^{\circ} of the correct action (which achieves the best performance).

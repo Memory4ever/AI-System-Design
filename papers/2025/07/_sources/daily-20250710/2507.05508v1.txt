@@ -1,0 +1,935 @@
+Beyond Communication Overhead: A Multilevel Monte Carlo Approach for Mitigating Compression Bias in Distributed Learning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+1.1 Related Work
+Unbiased Compression Methods.
+Biased Compression Methods and Error Feedback.
+2 Background
+2.1 Problem Statement
+2.2 Training with Compressed Gradients
+Top-kk
+Bit-wise compressors
+2.3 Multilevel Monte Carlo methods
+3 Multilevel Monte Carlo Parallel SGD
+3.1 MLMC-Compression Using Bit-Wise Compressors
+3.2 MLMC-Compression Using Top-kk
+3.3 Special Case Analysis
+4 Convergence and Parallelization
+5 Experiments
+5.1 Experiments with Sparsification Compressors
+5.2 Experiments with Bit-Wise Quantization
+6 Conclusions
+References
+A Proof of Lemma
+B Analysis of the Floating-Point based MLMC compressor
+C Proof of Lemma
+D Proof of Lemma
+E Proof of Lemma
+F Convergence and Parallelization
+F.1 Proof of Theorem
+F.2 Self-bounding Property of Smooth Functions
+F.3 Parallelization Guarantees
+F.4 Extension to the Heterogeneous Case
+G Additional Experiments
+G.1 Sparsification Compressors Evaluation on CIFAR-10 Image Classification Using ResNet18
+G.2 RTN Compression Evaluation on BERT Finetuning on GLUE SST-2
+License: CC BY 4.0
+arXiv:2507.05508v1 [cs.LG] 07 Jul 2025
+Beyond Communication Overhead: A Multilevel Monte Carlo Approach for Mitigating Compression Bias in Distributed Learning
+Ze’ev Zukerman
+Affiliation: Viterby Faculty of Electrical and Computer Engineering, Technion, Israel
+Correspondence to: ze.zukerman@campus.technion.ac.il
+Bassel Hamoud
+Affiliation: Viterby Faculty of Electrical and Computer Engineering, Technion, Israel
+Correspondence to: bassel164@campus.technion.ac.il
+Kfir Y. Levy
+Affiliation: Viterby Faculty of Electrical and Computer Engineering, Technion, Israel
+Correspondence to: kfirylevy@technion.ac.il
+Abstract
+Distributed learning methods have gained substantial momentum in recent years, with communication overhead often emerging as a critical bottleneck. Gradient compression techniques alleviate communication costs but involve an inherent trade-off between the empirical efficiency of biased compressors and the theoretical guarantees of unbiased compressors. In this work, we introduce a novel Multilevel Monte Carlo (MLMC) compression scheme that leverages biased compressors to construct statistically unbiased estimates. This approach effectively bridges the gap between biased and unbiased methods, combining the strengths of both. To showcase the versatility of our method, we apply it to popular compressors, like Top-kk and bit-wise compressors, resulting in enhanced variants. Furthermore, we derive an adaptive version of our approach to further improve its performance. We validate our method empirically on distributed deep learning tasks.
+Keywords: Distributed Machine Learning, Multilevel Monte Carlo, Compressed Gradients, Adaptive Methods
+††affiliationnotice: Equal contribution
+1 Introduction
+Distributed learning has emerged as a critical paradigm for scaling machine learning to massive datasets across multiple computing nodes. In this setting, a central server coordinates multiple worker nodes, each computing local gradients on their respective data shards and communicating updates back to the server. This parallelization accelerates training, but introduces a fundamental bottleneck: communication overhead (Konečný et al., 2018; Wang et al., 2021). To mitigate this, gradient compression techniques are commonly employed to reduce the volume of transmitted data (Alistarh et al., 2017; Lin et al., 2018). However, these methods introduce a trade-off between unbiased and biased compressors (Beznosikov et al., 2020).
+Unbiased compression techniques, such as random sparsification (e.g., Rand-kk) and statistical quantization methods (e.g., QSGD (Alistarh et al., 2017)), ensure that the expected value of the compressed gradient remains equal to the original gradient. They are well understood theoretically because they align with the standard theoretical guarantees of data-parallel SGD (Jain et al., 2017; Dekel et al., 2012). However, their empirical performance is often suboptimal since they select elements at random rather than prioritizing the most informative components of the gradient. This leads to inefficient gradient updates, which negatively affect performance.
+In contrast, biased compressors, such as Top-k sparsification, retain the most informative components of the gradient while discarding less significant elements, leading to superior empirical performance (Seide et al., 2014; Richtárik et al., 2021). However, they introduce a degradation in theoretical guarantees, as their biased nature prevents them from directly aligning with the classical analysis of data-parallel SGD. This necessitates additional correction mechanisms, such as error feedback (e.g., EF21 (Richtárik et al., 2021)), to ensure convergence.
+Beyond gradient compression, distributed learning encompasses a wide range of techniques aimed at improving scalability and efficiency. Methods such as asynchronous training (Recht et al., 2011; Dean et al., 2012; Tyurin et al., 2024), in which worker nodes update the central model without waiting for all nodes to synchronize, help mitigate communication delays. Federated learning (Konecný et al., 2016; Kairouz et al., 2021), which enables training while preserving data privacy, has also gained significant traction. Furthermore, decentralized training (Koloskova et al., 2019) removes the need for a server to maintain the model and instead propagates knowledge through ”gossip” mechanisms. Additionally, techniques like local updates (Stich, 2019; Dahan & Levy, 2024; Mishchenko et al., 2022; Condat et al., 2023), where workers perform multiple gradient steps before communicating with the server, reduce communication frequency and enhance efficiency. Each of these methods aims to strike a balance between computation, communication, and convergence guarantees.
+To bridge the gap between unbiased and biased compression techniques, we introduce a novel compression scheme based on Multilevel Monte Carlo (MLMC) methods (Giles, 2013). MLMC techniques construct an estimator by combining multiple levels of approximation, each with a different quality (variance) and cost. The heart of the MLMC method is that it transduces bias into variance. We leverage this core property to construct unbiased estimates from biased compressed gradients, transducing their bias into controlled variance, and thereby ensuring both empirical efficiency and good parallelization ability.
+We apply our MLMC-based framework to popular compressors, demonstrating how it enhances their performance by reducing compression bias while keeping the communication costs minimal. Furthermore, we introduce an adaptive version of our approach, dynamically optimizing compression levels to further improve efficiency. We validate our method through various deep learning experiments, showcasing its convergence speed and communication efficiency.
+By leveraging MLMC to mitigate compression bias, our work provides a principled solution that reconciles the strengths of biased and unbiased compression techniques. This contribution paves the way for more efficient distributed learning frameworks that maintain both strong theoretical guarantees and superior empirical performance.
+1.1 Related Work
+Gradient compression techniques are essential for reducing communication costs in distributed optimization. These methods fall into unbiased and biased approaches, each offering different trade-offs in terms of convergence guarantees and empirical performance. Some works also explore bidirectional compression, where both worker-to-server and server-to-worker communication is compressed (Horváth et al., 2022; Gorbunov et al., 2020). While bidirectional compression is relevant in some distributed learning settings, our focus remains on gradient compression, where the primary challenge is reducing worker-to-server communication while ensuring convergence.
+Unbiased Compression Methods.
+Unbiased compression methods ensure that the expectation of the compressed gradient equals the true gradient. QSGD (Alistarh et al., 2017) and natural compression (Horváth et al., 2022) are prominent examples, providing strong theoretical guarantees but suffering from slow empirical convergence due to the random selection of gradient components. DIANA (Mishchenko et al., 2023; Horváth et al., 2019) overcomes this by compressing gradient differences.
+MARINA (Gorbunov et al., 2021) incorporates variance reduction to mitigate this issue by using unbiased compressions of gradient differences.
+DASHA (Tyurin & Richtárik, 2023) improves efficiency using structured and compressed updates only.
+EF-BV (Condat et al., 2022) offers a unifying framework for biased and unbiased compressors, which recovers both DIANA and EF21 (Richtárik et al., 2021) as special cases, but does not aim to generate unbiased estimators from biased ones, in contrast to our work.
+Horváth & Richtárik (2021) developed a related approach, which constructs an unbiased compressor from two biased ones using an error feedback mechanism, achieving better convergence at the cost of roughly doubling the communication cost.
+Biased Compression Methods and Error Feedback.
+Biased compressors, such as Top-K sparsification (Stich et al., 2018) and SignSGD (Bernstein et al., 2018; Karimireddy et al., 2019), retain the most informative gradient components, leading to superior empirical performance. However, these methods introduce biases that require correction to ensure convergence. Error feedback (EF) (Seide et al., 2014) was introduced as a correction mechanism, which was later refined by EF21 (Richtárik et al., 2021) to eliminate restrictive assumptions and improve theoretical guarantees. EF21-SGDM (Fatkhullin et al., 2023) further stabilizes updates using momentum, reducing sample complexity and improving convergence speed. Adaptive gradient sparsification (Han et al., 2020) dynamically adjusts sparsity levels, balancing communication efficiency and performance.
+The introduction of bias typically adds additional terms to the convergence bounds (Fatkhullin et al., 2023) which can hinder performance in massive parallelization settings.
+In summary, unbiased methods are well understood, easy to analyze, and enjoy simple bounds, but are often impractical due to inefficiency, while biased methods, coupled with EF techniques, offer superior empirical results. Our work builds on these insights by further refining biased compression strategies
+and offering a plug-and-play mechanism to construct unbiased estimates from biased ones. We further show that our technique works seamlessly for any compressor and enhances convergence efficiency, bridging the gap between biased and unbiased compression methods.
+2 Background
+2.1 Problem Statement
+We consider the distributed machine learning setting with a master server and MM machines i=1,…,Mi=1,...,M. We assume a heterogeneous setting in which each machine i∈[M]i\in[M] has access to i.i.di.i.d samples from some data distribution 𝒟i\mathcal{D}_{i}.
+We aim to minimize the following problem:
+arg⁡minx∈ℝd⁡f⁡(x)=arg⁡minx∈ℝd​1M​∑i=1Mfi​(x)\arg\min_{x\in\mathbb{R}^{d}}f(x)=\arg\min_{x\in\mathbb{R}^{d}}\frac{1}{M}\sum_{i=1}^{M}f_{i}(x)
+(1)
+where fi:ℝd→ℝf_{i}:\mathbb{R}^{d}\rightarrow\mathbb{R} measures the expected loss of the model on the local data of machine ii. Namely, fi​(x)=𝔼zi∼𝒟i​[fi​(x,zi)]f_{i}(x)=\mathbb{E}_{z_{i}\sim\mathcal{D}_{i}}[f_{i}(x,z_{i})], where fi​(x,zi)f_{i}(x,z_{i}) is the loss of model xx w.r.t sample zi∼𝒟iz_{i}\sim\mathcal{D}_{i}.
+In each step t∈[T]t\in[T], the master server broadcasts the current model xt∈ℝdx_{t}\in\mathbb{R}^{d} to the MM machines, and each machine i∈[M]i\in[M] computes a stochastic gradient vt,i≜∇fi​(xt,zt,i)v_{t,i}\triangleq\nabla f_{i}(x_{t},z_{t,i}), where zt,i∼𝒟iz_{t,i}\sim\mathcal{D}_{i}, computes a compression (an estimate) gt,ig_{t,i} of vt,iv_{t,i}, and sends gt,ig_{t,i} back to the server. The server aggregates {gt,i}i=1M\{g_{t,i}\}_{i=1}^{M} and uses the result to update the model.
+Note that when gt,i=vt,ig_{t,i}=v_{t,i}, we have the known Data-parallel SGD scheme, which is formalized in Alg. 1 and Theorem 2.3 (Dekel et al., 2012; Ghadimi & Lan, 2013). Note that a central property of Theorem 2.3 is that the gradients are conditionally unbiased, i.e., 𝔼⁡[vt,i|xt]=∇fi​(xt),∀t,i\mathbb{E}[v_{t,i}|x_{t}]=\nabla f_{i}(x_{t}),\forall t,i. This assumption is not always satisfied when compression is introduced, as we elaborate in the following subsections.
+We make the following assumptions throughout the paper:
+Assumption 2.1.
+The loss functions fif_{i} are LL-smooth: fi​(y)≤fi​(x)+⟨∇fi​(x),y−x⟩+L2​‖y−x‖2,∀x,y∈ℝd,∀i∈[M]f_{i}(y)\leq f_{i}(x)+\langle\nabla f_{i}(x),y-x\rangle+\frac{L}{2}\left\lVert y-x\right\rVert^{2},\forall x,y\in\mathbb{R}^{d},\forall i\in[M].
+Assumption 2.2.
+The uncompressed stochastic gradients ∇fi​(x,z)\nabla f_{i}(x,z)
+have bounded variance: ∀i∈[M],∀x∈ℝd\forall i\in[M],\forall x\in\mathbb{R}^{d}, 𝔼⁡[‖∇fi​(x,z)−∇fi​(x)‖2|x]≤σ2\mathbb{E}[\left\lVert\nabla f_{i}(x,z)-\nabla f_{i}(x)\right\rVert^{2}|x]\leq\sigma^{2}.
+Algorithm 1  Data-parallel SGD
+Input: initialization x1x_{1}, step-size η\eta.
+for t=1t=1 to TT do
+The server broadcasts xtx_{t} to machines i=1,..,Mi=1,..,M
+for i=1i=1 to MM in parallel do
+Sample zt,iz_{t,i} from local dataset 𝒟i\mathcal{D}_{i}
+Compute vt,i=∇fi​(xt,zt,i)v_{t,i}=\nabla f_{i}(x_{t},z_{t,i})
+Send vt,iv_{t,i} to server
+end for
+Server aggregates: vt=1M​∑i=1Mvt,iv_{t}=\frac{1}{M}\sum_{i=1}^{M}v_{t,i}
+Server updates: xt+1=xt−η​vtx_{t+1}=x_{t}-\eta v_{t}
+end for
+Theorem 2.3.
+Under Assumption 2.1, Alg. 1 guarantees the following error in the convex case, for any η≤1/2​L\eta\leq 1/2L:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]≤D22​T​η+ηT​∑t=1T𝔼​Vt2,\mathbb{E}\left[f(\bar{x}_{T})-f(x^{*})\right]\leq\frac{D^{2}}{2T\eta}+\frac{\eta}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2},\vskip-5.69046pt
+and the following error in the nonconvex case, for η≤1/L\eta\leq 1/L:
+1T​∑t=1T𝔼​‖∇f​(xt)‖2≤2​Δ1T​η+η​LT​∑t=1T𝔼​Vt2,\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}\leq\frac{2\Delta_{1}}{T\eta}+\frac{\eta L}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2},\vskip-5.69046pt
+where x¯T=1T​∑t=1Txt\bar{x}_{T}=\frac{1}{T}\sum_{t=1}^{T}x_{t}, x∗=arg⁡minx⁡f⁡(x)x^{*}=\arg\min_{x}f(x), D=‖x1−x∗‖D=\left\lVert x_{1}-x^{*}\right\rVert, Vt2=1M2​∑i=1M𝔼⁡[‖vt,i−∇fi​(xt)‖2|xt]V_{t}^{2}=\frac{1}{M^{2}}\sum_{i=1}^{M}\mathbb{E}[\left\lVert v_{t,i}-\nabla f_{i}(x_{t})\right\rVert^{2}|x_{t}], and Δ1=f⁡(x1)−f⁡(x∗)\Delta_{1}=f(x_{1})-f(x^{*}).
+Note that the error bounds in Theorem 2.3 depend on the variance of the gradients.
+Furthermore, under assumption 2.2 and by optimizing over η\eta, the error bound (both for the convex and the nonconvex cases) can be written as:
+𝒪⁡(1T+σM​T)\mathcal{O}\left(\frac{1}{T}+\frac{\sigma}{\sqrt{MT}}\right)
+(2)
+Up to factors that are independent of T,MT,M and σ\sigma.
+As we elaborate next, incorporating compression into parallel SGD in Alg. 1 alters these bounds, either by increasing the variance term in the case of unbiased compression, or by rendering them obsolete in the case of biased compression.
+2.2 Training with Compressed Gradients
+While the naive parallelization scheme in Alg. 1 is straightforward, it neglects the communication cost between the machines and the server. With today’s computational power, communication serves as the main bottleneck in the learning process.
+Consequently, many methods resort to using compressed versions of the gradients to reduce the communication cost (see Sec. 1.1).
+Such compressors can be broadly classified into two main categories:
+(1)
+Unbiased compressors, which for ω≥0\omega\geq 0 and ∀x∈ℝd\forall x\in\mathbb{R}^{d} satisfy:
+𝔼⁡[C⁡(x)]=x;𝔼⁡[‖C⁡(x)−x‖2]≤ω​‖x‖2,\mathbb{E}[C(x)]=x\;;\;\mathbb{E}[\left\lVert C(x)-x\right\rVert^{2}]\leq\omega\left\lVert x\right\rVert^{2},
+(3)
+(2)
+Biased compressors, which for 0<α≤10<\alpha\leq 1 and ∀x∈ℝd\forall x\in\mathbb{R}^{d} satisfy:
+𝔼⁡[C⁡(x)]≠x;𝔼⁡[‖C⁡(x)−x‖2]≤(1−α)​‖x‖2\mathbb{E}[C(x)]\neq x\;;\;\mathbb{E}[\left\lVert C(x)-x\right\rVert^{2}]\leq(1-\alpha)\left\lVert x\right\rVert^{2}
+(4)
+where the above expectations are w.r.t. the randomization potentially introduced by CC.
+The use of unbiased compressors is usually straightforward as they are easy to incorporate into the parallelization scheme in Alg. 1 where only the second term will be affected with an increased variance. However, biased compressors generally yield better practical results, since they tend to retain more energy of the compressed entity compared to unbiased counterparts.
+Unfortunately, their naive incorporation in Alg. 1 may fail to converge (Beznosikov et al., 2020), since now the compressed gradients are not unbiased estimates of the true gradients, and more sophisticated optimization schemes are required (Seide et al., 2014; Richtárik et al., 2021).
+We now survey a few popular compressors that are used for training with compressed gradients.
+Top-kk
+is a popular compressor which retains the largest kk elements in absolute value of a given vector and zeros the rest. Naturally, Top-kk is a biased compressor that satisfies Eq. (4) with α=k/d\alpha=k/d and kk between 1 and dd. It is generally empirically superior to its prevalent unbiased counterpart, Rand-kk, which retains kk randomly selected elements of a vector.
+Moreover, we consider a generalization of Top-kk, which we term ss-segmented Top-kk, or ss-Top-kk, which sorts a given vector of length dd, divides it into segments of length ss (except perhaps the last segment), and retains the kk segments with the largest norm. Accordingly, α=s​k/d\alpha=sk/d and kk ranges from 11 to ⌈d/s⌉\left\lceil d/s\right\rceil. Note that regular Top-kk can be recovered from its generalized variant when s=1s=1.
+Bit-wise compressors
+are methods that utilize binary representation to compress numerical data. In our setting, we perform bit-wise compression of the binary representation of each element in the gradient vector in an element-wise manner.
+There are two common approaches for bit-wise compression:
+(1)
+Fixed-point compressors. Fixed-point methods encode numbers with fixed integer and fractional bits. Compression is done by discarding the least significant bits and keeping the FF most significant bits, introducing distortion that is bounded by 2−F2^{-F} for each element.
+(2)
+Floating-point compressors. Floating-point methods encode numbers using a mantissa, the fractional part, and an exponent, the scale factor. Floating-point compressors retain the exponent and the FF most significant bits of the mantissa, forming a biased compressor that satisfies Eq. (4) with α=1−2−F\alpha=1-2^{-F}.
+As mentioned, the introduction of compression changes the error bounds of gradient-based methods. Unbiased compression only changes the variance. That is because 𝔼⁡[C⁡(vt,i)]=𝔼⁡[𝔼⁡[C⁡(vt,i)]|xt]=𝔼⁡[vt,i|xt]=∇fi​(xt)\mathbb{E}[C(v_{t,i})]=\mathbb{E}[\mathbb{E}[C(v_{t,i})]|x_{t}]=\mathbb{E}[v_{t,i}|x_{t}]=\nabla f_{i}(x_{t}), namely the compressed gradients are still unbiased estimates of the true gradient. Additionally, note that:
+𝔼⁡[‖C⁡(vt,i)−∇fi​(xt)‖2|xt]\displaystyle\quad\;\mathbb{E}[\left\lVert C(v_{t,i})-\nabla f_{i}(x_{t})\right\rVert^{2}|x_{t}]
+=𝔼⁡[‖C⁡(vt,i)−vt,i+vt,i−∇fi​(xt)‖2|xt]\displaystyle=\mathbb{E}[\left\lVert C(v_{t,i})-v_{t,i}+v_{t,i}-\nabla f_{i}(x_{t})\right\rVert^{2}|x_{t}]
+=𝔼⁡[‖C⁡(vt,i)−vt,i‖2|xt]⏟σc​o​m​p2+𝔼⁡[‖vt,i−∇fi​(xt)‖2|xt]⏟σ2,\displaystyle=\underbrace{\mathbb{E}[\left\lVert C(v_{t,i})-v_{t,i}\right\rVert^{2}|x_{t}]}_{\sigma_{comp}^{2}}+\underbrace{\mathbb{E}[\left\lVert v_{t,i}-\nabla f_{i}(x_{t})\right\rVert^{2}|x_{t}]}_{\sigma^{2}},
+and simply plugging this updated variance term into the known bounds of Theorem 2.3 yields the corresponding error bounds.
+The use of biased compressors, although empirically superior to their prevalent unbiased counterparts, requires a different treatment to account for the bias they introduce, which often hinders parallelization and affects the error bounds (Fatkhullin et al., 2023).
+In our work, we suggest a novel approach to construct unbiased versions of popular compressors such that we retain the most important information (as biased compressors) without hindering parallelization (as unbiased compressors). We aim to construct new enhanced estimators that achieve the best of both worlds using a novel compression scheme based on Multilevel Monte Carlo on which we elaborate next.
+2.3 Multilevel Monte Carlo methods
+Monte Carlo methods construct a variance-reduced estimator for the expectation of some random variable XX using an ensemble of independent stochastic samples.
+In its simplest form, given unbiased i.i.d. samples {X(j)}j=1N\{X^{(j)}\}_{j=1}^{N} of XX, such that 𝔼⁡[X(j)]=𝔼⁡[X],∀j∈[N]\mathbb{E}[X^{(j)}]=\mathbb{E}[X],\forall j\in[N], a Monte Carlo estimate of 𝔼⁡[X]\mathbb{E}[X] is given by 1N​∑j=1NX(j)\frac{1}{N}\sum_{j=1}^{N}X^{(j)}. This estimator enjoys a reduced variance by a factor of 1/N1/N compared to that of the individual samples. This method implicitly assumes that the cost and quality (variance) of each sample are identical.
+Multilevel Monte Carlo (MLMC) methods (Giles, 2013) generalize this to a setting where we can access samples of increasing quality but at an increasing cost. MLMC methods also obviate the need for unbiased samples, unlike regular Monte Carlo. Namely, given samples Xl,(j)X^{l,(j)} with variance VlV^{l} and cost KlK^{l}, for j∈[N]j\in[N] and l∈[L]l\in[L], where typically VlV^{l} decreases while KlK^{l} increases with ll, the MLMC estimator of 𝔼⁡[X]\mathbb{E}[X] is given by:
+X~≜X0+1pl​(Xl−Xl−1),wherel∼pl,\tilde{X}\triangleq X^{0}+\frac{1}{p^{l}}(X^{l}-X^{l-1}),\quad\text{where}\quad l\sim p^{l},
+(5)
+where {pl}l=1L\{p_{l}\}_{l=1}^{L} is a non-zero probability distribution over the levels l∈[L]l\in[L] and XlX^{l} and Xl−1X^{l-1} are some estimators of 𝔼⁡[X]\mathbb{E}[X] based on samples of levels ll and l−1l-1, respectively. One of the most intriguing properties of the MLMC estimator is that it is a naturally unbiased estimator of the highest-level expectation, namely 𝔼⁡[X~]=𝔼⁡[XL]\mathbb{E}[\tilde{X}]=\mathbb{E}[X^{L}].
+Furthermore, MLMC methods effectively transduce bias into variance. This important property will play a central role in our method,
+where XLX^{L} will be an unbiased estimate of 𝔼⁡[X]\mathbb{E}[X], implying that X~\tilde{X} is an unbiased estimate of 𝔼⁡[X]\mathbb{E}[X].
+3 Multilevel Monte Carlo Parallel SGD
+Motivated by the trade-off between biased compressors, which have superior performance but suffer worse theoretical guarantees, and unbiased compressors, which exhibit the opposite, we set to explore a method to bridge this gap. Namely, we pose the following question:
+Can we simultaneously utilize the superior performance of biased compressors and enjoy the better theoretical guarantees of unbiased compressors?
+To address this, we propose a novel method that exploits the properties of MLMC estimators and allows us to use biased compressors without adversely affecting the theoretical convergence guarantees. Our idea is to generate MLMC estimators of the biased gradient compressions and use those to update the model. This way, although the compressed gradients can be biased, their MLMC estimators are always unbiased, but are typically accompanied by a slightly increased variance.
+Each compressor (e.g., Top-kk, ss-Top-kk, bit-wise compressors, etc.) typically has a parameter that tunes the extent of compression. For example, a smaller kk in Top-kk or ss-Top-kk translates to a more aggressive compression. We define the ”estimate levels” l∈[L]l\in[L] of the MLMC estimate in correlation with these parameters, such that lower levels correspond to more aggressive compression, while higher levels correspond to a softer compression. For efficiency, we incorporate this into a new class of compressors, which we term Multilevel Compressors, and define it as follows.
+Definition 3.1.
+Cl:ℝn→ℝC^{l}:\mathbb{R}^{n}\rightarrow\mathbb{R} is a multilevel compressor, where l∈[L]l\in[L] corresponds to the compression level and the highest level LL corresponds to no compression, i.e., ∀v∈ℝd:CL​(v)=v\forall v\in\mathbb{R}^{d}:C^{L}(v)=v.
+For example, in the case of Top-kk and ss-Top-kk, the levels ll correspond to the parameter kk. Thus, lower levels lead to a worse estimate of the original gradient but a lower communication cost, while higher levels yield a better estimate but a higher communication cost, and the highest level LL corresponds to no compression at all (e.g., Top-kk with k=dk=d, or ss-Top-kk with k=⌈d/s⌉k=\left\lceil d/s\right\rceil).
+Concretely, given a multilevel compressor ClC^{l}, where l∈[L]l\in[L], non-zero level probabilities {pl}l=1L\{p^{l}\}_{l=1}^{L}, and an uncompressed stochastic gradient vt,iv_{t,i}, the MLMC gradient estimate of vt,iv_{t,i} is given by:
+g~t,i=gt,i0+1pl​(gt,il−gt,il−1),wherel∼pl\tilde{g}_{t,i}=g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1}),\quad\text{where}\quad l\sim p^{l}
+(6)
+where gt,il=Cl​(vt,i),gt,il−1=Cl−1​(vt,i)g_{t,i}^{l}=C^{l}(v_{t,i}),g_{t,i}^{l-1}=C^{l-1}(v_{t,i}), and we define gt,i0=0g_{t,i}^{0}=0 (e.g., Top-kk with k=0k=0). This MLMC compression scheme yields an unbiased estimate of the true gradient in step tt, ∇fi​(xt)\nabla f_{i}(x_{t}), as we formalize in Lemma 3.2.
+Lemma 3.2.
+For any multilevel compressor Cl,l∈[L]C^{l},l\in[L] and any non-zero probabilities {pl}l=1L\{p^{l}\}_{l=1}^{L}, the MLMC estimator g~t,i≜gt,i0+1pl​(gt,il−gt,il−1)\tilde{g}_{t,i}\triangleq g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1}), where l∼pll\sim p^{l},
+is a conditionally unbiased estimate of the true gradient, ∇fi​(xt)\nabla f_{i}(x_{t}). Namely: 𝔼⁡[g~t,i|xt]=∇fi​(xt),∀t∈[T],∀i∈[M]\mathbb{E}[\tilde{g}_{t,i}|x_{t}]=\nabla f_{i}(x_{t}),\forall t\in[T],\forall i\in[M].
+We defer the proof to App. A. Intuitively, our MLMC block can be thought of as a black box that takes the stochastic gradient, a compressor (e.g., ss-Top-kk), and a probability distribution over the compression levels (e.g., the values of kk) and outputs an unbiased estimate of the true gradient. The probability distribution is optimized to minimize the variance of the MLMC estimator. In some cases, we show that the probability distribution can be chosen in an adaptive manner, per sample, to optimize the variance for each sample independently.
+Furthermore, since our method replaces the stochastic gradients with their MLMC estimates, which are also unbiased (see Lemma 3.2), the error bounds in Theorem 2.3, for the convex and the nonconvex case, remain largely the same and only the variance term is affected.
+We formalize our method in Alg. 2, where each machine i∈[M]i\in[M]: (1) computes the gradient vt,iv_{t,i} based on one stochastic sample zt,iz_{t,i},
+(2) samples a compression level l∈[L]l\in[L] according to a predefined probability distribution {pl}l=1L\{p^{l}\}_{l=1}^{L}, (3) constructs the MLMC gradient g~t,i\tilde{g}_{t,i} according to Eq. (6), and (4) sends it back to the server. The server aggregates the MLMC gradients and updates the model.
+Note that while the general template of Alg. 2 requires two compressions in each iteration for the levels ll and l−1l-1, in certain cases computing the residual gt,il−gt,il−1g_{t,i}^{l}-g_{t,i}^{l-1} can be done efficiently without explicitly calculating each term, and it can be transmitted cheaply as well. For example, for Top-kk, gt,il−gt,il−1g_{t,i}^{l}-g_{t,i}^{l-1} includes only the ll’th largest element (in absolute value), and for ss-Top-kk, the residual includes the segment of length ss with the ll’th largest norm.
+Algorithm 2  MLMC-Compressed Parallel SGD
+Input: initialization x1x_{1}, step-size η\eta, multilevel compressor ClC^{l}, and level probabilities {pl}l=1L\{p^{l}\}_{l=1}^{L}
+for t=1t=1 to TT do
+The server broadcasts xtx_{t} to machines i=1,..,Mi=1,..,M
+for i=1i=1 to MM in parallel do
+Sample zt,iz_{t,i} from local dataset 𝒟i\mathcal{D}_{i}
+Compute vt,i=∇fi​(xt,zt,i)v_{t,i}=\nabla f_{i}(x_{t},z_{t,i})
+Sample l∼pll\sim p^{l}
+Compress gt,il=Cl​(vt,i),gt,il−1=Cl−1​(vt,i)g_{t,i}^{l}=C^{l}(v_{t,i}),\;g_{t,i}^{l-1}=C^{l-1}(v_{t,i})
+Construct g~t,i=gt,i0+1pl​(gt,il−gt,il−1)\tilde{g}_{t,i}=g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})
+Send g~t,i\tilde{g}_{t,i} to server
+end for
+Server aggregates: g~t=1M​∑i=1Mg~t,i\tilde{g}_{t}=\frac{1}{M}\sum_{i=1}^{M}\tilde{g}_{t,i}
+Server updates: xt+1=xt−η​g~tx_{t+1}=x_{t}-\eta\tilde{g}_{t}
+end for
+Note that the optimization scheme in Alg. 2 is very similar to that of Alg. 1 (regular data-parallel SGD). That is thanks to the unbiasedness of the MLMC estimates
+(Lemma 3.2).
+In the next subsections, we analyze our algorithm and derive the optimal level probabilities that minimize the MLMC estimate variance for popular baseline compressors, and for special cases of gradient distributions that arise in deep learning models.
+3.1 MLMC-Compression Using Bit-Wise Compressors
+A popular compression method used in distributed learning is bit-wise compression, especially fixed-point and floating-point compression (Seide et al., 2014; Dryden et al., 2016; Chmiel et al., 2021). We now discuss the fixed-point-based MLMC compression scheme.
+The analysis of floating-point MLMC compression is similar but does not enjoy the same compression rate since the exponent must always be transmitted. We defer the full analysis to App. B.
+Since fixed-point compressors operate in an element-wise manner, we consider some entry et,ie_{t,i} of a gradient vector vt,iv_{t,i}. Assuming |et,i|≤1|e_{t,i}|\leq 1 (note that we can divide the entries of vt,iv_{t,i} by the largest entry and transmit it as well), et,ie_{t,i} can be written as a 64-bit fixed-point binary number, as follows:
+et,i=(−1)b0​∑j=163bj​2−j,e_{t,i}=(-1)^{b_{0}}\sum_{j=1}^{63}b_{j}2^{-j},
+(7)
+where bj∈{0,1}b_{j}\in\{0,1\} is the jj-th bit in the binary representation. For each entry et,ie_{t,i}, the multilevel fixed-point compressor ClC^{l} truncates the sum to ll elements, with ll ranging between 11 and 6363. The resulting distortion introduced by the compression is bounded by 2−l2^{-l} for each entry.
+We incorporate the fixed-point compressor into the MLMC compression scheme. Each entry of the residual gt,il−gt,il−1g_{t,i}^{l}-g_{t,i}^{l-1} in this case consists of two bits, one information bit and one sign bit. Therefore, the transmission cost of the MLMC gradient, g~t,i\tilde{g}_{t,i}, is the cost of transmitting two bits for each entry in the residual vector, 6464 additional bits for the maximum entry, and ⌈log2⁡(63)⌉\lceil\log_{2}(63)\rceil for ll, i.e., 2​d+64+⌈log2⁡(63)⌉2d+64+\lceil\log_{2}(63)\rceil bits in total in each iteration for each machine. Note that when d≫1d\gg 1 (which is often the case in deep learning), this compression scheme transmits approximately 2​d2d bits in each iteration, compared to 64​d64d bits for the uncompressed vectors. This is a ×32\times 32 improvement in communication costs. Furthermore, the variance-minimizing level probabilities are formalized in Lemma 3.3 (proof in App. C).
+Lemma 3.3.
+The optimal probability distribution that minimizes the variance of the fixed-point MLMC estimator is given by:
+pl=2−l1−2−63.p^{l}=\frac{2^{-l}}{1-2^{-63}}.
+(8)
+3.2 MLMC-Compression Using Top-kk
+Given any vector v∈ℝdv\in\mathbb{R}^{d}, Top-kk retains its largest kk elements (in absolute value) and zeros the rest. Namely, Top-kk is a biased compressor with α=k/d\alpha=k/d, whose distortion satisfies the following bound for any vector v∈ℝdv\in\mathbb{R}^{d} (note that Top-kk is deterministic):
+‖C⁡(v)−v‖2≤(1−α)​‖v‖2\left\lVert C(v)-v\right\rVert^{2}\leq(1-\alpha)\left\lVert v\right\rVert^{2}
+(9)
+Similarly to the analysis with bit-wise compressors, we wish to find the optimal probability distribution plp^{l} over the compression levels l∈[L]l\in[L].
+However, note that the bound in Eq. (9) is a worst-case bound, and the equality is satisfied only when vv is uniform. Fortunately, in practice and especially in Deep Learning, we often encounter non-uniform gradients (Glorot & Bengio, 2010). This key observation serves as motivation for developing more adaptive methods to close this gap.
+We exploit this often-overlooked property and use a tighter adaptive bound for each sample to further enhance our method.
+For a given vector vt,i∈ℝdv_{t,i}\in\mathbb{R}^{d}, the distortion introduced by Top-kk and some compression level l∈[L]l\in[L] can be written as follows:
+‖Cl​(vt,i)−vt,i‖2=(1−αt,il)​‖vt,i‖2\left\lVert C^{l}(v_{t,i})-v_{t,i}\right\rVert^{2}=(1-\alpha_{t,i}^{l})\left\lVert v_{t,i}\right\rVert^{2}
+(10)
+where 0<αt,il≤10<\alpha_{t,i}^{l}\leq 1 is chosen appropriately such that the equality is satisfied. Eq. (10) describes the tightest possible bound (an equality) on the distortion introduced by the compressor, and this bound is different (adaptive) for different vectors vt,iv_{t,i}.
+Additionally, note that when using Top-kk with our method in Alg. 2, the residual gt,il−gt,il−1g_{t,i}^{l}-g_{t,i}^{l-1} consists only of one term that corresponds to the ll’th largest element (in absolute value) of the uncompressed stochastic gradient vt,iv_{t,i}. Thus, the communication cost in this case will be the cost of transmitting one entry. Similarly, for ss-Top-kk, gt,il−gt,il−1g_{t,i}^{l}-g_{t,i}^{l-1} consists of the ll’th largest segment (in norm) of vt,iv_{t,i} (containing ss entries, at most), thus the communication cost will be that of transmitting ss numbers.
+Given this insight, in Lemma 3.4, we exploit this adaptive bound and use it to derive an adaptive probability distribution over the compression levels that minimizes the variance of the MLMC gradient in each iteration.
+Lemma 3.4.
+Given any multilevel compressor ClC^{l}, the optimal probability distribution that minimizes the variance of MLMC estimator in iteration t∈[T]t\in[T] and for machine i∈[M]i\in[M] is given by:
+pt,il=Δt,il∑l′=1LΔt,il′p_{t,i}^{l}=\frac{\Delta_{t,i}^{l}}{\sum_{l^{\prime}=1}^{L}\Delta_{t,i}^{l^{\prime}}}
+(11)
+where Δt,il=‖gt,il−gt,il−1‖\Delta_{t,i}^{l}=\left\lVert g_{t,i}^{l}-g_{t,i}^{l-1}\right\rVert, and note that for a multilevel compressor based on ss-Top-kk, pt,ilp_{t,i}^{l} in Lemma 3.4 further reduces to pt,il=αt,il−αt,il−1∑l′=1Lαt,il′−αt,il′−1p_{t,i}^{l}=\frac{\sqrt{\alpha_{t,i}^{l}-\alpha_{t,i}^{l-1}}}{\sum_{l^{\prime}=1}^{L}\sqrt{\alpha_{t,i}^{l^{\prime}}-\alpha_{t,i}^{l^{\prime}-1}}} (proof in App. D).
+We incorporate this adaptive probability distribution over the compression levels with our MLMC compression method into a new adaptive optimization scheme formalized in Alg. 3.
+This optimization scheme is similar to that of Alg. 2, although here, the level probability distribution is chosen in an adaptive manner for each sample in each step (see Lemma 3.4). Since the MLMC gradients are unbiased estimates of the true gradients, namely 𝔼⁡[g~t,i|xt]=∇fi​(xt),∀t∈[T],∀i∈[M]\mathbb{E}[\tilde{g}_{t,i}|x_{t}]=\nabla f_{i}(x_{t}),\forall t\in[T],\forall i\in[M], only the variance term in Theorem 2.3 will be affected.
+Algorithm 3  Adaptive MLMC-Compressed Parallel SGD
+Input: initialization x1x_{1}, step-size η\eta, multilevel compressors {Cl}l=1L\{C^{l}\}_{l=1}^{L}
+for t=1t=1 to TT do
+The server broadcasts xtx_{t} to machines i=1,..,Mi=1,..,M
+for i=1i=1 to MM in parallel do
+Sample zt,iz_{t,i} from local dataset 𝒟i\mathcal{D}_{i}
+Compute vt,i=∇fi​(xt,zt,i)v_{t,i}=\nabla f_{i}(x_{t},z_{t,i})
+Compute pt,il=Δt,il∑l′=1LΔt,il′p_{t,i}^{l}=\frac{\Delta_{t,i}^{l}}{\sum_{l^{\prime}=1}^{L}\Delta_{t,i}^{l^{\prime}}} for l∈[L]l\in[L]
+Sample l∼pt,ill\sim p_{t,i}^{l}
+Compress gt,il=Cl​(vt,i),gt,il−1=Cl−1​(vt,i)g_{t,i}^{l}=C^{l}(v_{t,i}),\;g_{t,i}^{l-1}=C^{l-1}(v_{t,i})
+Construct g~t,i=gt,i0+1pl​(gt,il−gt,il−1)\tilde{g}_{t,i}=g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})
+Send g~t,i\tilde{g}_{t,i} to server
+end for
+Server aggregates: g~t=1M​∑i=1Mg~t,i\tilde{g}_{t}=\frac{1}{M}\sum_{i=1}^{M}\tilde{g}_{t,i}
+Server updates: xt+1=xt−η​g~tx_{t+1}=x_{t}-\eta\tilde{g}_{t}
+end for
+Interestingly, our method recovers importance sampling (IS) techniques (e.g., (Beznosikov et al., 2020)) in certain cases. For example, in the case of Top-kk, our method is equivalent to sampling and communicating the ll-th entry of vt,iv_{t,i} (scaled by 1/pt,il1/p^{l}_{t,i}) with probability pt,ilp^{l}_{t,i}. However, our method strictly generalizes IS techniques,
+as it is compatible with complex structured compressors that do not admit such a coordinate-wise decomposition, and where IS is not naturally defined. This equivalence seems to arise only for sparsification-based methods such as Top-kk. More involved compression methods exist for which there are no IS-like interpretations, e.g., structured quantization-based methods such as Round-to-Nearest (RTN) (Gupta et al., 2023) and ECUQ (Dorfman et al., 2023).
+RTN-based methods, for example, quantize each element of a given vector vv by rounding it to the nearest level on a fixed grid. The spacing of this grid is controlled by a quantization step-size δl\delta^{l}. Namely, the RTN-compression (of level-ll) of vv is given by CR​T​Nl​(v)=δl⋅clip​(round​(v/δl),−c,c)C^{l}_{RTN}(v)=\delta^{l}\cdot\text{clip}(\text{round}(v/\delta^{l}),-c,c), where δl=2​c2l−1\delta^{l}=\frac{2c}{2^{l}-1} and ”round” rounds each element to its nearest integer. Here, l∈ℕl\in\mathbb{N} corresponds to the compression level. No IS interpretation exists in this case since the difference gt,il−gt,il−1g^{l}_{t,i}-g^{l-1}_{t,i} does not necessarily reduce to a simple structure that can facilitate IS.
+Moreover, IS requires a specific, nontrivial construction which differs for each compression method, whereas our MLMC compression functions as a plug-and-play framework that works for any series of compressors satisfying Definition 3.1, without requiring any additional tuning or specific construction.
+3.3 Special Case Analysis
+Our adaptive MLMC compression scheme seems especially attractive in scenarios in which the entries of the gradients are far from uniform. Interestingly, in many cases when training deep learning models, the gradients appear to have special structures that we can exploit (Micikevicius et al., 2018).
+Specifically, (Glorot & Bengio, 2010; Shi et al., 2019) show that gradients in neural networks during training often have Gaussian-like distributions. We demonstrate the adaptability of our method in this case and show that it indeed exploits this special structure for more efficient training. For ease of analysis, let us consider a more relaxed case in which the entries of the gradients decay exponentially in absolute value (note that a​e−x2≤b​e−x,∀a,x∈ℝae^{-x^{2}}\leq be^{-x},\forall a,x\in\mathbb{R}, for an appropriate choice of bb, and therefore this is the more general case). We formalize this in Assumption 3.5.
+Assumption 3.5.
+For any t∈[T]t\in[T] and any i∈[M]i\in[M], the sorted entries of the gradient vt,iv_{t,i} satisfy, for rt,i>0r_{t,i}>0:
+|vt,i​(j)|=|vt,i​(0)|​e−rt,i2​j|v_{t,i}(j)|=|v_{t,i}(0)|e^{-\frac{r_{t,i}}{2}j}
+Note that this assumption implies that most of the energy of vt,iv_{t,i} is concentrated in ≈1/rt,i\approx 1/r_{t,i} entries. This observation gives rise to two regimes depending on the relative values of 1/rt,i1/r_{t,i} and the length of the vector dd:
+(1) dd is very small compared to 1/rt,i1/r_{t,i}, which implies slow decay and the tail is not negligible. If decay is very slow, i.e., the entries are approximately uniform, our method, Rand-kk, and Top-kk perform similarly;
+and (2) dd is very large compared to 1/rt,i1/r_{t,i}, which implies that a the tail of the gradient vector is negligible. Here, we expect our method to have a significant benefit over other unbiased estimators (e.g., Rand-kk). This is the more interesting case and we formalize it in Lemma 3.6 (Please refer to App. E for the full proof).
+Lemma 3.6.
+Under Assumption 3.5 for sufficiently large r⋅dr\cdot d, Alg. 3 with the ss-Top-kk compressor, and the optimal probabilities in Lemma 3.4,
+guarantees 𝒪⁡(1rt,i​s)\mathcal{O}\left(\frac{1}{r_{t,i}s}\right) variance
+of the MLMC estimator.
+In contrast, the variance of the compressed gradients when using Rand-kk with k=sk=s is 𝒪⁡(ds)\mathcal{O}\left(\frac{d}{s}\right) (Condat et al., 2022). Thus, when 1/rt,i<d1/r_{t,i}<d, our MLMC compressor enjoys smaller variance.
+4 Convergence and Parallelization
+We proposed a novel method that bridges the strengths of biased and unbiased methods by leveraging MLMC techniques to generate unbiased estimates of biased-compressed gradients.
+Our method statistically retains the more important parts of the gradients (similar to biased compression methods) while still enjoying good parallelization guarantees (like unbiased methods).
+Note that since our MLMC gradient estimates are unbiased, a similar error bound to Eq. (2) holds, with an additional term that stems from compression. For simplicity, we focus on the homogeneous data setting. We formalize this in the following Theorem (we defer the proof to App. F.1).
+Theorem 4.1.
+Under Assumptions 2.1-2.2, Alg. 2 and Alg. 3 guarantee the following error bounds in the homogeneous convex and nonconvex cases, respectively:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]∈𝒪⁡(D2​LT+ω^2​D2​LM​T+(ω^+1)​σ​DM​T)\displaystyle\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\in\mathcal{O}\left(\frac{D^{2}L}{T}+\frac{\hat{\omega}^{2}D^{2}L}{MT}+\frac{(\hat{\omega}+1)\sigma D}{\sqrt{MT}}\right)
+1T​∑t=1T𝔼​‖∇f​(xt)‖2∈𝒪⁡(Δ1​LT+ω^2​Δ1​LM​T+(ω^+1)​σ​LM​T)\displaystyle\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}\in\mathcal{O}\left(\frac{\Delta_{1}L}{T}+\frac{\hat{\omega}^{2}\Delta_{1}L}{MT}+\frac{(\hat{\omega}+1)\sigma\sqrt{L}}{\sqrt{MT}}\right)
+where ω^\hat{\omega} is the compression coefficient of our MLMC estimator (see Eq. (3)). Exact calculations of ω^\hat{\omega} for various compressors are available in App. B, D, E. Note that the middle term is asymptotically negligible compared to the right term, and thus these error bounds are asymptotically identical to those of Parallel-SGD (Theorem 2.3; Eq. (2)), with a slightly increased variance due to compression.
+In contrast, the error bound for biased methods, e.g., EF21-SGDM (Corollary 3 in (Fatkhullin et al., 2023)), which is the current state of the art, is given by (nonconvex case):
+1T​∑t=1T𝔼​‖∇f​(xt)‖2∈𝒪⁡(Δ1​Lα​T+Δ1​L​σ1/2α1/2​T3/4+Δ1​L​σM​T)\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}\in\mathcal{O}\left(\frac{\Delta_{1}L}{\alpha T}+\frac{\Delta_{1}L\sigma^{1/2}}{\alpha^{1/2}T^{3/4}}+\frac{\Delta_{1}L\sigma}{\sqrt{MT}}\right)
+Thus, our method allows parallelization over M=𝒪⁡(T)M=\mathcal{O}(T), or equivalently M=𝒪⁡(N)M=\mathcal{O}(\sqrt{N}), machines without a degradation of performance (where NN is the size of the dataset), while EF21-SGDM allows M=𝒪⁡(T)M=\mathcal{O}(\sqrt{T}), or equivalently 𝒪⁡(N1/3)\mathcal{O}(N^{1/3}). Moreover, our method complements methods like EF21-SGDM and others (which may be beneficial when MM is small), in the regime of massive parallelization, i.e., when MM is very large.
+We defer the analysis to App. F.3.
+Our method works in the heterogeneous data setting as well, although a 𝒪⁡(ω^​ξM​T)\mathcal{O}\left(\frac{\hat{\omega}\xi}{\sqrt{MT}}\right) term is added to the error bounds (in the convex and nonconvex cases), where ξ≥0\xi\geq 0 quantifies the heterogeneity ‖∇fi​(x)−∇f​(x)‖2≤ξ2,∀x∈ℝd\left\lVert\nabla f_{i}(x)-\nabla f(x)\right\rVert^{2}\leq\xi^{2},\forall x\in\mathbb{R}^{d}. Please refer to App. F.4 for the full analysis. Moreover, since our MLMC compression method produces unbiased gradient estimates, it can be seamlessly incorporated into more sophisticated optimization templates such as MARINA (Gorbunov et al., 2021) or DASHA (Tyurin & Richtárik, 2023), which would fully mitigate the heterogeneity term.
+5 Experiments
+We present several deep learning experiments involving fine-tuning BERT (Devlin et al., 2018) on GLUE SST-2 (Wang et al., 2018) and CIFAR-10 (Krizhevsky, 2009) image classification using ResNet18 (He et al., 2016). We evaluated the performance of our MLMC-based compressors in comparison to biased and unbiased compressors. Our experiments were implemented using PyTorch and executed on NVIDIA GeForce RTX 4090 GPUs.
+5.1 Experiments with Sparsification Compressors
+In the first set of experiments, we tested our MLMC-compression technique, with Top-kk as a baseline compressor, and optimized the learning rate for each one individually.
+We compared the performance of our Adaptive MLMC-Top-kk
+compressor (Alg. 3),
+the biased compressors Top-kk and EF21-SGDM (Fatkhullin et al., 2023), and the unbiased compressor Rand-kk, and Uncompressed SGD as a baseline.
+We evaluated two criteria: communication efficiency and iteration efficiency, which compare the test accuracy of the algorithms as a function of the communication complexity (the number of communicated bits) and as a function of the epochs (the number of iterations).
+We present the communication efficiency experimental results in Figure 1, for M=4M=4 machines (top quartet) and M=32M=32 machines (bottom quartet). Each subplot displays the test accuracy of the compared algorithms, against the number of communicated bits, for various sparsification levels, specifically for k∈{0.01​n,0.05​n,0.1​n,0.5​n}k\in\{0.01n,0.05n,0.1n,0.5n\}, where n≈1.1×108n\approx 1.1\times 10^{8} is the number of model parameters. We used a batch size of 16 in all experiments and averaged over 5 seeds. Moreover, we display these results against the number of epochs (iterations) in Figure 2.
+Figure 1: Finetuning BERT on GLUE SST2 communication efficiency comparison of the Adaptive MLMC-Top-kk (Alg. 3), Top-kk, EF21-SGDM, Rand-kk, and uncompressed SGD for sparsification levels k∈{0.01​n,0.05​n,0.1​n,0.5​n}k\in\{0.01n,0.05n,0.1n,0.5n\}, M=4,32M=4,32 machines, and a batch size of 1616 samples, averaged over 5 different seeds.
+Figure 2: Finetuning BERT on GLUE SST2 iteration efficiency comparison of the Adaptive MLMC-Top-kk (Alg. 3), Top-kk, EF21-SGDM, Rand-kk, and uncompressed SGD for sparsification levels k∈{0.01​n,0.05​n,0.1​n,0.5​n}k\in\{0.01n,0.05n,0.1n,0.5n\}, M=4,32M=4,32 machines, and a batch size of 1616 samples, averaged over 5 different seeds.
+Figures 1-2 show that our MLMC-compression method outperforms the other methods, both in terms of communication and iteration efficiency. Notably, our method achieves a higher test accuracy for the same number of transmitted bits and enjoys a faster convergence rate compared to other methods across different sparsification levels. Also, our method converges faster for M=32M=32 compared to M=4M=4, which is consistent with our bounds in Theorem 4.1. Moreover, Figure 2 shows that our method outperforms other compression methods in iteration efficiency, in terms of convergence rate and accuracy, and enjoys the same performance as uncompressed SGD, despite using significantly less information. Additional experiments on CIFAR-10 image classification using ResNet18 are available in App. G.1.
+5.2 Experiments with Bit-Wise Quantization
+We evaluated our nonadaptive MLMC-compression method (Alg. 2) with bit-wise quantization compressors on image classification tasks using the ResNet18 architecture and the CIFAR-10 dataset. We compare the communication efficiency of our method to biased 2-bit quantization, unbiased 2-bit QSGD (Alistarh et al., 2017), for the same compression level, and uncompressed SGD as a baseline.
+We present the results in Figure 3.
+These results show that also in the case of bit-wise compressors, our method enjoys a significant advantage over the others in terms of communication efficiency, convergence rate, and final test accuracy.
+Additional experiments evaluating RTN compressors on BERT GLUE SST2 finetuning are available in App. G.2.
+Figure 3: CIFAR-10 image classification using ResNet18, communication efficiency comparison of our Fixed-Point-based MLMC compression method (Alg. 2), 2-bit Fixed-Point quantization, 2-bit QSGD, and uncompressed SGD, for M=4M=4 machines and a batch size of 128128 and for M=32M=32 machines and a batch size of 6464, averaged over 5 different seeds.
+6 Conclusions
+We presented a novel method that bridges the gap between unbiased and biased compression approaches typically used to overcome communication overhead in distributed learning settings. MLMC serves at the heart of our method and facilitates the transduction of bias into variance, combining the strengths of both worlds: the superior empirical performance of biased methods and the strong theoretical guarantees of unbiased techniques. We validated our algorithms on deep learning tasks showcasing their empirical efficiency compared to existing methods.
+Acknowledgments
+This research was partially supported by Israel PBC-VATAT, by the Technion Artificial Intelligent Hub (Tech.AI), and by the Israel Science Foundation (grant No. 3109/24). The second author would like to thank VATAT (through the Israel Council for Higher Education) for supporting this research.
+Impact Statement
+This paper presents work whose goal is to advance the field of Machine Learning. There are many potential societal consequences of our work, none which we feel must be specifically highlighted here.
+References
+Alistarh et al. (2017)
+Alistarh, D., Grubic, D., Li, J., Tomioka, R., and Vojnovic, M.
+Qsgd: Communication-efficient sgd via gradient quantization and encoding.
+In Advances in Neural Information Processing Systems, volume 30, 2017.
+Bernstein et al. (2018)
+Bernstein, J., Wang, Y.-X., Azizzadenesheli, K., and Anandkumar, A.
+signsgd: compressed optimisation for non-convex problems.
+In International Conference on Machine Learning, 2018.
+Beznosikov et al. (2020)
+Beznosikov, A., Horvath, S., Richtárik, P., and Safaryan, M.
+On biased compression for distributed learning.
+J. Mach. Learn. Res., 24:276:1–276:50, 2020.
+Chmiel et al. (2021)
+Chmiel, B., Ben-Uri, L., Shkolnik, M., Hoffer, E., Banner, R., and Soudry, D.
+Neural gradients are near-lognormal: improved quantized and sparse training.
+In International Conference on Learning Representations, 2021.
+Condat et al. (2022)
+Condat, L., Yi, K., and Richtarik, P.
+Ef-bv: A unified theory of error feedback and variance reduction mechanisms for biased and unbiased compression in distributed optimization.
+In Advances in Neural Information Processing Systems, volume 35, pp.  17501–17514, 2022.
+Condat et al. (2023)
+Condat, L., Agarský, I., Malinovsky, G., and Richtárik, P.
+Tamuna: Doubly accelerated distributed optimization with local training, compression, and partial participation.
+International Workshop on Federated Learning in the Age of Foundation Models, NeurIPS, 2023.
+Dahan & Levy (2024)
+Dahan, T. and Levy, K. Y.
+SLowcalSGD : Slow query points improve local-SGD for stochastic convex optimization.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+Dean et al. (2012)
+Dean, J., Corrado, G. S., Monga, R., Chen, K., Devin, M., Le, Q. V., Mao, M. Z., Ranzato, M., Senior, A. W., Tucker, P. A., Yang, K., and Ng, A.
+Large scale distributed deep networks.
+In Neural Information Processing Systems, 2012.
+Dekel et al. (2012)
+Dekel, O., Gilad-Bachrach, R., Shamir, O., and Xiao, L.
+Optimal distributed online prediction using mini-batches.
+JMLR, 13:165–202, January 2012.
+ISSN 1532-4435.
+Devlin et al. (2018)
+Devlin, J., Chang, M., Lee, K., and Toutanova, K.
+BERT: pre-training of deep bidirectional transformers for language understanding.
+CoRR, abs/1810.04805, 2018.
+Dorfman et al. (2023)
+Dorfman, R., Vargaftik, S., Ben-Itzhak, Y., and Levy, K. Y.
+Docofl: downlink compression for cross-device federated learning.
+In Proceedings of the 40th International Conference on Machine Learning, ICML’23, 2023.
+Dorfman et al. (2024)
+Dorfman, R., Yehya, N., and Levy, K. Y.
+Dynamic byzantine-robust learning: adapting to switching byzantine workers.
+In Proceedings of the 41st International Conference on Machine Learning, ICML’24, 2024.
+Dryden et al. (2016)
+Dryden, N., Moon, T., Jacobs, S. A., and Van Essen, B.
+Communication quantization for data-parallel training of deep neural networks.
+In 2016 2nd Workshop on Machine Learning in HPC Environments (MLHPC), 2016.
+Fatkhullin et al. (2023)
+Fatkhullin, I., Tyurin, A., and Richtárik, P.
+Momentum provably improves error feedback!
+In Proceedings of the 37th International Conference on Neural Information Processing Systems, NIPS ’23, 2023.
+Ghadimi & Lan (2013)
+Ghadimi, S. and Lan, G.
+Stochastic first- and zeroth-order methods for nonconvex stochastic programming.
+SIAM J. Optim., 23:2341–2368, 2013.
+Giles (2013)
+Giles, M. B.
+Multilevel monte carlo methods.
+Acta Numerica, 24:259 – 328, 2013.
+Glorot & Bengio (2010)
+Glorot, X. and Bengio, Y.
+Understanding the difficulty of training deep feedforward neural networks.
+In Teh, Y. W. and Titterington, M. (eds.), Proceedings of the Thirteenth International Conference on Artificial Intelligence and Statistics, volume 9 of Proceedings of Machine Learning Research, pp.  249–256, Chia Laguna Resort, Sardinia, Italy, 13–15 May 2010. PMLR.
+Gorbunov et al. (2020)
+Gorbunov, E., Kovalev, D., Makarenko, D., and Richtarik, P.
+Linearly converging error compensated sgd.
+In Advances in Neural Information Processing Systems, volume 33, pp.  20889–20900, 2020.
+Gorbunov et al. (2021)
+Gorbunov, E., Burlachenko, K. P., Li, Z., and Richtarik, P.
+Marina: Faster non-convex distributed learning with compression.
+In Proceedings of the 38th International Conference on Machine Learning, volume 139 of Proceedings of Machine Learning Research, pp.  3788–3798. PMLR, 2021.
+Gupta et al. (2023)
+Gupta, K., Fournarakis, M., Reisser, M., Louizos, C., and Nagel, M.
+Quantization robust federated learning for efficient inference on heterogeneous devices.
+Transactions on Machine Learning Research, 2023.
+ISSN 2835-8856.
+Han et al. (2020)
+Han, P., Wang, S., and Leung, K. K.
+Adaptive gradient sparsification for efficient federated learning: An online learning approach.
+2020 IEEE 40th International Conference on Distributed Computing Systems (ICDCS), pp.  300–310, 2020.
+He et al. (2016)
+He, K., Zhang, X., Ren, S., and Sun, J.
+Deep residual learning for image recognition.
+In Proceedings of the IEEE conference on computer vision and pattern recognition (CVPR), pp.  770–778, 2016.
+Horváth & Richtárik (2021)
+Horváth, S. and Richtárik, P.
+A better alternative to error feedback for communication-efficient distributed learning.
+ICLR, 2021.
+Horváth et al. (2022)
+Horváth, S., Ho, C.-Y., Horváth, L., Sahu, A. N., Canini, M., and Richtárik, P.
+Natural compression for distributed deep learning.
+In 3rd Annual Conference on Mathematical and Scientific Machine Learnings, 2022.
+Horváth et al. (2019)
+Horváth, S., Kovalev, D., Mishchenko, K., Stich, S., and Richtárik, P.
+Stochastic distributed learning with gradient quantization and variance reduction, 2019.
+URL https://arxiv.org/abs/1904.05115.
+Jain et al. (2017)
+Jain, P., Netrapalli, P., Kakade, S. M., Kidambi, R., and Sidford, A.
+Parallelizing stochastic gradient descent for least squares regression: mini-batching, averaging, and model misspecification.
+JMLR, 18(1):8258–8299, 2017.
+ISSN 1532-4435.
+Kairouz et al. (2021)
+Kairouz, P., McMahan, H. B., Avent, B., Bellet, A., Bennis, M., Nitin Bhagoji, A., Bonawitz, K., Charles, Z., Cormode, G., Cummings, R., D’Oliveira, R. G. L., Eichner, H., El Rouayheb, S., Evans, D., Gardner, J., Garrett, Z., Gascón, A., Ghazi, B., Gibbons, P. B., Gruteser, M., Harchaoui, Z., He, C., He, L., Huo, Z., Hutchinson, B., Hsu, J., Jaggi, M., Javidi, T., Joshi, G., Khodak, M., Konecný, J., Korolova, A., Koushanfar, F., Koyejo, S., Lepoint, T., Liu, Y., Mittal, P., Mohri, M., Nock, R., Özgür, A., Pagh, R., Qi, H., Ramage, D., Raskar, R., Raykova, M., Song, D., Song, W., Stich, S. U., Sun, Z., Suresh, A. T., Tramèr, F., Vepakomma, P., Wang, J., Xiong, L., Xu, Z., Yang, Q., Yu, F. X., Yu, H., and Zhao, S.
+Advances and open problems in federated learning.
+Found. Trends Mach. Learn., 14(1–2), 2021.
+ISSN 1935-8237.
+Karimireddy et al. (2019)
+Karimireddy, S. P., Rebjock, Q., Stich, S. U., and Jaggi, M.
+Error feedback fixes signsgd and other gradient compression schemes.
+International Conference on Machine Learning, 2019.
+Koloskova et al. (2019)
+Koloskova, A., Stich, S., and Jaggi, M.
+Decentralized stochastic optimization and gossip algorithms with compressed communication.
+In Chaudhuri, K. and Salakhutdinov, R. (eds.), Proceedings of the 36th International Conference on Machine Learning, volume 97 of Proceedings of Machine Learning Research, pp.  3478–3487. PMLR, 09–15 Jun 2019.
+Konecný et al. (2016)
+Konecný, J., McMahan, H. B., Ramage, D., and Richtárik, P.
+Federated optimization: Distributed machine learning for on-device intelligence.
+ArXiv, abs/1610.02527, 2016.
+Konečný et al. (2018)
+Konečný, J., McMahan, H. B., Yu, F. X., Suresh, A. T., Bacon, D., and Richtárik, P.
+Federated learning: Strategies for improving communication efficiency, 2018.
+Krizhevsky (2009)
+Krizhevsky, A.
+Learning multiple layers of features from tiny images.
+Technical report, University of Toronto, 2009.
+Lin et al. (2018)
+Lin, Y., Han, S., Mao, H., Wang, Y., and Dally, B.
+Deep gradient compression: Reducing the communication bandwidth for distributed training.
+In International Conference on Learning Representations, 2018.
+Micikevicius et al. (2018)
+Micikevicius, P., Narang, S., Alben, J., Diamos, G., Elsen, E., Garcia, D., Ginsburg, B., Houston, M., Kuchaiev, O., Venkatesh, G., and Wu, H.
+Mixed precision training.
+In International Conference on Learning Representations, 2018.
+Mishchenko et al. (2022)
+Mishchenko, K., Malinovsky, G., Stich, S., and Richtárik, P.
+Proxskip: Yes! local gradient steps provably lead to communication acceleration! finally!
+ICML, 2022.
+Mishchenko et al. (2023)
+Mishchenko, K., Gorbunov, E., Takáč, M., and Richtárik, P.
+Distributed learning with compressed gradient differences, 2023.
+URL https://arxiv.org/abs/1901.09269.
+Recht et al. (2011)
+Recht, B., Ré, C., Wright, S. J., and Niu, F.
+Hogwild: A lock-free approach to parallelizing stochastic gradient descent.
+In Neural Information Processing Systems, 2011.
+Richtárik et al. (2021)
+Richtárik, P., Sokolov, I., and Fatkhullin, I.
+Ef21: A new, simpler, theoretically better, and practically faster error feedback.
+In Advances in Neural Information Processing Systems, 2021.
+Seide et al. (2014)
+Seide, F., Fu, H., Droppo, J., Li, G., and Yu, D.
+1-bit stochastic gradient descent and its application to data-parallel distributed training of speech dnns.
+In Interspeech, 2014.
+Shi et al. (2019)
+Shi, S., Chu, X., Cheung, K. C., and See, S.
+Understanding top-k sparsification in distributed deep learning, 2019.
+Stich (2019)
+Stich, S. U.
+Local SGD converges fast and communicates little.
+In International Conference on Learning Representations, 2019.
+Stich et al. (2018)
+Stich, S. U., Cordonnier, J.-B., and Jaggi, M.
+Sparsified sgd with memory.
+In Advances in Neural Information Processing Systems, volume 31, 2018.
+Tyurin & Richtárik (2023)
+Tyurin, A. and Richtárik, P.
+DASHA: Distributed nonconvex optimization with communication compression and optimal oracle complexity.
+In The Eleventh International Conference on Learning Representations, 2023.
+Tyurin et al. (2024)
+Tyurin, A., Pozzi, M., Ilin, I., and Richtárik, P.
+Shadowheart SGD: distributed asynchronous SGD with optimal time complexity under arbitrary computation and communication heterogeneity.
+In Advances in Neural Information Processing Systems, 2024.
+Wang et al. (2018)
+Wang, A., Singh, A., Michael, J., Hill, F., Levy, O., and Bowman, S. R.
+GLUE: A multi-task benchmark and analysis platform for natural language understanding.
+CoRR, abs/1804.07461, 2018.
+Wang et al. (2021)
+Wang, J., Charles, Z., Xu, Z., Joshi, G., McMahan, H. B., y Arcas, B. A., Al-Shedivat, M., Andrew, G., Avestimehr, S., Daly, K., Data, D., Diggavi, S., Eichner, H., Gadhikar, A., Garrett, Z., Girgis, A. M., Hanzely, F., Hard, A., He, C., Horvath, S., Huo, Z., Ingerman, A., Jaggi, M., Javidi, T., Kairouz, P., Kale, S., Karimireddy, S. P., Konecny, J., Koyejo, S., Li, T., Liu, L., Mohri, M., Qi, H., Reddi, S. J., Richtarik, P., Singhal, K., Smith, V., Soltanolkotabi, M., Song, W., Suresh, A. T., Stich, S. U., Talwalkar, A., Wang, H., Woodworth, B., Wu, S., Yu, F. X., Yuan, H., Zaheer, M., Zhang, M., Zhang, T., Zheng, C., Zhu, C., and Zhu, W.
+A field guide to federated optimization, 2021.
+URL https://arxiv.org/abs/2107.06917.
+Appendix A Proof of Lemma  3.2
+Lemma 3.2  For any multilevel compressor Cl,l∈[L]C^{l},l\in[L], any non-zero level probabilities {pl}l=1L\{p^{l}\}_{l=1}^{L}, the MLMC gradient estimator g~t,i≜gt,i0+1pl​(gt,il−gt,il−1)\tilde{g}_{t,i}\triangleq g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})
+is a conditionally unbiased estimate of the true gradient at step tt, ∇fi​(xt),∀t∈[T],∀i∈[M]\nabla f_{i}(x_{t}),\forall t\in[T],\forall i\in[M]. Namely: 𝔼⁡[g~t,i|xt]=∇fi​(xt)\mathbb{E}[\tilde{g}_{t,i}|x_{t}]=\nabla f_{i}(x_{t}).
+Proof.
+𝔼⁡[g~t,i|xt]\displaystyle\mathbb{E}[\tilde{g}_{t,i}|x_{t}]
+=𝔼l∼pl,zt,i∼𝒟i​[gt,i0+1pl​(gt,il−gt,il−1)|xt]\displaystyle=\mathbb{E}_{l\sim p^{l},\,z_{t,i}\sim\mathcal{D}_{i}}[g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})|x_{t}]
+(12)
+=𝔼zt,i∼𝒟i[𝔼l∼pl[gt,i0+1pl(gt,il−gt,il−1)|xt,zt,i]]\displaystyle=\mathbb{E}_{z_{t,i}\sim\mathcal{D}_{i}}[\mathbb{E}_{l\sim p^{l}}[g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})|x_{t},z_{t,i}]]
+(13)
+=𝔼zt,i∼𝒟i​[∑l=1Lpl​(gt,i0+1pl​(gt,il−gt,il−1))|xt]\displaystyle=\mathbb{E}_{z_{t,i}\sim\mathcal{D}_{i}}[\sum_{l=1}^{L}p^{l}(g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1}))|x_{t}]
+(14)
+=(1)𝔼zt,i∼𝒟i​[gt,i0+∑l=1L(gt,il−gt,il−1)|xt]\displaystyle\stackrel{{\scriptstyle(1)}}{{=}}\mathbb{E}_{z_{t,i}\sim\mathcal{D}_{i}}[g_{t,i}^{0}+\sum_{l=1}^{L}(g_{t,i}^{l}-g_{t,i}^{l-1})|x_{t}]
+(15)
+=𝔼zt,i∼𝒟i​[gt,iL|xt]\displaystyle=\mathbb{E}_{z_{t,i}\sim\mathcal{D}_{i}}[g_{t,i}^{L}|x_{t}]
+(16)
+=(2)𝔼zt,i∼𝒟i​[∇fi​(xt,zt,i)|xt]\displaystyle\stackrel{{\scriptstyle(2)}}{{=}}\mathbb{E}_{z_{t,i}\sim\mathcal{D}_{i}}[\nabla f_{i}(x_{t},z_{t,i})|x_{t}]
+(17)
+=∇fi​(xt)\displaystyle=\nabla f_{i}(x_{t})
+(18)
+where transition (1)(1) since {pl}l=1L\{p^{l}\}_{l=1}^{L} is a probability distribution, i.e., ∑l=1Lpl=1\sum_{l=1}^{L}p^{l}=1. (2)(2) follows since by the definition of multilevel compressors in 3.1 where the highest level LL corresponds to no compression (e.g., top-kk with k=dk=d).
+Appendix B Analysis of the Floating-Point based MLMC compressor
+Given an element of the gradient vv denoted by ee, it can be represented as a 64-bit floating-point binary number. The floating-point number consists of three parts - the Sign denoted by SS, the Exponent denoted by EE and the Mantissa which is a binary number with digits {mi}i=152\{m_{i}\}_{i=1}^{52}. The entry ee can be written as follows:
+e=(−1)S​2E−1023​(1+∑j=152mj​2−j)e=(-1)^{S}2^{E-1023}\left(1+\sum_{j=1}^{52}m_{j}2^{-j}\right)
+(19)
+The Floating-Point Compressor Cl​(e)C^{l}(e) truncates the sum to ll elements, which implies that the resolution will be up to 2E−1023​2−l2^{E-1023}2^{-l}, and the Compressor’s parameter ll (which determines the extent of compression) ranges between 1 to 52. Since the Exponent is E=⌊log2⁡(e)⌋+1023E=\lfloor{\log_{2}(e)}\rfloor+1023, the Floating-Point biased compressor satisfies Eq. (4) with α=1−2−l\alpha=1-2^{-l}.
+We apply the MLMC scheme with the Floating-Point Compressor and thus only need to transmit the residual gt,il−gt,il−1g_{t,i}^{l}-g_{t,i}^{l-1}. The residual has the same Exponent and Sign bits as the original entry, but contains only one information bit of the mantissa for every element in the vector. This means that the Floating-Point MLMC compressor needs to only transmit 13​d+log2⁡(52)13d+\log_{2}(52) bits instead of 64​d64d bits, where the extra log2⁡(52)\log_{2}(52) bits are needed to transmit the sampled ll. Furthermore, note that for d≫1d\gg 1 those additional bits are negligible, implying ×6413≈×4.9\times\frac{64}{13}\approx\times 4.9 improvement in Communication cost.
+Similarly to the Fixed-Point case, the MLMC technique requires a probability distribution to sample the ll-compression parameter with the compressor. We would like to use the ideal distribution to minimize the variance introduced by the compression process. We formalize this in Lemma B.1.
+Lemma B.1.
+The optimal probability distribution that minimizes the variance of the Floating-Point MLMC estimator is given by:
+pl=2−l1−2−52p^{l}=\frac{2^{-l}}{1-2^{-52}}
+(20)
+Proof.
+The second moment of the Floating-Point MLMC compressor is given by:
+𝔼⁡[‖g~t,i‖2]\displaystyle\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]
+=𝔼⁡[‖gt,i0+1pl​(gt,il−gt,il−1)‖2]\displaystyle=\mathbb{E}\left[{\left\lVert g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})\right\rVert^{2}}\right]
+(21)
+where ‖⋅‖\left\lVert\cdot\right\rVert is the l2l_{2}-norm. Since this compressor operates in an element-wise manner, we consider the rr-th element in g~t,i\tilde{g}_{t,i}, which we denote by e~t,i2​(r)\tilde{e}_{t,i}^{2}(r). Since et,i0​(r)=0e^{0}_{t,i}(r)=0 for every rr we obtain:
+𝔼⁡[|1pl​(et,il​(r)−et,il−1​(r))|2]\displaystyle\mathbb{E}\left[{\left|\frac{1}{p^{l}}(e_{t,i}^{l}(r)-e_{t,i}^{l-1}(r))\right|^{2}}\right]
+=(1)∑l=152[pl​|1pl​(2E⁡(r)−1023​(1+∑j=1lmj​(r)​2−j)−2E⁡(r)−1023​(1+∑i=1l−1mi​(r)​2−i))|2]\displaystyle\stackrel{{\scriptstyle(1)}}{{=}}\sum_{l=1}^{52}\left[p_{l}{\left|\frac{1}{p^{l}}\left(2^{E(r)-1023}\left(1+\sum_{j=1}^{l}m_{j}(r)2^{-j}\right)-2^{E(r)-1023}\left(1+\sum_{i=1}^{l-1}m_{i}(r)2^{-i}\right)\right)\right|^{2}}\right]
+(22)
+=∑l=152[22​E​(r)−2026pl​(ml​(r)​2−l)2]\displaystyle=\sum_{l=1}^{52}\left[\frac{2^{2E(r)-2026}}{p^{l}}{\left(m_{l}(r)2^{-l}\right)}^{2}\right]
+(23)
+=(2)∑l=152[22​E​(r)−2026pl​ml​(r)​2−2​l]\displaystyle\stackrel{{\scriptstyle(2)}}{{=}}\sum_{l=1}^{52}\left[\frac{2^{2E(r)-2026}}{p^{l}}m_{l}(r)2^{-2l}\right]
+(24)
+where (1)(1) follows by the floating-point representation of the et,il​(r)e_{t,i}^{l}(r), and (2)(2) follows since every binary digit mlm_{l} satisfies ml2=mlm_{l}^{2}=m_{l} (since mlm^{l} can either be 00 or 11).
+Now, similarly to the proof in appendix C, we wish to find the optimal probability distribution that minimizes the variance (note that the probability distribution should sum to 11). There are no additional assumptions on the binary number we wish to compress. Namely, for any ll, mlm_{l} can be 11 or 00, and we would like to minimize the objective regardless of the values of mlm^{l}. We formalize this using the following optimization problem:
+p^l=arg⁡min{pl}l=152​max⁡∑l=152λ≥0⁡[22​E​(r)−2026pl​2−2​l]+λ⁡(∑l=152pl−1)\displaystyle\hat{p}^{l}=\underset{\{p^{l}\}_{l=1}^{52}}{\arg\min}\max_{\lambda\geq 0}\sum_{l=1}^{52}\left[\frac{2^{2E(r)-2026}}{p^{l}}2^{-2l}\right]+\lambda\left(\sum_{l=1}^{52}p^{l}-1\right)
+(25)
+By setting the gradients with respect to plp^{l} and λ\lambda to zero, we obtain the following:
+∑l=152p^l=1\sum_{l=1}^{52}\hat{p}^{l}=1
+(26)
+p^l=2E⁡(r)−1023λ​2−l\hat{p}^{l}=\frac{2^{E(r)-1023}}{\sqrt{\lambda}}2^{-l}
+(27)
+These equations show that p^l\hat{p}^{l} is proportional to 2−l2^{-l}. Thus, with proper normalization, by solving for λ\lambda and extracting p^l\hat{p}^{l}, we have:
+p^l=2−l1−2−52\displaystyle\hat{p}^{l}=\frac{2^{-l}}{1-2^{-52}}
+(28)
+which concludes our proof.
+∎
+Note that we can calculate the optimal variance of the MLMC estimator using the optimal probabilities we obtained above. We first calculate the second moment of some element in the MLMC gradient estimate:
+𝔼⁡[‖e~t,i​(r)‖2]\displaystyle\mathbb{E}[\left\lVert\tilde{e}_{t,i}(r)\right\rVert^{2}]
+=𝔼⁡[‖1pl​(et,il​(r)−et,il−1​(r))‖2]=∑l=152[22​E​(r)−2026pl​ml​(r)​2−2​l]=∑l=152[22​E​(r)−2026​(1−2−52)​ml​(r)​2−l]\displaystyle=\mathbb{E}\left[{\left\lVert\frac{1}{p^{l}}(e_{t,i}^{l}(r)-e_{t,i}^{l-1}(r))\right\rVert^{2}}\right]=\sum_{l=1}^{52}\left[\frac{2^{2E(r)-2026}}{p^{l}}m_{l}(r)2^{-2l}\right]=\sum_{l=1}^{52}\left[2^{2E(r)-2026}(1-2^{-52})m_{l}(r)2^{-l}\right]
+(29)
+=2E⁡(r)−1023​(1−2−52)​((2E⁡(r)−1023)​(1+∑l=152[ml​(r)​2−l])−(2E⁡(r)−1023))\displaystyle=2^{E(r)-1023}(1-2^{-52})\left((2^{E(r)-1023})\left(1+\sum_{l=1}^{52}\left[m_{l}(r)2^{-l}\right]\right)-(2^{E(r)-1023})\right)
+(30)
+=2E⁡(r)−1023​(1−2−52)​(e⁡(r)−(2E⁡(r)−1023))\displaystyle=2^{E(r)-1023}(1-2^{-52})(e(r)-(2^{E(r)-1023}))
+(31)
+Now, by summing the second moments of all the elements and using the unbiasedness of the MLMC estimator (Lemma 3.2), we obtain the compression variance component of the MLMC estimator’s variance as follows (Note that the total variance is given by OPENσc​o​m​p2+σ2)\sigma_{comp}^{2}+\sigma^{2}):
+σc​o​m​p2\displaystyle\sigma_{comp}^{2}
+=𝔼⁡[‖g~t,i‖2]−(𝔼⁡[‖g~t,i‖])2=∑r=1d𝔼⁡[‖e~t,i​(r)‖2]−vt,i2\displaystyle=\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]-(\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert])^{2}=\sum_{r=1}^{d}\mathbb{E}[\left\lVert\tilde{e}_{t,i}(r)\right\rVert^{2}]-v_{t,i}^{2}
+(32)
+=∑r=1d[2E⁡(r)−1023​(1−2−52)​(e⁡(r)−(2E⁡(r)−1023))]−vt,i2\displaystyle=\sum_{r=1}^{d}\left[2^{E(r)-1023}(1-2^{-52})(e(r)-(2^{E(r)-1023}))\right]-v_{t,i}^{2}
+(33)
+Appendix C Proof of Lemma 3.3
+Lemma 3.3 The optimal probability distribution that minimizes the variance of the Fixed-Point MLMC estimator is given by:
+pl=2−l1−2−63p^{l}=\frac{2^{-l}}{1-2^{-63}}
+(34)
+Proof.
+The second moment of the Fixed-Point MLMC compressor is given by:
+𝔼⁡[‖g~t,i‖2]\displaystyle\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]
+=𝔼⁡[‖gt,i0+1pl​(gt,il−gt,il−1)‖2]\displaystyle=\mathbb{E}\left[{\left\lVert g_{t,i}^{0}+\frac{1}{p^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})\right\rVert^{2}}\right]
+(35)
+where ‖⋅‖\left\lVert\cdot\right\rVert is the l2l_{2}-norm. Since fixed-point compressors are element-wise, similarly to the floating-point compressor, we consider a single entry of g~t,i\tilde{g}_{t,i}, which we denote by e~t,i2\tilde{e}_{t,i}^{2}. Since et,i0=0e^{0}_{t,i}=0, we have:
+𝔼⁡[|1pl​(et,il−et,il−1)|2]\displaystyle\mathbb{E}\left[{\left|\frac{1}{p^{l}}(e_{t,i}^{l}-e_{t,i}^{l-1})\right|^{2}}\right]
+=(1)∑l=163[pl​|1pl​(∑j=1lbj​2−j−∑i=1l−1bi​2−i)|2]\displaystyle\stackrel{{\scriptstyle(1)}}{{=}}\sum_{l=1}^{63}\left[p_{l}{\left|\frac{1}{p^{l}}\left(\sum_{j=1}^{l}b_{j}2^{-j}-\sum_{i=1}^{l-1}b_{i}2^{-i}\right)\right|^{2}}\right]
+(36)
+=∑l=163[1pl​(bl​2−l)2]\displaystyle=\sum_{l=1}^{63}\left[\frac{1}{p^{l}}{\left(b_{l}2^{-l}\right)}^{2}\right]
+(37)
+=(2)∑l=163[1pl​bl​2−2​l]\displaystyle\stackrel{{\scriptstyle(2)}}{{=}}\sum_{l=1}^{63}\left[\frac{1}{p^{l}}b_{l}2^{-2l}\right]
+(38)
+where (1)(1) follows using the binary representation of the normalized element. and (2)(2) follows since every binary bl2=blb_{l}^{2}=b_{l} (note that blb^{l} can only be 00 or 11).
+We wish to find the optimal probability distribution that minimizes the variance (note that the probability distribution should sum to 11).
+There are no additional assumptions on the binary number we wish to compress. Namely, for any ll, blb_{l} can be 11 or 00, and we would like to minimize the objective regardless of the values of blb^{l}. We bound blb^{l} and formalize this in the following optimization problem:
+p^l=arg⁡min{pl}l=163​max⁡∑l=163λ≥0⁡[1pl​2−2​l]+λ⁡(∑l=163pl−1)\displaystyle\hat{p}^{l}=\underset{\{p^{l}\}_{l=1}^{63}}{\arg\min}\max_{\lambda\geq 0}\sum_{l=1}^{63}\left[\frac{1}{p^{l}}2^{-2l}\right]+\lambda\left(\sum_{l=1}^{63}p^{l}-1\right)
+(39)
+by setting the gradients with respect to plp^{l} and λ\lambda to zero, we obtain the following:
+∑l=163p^l=1\sum_{l=1}^{63}\hat{p}^{l}=1
+(40)
+p^l=1λ​2−l\hat{p}^{l}=\frac{1}{\sqrt{\lambda}}2^{-l}
+(41)
+which imply that p^l\hat{p}^{l} must be proportional to 2−l2^{-l}, and with with proper normalization (by solving for λ\lambda and extracting plp^{l}), we have:
+p^l=2−l1−2−63\displaystyle\hat{p}^{l}=\frac{2^{-l}}{1-2^{-63}}
+(42)
+which concludes the proof.
+∎
+Note that we can calculate the variance of the MLMC estimator using the optimal probabilities that we obtained. We start by calculating the second moment of some entry in the MLMC gradient estimate vector g~t,i\tilde{g}_{t,i}.
+𝔼⁡[‖e~t,i‖2]=𝔼⁡[‖1pl​(et,il−et,il−1)‖2]=∑l=163[1pl​bl​2−2​l]=(1−2−63)​∑l=163[bl​2−l]=(1−2−63)​|et,i|≈|et,i|\displaystyle\mathbb{E}[\left\lVert\tilde{e}_{t,i}\right\rVert^{2}]=\mathbb{E}\left[{\left\lVert\frac{1}{p^{l}}(e_{t,i}^{l}-e_{t,i}^{l-1})\right\rVert^{2}}\right]=\sum_{l=1}^{63}\left[\frac{1}{p^{l}}b_{l}2^{-2l}\right]=(1-2^{-63})\sum_{l=1}^{63}\left[b_{l}2^{-l}\right]=(1-2^{-63})|e_{t,i}|\approx|e_{t,i}|
+(43)
+and by the unbiasedness of the MLMC estimate (Lemma 3.2), its compression variance is given by (note that the total variance is equal to σc​o​m​p2+σ2\sigma_{comp}^{2}+\sigma^{2}):
+σc​o​m​p2=𝔼⁡[‖g~t,i‖2]−(𝔼⁡[‖g~t,i‖])2=(1−2−63)​‖vt,i‖1−‖vt,i‖2\sigma_{comp}^{2}=\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]-(\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert])^{2}=(1-2^{-63})\|v_{t,i}\|_{1}-\left\lVert v_{t,i}\right\rVert^{2}
+(44)
+Appendix D Proof of Lemma  3.4
+Lemma 3.4  Given any multilevel compressor ClC^{l}, the optimal probability distribution that minimizes the variance of MLMC estimator
+in iteration t∈[T]t\in[T] and for machine i∈[M]i\in[M] is given by:
+pt,il=Δt,il∑l′=1LΔt,il′p_{t,i}^{l}=\frac{\Delta_{t,i}^{l}}{\sum_{l^{\prime}=1}^{L}\Delta_{t,i}^{l^{\prime}}}
+(45)
+where Δt,il\Delta_{t,i}^{l} is the ℓ2\ell_{2} norm of the residual vector at step tt, i.e., Δt,il=‖gt,il−gt,il−1‖\Delta_{t,i}^{l}=\left\lVert g_{t,i}^{l}-g_{t,i}^{l-1}\right\rVert.
+Proof.
+The second moment of the MLMC-based compressor is given by:
+𝔼⁡[‖g~t,i‖2]\displaystyle\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]
+=𝔼⁡[‖gt,i0+1pt,il​(gt,il−gt,il−1)‖2]\displaystyle=\mathbb{E}\left[{\left\lVert g_{t,i}^{0}+\frac{1}{p_{t,i}^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})\right\rVert^{2}}\right]
+(46)
+Using our definition that gt,i0=0g_{t,i}^{0}=0 and the definition of Δt,il\Delta_{t,i}^{l}, we obtain:
+𝔼⁡[‖g~t,i‖2]\displaystyle\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]
+=𝔼⁡[1(pt,il)2​(Δt,il)2]\displaystyle=\mathbb{E}\left[{\frac{1}{(p_{t,i}^{l})^{2}}(\Delta_{t,i}^{l})^{2}}\right]
+(47)
+amd by writing the expectation w.r.t plp_{l} explicitly, we have:
+𝔼⁡[‖g~t,i‖2]\displaystyle\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]
+=∑l=1L[1pt,il​(Δt,il)2]\displaystyle=\sum_{l=1}^{L}\left[{\frac{1}{p_{t,i}^{l}}(\Delta_{t,i}^{l})^{2}}\right]
+(48)
+We wish to find the optimal probability distribution that minimizes the variance (note that the probability distribution should sum to 11). We formalize this into the following optimization problem:
+p^t,il=arg⁡min{pt,il}l=1L​max⁡∑l=1Lλ≥0⁡[1pt,il​(Δt,il)2]+λ⁡(∑l=1Lpt,il−1)\displaystyle\hat{p}^{l}_{t,i}=\underset{\{p_{t,i}^{l}\}_{l=1}^{L}}{\arg\min}\max_{\lambda\geq 0}\sum_{l=1}^{L}\left[\frac{1}{p_{t,i}^{l}}(\Delta_{t,i}^{l})^{2}\right]+\lambda\left(\sum_{l=1}^{L}p_{t,i}^{l}-1\right)
+(49)
+By setting the gradients with respect to pt,ilp_{t,i}^{l} and λ\lambda to zero, we obtain the following:
+∑l=1Lp^t,il=1\sum_{l=1}^{L}\hat{p}_{t,i}^{l}=1
+(50)
+p^t,il=1λ​Δt,il\hat{p}_{t,i}^{l}=\frac{1}{\sqrt{\lambda}}\Delta_{t,i}^{l}
+(51)
+where 1λ\frac{1}{\sqrt{\lambda}} is the normalization factor of the probability distribution. With proper normalization (by solving for λ\lambda and extracting p^t,il\hat{p}_{t,i}^{l}) the optimal probability distribution is given by:
+p^t,il=Δt,il∑l′=1LΔt,il′,\hat{p}_{t,i}^{l}=\frac{\Delta_{t,i}^{l}}{\sum_{l^{\prime}=1}^{L}\Delta_{t,i}^{l^{\prime}}},
+(52)
+which concludes the proof.
+∎
+We calculate the variance of the MLMC estimate using the optimal probabilities we obtained. We start by writing the second moment of the MLMC gradient estimate g~t,i\tilde{g}_{t,i}:
+𝔼⁡[‖g~t,i‖2]\displaystyle\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]
+=𝔼⁡[‖gt,i0+1pt,il​(gt,il−gt,il−1)‖2]\displaystyle=\mathbb{E}\left[{\left\lVert g_{t,i}^{0}+\frac{1}{p_{t,i}^{l}}(g_{t,i}^{l}-g_{t,i}^{l-1})\right\rVert^{2}}\right]
+(53)
+=∑l=1L[1pt,il​(Δt,il)2]=[∑l=1LΔt,il]⋅[∑l′=1LΔt,il′]=[∑l=1LΔt,il]2\displaystyle=\sum_{l=1}^{L}\left[{\frac{1}{p_{t,i}^{l}}(\Delta_{t,i}^{l})^{2}}\right]=\left[\sum_{l=1}^{L}\Delta_{t,i}^{l}\right]\cdot\left[\sum_{l^{\prime}=1}^{L}\Delta_{t,i}^{l^{\prime}}\right]=\left[\sum_{l=1}^{L}\Delta_{t,i}^{l}\right]^{2}
+(54)
+Thus, since the MLMC estimator is unbiased (Lemma 3.2), the compression variance of the MLMC compressor is given by (note that the total variance is equal to σt,c​o​m​p2+σ2\sigma_{t,comp}^{2}+\sigma^{2}):
+σt,c​o​m​p2=𝔼⁡[‖g~t,i‖2]−(𝔼⁡[‖g~t,i‖])2=[∑l=1LΔt,il]2−‖vt,i‖2\sigma_{t,comp}^{2}=\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert^{2}]-(\mathbb{E}[\left\lVert\tilde{g}_{t,i}\right\rVert])^{2}=\left[\sum_{l=1}^{L}\Delta_{t,i}^{l}\right]^{2}-\left\lVert v_{t,i}\right\rVert^{2}
+(55)
+This result is general and does not assume a specific multilevel compressor of the method.
+Now, we apply those results to the case of ss-Top-kk-based MLMC compressor and derive the second moment of the MLMC estimate. Here, note that we use the adaptive distortion bound in Eq. (10) to write Δt,il\Delta_{t,i}^{l} in terms of αt,il\alpha_{t,i}^{l}. Recall that Δt,il\Delta_{t,i}^{l} is given by:
+Δt,il=‖gt,il−gt,il−1‖,\Delta_{t,i}^{l}=\left\lVert g_{t,i}^{l}-g_{t,i}^{l-1}\right\rVert,
+(56)
+and since gt,ilg_{t,i}^{l} contains only a subset of the elements of the original uncompressed stochastic gradient vt,iv_{t,i} (recall that ss-top-kk retains the kk non-overlapping segments of length ss with the largest norms of the sorted stochastic gradient vector):
+‖gt,il‖2=αt,il​‖vt,i‖2\left\lVert g_{t,i}^{l}\right\rVert^{2}=\alpha_{t,i}^{l}\left\lVert v_{t,i}\right\rVert^{2}
+(57)
+Similarly, we have:
+(Δt,il)2=‖gt,il−gt,il−1‖2=‖gt,il‖2−‖gt,il−1‖2(\Delta_{t,i}^{l})^{2}=\left\lVert g_{t,i}^{l}-g_{t,i}^{l-1}\right\rVert^{2}=\left\lVert g_{t,i}^{l}\right\rVert^{2}-\left\lVert g_{t,i}^{l-1}\right\rVert^{2}
+(58)
+This is because the norm of the difference is equivalent toy the norm of the ll-th segemnt of length ss in the sorted stochastic gradient.
+Therefore, (Δt,il)2(\Delta_{t,i}^{l})^{2} can be written as follows:
+(Δt,il)2=‖gt,il−gt,il−1‖2=‖gt,il‖2−‖gt,il−1‖2=(αt,il−αt,il−1)​‖vt,i‖2(\Delta_{t,i}^{l})^{2}=\left\lVert g_{t,i}^{l}-g_{t,i}^{l-1}\right\rVert^{2}=\left\lVert g_{t,i}^{l}\right\rVert^{2}-\left\lVert g_{t,i}^{l-1}\right\rVert^{2}=(\alpha_{t,i}^{l}-\alpha_{t,i}^{l-1})\left\lVert v_{t,i}\right\rVert^{2}
+(59)
+Plugging into the optimal probabilities and the corresponding compression variance, we have:
+p^t,il=αt,il−αt,il−1∑l′=1Lαt,il′−αt,il′−1;σt,c​o​m​p2=[(∑l=1Lαt,il−αt,il−1)2−1]​‖vt,i‖2\hat{p}_{t,i}^{l}=\frac{\sqrt{\alpha_{t,i}^{l}-\alpha_{t,i}^{l-1}}}{\sum_{l^{\prime}=1}^{L}\sqrt{\alpha_{t,i}^{l^{\prime}}-\alpha_{t,i}^{l^{\prime}-1}}}\quad;\quad\sigma_{t,comp}^{2}=\left[\left(\sum_{l=1}^{L}\sqrt{\alpha_{t,i}^{l}-\alpha_{t,i}^{l-1}}\right)^{2}-1\right]\left\lVert v_{t,i}\right\rVert^{2}
+(60)
+Appendix E Proof of Lemma 3.6
+Lemma 3.6
+Under Assumption 3.5 for sufficiently large r⋅dr\cdot d, Alg. 3 with the ss-top-kk compressor, and the optimal probabilities in Lemma 3.4,
+guarantees 𝒪⁡(1rt,i​s)\mathcal{O}\left(\frac{1}{r_{t,i}s}\right) variance
+of the MLMC estimator.
+Proof.
+The compression variance of the MLMC estimator in the case of ss-top-kk, σt,c​o​m​p2\sigma_{t,comp}^{2}, is derived in Appendix D and is given by (see Eq. (55)):
+σt,c​o​m​p2\displaystyle\sigma_{t,comp}^{2}
+=(∑l=1LΔt,il)2−‖vt,i‖2\displaystyle=\left(\sum_{l=1}^{L}\Delta^{l}_{t,i}\right)^{2}-\left\lVert v_{t,i}\right\rVert^{2}
+(61)
+Under Assumption 3.5,
+the absolute value of the jj-th element of the uncompressed stochastic gradient vt,iv_{t,i} is given by:
+|vt,i(j)|=|vt,i(0)|e−rt,i2⋅j|v_{t,i}(j)|=|v_{t,i}(0)|e^{-\frac{r_{t,i}}{2}\cdot j}
+(62)
+Thus, the norm of the vector can be written as:
+‖vt,i‖2=∑j=0d−1|vt,i(0)|2e−rt,i⋅j=|vt,i(0)|21−e−rt,i⋅d1−e−rt,i\displaystyle\left\lVert v_{t,i}\right\rVert^{2}=\sum_{j=0}^{d-1}|v_{t,i}(0)|^{2}e^{-r_{t,i}\cdot j}=|v_{t,i}(0)|^{2}\frac{1-e^{-r_{t,i}\cdot d}}{1-e^{-r_{t,i}}}
+(63)
+where the second equality follows by the sum of a geometric series. Similarly, (Δt,il)2(\Delta_{t,i}^{l})^{2} is given by:
+(Δt,il)2=|vt,i(0)|2∑j=s⋅(l−1)s⋅l−1e−rt,i⋅j=|vt,i(0)|2e−rt,i⋅s(l−1)(1−e−rt,i⋅s)1−e−rt,i\displaystyle(\Delta_{t,i}^{l})^{2}=|v_{t,i}(0)|^{2}\sum_{j=s\cdot(l-1)}^{s\cdot l-1}e^{-r_{t,i}\cdot j}=|v_{t,i}(0)|^{2}\frac{e^{-r_{t,i}\cdot s(l-1)}(1-e^{-r_{t,i}\cdot s})}{1-e^{-r_{t,i}}}
+(64)
+these results give rise to two regimes depending on the value of rt,ir_{t,i} compared to dd:
+(1)
+r⋅d<1r\cdot d<1: In this case, the exponential decay is slow, and the ”tail” of the sorted vector entries is not negligible. Namely, if decay is very slow, the gradient vector entries would be nearly uniform. This is the worst-case scenario in which our MLMC compressor, rank-kk, and top-kk all have similar performance since:
+Δt,i1≈Δt,i2≈…≈Δt,iL\Delta_{t,i}^{1}\approx\Delta_{t,i}^{2}\approx...\approx\Delta_{t,i}^{L}.
+(2)
+r<1r<1 and r⋅d>1r\cdot d>1:
+This is the more interesting case in which we expect our method to have an edge over the other. Accordingly, we derive an approximation for the variance under this regime.
+by plugging the expression of the Δt,il\Delta_{t,i}^{l} and ‖vt,i‖2\left\lVert v_{t,i}\right\rVert^{2} into the expression for the variance (Eq. (55)), we have:
+σt,c​o​m​p2\displaystyle\sigma_{t,comp}^{2}
+=|vt,i​(0)|2​((∑l=1Le−rt,i⋅s(l−1)(1−e−rt,i⋅s)1−e−rt,i)2−1−e−rt,i⋅d1−e−rt,i)\displaystyle=|v_{t,i}(0)|^{2}\left(\left(\sum_{l=1}^{L}\sqrt{\frac{e^{-r_{t,i}\cdot s(l-1)}(1-e^{-r_{t,i}\cdot s})}{1-e^{-r_{t,i}}}}\right)^{2}-\frac{1-e^{-r_{t,i}\cdot d}}{1-e^{-r_{t,i}}}\right)
+(65)
+=|vt,i​(0)|2​(1−e−rt,i⋅s1−e−rt,i​(∑l=1Le−rt,i⋅s(l−1))2−1−e−rt,i⋅d1−e−rt,i)\displaystyle=|v_{t,i}(0)|^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{1-e^{-r_{t,i}}}\left(\sum_{l=1}^{L}\sqrt{e^{-r_{t,i}\cdot s(l-1)}}\right)^{2}-\frac{1-e^{-r_{t,i}\cdot d}}{1-e^{-r_{t,i}}}\right)
+(66)
+=|vt,i(0)|2(1−e−rt,i⋅s1−e−rt,i(∑l=1Le−rt,i2⋅s(l−1))2−1−e−rt,i⋅d1−e−rt,i)\displaystyle=|v_{t,i}(0)|^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{1-e^{-r_{t,i}}}\left(\sum_{l=1}^{L}e^{-\frac{r_{t,i}}{2}\cdot s(l-1)}\right)^{2}-\frac{1-e^{-r_{t,i}\cdot d}}{1-e^{-r_{t,i}}}\right)
+(67)
+=|vt,i​(0)|2​(1−e−rt,i⋅s1−e−rt,i​(1−e−rt,i2​s​L1−e−rt,i2​s)2−1−e−rt,i⋅d1−e−rt,i)\displaystyle=|v_{t,i}(0)|^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{1-e^{-r_{t,i}}}\left(\frac{1-e^{-\frac{r_{t,i}}{2}sL}}{1-e^{-\frac{r_{t,i}}{2}s}}\right)^{2}-\frac{1-e^{-r_{t,i}\cdot d}}{1-e^{-r_{t,i}}}\right)
+(68)
+=|vt,i​(0)|2​(1−e−rt,i⋅s1−e−rt,i​(1−e−rt,i2​d1−e−rt,i2​s)2−1−e−rt,i⋅d1−e−rt,i)\displaystyle=|v_{t,i}(0)|^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{1-e^{-r_{t,i}}}\left(\frac{1-e^{-\frac{r_{t,i}}{2}d}}{1-e^{-\frac{r_{t,i}}{2}s}}\right)^{2}-\frac{1-e^{-r_{t,i}\cdot d}}{1-e^{-r_{t,i}}}\right)
+(69)
+=(1)‖vt,i‖2​(1−e−rt,i⋅s1−e−rt,i⋅d​(1−e−rt,i2​d1−e−rt,i2​s)2−1)\displaystyle\stackrel{{\scriptstyle(1)}}{{=}}\left\lVert v_{t,i}\right\rVert^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{1-e^{-r_{t,i}\cdot d}}\left(\frac{1-e^{-\frac{r_{t,i}}{2}d}}{1-e^{-\frac{r_{t,i}}{2}s}}\right)^{2}-1\right)
+(70)
+where in (1) we used the expression for the norm of the gradient. To approximate the variance, we use the fact that r⋅d>1r\cdot d>1 to approximate the exponents in the expression:
+σt,c​o​m​p2\displaystyle\sigma_{t,comp}^{2}
+=‖vt,i‖2​(1−e−rt,i⋅s1−e−rt,i⋅d​(1−e−rt,i2​d1−e−rt,i2​s)2−1)\displaystyle=\left\lVert v_{t,i}\right\rVert^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{1-e^{-r_{t,i}\cdot d}}\left(\frac{1-e^{-\frac{r_{t,i}}{2}d}}{1-e^{-\frac{r_{t,i}}{2}s}}\right)^{2}-1\right)
+(71)
+≈‖vt,i‖2​(1−e−rt,i⋅s(1−e−rt,i2​s)2−1)\displaystyle\approx\left\lVert v_{t,i}\right\rVert^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{\left(1-e^{-\frac{r_{t,i}}{2}s}\right)^{2}}-1\right)
+(72)
+Recall that ss is a hyperparameter that we can choose as we see fit, and specifically, we consider ss such that s⋅rt,i≤1s\cdot r_{t,i}\leq 1. This implies that the number of the elements we transmit is less or equal to 1rt,i\frac{1}{r_{t,i}}. Thus, we obtain the following approximation to the variance:
+σt,c​o​m​p2\displaystyle\sigma_{t,comp}^{2}
+≈‖vt,i‖2​(1−e−rt,i⋅s(1−e−rt,i2​s)2−1)\displaystyle\approx\left\lVert v_{t,i}\right\rVert^{2}\left(\frac{1-e^{-r_{t,i}\cdot s}}{\left(1-e^{-\frac{r_{t,i}}{2}s}\right)^{2}}-1\right)
+(73)
+≈‖vt,i‖2​(rt,i⋅s(rt,i2​s)2−1)\displaystyle\approx\left\lVert v_{t,i}\right\rVert^{2}\left(\frac{r_{t,i}\cdot s}{\left(\frac{r_{t,i}}{2}s\right)^{2}}-1\right)
+(74)
+=‖vt,i‖2​(4rt,i​s−1)\displaystyle=\left\lVert v_{t,i}\right\rVert^{2}\left(\frac{4}{{r_{t,i}}s}-1\right)
+(75)
+=𝒪⁡(1rt,i​s)\displaystyle=\mathcal{O}\left(\frac{1}{r_{t,i}s}\right)
+(76)
+which concludes the proof.
+∎
+Appendix F Convergence and Parallelization
+F.1 Proof of Theorem 4.1
+Proof.
+We assume the homogeneous data setting in which 𝒟i≡𝒟\mathcal{D}_{i}\equiv\mathcal{D} and thus fi​(x)=f⁡(x),∀if_{i}(x)=f(x),\forall i. We analyze the convex and nonconvex cases separately.
+Homogeneous Convex case.
+Since our MLMC gradients, g~t,i\tilde{g}_{t,i}, in Alg. 2 and Alg. 3 are unbiased estimates of the true gradients, ∇f​(xt)\nabla f(x_{t}), for all t∈[T]t\in[T] and i∈[M]i\in[M] (see Lemma 3.2), the following bound holds for η≤12​L\eta\leq\frac{1}{2L} (see, e.g., Appendix A.1 in Dorfman et al. (2024)):
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]≤1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤D22​η​T+ηT​∑t=1T𝔼​Vt2\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\leq\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{D^{2}}{2\eta T}+\frac{\eta}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2}
+(77)
+where x¯T=1T∑t=1T\bar{x}_{T}=\frac{1}{T}\sum_{t=1}^{T}, x∗=arg⁡minx⁡f⁡(x)x^{*}=\arg\min_{x}f(x), D=‖x1−x∗‖D=\left\lVert x_{1}-x^{*}\right\rVert, and Vt2=𝔼⁡[‖g~t−∇f​(xt)‖2|xt]V_{t}^{2}=\mathbb{E}[\left\lVert\tilde{g}_{t}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]. Note that in this case Vt2V_{t}^{2} is the variance of the MLMC gradients.
+Let us now consider the variance term, Vt2V_{t}^{2}. We have:
+Vt2\displaystyle V_{t}^{2}
+=𝔼⁡[‖g~t−∇f​(xt)‖2|xt]\displaystyle=\mathbb{E}[\left\lVert\tilde{g}_{t}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]
+(78)
+=(1)​1M2​∑i=1M𝔼⁡[‖g~t,i−∇f​(xt)‖2|xt]\displaystyle\overset{(1)}{=}\frac{1}{M^{2}}\sum_{i=1}^{M}\mathbb{E}[\left\lVert\tilde{g}_{t,i}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]
+(79)
+≤(2)​2M2​∑i=1M(𝔼⁡[‖g~t,i−vt,i‖2|xt]+𝔼⁡[‖vt,i−∇f​(xt)‖2|xt])\displaystyle\overset{(2)}{\leq}\frac{2}{M^{2}}\sum_{i=1}^{M}\left(\mathbb{E}[\left\lVert\tilde{g}_{t,i}-v_{t,i}\right\rVert^{2}|x_{t}]+\mathbb{E}[\left\lVert v_{t,i}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]\right)
+(80)
+≤(3)​2M2​∑i=1M(𝔼⁡[‖g~t,i−vt,i‖2|xt]+σ2)\displaystyle\overset{(3)}{\leq}\frac{2}{M^{2}}\sum_{i=1}^{M}\left(\mathbb{E}[\left\lVert\tilde{g}_{t,i}-v_{t,i}\right\rVert^{2}|x_{t}]+\sigma^{2}\right)
+(81)
+≤(4)​2M2​∑i=1M(ω^2​𝔼​[‖vt,i‖2|xt]+σ2)\displaystyle\overset{(4)}{\leq}\frac{2}{M^{2}}\sum_{i=1}^{M}\left(\hat{\omega}^{2}\mathbb{E}[\left\lVert v_{t,i}\right\rVert^{2}|x_{t}]+\sigma^{2}\right)
+(82)
+≤(5)​4M2​∑i=1M(ω^2​𝔼​[‖vt,i−∇f​(xt)‖2|xt]+ω^2​‖∇f​(xt)‖2)+2​σ2M\displaystyle\overset{(5)}{\leq}\frac{4}{M^{2}}\sum_{i=1}^{M}\left(\hat{\omega}^{2}\mathbb{E}[\left\lVert v_{t,i}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]+\hat{\omega}^{2}\left\lVert\nabla f(x_{t})\right\rVert^{2}\right)+\frac{2\sigma^{2}}{M}
+(83)
+≤(6)​2​(2​ω^2+1)​σ2M+4M2​∑i=1Mω^2​‖∇f​(xt)‖2\displaystyle\overset{(6)}{\leq}\frac{2(2\hat{\omega}^{2}+1)\sigma^{2}}{M}+\frac{4}{M^{2}}\sum_{i=1}^{M}\hat{\omega}^{2}\left\lVert\nabla f(x_{t})\right\rVert^{2}
+(84)
+≤(7)​2​(2​ω^2+1)​σ2M+8​ω^2​LM​(f⁡(xt)−f⁡(x∗))\displaystyle\overset{(7)}{\leq}\frac{2(2\hat{\omega}^{2}+1)\sigma^{2}}{M}+\frac{8\hat{\omega}^{2}L}{M}(f(x_{t})-f(x^{*}))
+(85)
+where (1) follows since g~t=1M​∑i=1Mg~t,i\tilde{g}_{t}=\frac{1}{M}\sum_{i=1}^{M}\tilde{g}_{t,i} and the data samples are i.i.di.i.d, (2) and (5) since ‖a+b‖2≤2​‖a‖2+2​‖b‖2,∀a,b∈ℝd\left\lVert a+b\right\rVert^{2}\leq 2\left\lVert a\right\rVert^{2}+2\left\lVert b\right\rVert^{2},\forall a,b\in\mathbb{R}^{d}, (3) and (6) by Assumption 2.2, (4) by Eq. (3) since our MLMC compressor is unbiased (see Lemma 3.2), and (7) by Lemma F.1 since ff is LL-smooth by Assumption 2.1.
+Now, plugging this result back into Eq. (77) yields:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]\displaystyle\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]
+≤1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤D22​η​T+ηT​∑t=1T𝔼​Vt2\displaystyle\leq\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{D^{2}}{2\eta T}+\frac{\eta}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2}
+(86)
+≤D22​η​T+η​2​(2​ω^2+1)​σ2M+η​8​ω^2​LM​T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]\displaystyle\leq\frac{D^{2}}{2\eta T}+\eta\frac{2(2\hat{\omega}^{2}+1)\sigma^{2}}{M}+\eta\frac{8\hat{\omega}^{2}L}{MT}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]
+(87)
+Choosing η≤M16​ω^2​L\eta\leq\frac{M}{16\hat{\omega}^{2}L} and rearranging, we have:
+1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤D2η​T+η​4​(2​ω^2+1)​σ2M.\displaystyle\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{D^{2}}{\eta T}+\eta\frac{4(2\hat{\omega}^{2}+1)\sigma^{2}}{M}.
+(88)
+Thus, for η≤min⁡{12​L,M16​ω^2​L,D​M2​σ​(2​ω^2+1)​T}\eta\leq\min\left\{\frac{1}{2L},\frac{M}{16\hat{\omega}^{2}L},\frac{D\sqrt{M}}{2\sigma\sqrt{(2\hat{\omega}^{2}+1)T}}\right\}, we have:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]≤1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤2​D2​LT+16​ω^2​D2​LM​T+2​σ​2​ω^2+1​DM​T.\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\leq\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{2D^{2}L}{T}+\frac{16\hat{\omega}^{2}D^{2}L}{MT}+\frac{2\sigma\sqrt{2\hat{\omega}^{2}+1}D}{\sqrt{MT}}.
+(89)
+Homogeneous Nonconvex case.
+The proof here follows very similarly to the one in the convex case. Here, similarly, we use the following bound, which holds for η≤1L\eta\leq\frac{1}{L} (see Appendix A.2 in (Dorfman et al., 2023)):
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤2​Δ1T​η+η​LT​∑t=1T𝔼​Vt2.\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{2\Delta_{1}}{T\eta}+\frac{\eta L}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2}.
+(90)
+where Δ1=f⁡(x1)−f⁡(x∗)\Delta_{1}=f(x_{1})-f(x^{*}) and Vt2=𝔼⁡[‖g~t−∇f​(xt)‖2|xt]V_{t}^{2}=\mathbb{E}[\left\lVert\tilde{g}_{t}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]. Plugging in the expression for Vt2V_{t}^{2} in Eq. (84) yields:
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤2​Δ1T​η+η​2​(2​ω^2+1)​σ2​LM+η​4​ω^2​LM​T​∑t=1T𝔼​‖∇f​(xt)‖2\displaystyle\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{2\Delta_{1}}{T\eta}+\eta\frac{2(2\hat{\omega}^{2}+1)\sigma^{2}L}{M}+\eta\frac{4\hat{\omega}^{2}L}{MT}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}
+(91)
+Choosing η≤M8​ω^2​L\eta\leq\frac{M}{8\hat{\omega}^{2}L} and rearranging, we have:
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤4​Δ1T​η+η​4​(2​ω^2+1)​σ2​LM.\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{4\Delta_{1}}{T\eta}+\eta\frac{4(2\hat{\omega}^{2}+1)\sigma^{2}L}{M}.
+(92)
+Thus, for η≤min⁡{1L,M8​ω^2​L,Mσ​(2​ω^2+1)​L​T}\eta\leq\min\left\{\frac{1}{L},\frac{M}{8\hat{\omega}^{2}L},\frac{\sqrt{M}}{\sigma\sqrt{(2\hat{\omega}^{2}+1)LT}}\right\}, we have:
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤4​Δ1​LT+32​ω^2​Δ1​LM​T+4​σ​(2​ω^2+1)​LM​T.\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{4\Delta_{1}L}{T}+\frac{32\hat{\omega}^{2}\Delta_{1}L}{MT}+\frac{4\sigma\sqrt{(2\hat{\omega}^{2}+1)L}}{\sqrt{MT}}.
+(93)
+∎
+F.2 Self-bounding Property of Smooth Functions
+Lemma F.1.
+A function f:ℝd→ℝf:\mathbb{R}^{d}\rightarrow\mathbb{R} that is LL-smooth (see Assumption 2.1) satisfies the following, for any x∈ℝdx\in\mathbb{R}^{d}:
+‖∇f​(x)‖2≤2​L​(f⁡(x)−f⁡(x∗)),\left\lVert\nabla f(x)\right\rVert^{2}\leq 2L(f(x)-f(x^{*})),
+(94)
+where x∗∈arg⁡minx⁡f⁡(x)x^{*}\in\arg\min_{x}f(x).
+Proof.
+Note that f⁡(x∗)≤f⁡(x′)f(x^{*})\leq f(x^{\prime}), for any x′∈ℝdx^{\prime}\in\mathbb{R}^{d}, by definition of x∗x^{*}. Thus we have, for x′=x−1L∇f(x)x^{\prime}=x-\frac{1}{L}\nabla f(x):
+f⁡(x∗)\displaystyle f(x^{*})
+≤f(x−1L∇f(x))\displaystyle\leq f\left(x-\frac{1}{L}\nabla f(x)\right)
+(95)
+≤(1)​f​(x)−1L​‖∇f​(x)‖2+L2​1L2​‖∇f​(x)‖2,\displaystyle\overset{(1)}{\leq}f(x)-\frac{1}{L}\left\lVert\nabla f(x)\right\rVert^{2}+\frac{L}{2}\frac{1}{L^{2}}\left\lVert\nabla f(x)\right\rVert^{2},
+(96)
+where (1) follows by the smoothness of ff. Rearranging yields:
+‖∇f​(x)‖2≤2​L​(f⁡(x)−f⁡(x∗)).\left\lVert\nabla f(x)\right\rVert^{2}\leq 2L(f(x)-f(x^{*})).
+(97)
+∎
+F.3 Parallelization Guarantees
+Our method, formalized in Alg. 2 (nonadaptive) and Alg. 3 (adaptive) produces unbiased gradient estimates.
+Therefore, the error bound of our method is very similar to that of Alg. 1 (data-parallel SGD). concretely, Alg. 2-3 guarantee the following error bounds in the convex and nonconvex cases, and in the homogeneous setting, respectively (Theorem 4.1):
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]∈𝒪⁡(D2​LT+ω^2​D2​LM​T+(ω^+1)​σ​DM​T)\displaystyle\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\in\mathcal{O}\left(\frac{D^{2}L}{T}+\frac{\hat{\omega}^{2}D^{2}L}{MT}+\frac{(\hat{\omega}+1)\sigma D}{\sqrt{MT}}\right)
+(98)
+1T​∑t=1T𝔼​‖∇f​(xt)‖2∈𝒪⁡(Δ1​LT+ω^2​Δ1​LM​T+(ω^+1)​σ​LM​T)\displaystyle\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}\in\mathcal{O}\left(\frac{\Delta_{1}L}{T}+\frac{\hat{\omega}^{2}\Delta_{1}L}{MT}+\frac{(\hat{\omega}+1)\sigma\sqrt{L}}{\sqrt{MT}}\right)
+(99)
+Note that the middle terms are asymptotically negligible, and therefore these bounds are asymptotically similar to the bounds guaranteed by Alg. 1, i.e.:
+𝒪⁡(1T+σM​T),\mathcal{O}\left(\frac{1}{T}+\frac{\sigma}{\sqrt{MT}}\right),
+(100)
+albeit with the an increased variance (ω^2+1)​σ(\hat{\omega}^{2}+1)\sigma (that depends on the baseline compression method we use, e.g., top-kk or fixed-point compression) instead of σ\sigma. Note that ω^\hat{\omega} depends on the compressor and therefore on the compression coefficient α\alpha. Please refer to Appendices B, D, E, for exact calculations for certain examples.
+Note that the same asymptotic bound holds for the heterogeneous case, with the heterogeneity bound ξ\xi added to σ\sigma.
+In contrast, biased compression methods utilize an error correction mechanism to account for the bias. While these achieve impressive results, additional terms are added to the error bounds due to the bias of the gradients). Specifically, EF21-SGDM (Fatkhullin et al., 2023) guarantees the following bound (Corollary 3 in Fatkhullin et al. (2023), nonconvex case):
+1T​∑t=1T𝔼​‖∇f​(xt)‖2∈𝒪⁡(Δ1​Lα​T+Δ1​L​σ1/2α1/2​T3/4+Δ1​L​σM​T)\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}\in\mathcal{O}\left(\frac{\Delta_{1}L}{\alpha T}+\frac{\Delta_{1}L\sigma^{1/2}}{\alpha^{1/2}T^{3/4}}+\frac{\Delta_{1}L\sigma}{\sqrt{MT}}\right)
+(101)
+Let us consider our bounds in Eq. (98)-(99). Note that asymptotically, the third term is dominant. Therefore, MM can be as large as o⁡(T)o(T), or equivalently o⁡(N)o(\sqrt{N}), where NN is the size of the whole dataset, without a degradation in performance. Moreover, these bounds can be written in terms of the size of the dataset, NN, since T=N/MT=N/M (NN points split on MM machines). Thus, asymptotically, performance starts to degrade when (neglecting constants other than TT and MM (which depends on TT)):
+1M​T≥1T⟺M≤T⟺M≤N.\frac{1}{\sqrt{MT}}\geq\frac{1}{T}\Longleftrightarrow M\leq T\Longleftrightarrow M\leq\sqrt{N}.
+(102)
+Now, similarly considering the parallelization limit of the bound of EF21-SGDM in Eq. (101), and note that the second term is always more dominant than the first, asymptotic performance starts to degrade when:
+1M​T≥1T3/4⟺M≤T⟺M≤N1/3,\frac{1}{\sqrt{MT}}\geq\frac{1}{T^{3/4}}\Longleftrightarrow M\leq\sqrt{T}\Longleftrightarrow M\leq N^{1/3},
+(103)
+which implies a parallelization limit of up to o⁡(T)o(\sqrt{T}), or equivalently o⁡(N1/3)o(N^{1/3}), without a degradation in performance.
+This shows that in the regime of massive parallelization, i.e., when MM is very large, our method enables better (more) parallelization without a degradation in performance. Interestingly, when MM is small, EF21-SGDM might have a slight edge, as the dominant terms are σM​T\frac{\sigma}{\sqrt{MT}} for EF21-SGDM and (ω^2+1)​σM​T\frac{(\hat{\omega}^{2}+1)\sigma}{\sqrt{MT}} for our method, since MLMC methods tranduce bias into variance, increasing it slightly. However, our experimental results show that our method maintains its edge over EF21-SGDM even when MM is very small.
+F.4 Extension to the Heterogeneous Case
+Our method can be naturally extended to the heterogeneous case in which each machine samples points from a different distribution. That is, each machine i∈[M]i\in[M] can sample i.i.di.i.d data from some data distribution 𝒟i\mathcal{D}_{i}.
+We assume that the heterogeneity is bounded, namely there exists ξ≥0\xi\geq 0 such that, ∀x∈ℝd\forall x\in\mathbb{R}^{d}:
+1M​∑i=1M‖∇fi​(x)−∇f​(x)‖2≤ξ2\frac{1}{M}\sum_{i=1}^{M}\left\lVert\nabla f_{i}(x)-\nabla f(x)\right\rVert^{2}\leq\xi^{2}
+(104)
+Under this assumption, our method guarantees the bounds formalized in Theorem F.2 in the convex and nonconvex cases.
+Theorem F.2.
+Under Assumptions 2.1-2.2, and the bounded heterogeneity assumption in Eq. (104), Alg. 2 and Alg. 3 guarantee the following error bounds in the heterogeneous convex and nonconvex cases, respectively:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]∈𝒪⁡(D2​LT+ω^2​D2​LM​T+ω^​(σ+ξ)​DM​T+σ​DM​T)\displaystyle\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\in\mathcal{O}\left(\frac{D^{2}L}{T}+\frac{\hat{\omega}^{2}D^{2}L}{MT}+\frac{\hat{\omega}(\sigma+\xi)D}{\sqrt{MT}}+\frac{\sigma D}{\sqrt{MT}}\right)
+1T​∑t=1T𝔼​‖∇f​(xt)‖2∈𝒪⁡(Δ1​LT+ω^2​Δ1​LM​T+ω^​(σ+ξ)​LM​T+σ​LM​T)\displaystyle\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}\in\mathcal{O}\left(\frac{\Delta_{1}L}{T}+\frac{\hat{\omega}^{2}\Delta_{1}L}{MT}+\frac{\hat{\omega}(\sigma+\xi)\sqrt{L}}{\sqrt{MT}}+\frac{\sigma\sqrt{L}}{\sqrt{MT}}\right)
+Proof.
+Heterogeneous Convex Case.
+Similarly to the homogeneous case, since the MLMC gradients, g~t,i\tilde{g}_{t,i} used in Alg. 2-3 are unbiased estimators of the true machine-specific gradients, namely 𝔼⁡[g~t,i|xt]=∇fi​(xt),∀t∈[T],∀i∈[M]\mathbb{E}[\tilde{g}_{t,i}|x_{t}]=\nabla f_{i}(x_{t}),\forall t\in[T],\forall i\in[M], we have the following bound in the convex case, for η≤12​L\eta\leq\frac{1}{2L} ((Dorfman et al., 2024)):
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]≤1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤D22​η​T+ηT​∑t=1T𝔼​Vt2\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\leq\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{D^{2}}{2\eta T}+\frac{\eta}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2}
+(105)
+where x¯T=1T∑t=1T\bar{x}_{T}=\frac{1}{T}\sum_{t=1}^{T}, x∗=arg⁡minx⁡f⁡(x)x^{*}=\arg\min_{x}f(x), D=‖x1−x∗‖D=\left\lVert x_{1}-x^{*}\right\rVert, and Vt2=𝔼⁡[‖g~t−∇f​(xt)‖2|xt]V_{t}^{2}=\mathbb{E}[\left\lVert\tilde{g}_{t}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]. We now consider the term Vt2V_{t}^{2}:
+Vt2\displaystyle V_{t}^{2}
+=𝔼⁡[‖g~t−∇f​(xt)‖2|xt]\displaystyle=\mathbb{E}[\left\lVert\tilde{g}_{t}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]
+(106)
+=𝔼⁡[‖1M​∑i=1M(g~t,i−∇fi​(xt))‖2|xt]\displaystyle=\mathbb{E}\left[\left\lVert\frac{1}{M}\sum_{i=1}^{M}(\tilde{g}_{t,i}-\nabla f_{i}(x_{t}))\right\rVert^{2}\bigg|x_{t}\right]
+(107)
+=(1)​1M2​∑i=1M𝔼⁡[‖g~t,i−∇fi​(xt)‖2|xt]\displaystyle\overset{(1)}{=}\frac{1}{M^{2}}\sum_{i=1}^{M}\mathbb{E}[\left\lVert\tilde{g}_{t,i}-\nabla f_{i}(x_{t})\right\rVert^{2}|x_{t}]
+(108)
+≤(2)​2M2​∑i=1M(𝔼⁡[‖g~t,i−vt,i‖2|xt]+𝔼⁡[‖vt,i−∇fi​(xt)‖2|xt])\displaystyle\overset{(2)}{\leq}\frac{2}{M^{2}}\sum_{i=1}^{M}\left(\mathbb{E}[\left\lVert\tilde{g}_{t,i}-v_{t,i}\right\rVert^{2}|x_{t}]+\mathbb{E}[\left\lVert v_{t,i}-\nabla f_{i}(x_{t})\right\rVert^{2}|x_{t}]\right)
+(109)
+≤(3)​2M2​∑i=1M(𝔼⁡[‖g~t,i−vt,i‖2|xt]+σ2)\displaystyle\overset{(3)}{\leq}\frac{2}{M^{2}}\sum_{i=1}^{M}\left(\mathbb{E}[\left\lVert\tilde{g}_{t,i}-v_{t,i}\right\rVert^{2}|x_{t}]+\sigma^{2}\right)
+(110)
+≤(4)​2M2​∑i=1M(ω^2​𝔼​[‖vt,i‖2|xt]+σ2)\displaystyle\overset{(4)}{\leq}\frac{2}{M^{2}}\sum_{i=1}^{M}\left(\hat{\omega}^{2}\mathbb{E}[\left\lVert v_{t,i}\right\rVert^{2}|x_{t}]+\sigma^{2}\right)
+(111)
+≤(5)​6​ω^2M2​∑i=1M(𝔼⁡[‖vt,i−∇fi​(xt)‖2|xt]+‖∇fi​(xt)−∇f​(xt)‖2+‖∇f​(xt)‖2)+2​σ2M\displaystyle\overset{(5)}{\leq}\frac{6\hat{\omega}^{2}}{M^{2}}\sum_{i=1}^{M}\left(\mathbb{E}[\left\lVert v_{t,i}-\nabla f_{i}(x_{t})\right\rVert^{2}|x_{t}]+\left\lVert\nabla f_{i}(x_{t})-\nabla f(x_{t})\right\rVert^{2}+\left\lVert\nabla f(x_{t})\right\rVert^{2}\right)+\frac{2\sigma^{2}}{M}
+(112)
+≤(6)​2​(3​ω^2+1)​σ2M+6​ω^2​ξ2M+6​ω^2M2​∑i=1M‖∇f​(xt)‖2\displaystyle\overset{(6)}{\leq}\frac{2(3\hat{\omega}^{2}+1)\sigma^{2}}{M}+\frac{6\hat{\omega}^{2}\xi^{2}}{M}+\frac{6\hat{\omega}^{2}}{M^{2}}\sum_{i=1}^{M}\left\lVert\nabla f(x_{t})\right\rVert^{2}
+(113)
+≤(7)​2​(3​ω^2+1)​σ2M+6​ω^2​ξ2M+12​ω^2​LM​(f⁡(xt)−f⁡(x∗))\displaystyle\overset{(7)}{\leq}\frac{2(3\hat{\omega}^{2}+1)\sigma^{2}}{M}+\frac{6\hat{\omega}^{2}\xi^{2}}{M}+\frac{12\hat{\omega}^{2}L}{M}(f(x_{t})-f(x^{*}))
+(114)
+where (1) follows since g~t=1M​∑i=1Mg~t,i\tilde{g}_{t}=\frac{1}{M}\sum_{i=1}^{M}\tilde{g}_{t,i} and the data samples are i.i.di.i.d, (2) since ‖a+b‖2≤2​‖a‖2+2​‖b‖2,∀a,b∈ℝd\left\lVert a+b\right\rVert^{2}\leq 2\left\lVert a\right\rVert^{2}+2\left\lVert b\right\rVert^{2},\forall a,b\in\mathbb{R}^{d}, (3) by Assumption 2.2, (4) by Eq. (3) since our MLMC compressor is unbiased (see Lemma 3.2), (5) since ‖a+b+c‖2≤3​(‖a‖2+‖b‖2+‖c‖2),∀a,b,c∈ℝd\left\lVert a+b+c\right\rVert^{2}\leq 3(\left\lVert a\right\rVert^{2}+\left\lVert b\right\rVert^{2}+\left\lVert c\right\rVert^{2}),\forall a,b,c\in\mathbb{R}^{d}, (6) by Assumptions 2.2 and Eq. (104), and (7) by Lemma F.1 since ff is LL-smooth by Assumption 2.1.
+plugging this result back into Eq. (105) yields:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]\displaystyle\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]
+≤1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤D22​η​T+ηT​∑t=1T𝔼​Vt2\displaystyle\leq\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{D^{2}}{2\eta T}+\frac{\eta}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2}
+(115)
+≤D22​η​T+η​2​(3​ω^2+1)​σ2M+η​6​ω^2​ξ2M+η​12​ω^2​LM​T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]\displaystyle\leq\frac{D^{2}}{2\eta T}+\eta\frac{2(3\hat{\omega}^{2}+1)\sigma^{2}}{M}+\eta\frac{6\hat{\omega}^{2}\xi^{2}}{M}+\eta\frac{12\hat{\omega}^{2}L}{MT}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]
+(116)
+Choosing η≤M24​ω^2​L\eta\leq\frac{M}{24\hat{\omega}^{2}L} and rearranging, we have:
+1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤D2η​T+η​4​(3​ω^2+1)​σ2+12​ω^2​ξ2M.\displaystyle\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{D^{2}}{\eta T}+\eta\frac{4(3\hat{\omega}^{2}+1)\sigma^{2}+12\hat{\omega}^{2}\xi^{2}}{M}.
+(117)
+Thus, for η≤min⁡{12​L,M16​ω^2​L,D​M4​(3​ω^2+1)​σ2+12​ω^2​ξ2​T}\eta\leq\min\left\{\frac{1}{2L},\frac{M}{16\hat{\omega}^{2}L},\frac{D\sqrt{M}}{\sqrt{4(3\hat{\omega}^{2}+1)\sigma^{2}+12\hat{\omega}^{2}\xi^{2}}T}\right\}, we have:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]≤1T​∑t=1T𝔼⁡[f⁡(xt)−f⁡(x∗)]≤2​D2​LT+16​ω^2​D2​LM​T+4​(3​ω^2+1)​σ2+12​ω^2​ξ2​DM​T\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\leq\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[f(x_{t})-f(x^{*})]\leq\frac{2D^{2}L}{T}+\frac{16\hat{\omega}^{2}D^{2}L}{MT}+\frac{\sqrt{4(3\hat{\omega}^{2}+1)\sigma^{2}+12\hat{\omega}^{2}\xi^{2}}D}{\sqrt{MT}}
+(118)
+Therefore:
+𝔼⁡[f⁡(x¯T)−f⁡(x∗)]∈𝒪⁡(D2​LT+ω^2​D2​LM​T+ω^​(σ+ξ)​DM​T+σ​DM​T).\mathbb{E}[f(\bar{x}_{T})-f(x^{*})]\in\mathcal{O}\left(\frac{D^{2}L}{T}+\frac{\hat{\omega}^{2}D^{2}L}{MT}+\frac{\hat{\omega}(\sigma+\xi)D}{\sqrt{MT}}+\frac{\sigma D}{\sqrt{MT}}\right).
+(119)
+Note that this bound is consistent with its homogeneous counterpart when ξ=0\xi=0.
+Heterogeneous Nonconvex Case.
+The proof follows very similarly to the one for the convex case. Here, we have for η≤1L\eta\leq\frac{1}{L} ((Dorfman et al., 2024)):
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤2​Δ1T​η+η​LT​∑t=1T𝔼​Vt2.\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{2\Delta_{1}}{T\eta}+\frac{\eta L}{T}\sum_{t=1}^{T}\mathbb{E}V_{t}^{2}.
+(120)
+where Δ1=f⁡(x1)−f⁡(x∗)\Delta_{1}=f(x_{1})-f(x^{*}) and Vt2=𝔼⁡[‖g~t−∇f​(xt)‖2|xt]V_{t}^{2}=\mathbb{E}[\left\lVert\tilde{g}_{t}-\nabla f(x_{t})\right\rVert^{2}|x_{t}]. Plugging in the expression for Vt2V_{t}^{2} in Eq. (113) yields:
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤2​Δ1T​η+η​2​(3​ω^2+1)​σ2​LM+η​6​ω^2​ξ2​LM+η​6​ω^2​LM​T​∑t=1T𝔼​‖∇f​(xt)‖2\displaystyle\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{2\Delta_{1}}{T\eta}+\eta\frac{2(3\hat{\omega}^{2}+1)\sigma^{2}L}{M}+\eta\frac{6\hat{\omega}^{2}\xi^{2}L}{M}+\eta\frac{6\hat{\omega}^{2}L}{MT}\sum_{t=1}^{T}\mathbb{E}\left\lVert\nabla f(x_{t})\right\rVert^{2}
+(121)
+Choosing η≤M12​ω^2​L\eta\leq\frac{M}{12\hat{\omega}^{2}L} and rearranging, we have:
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤4​Δ1T​η+η​(4​(3​ω^2+1)​σ2+12​ω^2​ξ2)​LM.\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{4\Delta_{1}}{T\eta}+\eta\frac{(4(3\hat{\omega}^{2}+1)\sigma^{2}+12\hat{\omega}^{2}\xi^{2})L}{M}.
+(122)
+Thus, for η≤min⁡{1L,M12​ω^2​L,M((3​ω^2+1)​σ2+3​ω^2​ξ2)​L​T}\eta\leq\min\left\{\frac{1}{L},\frac{M}{12\hat{\omega}^{2}L},\frac{\sqrt{M}}{\sqrt{((3\hat{\omega}^{2}+1)\sigma^{2}+3\hat{\omega}^{2}\xi^{2})LT}}\right\}, we have:
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]≤4​Δ1​LT+48​ω^2​Δ1​LM​T+4​((3​ω^2+1)​σ2+3​ω^2​ξ2)​LM​T.\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\leq\frac{4\Delta_{1}L}{T}+\frac{48\hat{\omega}^{2}\Delta_{1}L}{MT}+\frac{4\sqrt{((3\hat{\omega}^{2}+1)\sigma^{2}+3\hat{\omega}^{2}\xi^{2})L}}{\sqrt{MT}}.
+(123)
+Therefore:
+1T​∑t=1T𝔼⁡[‖∇f​(xt)‖2]∈𝒪⁡(Δ1​LT+ω^2​Δ1​LM​T+ω^​(σ+ξ)​LM​T+σ​LM​T)\frac{1}{T}\sum_{t=1}^{T}\mathbb{E}[\left\lVert\nabla f(x_{t})\right\rVert^{2}]\in\mathcal{O}\left(\frac{\Delta_{1}L}{T}+\frac{\hat{\omega}^{2}\Delta_{1}L}{MT}+\frac{\hat{\omega}(\sigma+\xi)\sqrt{L}}{\sqrt{MT}}+\frac{\sigma\sqrt{L}}{\sqrt{MT}}\right)
+(124)
+Note that his bound is consistent with its homogeneous counterpart when ξ=0\xi=0.
+∎
+Appendix G Additional Experiments
+G.1 Sparsification Compressors Evaluation on CIFAR-10 Image Classification Using ResNet18
+We ran additional experiments comparing the performance of our MLMC-Top-kk compression method (Alg. 3), Top-kk, Rand-kk, EF21-SGDM, and uncompressed SGD, on CIFAR-10 Image Classification using ResNet18.
+Figure 4 shows the test accuracy of the compared algorithms as a function of communication complexity (the number of transmitted bits), for M=4M=4 machines and a batch size of 128 (top quartet) and M=32M=32 machines and a batch size of 64 (bottom quartet), and for various levels of sparsification k∈{0.001,0.005,0.01,0.05}​nk\in\{0.001,0.005,0.01,0.05\}n, where n≈1.1×107n\approx 1.1\times 10^{7} is the number of model parameters. The results were averaged over 5 different seeds to mitigate randomness. We display these results as a function of the epoch (the number of iterations) in Figure 5.
+Figures 4-5 show that our method demonstrates an advantage over the others in terms of convergence speed and test accuracy.
+Figure 4: CIFAR-10 image classification using ResNet18, communication efficiency comparison of our MLMC-Top-kk Compressor (Alg. 3),Top-kk, Rand-kk, EF21-SGDM, and uncompressed SGD, for M=4M=4 machines and a batch size of 128128 and for M=32M=32 machines and a batch size of 6464, averaged over 5 different seeds.
+Figure 5: CIFAR-10 image classification using ResNet18, iteration efficiency comparison of our MLMC-Top-kk Compressor (Alg. 3),Top-kk, Rand-kk, EF21-SGDM, and uncompressed SGD, for M=4M=4 machines and a batch size of 128128 and for M=32M=32 machines and a batch size of 6464, averaged over 5 different seeds.
+G.2 RTN Compression Evaluation on BERT Finetuning on GLUE SST-2
+We evaluate the performance of our MLMC-compression scheme on quantization-based compressors. Specifically we consider Round-to-Nearest (RTN) compression. Given a vector vv, RTN compresses vv by defining a quantization grid and rounding each element of vv to the nearest integer on this grid. The spacing of this grid is controlled by the quantization step-size, δl\delta^{l}, where ll defines the quantization level (a larger ll corresponds to finer quantization). Specifically, given a vector vv, its RTN-compression (of level ll) is given by
+CR​T​Nl​(v)=δl⋅clip​(round​(v/δl),−c,c),C^{l}_{RTN}(v)=\delta^{l}\cdot\text{clip}(\text{round}(v/\delta^{l}),-c,c),
+(125)
+where the division, rounding, and clipping are done in an element-wise manner, and ”round” rounds each element to its nearest integer on the grid defined by δl=2​c2l−1\delta^{l}=\frac{2c}{2^{l}-1}.
+We evaluated our Adaptive MLMC-compression method (Alg. 3) with the RTN compressor as a baseline (which we term MLMC-RTN), and compared it to regular RTN compression (without MLMC) with l∈{2,4,8,16}l\in\{2,4,8,16\}, and to uncompressed SGD, for M=4M=4 and M=32M=32 machines. We used a batch size of 16 and averaged over 5 different seeds to mitigate randomness.
+We present the results in Figure 6. Note that our method enjoys a significant advantage in communication efficiency compared to the others in this case as well. Interestingly, the performance of all methods in terms of iteration efficiency is very similar, with SGD having a slight advantage over the others.
+Figure 6: Finetuning BERT on GLUE SST2 communication efficiency (top row) and iteration efficiency (bottom row) comparison of the Adaptive MLMC-RTN (Alg. 3), RTN with l∈{2,4,8,16}l\in\{2,4,8,16\}, and uncompressed SGD, for M=4M=4 and M=32M=32 machines and a batch size of 1616 samples. The results are averaged over 5 different seeds.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

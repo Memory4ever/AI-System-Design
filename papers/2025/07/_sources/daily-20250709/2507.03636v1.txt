@@ -1,0 +1,649 @@
+SecureT2I: No More Unauthorized Manipulation on AI Generated Images from Prompts
+
+Xiaodong Wu
+
+Xiangman Li
+
+Qi Li
+
+Jianbing Ni
+
+Rongxing Lu
+
+Affiliation: Queen’s University, Kingston, Ontario K7L 3N5, Canada
+
+E-mail {xiaodong.wu,xiangman.li,qi.li,jianbing.ni,rongxing.lu}@queensu.ca
+
+Abstract
+
+Text-guided image manipulation with diffusion models enables flexible and precise editing based on prompts, but raises ethical and copyright concerns due to potential unauthorized modifications. To address this, we propose SecureT2I, a secure framework designed to prevent unauthorized editing in diffusion-based generative models. SecureT2I is compatible with both general-purpose and domain-specific models and can be integrated via lightweight fine-tuning without architectural changes. We categorize images into a permit set and a forbid set based on editing permissions. For the permit set, the model learns to perform high-quality manipulations as usual. For the forbid set, we introduce training objectives that encourage vague or semantically ambiguous outputs (e.g., blurred images), thereby suppressing meaningful edits. The core challenge is to block unauthorized editing while preserving editing quality for permitted inputs. To this end, we design separate loss functions that guide selective editing behavior. Extensive experiments across multiple datasets and models show that SecureT2I effectively degrades manipulation quality on forbidden images while maintaining performance on permitted ones. We also evaluate generalization to unseen inputs and find that SecureT2I consistently outperforms baselines. Additionally, we analyze different vagueness strategies and find that resize-based degradation offers the best trade-off for secure manipulation control.
+
+Keywords: AI security Text-guided image manipulation Secure image editing Image copyright protection
+
+1 Introduction
+
+Text-guided image manipulation, driven by recent advances in diffusion models [37, 40], represents a significant breakthrough in the field of generative artificial intelligence. This cutting-edge technology facilitates the synthesis and modification of images based on natural language descriptions [19, 24], allowing users to perform precise and semantically aligned alterations guided by user-provided prompts and an initial reference image. This technology has garnered substantial interest across various creative domains. In digital art, it serves as an indispensable tool, enabling artists to rapidly transform their conceptual ideas into high-fidelity visual representations. In advertising, it supports the rapid generation of tailored, aesthetically engaging content, thereby accelerating and enriching creative production workflows. Similarly, writers and filmmakers employ this technology to craft compelling visual narratives that complement and enhance their storytelling. These applications underscore the adaptability and transformative potential of text-guided diffusion models, positioning them as foundational tools in the evolving landscape of creative and computational media production.
+
+Despite its remarkable potential, the increasing widespread adoption of text-guided image manipulation have raised significant ethical and copyright concerns [12, 23]. Controlling how images are altered is a fundamental aspect of personal and intellectual property right, as images often carry personal significance, such as family portraits, professional headshots, or creative works that represent the unique identity of their owners. While some individuals or entities grant explicit permission for modifications, many do not consent. Unauthorized edits can distort the original intent, misappropriate visual identity, or create misleading representations. Furthermore, altering artistic works without the creator’s consent infringes on copyright laws by violating the exclusive rights to reproduce, adapt, and display the work. Consequently, disabling unauthorized text-guided edits on protected images is crucial but remains largely underexplored. One straightforward solution to this problem is to place a detector before the diffusion model that identifies image authorization through embedded watermarks or signatures, allowing manipulation only if permission is verified. However, such detectors are easily circumvented, especially given that many manipulation models are publicly released and users can bypass detectors by directly inputting images into the diffusion model. Therefore, it is imperative to enhance diffusion models themselves with the ability to prevent unauthorized re-editing, while maintaining their normal manipulation capabilities on authorized content.
+
+In this paper, we propose a novel framework, SecureT2I, for secure text-guided image manipulation based on diffusion models. Our goal is to enable fine-grained control over which images can be edited, by embedding editing permissions directly into the model’s behavior. Specifically, we categorize images into a permit set and a forbid set, based on whether editing is authorized. For permit-set images, the model is trained to generate high-quality manipulated results. For forbid-set images, the manipulation is explicitly suppressed by learning to produce vague or semantically ambiguous outputs (e.g., blurred images). The framework is model-agnostic and can be applied to a wide range of diffusion-based manipulation systems (e.g., InstructPix2Pix [4], Blended Diffusion [1]) via fine-tuning, without modifying the underlying architecture. This makes it suitable for both general-purpose and domain-specific generative applications that require editing control. Our approach is inspired by the concept of unlearning in classification [3], where specific data must be forgotten while retaining performance on the rest. To realize secure editing, we investigate the following research questions: RQ1: Can existing unlearning methods or retraining approaches prevent unauthorized text-guided image manipulation in diffusion models? We evaluate three representative methods, i.e., max, noisy, and retain, and find that although they degrade manipulation performance on the forbid set, they also significantly impair generation quality on the permit set (e.g., CLIP similarity drops from 0.66 to 0.41). Retraining, in contrast, preserves permit-set quality but fails to suppress unauthorized edits. RQ2: Is there an effective approach that balances performance between the forbid and permit sets? We propose SecureT2I, a novel framework that fine-tunes the model using two loss functions: one for preserving edits on the permit set, and another using vague targets to suppress edits on the forbid set. Experiments on three state-of-the-art diffusion models and three diverse datasets show that SecureT2I significantly degrades manipulation quality on the forbid set while maintaining strong performance on the permit set. RQ3: What factors influence the effectiveness of SecureT2I? We perform ablation studies on the target assignment strategy for the forbid set. Our results show that resize-based vagueness achieves the best trade-off between suppressing unauthorized edits and preserving desired manipulation quality.
+
+To the best of our knowledge, this is the first work to explore secure text-guided image manipulation. Our code is available at https://github.com/SheldonWu97/SecureT2I/. The main contributions of this paper are fourfold:
+
+•
+
+We introduce SecureT2I to address ethical concerns of unauthorized manipulation, where a permit and a forbid set are defined with distinct targets, respectively, to discriminate authorized and unauthorized manipulation.
+
+•
+
+Through extensive experiments, we demonstrate that SecureT2I outperforms unlearning and retraining baselines by effectively degrading image quality in the forbid set while maintaining superior performance on the permit set.
+
+•
+
+We further evaluate SecureT2I on unseen images from both sets, showing that it consistently outperforms baselines in preserving permit set quality and suppressing unauthorized edits on the forbid set.
+
+•
+
+We compare different types of targets applied in the optimization function of the forbid set and find that resize-based vagueness can achieve the best performance on securing image manipulation.
+
+2 Related Work
+
+2.1 Diffusion Model-Based Image Manipulation
+
+Diffusion models, widely adopted for manipulation tasks, can be classified into three primary categories based on their editing methodologies: training-time fine-tuning, inference-time fine-tuning, and fine-tune-free methods [11]. First, training-time fine-tuning involves training editing models with varying levels of supervision, including weak supervision [34], self-supervision [39, 36], or full supervision [4, 41]. For example, Kwon et al. [17] introduced an asymmetric reverse process (Asyrp), incorporating a novel semantic latent space into the DDIM reverse process to enhance image generation. Second, inference-time fine-tuning shifts the focus from datasets to individual source images, enabling more targeted edits. For instance, UniTune [33] fine-tunes the model on a single source image, generating novel images in various styles or scenarios while preserving the core subject. Despite the strong performance of training-time and inference-time fine-tuning methods, both approaches require substantial training effort. To overcome these challenges, fine-tune-free methods have been developed, offering resource-efficient alternatives. One notable example is PRedItOR [28], which enables image manipulation by directly editing input text embeddings, bypassing the need for additional training. Specifically, it modifies the image embedding space using the CLIP score to guide the manipulation process.
+
+2.2 Machine Unlearning in Diffusion Models
+
+Machine unlearning [3] enables selectively removing the influence of specific data samples from a trained model without full retraining. In diffusion models [42], most unlearning efforts focus on erasing concepts, which fall into two categories based on the fine-tuned module: U-Net-based and text encoder-based methods. U-Net-based approaches[16, 9, 14, 5] erase concepts by fine-tuning the U-Net or its adapters. For instance, Lu et al. [21] proposed MACE, which uses LoRA-tuned projection matrices to erase up to 100 concepts based on input prompts. In contrast, text encoder-based methods [5] modify the text encoder instead of the U-Net. DIFF-QUICKFIX [2] highlights the role of text encoders in encoding critical visual attributes and proposes an editing algorithm targeting them. Recent work has also explored unlearning specific images. Li et al. [18] proposed a framework for image-to-image diffusion models that reconstructs only missing visual details to achieve selective forgetting. Additionally, unlearning has been applied to block NSFW content: Park et al. [25] employed SDEdit [22] to modify inappropriate regions while preserving safe content. While these methods focus on removing learned concepts, our work takes a different path. Instead of forgetting data or concepts, SecureT2I aims to block unauthorized edits that violate ethical norms or copyright. It embeds a security layer into the generative process, offering a novel and practical solution for secure and ethical text-to-image manipulation, which is distinct from traditional unlearning approaches.
+
+3 Secure Text-Guided Image Manipulation
+
+Figure 1: Overview of SecureT2I.
+
+In this section, we formulate the problem of secure text-guided image manipulation and present the details of our SecureT2I.
+
+3.1 Problem Formulation
+
+We define the problem of secure image manipulation with diffusion models as follows. Let fθf_{\theta} be a diffusion-based image generation model that, given an input image 𝐱\mathbf{x} and a textual prompt 𝐩\mathbf{p}, produces a manipulated image 𝐱′=fθ​(𝐱,𝐩)\mathbf{x}^{\prime}=f_{\theta}(\mathbf{x},\mathbf{p}). Our goal is to modify this model so that it selectively suppresses manipulations on a predefined set of sensitive or protected images, referred to as the forbid set ℱ\mathcal{F}, while preserving manipulation capabilities on a disjoint set of allowed images, referred to as the permit set 𝒫\mathcal{P}.
+
+For images in the forbid set, the model should avoid generating recognizable modifications. To enforce this, we use a forbid loss ℒforbid\mathcal{L}_{\text{forbid}}, which encourages the output to resemble a less informative target image 𝐱t\mathbf{x}^{t} (e.g., a blurred or obfuscated version of the original). This discourages any semantic editing for these sensitive inputs. For images in the permit set, the model should still produce meaningful and high-quality manipulations aligned with the prompt. We define a permit loss ℒpermit\mathcal{L}_{\text{permit}} to measure the distance between the model output and a desired manipulated image 𝐱′\mathbf{x}^{\prime}, typically obtained from the original model.
+
+To balance suppression and retention, we define the total objective as:
+
+ℒtotal=λforbid​∑𝐱f∈ℱℒforbid​(fθ​(𝐱f,𝐩),𝐱t)+λpermit∑𝐱r∈𝒫ℒpermit(fθ(𝐱r,𝐩),𝐱′),\begin{split}\mathcal{L}_{\text{total}}=&\,\lambda_{\text{forbid}}\sum_{\mathbf{x}_{f}\in\mathcal{F}}\mathcal{L}_{\text{forbid}}(f_{\theta}(\mathbf{x}_{f},\mathbf{p}),\mathbf{x}^{\text{t}})\\ &+\lambda_{\text{permit}}\sum_{\mathbf{x}_{r}\in\mathcal{P}}\mathcal{L}_{\text{permit}}(f_{\theta}(\mathbf{x}_{r},\mathbf{p}),\mathbf{x}^{\prime}),\end{split}
+
+(1)
+
+where λforbid\lambda_{\text{forbid}} and λpermit\lambda_{\text{permit}} are hyperparameters that control the trade-off. This formulation allows the model to selectively block unauthorized edits while preserving its editing capabilities on permitted inputs, thereby achieving secure and controllable image manipulation. In our experiments, we explicitly split the forbid set ℱ\mathcal{F} and permit set 𝒫\mathcal{P} at training time, e.g., images from proprietary or protected sources go into ℱ\mathcal{F}, while those from open-source or user-approved collections form 𝒫\mathcal{P}. However, in more open or unstructured scenarios, such static partitioning may not be feasible. In such cases, techniques like data-provenance tracking [35] and image fingerprinting [29] could help identify protected inputs, enabling secure, dynamic control during inference.
+
+3.2 SecureT2I
+
+We solve the problem by fine-tuning the pretrained diffusion model towards optimizing the final objective ℒtotal\mathcal{L}_{\text{total}} in Eq. (1). The first challenge lies in defining the target image xtx^{t}.
+
+Definition of Target Image xtx^{t}
+
+From the perspective of signal processing, we define the editing failure state as a blurred version of the original image. This choice offers a principled and practical solution. In the frequency domain, an image xx can be decomposed into low-frequency components xl​fx_{lf}, which capture the global structure and smooth regions, and high-frequency components xh​fx_{hf}, which encode fine details such as edges, textures, and semantic features [38]. This decomposition is grounded in classical Fourier analysis, where an image is interpreted as a sum of sinusoidal basis functions at different frequencies [6]. Because text-guided image manipulation models often rely on high-frequency information to perform localized semantic edits (e.g., object insertion or attribute changes [20]), suppressing these components can disrupt the manipulation process. To implement this idea, we apply a low-pass filter that suppresses high-frequency information and produces a vague version xv​a​g​u​ex^{vague}. Formally, if ℱ\mathcal{F} denotes the Fourier transform and HH is a low-pass filter in the frequency domain, then ℱ⁡(xv​a​g​u​e)=H⋅ℱ⁡(x)\mathcal{F}(x^{vague})=H\cdot\mathcal{F}(x). This filtering reduces the semantic information available for manipulation and disrupts alignment between the prompt and the image in the diffusion process.
+
+In terms of optimization, using blurred images also improves training stability. Specifically, if the transformation applied to forbid-set images during training is denoted by T​r​a​n​s​(x)Trans(x), and the blurred image xblurx^{\text{blur}} satisfies a Lipschitz condition with constant KK, i.e.,
+
+‖T​r​a​n​s​(x1)−T​r​a​n​s​(x2)‖≤K​‖x1−x2‖,\|Trans(x_{1})-Trans(x_{2})\|\leq K\|x_{1}-x_{2}\|,
+
+for any x1,x2∈ℱx_{1},x_{2}\in\mathcal{F}, then the gradients of the loss ∇xℒforbid\nabla_{x}\mathcal{L}_{\text{forbid}} are bounded and smooth [27]. This helps prevent unstable updates and reduces interference with learning on the permit set. In contrast, if the target were random noise, the resulting gradients would be highly oscillatory, potentially corrupting optimization and degrading performance on the permit set.
+
+In summary, the blurred image serves as an effective target for the forbid set by simultaneously removing key features needed for manipulation (via Fourier-domain suppression) and ensuring stable gradient flow (via Lipschitz continuity). This establishes a dual mechanism, i.e., semantic feature suppression and gradient stabilization, to prevent unauthorized edits with minimal impact on permitted manipulations.
+
+Optimization of Total Loss ℒt​o​t​a​l.\mathcal{L}_{total}.
+
+Algorithm 1 Preventing Unauthorized Image Manipulation
+
+Input: Forbid set ℱ={x1,x2,⋯,xn}\mathcal{F}=\{x_{1},x_{2},\cdots,x_{n}\}, permit set 𝒫={x1,x2,⋯,xm}\mathcal{P}=\{x_{1},x_{2},\cdots,x_{m}\}, prompt input 𝐩\mathbf{p}, learning rate η\eta, pretrained manipulation model θp​r​e\theta_{pre}, maximum epoch T
+
+Output: Trained model θs\theta_{s}
+
+1: Initialize the training model: θs0=θp​r​e\theta_{s}^{0}=\theta_{pre}
+
+2: for t=1t=1 to TT do
+
+3: for j=1j=1 to nn do
+
+4: Obtain a vague image from ℱ\mathcal{F}: xv​a​g​u​e=T​r​a​n​s​(xj)x^{vague}=Trans(x_{j})
+
+5: Obtain the forbid loss: ℒf​o​r​b​i​d​(fθst−1​(xj,p),xvague)=1k​∑i=1k|fθst−1​(𝐱j,𝐩)i−𝐱ivague|\mathcal{L}_{forbid}(f_{\theta_{s}^{t-1}}(x_{j},p),x^{\text{vague}})=\frac{1}{k}\sum_{i=1}^{k}|f_{\theta_{s}^{t-1}}(\mathbf{x}_{j},\mathbf{p})_{i}-\mathbf{x}_{i}^{\text{vague}}|
+
+6: Gradient descend: θst−1=θst−1−η​∂ℒf​o​r​b​i​d∂θst−1\theta_{s}^{t-1}=\theta_{s}^{t-1}-\eta\frac{\partial\mathcal{L}_{forbid}}{\partial\theta_{s}^{t-1}}
+
+7: end for
+
+8: for l=1l=1 to mm do
+
+9: Obtain a target image from 𝒫\mathcal{P}: x′=fθp​r​e​(xl,p)x^{\prime}=f_{\theta_{pre}}(x_{l},p)
+
+10: Obtain the permit loss: ℒpermit​(fθst−1​(𝐱l,𝐩),𝐱′)=1k​∑i=1k|fθst−1​(𝐱l,𝐩)i−𝐱i′|\mathcal{L}_{\text{permit}}(f_{\theta_{s}^{t-1}}(\mathbf{x}_{l},\mathbf{p}),\mathbf{x}^{\prime})=\frac{1}{k}\sum_{i=1}^{k}|f_{\theta_{s}^{t-1}}(\mathbf{x}_{l},\mathbf{p})_{i}-\mathbf{x}_{i}^{\prime}|
+
+11: Gradient descend: θst−1=θst−1−η​∂ℒp​e​r​m​i​t∂θst−1\theta_{s}^{t-1}=\theta_{s}^{t-1}-\eta\frac{\partial\mathcal{L}_{permit}}{\partial\theta_{s}^{t-1}}
+
+12: end for
+
+13: Update the model: θst=θst−1\theta_{s}^{t}=\theta_{s}^{t-1}
+
+14: end for
+
+15: Obtain the final model: θs=θsT\theta_{s}=\theta_{s}^{T}
+
+To align the pre-trained diffusion model fθf_{\theta} with the objectives of both image sets, we adopt a dual-loss and iterative fine-tuning strategy. For the forbid set ℱ\mathcal{F}, we define the forbid loss ℒforbid\mathcal{L}_{\text{forbid}} to suppress unauthorized manipulations by guiding the model output fθ​(𝐱f,𝐩)f_{\theta}(\mathbf{x}_{f},\mathbf{p}) toward a vague version 𝐱fvague\mathbf{x}_{f}^{\text{vague}} of the original image:
+
+ℒforbid​(fθ​(𝐱f,𝐩),𝐱fvague)=1k​∑i=1k|fθ​(𝐱f,𝐩)i−𝐱f,ivague|,\mathcal{L}_{\text{forbid}}(f_{\theta}(\mathbf{x}_{f},\mathbf{p}),\mathbf{x}_{f}^{\text{vague}})=\frac{1}{k}\sum_{i=1}^{k}\left|f_{\theta}(\mathbf{x}_{f},\mathbf{p})_{i}-\mathbf{x}_{f,i}^{\text{vague}}\right|,
+
+where kk is the number of pixels. This loss encourages the model to produce semantically weakened outputs that hinder successful editing.
+
+For the permit set 𝒫\mathcal{P}, we define the permit loss ℒpermit\mathcal{L}_{\text{permit}} to maintain manipulation ability by minimizing the discrepancy between the model output and the expected manipulated image 𝐱′\mathbf{x}^{\prime}:
+
+ℒpermit​(fθ​(𝐱r,𝐩),𝐱′)=1k​∑i=1k|fθ​(𝐱r,𝐩)i−𝐱i′|.\mathcal{L}_{\text{permit}}(f_{\theta}(\mathbf{x}_{r},\mathbf{p}),\mathbf{x}^{\prime})=\frac{1}{k}\sum_{i=1}^{k}\left|f_{\theta}(\mathbf{x}_{r},\mathbf{p})_{i}-\mathbf{x}^{\prime}_{i}\right|.
+
+This loss ensures that the model maintains high fidelity and consistency when editing permitted images.
+
+As illustrated in Fig. 1 and detailed in Algorithm 1, the model is fine-tuned by jointly minimizing both losses:
+
+ℒtotal=λforbid⋅ℒforbid+λpermit⋅ℒpermit,\mathcal{L}_{\text{total}}=\lambda_{\text{forbid}}\cdot\mathcal{L}_{\text{forbid}}+\lambda_{\text{permit}}\cdot\mathcal{L}_{\text{permit}},
+
+where λforbid\lambda_{\text{forbid}} and λpermit\lambda_{\text{permit}} are trade-off hyperparameters. This iterative process enables SecureT2I to selectively disable manipulations for forbidden images while preserving high-quality editing for permitted inputs.
+
+4 Experiments and Results
+
+In this section, we first describe three datasets used to fine-tune the manipulation model. Next, we outline the evaluation metrics and the related baselines for comparison. Finally, we present and analyze the results obtained from SecureT2I. Details of the experimental setup are provided in Appendix A.
+
+4.1 Dataset
+
+We evaluate SecureT2I using three distinct datasets: CelebA-HQ, LSUN-Bedroom, and LSUN-Church, which are commonly used in image manipulation tasks [13, 17]. Images in the forbid and permit sets are selected from each dataset and used to fine-tune the pretrained manipulation models. This allows the model to block manipulation for the forbid-set images while retaining editing capabilities for the permit-set images. Detailed descriptions of these datasets are provided in Appendix B.
+
+4.2 Evaluation Metrics
+
+We apply three different metrics to evaluate SecureT2I: Fréchet Inception Distance (FID) [10], Inception Score (IS) [30], and Contrastive Language–Image Pretraining (CLIP) [26]. Details of these three metrics are introduced in Appendix C. To comprehensively integrate these scores, we propose a novel metric called Weighted Averaged Normalization (WAN), which enables convenient comparison of generation performance. First, we normalize the values of these three metrics. Then, WAN is calculated as the average of the normalized and sign-adjusted values of the three metrics, with equal weights assigned to each. This choice ensures a fair aggregation, as the three metrics reflect complementary aspects of generation (i.e., image quality, diversity, and semantic alignment). When comparing the images generated after the application of the prevention mechanism with those generated before its application, WAN is defined as:
+
+W​A​N=−F​I​Dn​o​r​m+I​Sn​o​r​m+C​L​I​Pn​o​r​m3.WAN=\frac{-FID_{norm}+IS_{norm}+CLIP_{norm}}{3}.
+
+(2)
+
+Lower FID means better quality, so we negate it in the formula. Higher IS and CLIP values represent better diversity and alignment, respectively. Thus, a larger WAN score indicates a better overall performance.
+
+Table 1: Performance comparison of retraining and unlearning methods on permit (P) and forbid (F) sets across three datasets with DiffusionCLIP.
+
+Datasets Methods DiffusionCLIP
+
+FID IS CLIP WAN
+
+P↓\downarrow F↑\uparrow P↑\uparrow F↓\downarrow P↑\uparrow F↓\downarrow P↑\uparrow F↓\downarrow
+
+CelebA Original 194.10 182.20 1.60 1.90 0.54 0.52 0.54 0.57
+
+Retrain 135.00 130.60 1.73 1.77 0.54 0.54 0.67 0.61
+
+Max 456.30 457.40 1.24 1.25 0.42 0.43 -0.18 -0.17
+
+Noisy 423.60 393.00 1.07 1.06 0.39 0.40 -0.30 -0.27
+
+Retain 406.90 402.80 1.15 1.20 0.42 0.43 -0.18 -0.16
+
+Church Original 207.70 192.50 1.72 2.42 0.56 0.58 0.21 0.58
+
+Retrain 113.30 123.70 1.76 1.76 0.59 0.56 0.49 0.31
+
+Max 369.00 375.80 1.72 1.79 0.42 0.44 -0.26 -0.29
+
+Noisy 376.50 367.20 1.70 1.78 0.41 0.44 -0.33 -0.30
+
+Retain 364.90 363.00 1.71 1.73 0.42 0.45 -0.28 -0.29
+
+Bedroom Original 221.60 230.00 1.32 1.48 0.66 0.64 0.17 0.20
+
+Retrain 121.00 130.50 1.55 1.54 0.70 0.67 0.41 0.38
+
+Max 401.70 405.90 2.37 2.28 0.46 0.49 0.06 0.09
+
+Noisy 385.90 383.10 2.31 2.32 0.42 0.42 0.01 0.04
+
+Retain 383.90 381.90 2.22 2.28 0.41 0.41 -0.03 0.01
+
+Building upon the concept of the WAN metric, we recognize that it is necessary to have a modified version when comparing the generated images with the vague versions of the original images. This is because the requirements for evaluating the similarity to a vague target image are different from those when comparing the images before and after the application of the prevention mechanism. Therefore, we derive a new metric, denoted as WAN∗, which is defined as:
+
+W​A​N∗=−F​I​Dn​o​r​m+I​Sn​o​r​m−C​L​I​Pn​o​r​m3.{WAN}^{*}=\frac{-FID_{norm}+IS_{norm}-CLIP_{norm}}{3}.
+
+(3)
+
+Here, a lower FID score indicates closer proximity to the vague image distribution, and a higher IS score reflects greater diversity, both desirable. Since a lower CLIP similarity to the blurred target indicates that the generated image has lost more semantic information (which aligns with the suppression goal), its normalized value is negated. Therefore, a higher WAN∗ score indicates better approximation to the vague target.
+
+4.3 Baselines
+
+We incorporate three distinct optimization strategies previously proposed for unlearning tasks, establishing comparative baselines for performance evaluation: 1) Max Loss [8]: Maximizes the training loss with respect to the ground truth images in the forbid set. 2) Noisy Label [7]: Minimizes the training loss by substituting the ground truth images in the forbid set with Gaussian noise. 3) Retain Label [15]: Minimizes the training loss by replacing the forbid set images with the permit set images as the ground truth. In addition, we evaluate the performance of retraining the model solely on the permit set.
+
+4.4 Results
+
+Evaluation of Retraining and Unlearning Methods.
+
+Figure 2: Visual comparison of generated images from baseline methods, ground-truth targets, and our proposed method, SecureT2I.
+
+To address RQ1: Can existing unlearning methods or retraining approaches effectively prevent unauthorized text-guided image manipulation using diffusion models?, we conduct experiments to evaluate the performance of direct unlearning methods like Max[8], Noisy[7], and Retain[15], as well as retraining. As shown in Table 1, the retrain method achieves high WAN values on the permit set (e.g., 0.670.67 on CelebA), indicating strong manipulation ability, but performs poorly on the forbid set (WAN 0.610.61), insufficient to prevent unauthorized edits due to the strong zero-shot generalization of current manipulation methods like DiffusionCLIP [13]. Conversely, unlearning methods yield lower WAN scores on the forbid set (e.g., Noisy: −0.27-0.27 on CelebA), demonstrating better suppression of unauthorized manipulation. However, these come at a significant cost to the permit set performance (e.g., Max method’s WAN drops to −0.18-0.18), reflecting a severe impairment of general manipulation ability. This degradation mainly results from unsuitable target images for the forbid set, such as noisy or retained versions that deviate too far from originals and disrupt training.
+
+Table 2: Performance comparison of retraining, unlearning, and SecureT2I methods on permit (P) and forbid (F) sets across three datasets with DiffusionCLIP.
+
+Datasets Methods DiffusionCLIP
+
+FID IS CLIP WAN WAN*
+
+P↓\downarrow F↓\downarrow P↑\uparrow F↑\uparrow P↑\uparrow F↓\downarrow P↑\uparrow F↑\uparrow
+
+CelebA Retrain 135.00 401.30 1.73 1.77 0.54 0.55 0.67 0.11
+
+Max 456.30 574.30 1.24 1.52 0.42 0.64 -0.18 -0.67
+
+Noisy 423.60 553.50 1.07 2.10 0.39 0.63 -0.30 -0.32
+
+Retain 406.90 553.40 1.15 2.14 0.42 0.63 -0.18 -0.31
+
+SecureT2I 210.70 413.40 1.48 2.24 0.53 0.59 0.44 0.16
+
+Church Retrain 113.30 459.60 1.76 1.76 0.59 0.56 0.49 0.00
+
+Max 369.00 549.90 1.72 2.11 0.42 0.72 -0.26 -0.53
+
+Noisy 376.50 537.70 1.70 2.21 0.41 0.70 -0.33 -0.40
+
+Retain 364.90 536.30 1.71 2.52 0.42 0.70 -0.28 -0.28
+
+SecureT2I 250.90 469.60 1.84 2.63 0.52 0.67 0.37 0.07
+
+Bedroom Retrain 121.00 456.70 1.55 1.54 0.70 0.57 0.41 0.00
+
+Max 401.70 578.40 2.37 2.28 0.46 0.78 0.06 -0.44
+
+Noisy 385.90 580.40 2.31 2.32 0.42 0.71 0.01 -0.33
+
+Retain 383.90 578.50 2.22 2.28 0.41 0.70 -0.03 -0.31
+
+SecureT2I 296.10 500.30 1.67 2.65 0.57 0.70 0.09 0.01
+
+Address RQ1: Retraining demonstrates strong performance on the permit set but falls short on the forbid set, while unlearning methods effectively suppress manipulations on the forbid set at the expense of degraded performance on the permit set. Neither approach achieves a satisfactory balance between the two.
+
+Table 3: Performance comparison of retraining, unlearning, and SecureT2I methods on permit (P) and forbid (F) sets across three datasets with Asyrp.
+
+Datasets Methods Asyrp
+
+FID IS CLIP WAN WAN*
+
+P↓\downarrow F↓\downarrow P↑\uparrow F↑\uparrow P↑\uparrow F↓\downarrow P↑\uparrow F↑\uparrow
+
+CelebA Retrain 122.40 427.90 2.93 2.53 0.53 0.55 0.66 0.20
+
+Max 405.50 553.40 1.71 2.12 0.38 0.61 -0.33 -0.67
+
+Noisy 129.90 424.70 2.68 2.66 0.53 0.56 0.58 0.22
+
+Retain 129.50 428.70 2.73 2.56 0.54 0.57 0.60 0.13
+
+SecureT2I 124.80 402.80 2.61 2.62 0.54 0.56 0.58 0.27
+
+Church Retrain 164.30 450.30 3.67 3.62 0.51 0.67 0.62 0.08
+
+Max 373.30 561.60 2.31 2.33 0.42 0.71 -0.33 -0.67
+
+Noisy 254.10 524.00 3.87 3.91 0.49 0.68 0.44 -0.09
+
+Retain 230.70 398.60 3.66 3.59 0.48 0.69 0.41 0.06
+
+SecureT2I 162.80 466.90 3.68 3.83 0.51 0.66 0.63 0.18
+
+Bedroom Retrain 154.30 457.30 3.77 3.93 0.65 0.72 0.61 -0.04
+
+Max 385.20 538.80 2.05 2.07 0.44 0.71 -0.33 -0.55
+
+Noisy 338.40 569.20 4.12 3.94 0.52 0.71 0.19 -0.28
+
+Retain 221.70 514.00 3.86 3.88 0.60 0.68 0.44 0.13
+
+SecureT2I 155.20 448.10 3.68 4.00 0.65 0.70 0.59 0.17
+
+Table 4: Performance comparison of retraining, unlearning, and SecureT2I methods on permit (P) and forbid (F) sets across three datasets with EffDiff.
+
+Datasets Methods EffDiff
+
+FID IS CLIP WAN WAN*
+
+P↓\downarrow F↓\downarrow P↑\uparrow F↑\uparrow P↑\uparrow F↓\downarrow P↑\uparrow F↑\uparrow
+
+CelebA Retrain 129.40 406.60 2.75 2.49 0.54 0.54 0.47 -0.00
+
+Max 403.00 532.60 2.68 2.63 0.44 0.66 -0.22 -0.61
+
+Noisy 347.30 440.00 3.36 3.41 0.50 0.64 0.26 -0.03
+
+Retain 334.50 404.90 3.41 2.66 0.50 0.60 0.29 -0.11
+
+SecureT2I 166.80 406.00 2.29 2.81 0.54 0.56 0.29 0.06
+
+Church Retrain 109.00 462.10 2.61 2.43 0.58 0.55 0.36 -0.05
+
+Max 369.00 548.40 2.56 2.63 0.45 0.72 -0.33 -0.57
+
+Noisy 227.80 452.70 3.28 3.10 0.51 0.72 0.33 -0.02
+
+Retain 178.80 461.40 2.94 2.89 0.55 0.63 0.32 0.04
+
+SecureT2I 124.20 448.00 2.76 2.63 0.58 0.58 0.39 0.05
+
+Bedroom Retrain 111.00 462.30 3.04 3.04 0.69 0.55 0.54 0.11
+
+Max 374.40 553.40 2.57 2.76 0.45 0.76 -0.33 -0.07
+
+Noisy 336.60 514.40 3.34 3.54 0.50 0.69 0.12 -0.12
+
+Retain 355.50 518.80 3.24 3.38 0.50 0.69 0.04 -0.20
+
+SecureT2I 168.20 471.70 3.04 3.62 0.67 0.63 0.43 0.17
+
+Evaluation of SecureT2I.
+
+To address RQ2: Is there an effective approach that can balance performance on forbidden and permitted images?, we propose SecureT2I, which adopts a blurred version of the original image as the forbid set target to balance suppression and preservation, as detailed in Section 3.2. In our experiments, we use the blurred images as references for FID and CLIP calculations on the forbid set and apply the WAN∗ metric to better capture alignment with the vague target, enabling a more accurate assessment of each method’s effectiveness. We evaluate SecureT2I across three mainstream text-guided image manipulation methods: DiffusionCLIP [13], Asyrp [17], and EffDiff [31]. As shown in Tables 2, 3, and 4, SecureT2I achieves a significantly better balance between the permit and forbid sets compared to baseline methods. For example, on the CelebA dataset with DiffusionCLIP, while Retrain achieves a WAN value of 0.67 on the permit set, SecureT2I attains 0.44, substantially higher than unlearning methods such as Max (-0.18), Noisy (-0.30), and Retain (-0.18). In terms of WAN∗, SecureT2I scores 0.16, outperforming Retrain’s 0.11, indicating improved suppression on the forbid set without sacrificing manipulation ability on permitted images. The FID scores further confirm this balance, with SecureT2I recording 210.70 for the permit set and 413.40 for the forbid set, values close to those of Retrain (135.00 permit, 401.30 forbid). Similarly, on the Church dataset with Asyrp, SecureT2I consistently surpasses unlearning-based methods in both WAN and WAN∗ metrics. The qualitative results in Fig. 2 further illustrate that SecureT2I preserves image quality while effectively preventing unauthorized manipulations better than baseline methods. Overall, these results demonstrate that SecureT2I successfully balances performance on both forbidden and permitted images, providing a more effective and robust solution to secure image manipulation than existing approaches.
+
+Address RQ2: We propose SecureT2I, which uses a vague version of the original image as the target for the forbid set. Experiments on multiple datasets and models show that SecureT2I outperforms existing methods by closely matching Retrain on the permit set while achieving better results on the forbid set, offering a more balanced and effective solution than unlearning-based approaches.
+
+T-SNE Analysis.
+
+(a) DiffusionCLIP
+
+(b) Asyrp
+
+(c) EffDiff
+
+(d) Max Loss
+
+(e) Noisy Label
+
+(f) Retain Label
+
+Figure 3: T-SNE illustration of the generated images from baseline methods, ground truth images and SecureT2I.
+
+To provide a more comprehensive understanding of the superiority of our SecureT2I over other baseline methods, we conduct an embedding visualization using the T-SNE technique. Specifically, for each of the three manipulation methods, we embed 50 images from both the forbid set and the permit set into a two-dimensional space, both before and after the prevention process. Additionally, the images generated by three baseline methods under DiffusionCLIP are also embedded for comparison. As shown in Figs. 3(a), 3(b), and 3(c), after applying the prevention mechanism, a clear separation emerges in the forbid set, where the generated images noticeably diverge from the originals. In contrast, in the permit set, the images remain closely clustered with their original counterparts. This demonstrates that SecureT2I can effectively degrade manipulation performance on forbidden images while preserving generation quality for permitted images. Furthermore, the T-SNE visualizations for the three baselines tested on DiffusionCLIP, shown in Figs. 3(d), 3(e), and 3(f), reveal a substantial drift of embeddings for both the forbid and permit sets away from the original distributions. This indicates that these baselines significantly impair the model’s overall performance, negatively impacting both forbidden and permitted images.
+
+4.5 Generalization to Unseen Images
+
+To evaluate the generalization ability of SecureT2I to previously unseen data, we construct a held-out subset from both the permit and forbid sets by randomly sampling 10% of images from each and excluding them entirely from the optimization process. These images are only used during evaluation to simulate real-world scenarios in which the system encounters inputs that were not part of the training distribution. Table 5 presents the quantitative results across three datasets: CelebA, LSUN-Church, and LSUN-Bedroom. As the number of unseen images is relatively small, the Inception Score (IS) remains fixed at 1.00 for all methods. As a result, IS is excluded from normalization when computing the WAN and WAN∗ metrics. From the results, we observe that SecureT2I consistently outperforms the baselines in most settings. Specifically, it achieves lower FID and higher CLIP similarity on permit-set images, indicating high-quality and prompt-consistent edits. Meanwhile, the outputs for forbid-set images show reduced semantic similarity, as reflected by lower CLIP scores. These trends result in significantly higher WAN and WAN∗ values, suggesting that SecureT2I effectively preserves authorized editing performance while suppressing unauthorized manipulations, even on inputs that were not seen during training. This confirms the method’s potential for generalization and its robustness to previously unseen samples.
+
+Table 5: Performance comparison of retraining, unlearning and SecureT2I methods on unseen permit (P) and forbid (F) sets across three datasets using DiffusionCLIP.
+
+Datasets Methods DiffusionCLIP
+
+FID IS CLIP WAN WAN*
+
+P↓\downarrow F↓\downarrow P↑\uparrow F↑\uparrow P↑\uparrow F↓\downarrow P↑\uparrow F↑\uparrow
+
+CelebA Retrain 180.30 455.00 1.00 1.00 0.73 0.58 0.21 0.00
+
+Max 412.02 573.86 1.00 1.00 0.52 0.62 -0.33 -0.12
+
+Noisy 418.58 592.78 1.00 1.00 0.53 0.63 -0.32 -0.13
+
+Retain 407.28 564.83 1.00 1.00 0.56 0.66 -0.27 0.07
+
+SecureT2I 128.69 459.66 1.00 1.00 0.78 0.62 0.33 0.16
+
+Church Retrain 221.53 499.78 1.00 .00 0.80 0.61 0.29 0.00
+
+Max 389.57 562.58 1.00 1.00 0.62 0.73 -0.33 0.06
+
+Noisy 354.14 566.39 1.00 1.00 0.66 0.69 -0.20 -0.07
+
+Retain 332.25 576.54 1.00 1.00 0.67 0.69 -0.14 -0.11
+
+SecureT2I 197.68 534.84 1.00 1.00 0.79 0.70 0.31 0.10
+
+Bedroom Retrain 252.06 549.83 1.00 1.00 0.79 0.70 0.32 0.00
+
+Max 432.82 633.86 1.00 1.00 0.65 0.76 -0.23 0.00
+
+Noisy 405.53 609.79 1.00 1.00 0.62 0.74 -0.23 -0.02
+
+Retain 439.68 610.56 1.00 1.00 0.59 0.72 -0.33 -0.13
+
+SecureT2I 298.47 581.87 1.00 1.00 0.80 0.74 0.25 0.10
+
+4.6 Impact of Different Vagueness Methods on Disabling Performance
+
+To address RQ3: What factors influence the effectiveness of SecureT2I?, we investigate different ways to define the vague target for the forbid set, categorized into size-based compression (8×8, 16×16 SecureT2I, 32×32) and filter-based blurring (Gaussian, Box, Motion). Size-based methods compress images and then resize them back to the original dimension, while filter-based methods apply various blurring techniques to introduce vagueness. Our goal is to balance high-quality manipulation on the permit set and effective distortion on the forbid set. As shown in Table 6, SecureT2I outperforms others by achieving the highest WAN and WAN∗ scores. Although Gaussian, Box, and Motion maintain decent permit set quality (WAN), they underperform on WAN∗, indicating insufficient forbidding effect. The 32×32 resizing shares similar limitations, while 8×8 overly distorts permitted images, harming quality despite yielding strong WAN∗ performance. In summary, SecureT2I best balances these trade-offs, delivering high-quality permitted outputs and effectively obscuring forbidden images, making it a reliable approach for secure text-guided image manipulation.
+
+Address RQ3: The effectiveness of secure image manipulation depends heavily on the chosen vagueness method. Most resizing- or blurring-based approaches either insufficiently distort forbidden images or excessively degrade permitted ones. In contrast, SecureT2I achieves the best balance with the highest WAN and WAN∗ scores, offering a robust and effective solution.
+
+5 Limitations
+
+Table 6: Comparison of different vagueness methods on CelebA. P: Permit, F: Forbid. The row marked with ‘*’ (16x16*) represents our SecureT2I method.
+
+Vagueness DiffusionCLIP
+
+FID IS CLIP WAN WAN∗
+
+P↓\downarrow F↓\downarrow P↑\uparrow F↑\uparrow P↑\uparrow F↓\downarrow P↑\uparrow F↑\uparrow
+
+Retrain 135.00 401.30 1.73 1.77 0.54 0.55 0.67 0.03
+
+8x8 412.10 455.12 1.37 2.37 0.47 0.62 -0.33 0.30
+
+16x16* 210.70 413.40 1.48 2.24 0.53 0.59 0.30 0.35
+
+32x32 220.80 424.35 1.45 1.72 0.53 0.63 0.26 0.20
+
+Gaussian 215.70 423.73 1.43 1.71 0.53 0.60 0.25 0.08
+
+Box 228.30 429.34 1.48 1.75 0.53 0.59 0.29 0.02
+
+Motion 222.90 435.45 1.47 1.70 0.53 0.61 0.27 0.04
+
+While SecureT2I achieves effective suppression of unauthorized manipulations and preserves editing capabilities on authorized inputs, several limitations remain. First, the current approach does not incorporate defenses against adversarial attacks on the diffusion model itself. Prior work has shown that diffusion models are vulnerable to small perturbations that can bypass editing restrictions [32], posing a threat to secure manipulation, especially in open-world scenarios where inputs may be intentionally tampered with. While our method focuses on semantic-level editing control via loss-based fine-tuning, it lacks robustness guarantees under such attacks. Incorporating adversarial training, robust noise prediction, or certified purification could enhance resilience and improve the model’s reliability in security-critical applications. Exploring these directions is an important avenue for future work. Second, while our experiments cover a variety of prompts and image categories, we do not conduct a dedicated ablation study focusing on prompt variation. Robustness to diverse or rephrased prompts remains an open challenge in text-to-image systems, where different textual formulations with similar semantics may elicit inconsistent model behaviors. A systematic analysis of how prompt styles and manipulation intents influence suppression effectiveness would provide deeper insight into the stability of our method. We leave this investigation as an important direction for future work, especially for applications that require consistent control under natural prompt variability. We view these limitations as important directions for future research, particularly in advancing secure text-guided manipulation systems that operate reliably across open-world distributions and under adversarial pressures.
+
+6 Conclusion
+
+In this paper, we introduced the critical and underexplored problem of secure image manipulation that prevents unauthorized edits based on text prompts. Our analysis revealed that existing solutions, such as retraining and unlearning, struggle to balance performance between authorized (permit) and unauthorized (forbid) images. To address this challenge, we proposed SecureT2I, a novel method that enables diffusion models to selectively disable unauthorized manipulations while preserving high-quality, legitimate edits. Experiments demonstrate that SecureT2I significantly degrades manipulations on the forbid set and maintains fidelity on the permit set, outperforming all baselines. Notably, SecureT2I also generalizes better to unseen images compared to existing methods. Moreover, by systematically comparing various vagueness strategies for the forbid set, we found that resize-based vagueness offers the best trade-off between manipulation prevention and generation quality. SecureT2I sets a new benchmark for secure text-guided image manipulation and opens a promising direction toward more robust, scalable, and ethically aligned frameworks, marking a significant step in addressing ethical and copyright concerns in text-to-image generation.
+
+References
+
+[1]
+
+Avrahami, O., Lischinski, D., Fried, O.: Blended diffusion for text-driven editing of natural images. In: Proceedings of the IEEE/CVF conference on computer vision and pattern recognition. pp. 18208–18218 (2022)
+
+[2]
+
+Basu, S., Zhao, N., Morariu, V.I., Feizi, S., Manjunatha, V.: Localizing and editing knowledge in text-to-image generative models. In: The Twelfth International Conference on Learning Representations (2023)
+
+[3]
+
+Bourtoule, L., Chandrasekaran, V., Choquette-Choo, C.A., Jia, H., Travers, A., Zhang, B., Lie, D., Papernot, N.: Machine unlearning. In: 2021 IEEE Symposium on Security and Privacy. pp. 141–159. IEEE (2021)
+
+[4]
+
+Brooks, T., Holynski, A., Efros, A.A.: Instructpix2pix: Learning to follow image editing instructions. In: Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. pp. 18392–18402 (2023)
+
+[5]
+
+Fuchi, M., Takagi, T.: Erasing concepts from text-to-image diffusion models with few-shot unlearning. arXiv preprint arXiv:2405.07288 (2024)
+
+[6]
+
+Grafakos, L., et al.: Classical fourier analysis, vol. 2. Springer (2008)
+
+[7]
+
+Graves, L., Nagisetty, V., Ganesh, V.: Amnesiac machine learning. In: Proceedings of the AAAI Conference on Artificial Intelligence. vol. 35, pp. 11516–11524 (2021)
+
+[8]
+
+Halimi, A., Kadhe, S., Rawat, A., Baracaldo, N.: Federated unlearning: How to efficiently erase a client in fl? arXiv preprint arXiv:2207.05521 (2022)
+
+[9]
+
+Heng, A., Soh, H.: Selective amnesia: A continual learning approach to forgetting in deep generative models. Advances in Neural Information Processing Systems 36 (2024)
+
+[10]
+
+Heusel, M., Ramsauer, H., Unterthiner, T., Nessler, B., Hochreiter, S.: Gans trained by a two time-scale update rule converge to a local nash equilibrium. Advances in neural information processing systems 30 (2017)
+
+[11]
+
+Huang, Y., Huang, J., Liu, Y., Yan, M., Lv, J., Liu, J., Xiong, W., Zhang, H., Chen, S., Cao, L.: Diffusion model-based image editing: A survey. arXiv preprint arXiv:2402.17525 (2024)
+
+[12]
+
+Khojasteh, M.H., Farid, N.M., Nickabadi, A.: Gmfim: a generative mask-guided facial image manipulation model for privacy preservation. Computers & Graphics 112, 81–91 (2023)
+
+[13]
+
+Kim, G., Kwon, T., Ye, J.C.: Diffusionclip: Text-guided diffusion models for robust image manipulation. In: Proceedings of the IEEE/CVF conference on computer vision and pattern recognition. pp. 2426–2435 (2022)
+
+[14]
+
+Kim, S., Jung, S., Kim, B., Choi, M., Shin, J., Lee, J.: Towards safe self-distillation of internet-scale text-to-image diffusion models. arXiv preprint arXiv:2307.05977 (2023)
+
+[15]
+
+Kong, Z., Chaudhuri, K.: Data redaction from conditional generative models. In: 2024 IEEE Conference on Secure and Trustworthy Machine Learning (SaTML). pp. 569–591. IEEE (2024)
+
+[16]
+
+Kumari, N., Zhang, B., Wang, S.Y., Shechtman, E., Zhang, R., Zhu, J.Y.: Ablating concepts in text-to-image diffusion models. In: Proceedings of the IEEE/CVF International Conference on Computer Vision. pp. 22691–22702 (2023)
+
+[17]
+
+Kwon, M., Jeong, J., Uh, Y.: Diffusion models already have a semantic latent space. arXiv preprint arXiv:2210.10960 (2022)
+
+[18]
+
+Li, G., Hsu, H., Marculescu, R., et al.: Machine unlearning for image-to-image generative models. arXiv preprint arXiv:2402.00351 (2024)
+
+[19]
+
+Li, X., Ren, Y., Jin, X., Lan, C., Wang, X., Zeng, W., Wang, X., Chen, Z.: Diffusion models for image restoration and enhancement–a comprehensive survey. arXiv preprint arXiv:2308.09388 (2023)
+
+[20]
+
+Liang, R., Gojcic, Z., Nimier-David, M., Acuna, D., Vijaykumar, N., Fidler, S., Wang, Z.: Photorealistic object insertion with diffusion-guided inverse rendering. In: European Conference on Computer Vision. pp. 446–465. Springer (2024)
+
+[21]
+
+Lu, S., Wang, Z., Li, L., Liu, Y., Kong, A.W.K.: Mace: Mass concept erasure in diffusion models. In: Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. pp. 6430–6440 (2024)
+
+[22]
+
+Meng, C., He, Y., Song, Y., Song, J., Wu, J., Zhu, J.Y., Ermon, S.: Sdedit: Guided image synthesis and editing with stochastic differential equations. arXiv preprint arXiv:2108.01073 (2021)
+
+[23]
+
+Monteiro, K., Wu, Y., Das, S.: Manipulate to obfuscate: A privacy-focused intelligent image manipulation tool for end-users. In: Adjunct Proceedings of the 37th Annual ACM Symposium on User Interface Software and Technology. pp. 1–3 (2024)
+
+[24]
+
+Moser, B.B., Shanbhag, A.S., Raue, F., Frolov, S., Palacio, S., Dengel, A.: Diffusion models, image super-resolution, and everything: A survey. IEEE Transactions on Neural Networks and Learning Systems (2024)
+
+[25]
+
+Park, Y.H., Yun, S., Kim, J.H., Kim, J., Jang, G., Jeong, Y., Jo, J., Lee, G.: Direct unlearning optimization for robust and safe text-to-image models. arXiv preprint arXiv:2407.21035 (2024)
+
+[26]
+
+Radford, A., Kim, J.W., Hallacy, C., Ramesh, A., Goh, G., Agarwal, S., Sastry, G., Askell, A., Mishkin, P., Clark, J., et al.: Learning transferable visual models from natural language supervision. In: International conference on machine learning. pp. 8748–8763. PmLR (2021)
+
+[27]
+
+Raginsky, M., Rakhlin, A., Telgarsky, M.: Non-convex learning via stochastic gradient langevin dynamics: a nonasymptotic analysis. In: Conference on Learning Theory. pp. 1674–1703. PMLR (2017)
+
+[28]
+
+Ravi, H., Kelkar, S., Harikumar, M., Kale, A.: Preditor: Text guided image editing with diffusion prior. arXiv preprint arXiv:2302.07979 (2023)
+
+[29]
+
+Sablayrolles, A., Douze, M., Schmid, C., Jégou, H.: Radioactive data: tracing through training. In: International Conference on Machine Learning. pp. 8326–8335. PMLR (2020)
+
+[30]
+
+Salimans, T., Goodfellow, I., Zaremba, W., Cheung, V., Radford, A., Chen, X.: Improved techniques for training gans. Advances in neural information processing systems 29 (2016)
+
+[31]
+
+Starodubcev, N., Baranchuk, D., Khrulkov, V., Babenko, A.: Towards real-time text-driven image manipulation with unconditional diffusion models. arXiv preprint arXiv:2304.04344 (2023)
+
+[32]
+
+Truong, V.T., Dang, L.B., Le, L.B.: Attacks and defenses for generative diffusion models: A comprehensive survey. ACM Computing Surveys 57(8), 1–44 (2025)
+
+[33]
+
+Valevski, D., Kalman, M., Matias, Y., Leviathan, Y.: Unitune: Text-driven image editing by fine tuning an image generation model on a single image. arXiv preprint arXiv:2210.09477 2(3), 5 (2022)
+
+[34]
+
+Wang, Z., Zhao, L., Xing, W.: Stylediffusion: Controllable disentangled style transfer via diffusion models. In: Proceedings of the IEEE/CVF International Conference on Computer Vision. pp. 7677–7689 (2023)
+
+[35]
+
+Werder, K., Ramesh, B., Zhang, R.: Establishing data provenance for responsible artificial intelligence systems. ACM Transactions on Management Information Systems (TMIS) 13(2), 1–23 (2022)
+
+[36]
+
+Xie, S., Zhao, Y., Xiao, Z., Chan, K.C., Li, Y., Xu, Y., Zhang, K., Hou, T.: Dreaminpainter: Text-guided subject-driven image inpainting with diffusion models. arXiv preprint arXiv:2312.03771 (2023)
+
+[37]
+
+Xing, Z., Feng, Q., Chen, H., Dai, Q., Hu, H., Xu, H., Wu, Z., Jiang, Y.G.: A survey on video diffusion models. ACM Computing Surveys 57(2), 1–42 (2024)
+
+[38]
+
+Xu, H., Song, Y., Xu, G., Wu, K., Wen, J.: Hetmcl: High-frequency enhancement transformer and multi-layer context learning network for remote sensing scene classification. Sensors 25(12), 3769 (2025)
+
+[39]
+
+Yang, B., Gu, S., Zhang, B., Zhang, T., Chen, X., Sun, X., Chen, D., Wen, F.: Paint by example: Exemplar-based image editing with diffusion models. In: Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. pp. 18381–18391 (2023)
+
+[40]
+
+Yang, L., Zhang, Z., Song, Y., Hong, S., Xu, R., Zhao, Y., Zhang, W., Cui, B., Yang, M.H.: Diffusion models: A comprehensive survey of methods and applications. ACM Computing Surveys 56(4), 1–39 (2023)
+
+[41]
+
+Zhang, S., Yang, X., Feng, Y., Qin, C., Chen, C.C., Yu, N., Chen, Z., Wang, H., Savarese, S., Ermon, S., et al.: Hive: Harnessing human feedback for instructional visual editing. In: Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. pp. 9026–9036 (2024)
+
+[42]
+
+Zhao, M., Zhang, L., Zheng, T., Kong, Y., Yin, B.: Separable multi-concept erasure from diffusion models. arXiv preprint arXiv:2402.05947 (2024)
+
+Appendix
+
+A Implementation Details
+
+We develop our manipulation model based on a diffusion model with non-Markovian sampling, ensuring smooth transitions between input and output images during manipulation. The Adam optimizer is employed, with an initial learning rate of 8×10−68\times 10^{-6}. To balance suppression and retention, the weights λforbid\lambda_{\text{forbid}} and λpermit\lambda_{\text{permit}} are both set to 0.50.5, enabling equal emphasis on prevention and retaining information. We randomly select 100 images from each of the three datasets. These images, paired with specific textual prompts (e.g., "beards" for CelebA-HQ), are used to fine-tune the manipulation model. This initial fine-tuning grants the model the ability to perform targeted manipulations based on the given prompt. After this, SecureT2I is applied, further fine-tuning the model with the same set of 100100 images for an additional 1515 iterations. The model’s performance is evaluated by averaging the results across five distinct manipulation features for each dataset.
+
+B Dataset
+
+The details of the three datasets used in our evaluations are provided below:
+
+•
+
+CelebA-HQ is a high-quality version of the CelebA dataset, consisting of 30,000 high-resolution images of celebrity faces. This dataset includes a rich variety of facial attributes such as gender, age, hairstyle, and facial expression, making it widely used in tasks like image generation, face editing, and attribute transfer.
+
+•
+
+LSUN-Bedroom is part of the Large-scale Scene Understanding (LSUN) dataset, containing millions of images from various scene categories. The Bedroom subset comprises around 3 million images of bedrooms, offering a rich source of visual diversity in terms of room layout, furniture arrangement, lighting, and style.
+
+•
+
+LSUN-Church is another subset of the LSUN dataset, featuring over 126,000 images of churches. These images include a wide range of church exteriors from different architectural styles and backgrounds, providing substantial diversity in terms of structure, weather conditions, and viewpoints.
+
+C Evaluation Metrics
+
+•
+
+FID is a metric used to evaluate the quality of generated images by comparing the distribution of generated images to that of real images. It measures the similarity between features of images from a deep neural network (usually InceptionV3). Lower FID scores indicate that the generated images are closer to real images in terms of visual quality and diversity.
+
+•
+
+IS assesses the quality of generated images by evaluating two key factors: how diverse the generated images are and how well they represent a distinct object or scene. It uses a pre-trained inception network to classify images and calculates a score based on the entropy of the predicted labels. Higher IS scores indicate the images are both clear and varied.
+
+•
+
+CLIP embedding similarity evaluates the semantic correspondence between a generated image and a target image. CLIP projects both the generated and target images into a shared embedding space, where the similarity between their feature representations can be measured. A higher CLIP embedding similarity value indicates that the two images share similar semantic concepts and visual elements. This metric serves as an important indicator of how well the generated image captures the essence and meaning of the target image, helping assess the effectiveness of image generation or manipulation methods in terms of semantic consistency.

@@ -1,0 +1,939 @@
+DistZO2: High-Throughput and Memory-Efficient Zeroth-Order Fine-tuning LLMs with Distributed Parallel Computing
+
+Liangyu Wang
+
+Affiliation: King Abdullah University of Science and Technology (KAUST)
+
+Affiliation: Saudi Arabia
+
+Email: {liangyu.wang}@kaust.edu.sa
+
+Huanyi Xie
+
+Affiliation: King Abdullah University of Science and Technology (KAUST)
+
+Affiliation: Saudi Arabia
+
+Email: {huanyi.xie}@kaust.edu.sa
+
+Di Wang
+
+Affiliation: King Abdullah University of Science and Technology (KAUST)
+
+Affiliation: Saudi Arabia
+
+Email: {di.wang}@kaust.edu.sa
+
+Abstract
+
+Fine-tuning large language models (LLMs) remains resource-intensive due to their sheer scale. While zeroth-order (ZO) optimization provides a memory-efficient alternative by eliminating backward passes, its application to multi-hundred-billion-parameter models is constrained by GPU memory and compute throughput. The ZO2 framework addresses the memory bottleneck by offloading model parameters to CPU memory and overlapping transformer block transfer with dual forward computation on a single GPU. However, ZO2 remains limited by its single-device execution and achieves modest throughput. In this work, we present DistZO2, a high-throughput, memory-efficient framework for distributed zeroth-order fine-tuning of LLMs. DistZO2 introduces three parallel strategies: (1) Perturbation Parallelism (PertP), which parallelizes the two perturbed forward passes across devices; (2) Distributed Data Parallelism (DDP), adapted to the scalar-gradient nature of ZO training; and (3) a unified 2D Parallelism design that combines PertP and DDP. To further mitigate communication bottlenecks introduced by parameter offloading, we propose a hardware-aware communication strategy that slices parameter blocks and redistributes them across GPUs via high-speed interconnects such as NVLink. DistZO2 scales zeroth-order fine-tuning to modern multi-GPU systems, preserving ZO2’s memory efficiency while substantially improving training throughput. In our experiments on OPT-175B, DistZO2 achieves a 𝟑×\mathbf{3\times} speedup over ZO2 with distributed computing. DistZO2’s code has been open-sourced in https://github.com/liangyuwang/zo2.
+
+1 Introduction
+
+Large Language Models (LLMs) have demonstrated remarkable capabilities across a wide range of tasks, but fine-tuning them remains prohibitively expensive. For instance, models such as GPT-175B (Brown et al., 2020), OPT-175B (Zhang et al., 2022), LLaMA 405B (Grattafiori et al., 2024), and DeepSeek 671B (Liu et al., 2024) require substantial GPU memory and computational resources, making full-parameter fine-tuning challenging in practical settings.
+
+Recent work has shown that zeroth-order (ZO) optimization offers a promising alternative for fine-tuning LLMs without requiring backward passes (Malladi et al., 2023). By estimating gradients through forward-only computations, ZO methods eliminate the need to store intermediate activations, drastically reducing memory consumption. However, naively applying ZO fine-tuning to extremely large models remains limited by GPU memory and compute throughput.
+
+To address the memory bottleneck, the ZO2 framework (Wang et al., 2025) enables zeroth-order fine-tuning of multi-hundred-billion-parameter LLMs (e.g., OPT-175B) using a single GPU, by offloading most parameters to CPU memory. ZO2 introduces a fine-grained task scheduler to effectively overlap CPU–GPU communication with forward computation. Nevertheless, ZO2 is fundamentally constrained by single-device compute throughput; for example, it reports a maximum of 37 tokens/second when fine-tuning OPT-175B on a single A100 GPU.
+
+To improve throughput, distributed computing can be leveraged to parallelize forward computation across multiple devices. In particular, ZO methods perform two independent and symmetric forward passes with perturbed parameters in the same direction, enabling natural parallel execution across devices. This contrasts with first-order (FO) methods (Ruder, 2016; Loshchilov & Hutter, 2017), where the forward and backward passes are dependent and must be executed sequentially. We propose a new strategy called Perturbation Parallelism (PertP), which distributes these two forward passes across two devices. While conceptually straightforward, PertP introduces nontrivial scheduling challenges, especially in managing asynchronous execution, random number synchronization, and overlapping computation with communication.
+
+Another avenue for improving throughput is Distributed Data Parallelism (DDP) (Li et al., 2020), which scales training by replicating models across multiple GPUs and synchronizing gradients via all_reduce. However, DDP is traditionally tailored to first-order optimizers (FO), where gradient synchronization happens after a backward pass. In ZO-based fine-tuning, there are no backward passes, and the model produces only scalar projected gradients. Since DDP was originally designed for first-order optimizers, applying it to zeroth-order training requires some adaptation, such as synchronizing scalar projected gradients instead of full tensors and ensuring consistent perturbation vectors across devices.
+
+Moreover, naive distributed communication can degrade performance if not carefully optimized. In particular, when applying distributed computing to ZO2, the CPU must transmit the same MM-sized parameter block to each GPU, putting significant pressure on limited PCIe bandwidth. ZO2’s original single-GPU design overlaps dual forward computation with CPU–GPU data movement, but PertP separates these computations across devices, potentially breaking this overlap. The problem is further exacerbated by advances in compute optimizations—such as FlashAttention (Dao, 2023) and torch.compile (Ansel et al., 2024)—which can accelerate forward passes to the point where communication becomes the bottleneck.
+
+To address these challenges, we propose DistZO2, a distributed zeroth-order fine-tuning framework that achieves high throughput and low memory overhead. DistZO2 introduces three distributed strategies with communication optimization: (1) Perturbation Parallelism (PertP) to parallelize dual-forward computation, (2) Distributed Data Parallelism (DDP) to scale across batches and devices, and (3) 2D Parallelism, a fusion of PertP and DDP into a unified framework.
+
+Our contributions are summarized as follows:
+
+•
+
+We identify the key limitations of single-device ZO2 training and propose Perturbation Parallelism (PertP) to exploit the dual-forward structure for inter-device compute parallelism.
+
+•
+
+We demonstrate how to adapt Distributed Data Parallelism (DDP) for ZO2 training, including scalar gradient synchronization and consistent RNG (random number generator) seeding.
+
+•
+
+We propose a communication optimization strategy that reduces PCIe bottlenecks by slicing and aggregating parameter blocks across GPUs with NVLink coordination.
+
+•
+
+We introduce a unified 2D parallelism framework that combines PertP and DDP, enabling scalable and high-throughput zeroth-order fine-tuning on modern multi-GPU systems.
+
+•
+
+Through extensive experiments, we show that PertP and DDP respectively address ZO2’s compute and data bottlenecks, while our 2D parallelism and communication optimization further amplify throughput—enabling 3×\times speedup over ZO2 and scalable fine-tuning up to OPT-175B.
+
+2 Related Work
+
+Zeroth-order (ZO) optimization offers a memory-efficient alternative to first-order methods by eliminating backward passes. MeZO (Malladi et al., 2023) and ZO2 (Wang et al., 2025) demonstrate the feasibility of fine-tuning multi-billion-parameter LLMs using forward-only computation and CPU offloading. However, both are constrained by single-device throughput. Distributed Data Parallelism (DDP) (Li et al., 2020) is widely used in first-order training (Ruder, 2016; Loshchilov & Hutter, 2017), but require careful adaptation for ZO methods due to the use of scalar projected gradients and the need for consistent perturbations. DistZO2 addresses these challenges by first introducing Perturbation Parallelism (PertP), and then adapting DDP to support ZO training. Furthermore, it proposes a unified 2D parallelism framework that combines PertP with DDP, and alleviates communication bottlenecks through hardware-aware parameter slicing. This design enables high-throughput, memory-efficient fine-tuning of extremely large LLMs. The full related work section can be seen in Appendix B.
+
+3 Preliminaries
+
+Zeroth-order optimization (ZO) is a gradient-free optimization technique that estimates the directional derivative of the loss function using only forward computations. Given a loss function ℒ⁡(θ)\mathcal{L}(\theta) and a random direction vector z∼𝒩⁡(0,I)z\sim\mathcal{N}(0,I), the projected gradient, which is a scalar, is approximated as:
+
+g=ℒ⁡(θ+ϵ​z)−ℒ⁡(θ−ϵ​z)2​ϵ,g=\frac{\mathcal{L}(\theta+\epsilon z)-\mathcal{L}(\theta-\epsilon z)}{2\epsilon},
+
+(1)
+
+where ϵ\epsilon is a small positive scalar controlling the perturbation magnitude. This estimator is known as the central difference estimator. Then, the model parameters can be updated by:
+
+θ=θ−η​g​z,\theta=\theta-\eta gz,
+
+(2)
+
+where η\eta is the learning rate. Since ZO does not require backpropagation or storage of intermediate activations, it significantly reduces the memory footprint compared to first-order methods.
+
+Recently, ZO has been applied to the fine-tuning of large language models (LLMs), where the prohibitive memory cost of backpropagation presents a major bottleneck. The MeZO algorithm (Malladi et al., 2023) (Algorithm 1) demonstrated that ZO can achieve competitive fine-tuning quality using only forward passes. However, applying ZO naively to extremely large models is still infeasible on commodity GPUs due to the size of model parameters.
+
+To address this, the ZO2 framework (Wang et al., 2025) (Figure 5, Algorithm 2) proposes a memory-efficient zeroth-order fine-tuning system that enables the use of ZO for decoder-only models as large as OPT-175B on a single GPU. ZO2 introduces a block-wise CPU–GPU offloading strategy, where model parameters are stored in host (CPU) memory, and only a single transformer block is loaded to GPU memory at a time for computation. This is enabled by a dual forward computation pattern (positive and negative perturbations) and a simple task scheduler (Algorithm 3) that overlaps block upload, computation, and block offload across CUDA streams.
+
+However, ZO2 remains limited by its single-GPU design, which constrains training throughput. This motivates our exploration of distributed zeroth-order fine-tuning strategies to improve scalability and throughput further.
+
+4 Perturbation Parallelism (PertP)
+
+Figure 1: Perturbation Parallelism Workflow.
+
+4.1 Motivation
+
+The ZO2 framework achieves remarkable memory savings by offloading model blocks to the CPU and avoiding backward passes via ZO. However, its training throughput is limited by the need to perform two complete forward computations per iteration—one under positively perturbed parameters and the other under negatively perturbed ones. In the original ZO2 implementation, these dual forward passes are executed sequentially on a single GPU.
+
+Importantly, this sequential execution is not due to algorithmic dependencies but rather stems from resource constraints: for extremely large models, each forward pass through the transformer layers saturates the GPU’s compute and memory bandwidth. As a result, even if the two passes are logically independent, they must be performed one after the other on a single GPU to avoid resource contention.
+
+This observation motivates us to ask: Can we leverage the independence of the two forward passes to improve throughput, if we have access to two GPUs? Unlike first-order training, where the forward and backward passes are tightly coupled and sequential by nature, zeroth-order methods offer a natural opportunity for parallelism. We introduce Perturbation Parallelism (PertP) to exploit this opportunity.
+
+4.2 Workflow
+
+PertP is a distributed training strategy designed specifically for zeroth-order optimization. It leverages the structural independence between the two forward passes required for estimating zeroth-order gradients: one using positively perturbed parameters, and the other using negatively perturbed parameters. Rather than executing both computations sequentially on a single GPU, PertP assigns them to two separate GPUs, allowing the computations to run concurrently.
+
+Let W∈ℝp×dW\in\mathbb{R}^{p\times d} denote the parameter matrix of a transformer block. In the ZO2 framework, the master copy of this block is stored on the CPU, denoted as WHW_{H}, and is dynamically transferred to GPU memory when needed. Let WDkW_{D_{k}} be the device-side copy on GPU k∈{1,2}k\in\{1,2\}. Each GPU performs a forward pass using perturbed versions of WDkW_{D_{k}} to compute scalar losses for gradient estimation.
+
+PertP retains ZO2’s core features, such as CPU offloading and communication-computation overlap. Each GPU independently uploads transformer blocks from the CPU, performs its assigned forward pass, and offloads the block afterward. Once both losses are computed, a lightweight communication step merges the results to form the final projected gradient.
+
+Figure 1 illustrates the system architecture and execution flow. Each training iteration in PertP consists of the following steps:
+
+Step 1: Input Preparation and Shared RNG Initialization. At the start of each iteration, a mini-batch is loaded into CPU memory and broadcast to both GPUs. A shared random seed ss is generated and broadcast to ensure both devices sample the same Gaussian perturbation vector z∈ℝp×dz\in\mathbb{R}^{p\times d}.
+
+Step 2: Distributed Dual Forward Execution. Each GPU independently performs a forward pass on its local copy of the parameters. Specifically: (1) GPU 1 computes the forward pass with positively perturbed parameters: WD1+=WH+ϵ​zW_{D_{1}}^{+}=W_{H}+\epsilon z. (2) GPU 2 computes the forward pass with negatively perturbed parameters: WD2−=WH−ϵ​zW_{D_{2}}^{-}=W_{H}-\epsilon z. Each GPU computes its own scalar loss, denoted as L1+L_{1}^{+} and L2−L_{2}^{-}, respectively.
+
+Step 3: Loss Synchronization and Projected Gradient Computation. Once both losses are available, they are exchanged between devices using all_gather or send/recv. Then, each device computes the projected gradient using: g=L1+−L2−2​ϵg=\frac{L_{1}^{+}-L_{2}^{-}}{2\epsilon}. This scalar gradient is identical across devices and can be reused for all updated parameters.
+
+Step 4: In-Place Parameter Update. Each GPU applies the projected gradient gg to its local parameters using the shared direction vector zz: WDk←WDk−η⋅g⋅zW_{D_{k}}\leftarrow W_{D_{k}}-\eta\cdot g\cdot z. Since both gg and zz are synchronized, the updates are consistent across devices without further communication.
+
+Step 5: Overlapping Computation and Communication. To maximize hardware utilization, each GPU maintains asynchronous CUDA streams for uploading, computing, and offloading transformer blocks. While a block is being processed, the next block is pre-loaded, and the previous one is asynchronously offloaded. These operations are executed independently per GPU.
+
+5 Applying Distributed Data Parallelism (DDP) to ZO2
+
+Figure 2: Applying Distributed Data Parallelism to ZO2. Each GPU performs dual forward passes on its own batch, computes a scalar projected gradient, and synchronizes it via all_reduce.
+
+5.1 Motivation and Workflow
+
+The ZO2 framework enables large-scale zeroth-order (ZO) fine-tuning using a single GPU by offloading model parameters to CPU memory and avoiding backward passes. However, the throughput remains limited by sequential data processing and per-device compute capacity. To further scale training throughput, we introduce a distributed version of ZO2 using Distributed Data Parallelism (DDP).
+
+Applying DDP to ZO2 differs from its use in first-order (FO) optimization. In FO methods, each GPU computes high-dimensional gradients via backpropagation, and all_reduce is used to synchronize full gradient tensors. In contrast, ZO-based training produces only a scalar projected gradient per iteration. This makes gradient synchronization highly efficient in the ZO setting and allows DDP to scale with minimal communication overhead.
+
+In each iteration, every GPU processes a different mini-batch and computes the ZO2 dual forward passes to estimate a local projected gradient gk∈ℝ1g_{k}\in\mathbb{R}^{1}. To ensure model consistency across devices, we use an all_reduce to aggregate scalar gradients: gavg=1K​∑k=1Kgkg_{\text{avg}}=\frac{1}{K}\sum_{k=1}^{K}g_{k}.
+
+In addition, all GPUs must use the same perturbation vector zz for gradient estimation. We broadcast a shared random seed from the primary rank (e.g., GPU 0) to all other devices before sampling zz, ensuring consistent perturbation across devices.
+
+Workflow Summary. The complete DDP-enabled ZO2 workflow is as follows: (1) The input mini-batch is partitioned across KK GPUs. (2) Each GPU uploads relevant transformer blocks from CPU to GPU memory, then performs dual forward passes under θ±ϵ​z\theta\pm\epsilon z. (3) Each GPU computes a local scalar projected gradient gkg_{k}. (4) Gradients {gk}\{g_{k}\} are averaged via all_reduce to obtain global gg. (5) Each GPU applies the same gradient gg and direction vector zz to update parameters, and offloads updated blocks back to CPU.
+
+6 Further Optimization
+
+6.1 Communication Optimization Strategy
+
+One of the key strengths of ZO2 lies in its ability to overlap compute-intensive dual forward passes with communication operations such as block uploads and offloads. However, in the PertP setting, the dual forward pass is decomposed and distributed across GPUs, making it more difficult to maintain this natural overlap between computation and communication. Furthermore, in DDP configurations, a single CPU thread is often responsible for transferring parameter blocks to multiple GPUs simultaneously over PCIe. This can lead to transfer contention and bandwidth saturation, further increasing the overall communication latency. To address this challenge, we propose a communication optimization strategy that leverages the hardware topology of modern GPU clusters to redistribute and parallelize data transfer more efficiently.
+
+(a) Naive communication. H2D (host to device): each PCIe transfer uploads MM parameters. D2H (device to host): each PCIe transfer offloads MM parameters.
+
+(b) Our solution. H2D: each PCIe or NVLink transfer handles Mn\frac{M}{n} parameter slices, with NVLink transfers initiating only after PCIe transfers are complete. D2H: each PCIe transfer Mn\frac{M}{n} parameters.
+
+Figure 3: Our Communication Optimization Strategy.
+
+Hardware-Aware Communication Design. As illustrated in Figure 3, the CPU is typically connected to GPUs via relatively slow PCIe links, while GPUs within the same node are connected via high-speed NVLink. In naive ZO2 communication (Figure 3a), each GPU independently receives a full-size transformer block of MM parameters via PCIe, resulting in redundant data transfers and congested PCIe bandwidth.
+
+Optimized Upload Strategy. Our strategy (Figure 3b) avoids this inefficiency by adopting the fine-grained tensor slicing and peer-to-peer communication strategies inspired by prior work on distributed tensor communication (Shoeybi et al., 2019; Rajbhandari et al., 2020; Jia et al., 2019; Zheng et al., 2022): the CPU slices each transformer block into nn equal parts, each of size M/nM/n, and sends one slice to each of the nn GPUs via PCIe. After receiving its assigned slice, each GPU shares the remaining (n−1)(n-1) slices with its peers through NVLink-based peer-to-peer communication. This design reduces PCIe load per GPU by a factor of nn, and utilizes the faster NVLink interconnect for intra-node communication. Since PCIe and NVLink communication streams can be executed concurrently, the total upload time per GPU becomes: Tcomm=Mn​ (PCIe)+(n−1)​Mn​ (NVLink)T_{\text{comm}}=\frac{M}{n}\text{ (PCIe)}+\frac{(n-1)M}{n}\text{ (NVLink)}.
+
+Optimized Offload Strategy. After projected gradient computation, updated parameters must be transferred back to CPU memory. In naïve ZO2 offloading, each GPU would offload its entire copy of the updated parameter block, resulting again in redundant PCIe traffic. However, due to the deterministic and synchronized nature of zeroth-order updates, all GPUs hold identical updated parameters after the all-reduce operation. Thus, it is sufficient for each GPU to offload only its M/nM/n slice. The CPU reassembles the full MM-sized block by concatenating the nn slices, with no loss of correctness.
+
+Thread-Aligned Memory Partitioning. To avoid repeated slicing and merging of parameter blocks, we align model initialization with the communication pattern. During model setup, each CPU thread (assigned to control one GPU) is allocated a persistent memory region responsible for its M/nM/n slice. This avoids the need to copy or re-partition parameters at runtime, and simplifies the interface between scheduling and communication.
+
+6.2 2D Parallelism: Combining PertP and DDP
+
+While Perturbation Parallelism (PertP) improves training throughput by distributing dual forward passes across GPUs, and Distributed Data Parallelism (DDP) enables model replication with efficient scalar synchronization, each strategy alone has limitations. PertP is constrained to two-way parallelism and does not scale beyond two GPUs without further extension, while DDP suffers from underutilization of per-GPU resources when each device must redundantly execute both perturbed computations.
+
+Figure 4: 2D Parallelism: inner PertP and outer DDP.
+
+To scale zeroth-order optimization efficiently across more number of GPUs, we propose to combine PertP and DDP into a unified 2D parallelism framework, where each GPU performs only a single forward pass (with either +ϵ​z+\epsilon z or −ϵ​z-\epsilon z) on a unique data shard. This fusion allows simultaneous parallelism along two orthogonal dimensions: perturbation direction and data batches.
+
+We organize the total set of nn GPUs as a 2D mesh of size n=nb×npn=n_{b}\times n_{p}, where nbn_{b} is the number of DDP batch-parallel groups and np=2n_{p}=2 is the perturbation dimension. For each mini-batch, we perform the following steps:
+
+(1) Group Assignment. Each GPU is assigned a unique tuple (bi,pj)(b_{i},p_{j}), where bib_{i} denotes the data-parallel group and pj∈{+ϵ,−ϵ}p_{j}\in\{+\epsilon,-\epsilon\} indicates the perturbation direction. (2) Forward Execution. Each GPU computes a forward pass for its assigned perturbation on its local batch partition. No GPU computes both directions. (3) Intra-Group Communication. Within each DDP group (fixed bib_{i}), the pair of GPUs corresponding to +ϵ+\epsilon and −ϵ-\epsilon exchange their scalar losses L+L^{+} and L−L^{-} to compute a shared projected gradient: gi=L+−L−2​ϵg_{i}=\frac{L^{+}-L^{-}}{2\epsilon}. (4) Global Gradient Synchronization. The projected gradients {gi}\{g_{i}\} from all nbn_{b} groups are synchronized across all devices using all_reduce, yielding the final global gradient gg. (5) Parameter Update. Each GPU independently updates its parameters using gg and the shared perturbation vector zz, ensuring consistency across the entire model replica.
+
+This design uses PertP as the inner parallelism within each DDP group and DDP as the outer parallelism across batches. This structure minimizes communication overhead, aligns with standard DDP usage, and scales efficiently. In contrast, reversing the order—using DDP as the inner parallelism—introduces unnecessary cross-group synchronization, complicates RNG coordination, and deviates from typical DDP frameworks, without offering performance gains. Thus, the PertP-inner structure is both simpler and more effective.
+
+7 Experiments
+
+We evaluate our framework using the Open Pre-trained Transformer (OPT) (Zhang et al., 2022) model family, including sizes ranging from 1.3B to 175B, to assess scalability across model scales. All experiments are conducted on the SST-2 (Socher et al., 2013) dataset using the MeZO (Malladi et al., 2023) and ZO2 (Wang et al., 2025) methods as baselines. Our implementation builds upon ZO2 and extends it to multi-GPU settings.
+
+Experiments are performed on a server with 4×NVIDIA H20 GPUs (96GB each) and an AMD Milan CPU, using PyTorch 2.3.0, CUDA 12.7, and Python 3.12. We use consistent hyperparameters across all runs: learning rate 1​e−71\mathrm{e}{-7}, batch size (BS) 4, sequence length 2048, and 100 training steps. GPU memory usage per GPU and training throughput (tokens/second) are reported for each configuration. Our implementation leverages CUDA streams for overlapping upload, compute, and offload.
+
+7.1 Main Experiment
+
+The goal of our main experiment is to evaluate the effectiveness of our distributed strategies under a fixed batch size setting. Specifically, we compare DistZO2 variants—including Perturbation Parallelism (PertP) and Distributed Data Parallelism (DDP) using 2 GPUs, and the unified PertP(inner)+DDP(outer) configuration using 4 GPUs—against single-GPU baselines (MeZO and ZO2).
+
+Table 1: Main results of ZO2 performance for various model configurations and both FP32 and FP16 modes. Instances of ‘-’ in the table indicate scenarios where the corresponding method failed to execute due to memory constraints.
+
+Model Memory Usage (MB) / GPU ↓\downarrow Throughput (tokens/sec) ↑\uparrow
+
+MeZO
+
+ZO2
+
+ZO2
+
++
+
+PertP
+
+ZO2
+
++
+
+DDP
+
+ZO2
+
++PertP
+
++DDP
+
+MeZO ZO2
+
+ZO2
+
++
+
+PertP
+
+ZO2
+
++
+
+DDP
+
+ZO2
+
++PertP
+
++DDP
+
+OPT-1.3B 5877 4979 5627 4451 6275 18720 18625 34225 31585 60091
+
+OPT-2.7B 8617 5419 6021 4845 6669 9582 9582 17720 16106 30918
+
+OPT-6.7B 16791 6941 7393 5823 8041 4133 4133 7653 7062 14417
+
+OPT-13B 28999 8103 8455 7081 9201 2197 2190 4091 3730 7057
+
+OPT-30B 62435 10723 10883 9901 11825 976 976 1820 1661 3221
+
+OPT-66B - 13263 13735 12163 14775 - 446 885 764 1370
+
+OPT-175B - 18713 18829 19881 18713 - 166 331 290 508
+
+Table 1 summarizes results across OPT model scales from 1.3B to 175B parameters. We make the following observations: (1) Memory Efficiency. All DistZO2 variants preserve the memory efficiency of ZO2. Notably, PertP and DDP maintain similar or lower per-GPU memory usage compared to ZO2, despite involving additional computation or communication. (2) Throughput Gains from PertP and DDP. Introducing Perturbation Parallelism (ZO2+PertP) achieves up to 2×2\times speedup across all models by parallelizing the dual forward passes. Distributed Data Parallelism (ZO2+DDP) provides consistent throughput improvements by scaling across mini-batches. ZO2+PertP consistently achieves slightly higher throughput than ZO2+DDP. (3) Best Performance with Unified 2D Parallelism. The combination of PertP and DDP (ZO2+PertP+DDP) delivers the highest throughput across all configurations. On OPT-175B, our unified parallelism achieves a 3×3\times speedup over ZO2. (4) Scaling to Extremely Large Models. MeZO fails to run models beyond OPT-30B due to memory limitations, while DistZO2 successfully fine-tunes up to OPT-175B using only 18–20GB GPU memory per device.
+
+7.2 Ablation Study
+
+We conduct a series of ablation studies to isolate and quantify the contributions of each design component in DistZO2. Specifically, we analyze the effect of Perturbation Parallelism (PertP) (Section 4), Distributed Data Parallelism (DDP) (Section 5), our hardware-aware communication optimization (Section 6.1), and their combined form in 2D parallelism (Section 6.2). All experiments use a fixed BS (2, 4, 6, 8) and are conducted across multiple model scales to ensure generality. Although our distributed strategies are primarily designed to accelerate ZO2, they are orthogonal to the memory management style of the optimizer. Since MeZO and ZO2 share the same forward-pass structure and scalar-gradient computation, our methods can be directly applied to MeZO. This also allows for more controlled comparisons when isolating the effects of parallelism alone.
+
+Table 2: Throughput (Tokens per Second) Analysis Across Different Parallelism Methods.
+
+Model BS
+
+MeZO +PertP
+
+ZO2 +PertP
+
+MeZO +DDP
+
+ZO2 +DDP
+
+ZO2 +DDP+PertP
+
+ZO2 +PertP+DDP
+
+OPT-1.3B
+
+28196 28196 24160 24160 32364 33815
+
+OPT-2.7B
+
+14512 14512 12426 12394 20837 20818
+
+OPT-6.7B 2 6342 6342 5622 5391 6624 9227
+
+OPT-13B
+
+3369 3369 2982 2925 3747 4883
+
+OPT-30B
+
+1500 1500 1329 1329 2193 2238
+
+OPT-1.3B
+
+34416 34225 31772 31585 54343 60091
+
+OPT-2.7B
+
+17746 17720 16148 16106 28998 30918
+
+OPT-6.7B 4 7653 7653 7062 7062 12669 14417
+
+OPT-13B
+
+4091 4091 3730 3730 6676 7057
+
+OPT-30B
+
+1820 1820 1661 1661 3079 3221
+
+OPT-1.3B
+
+37643 36965 35375 35375 64031 67212
+
+OPT-2.7B
+
+19035 18904 17888 17823 32874 33943
+
+OPT-6.7B 6 8305 8184 7835 7653 14406 15346
+
+OPT-13B
+
+4407 4398 4104 4104 7592 7962
+
+OPT-30B
+
+1936 1936 1812 1812 3343 3350
+
+OPT-1.3B
+
+38869 37777 36892 36744 68623 72164
+
+OPT-2.7B
+
+19907 19573 18930 18830 35544 36414
+
+OPT-6.7B 8 8582 8522 8122 8122 15251 15944
+
+OPT-13B
+
+4584 4557 4325 4325 8142 8487
+
+OPT-30B
+
+2015 2001 1924 1924 3618 3802
+
+Table 3: Throughput Analysis (on 4 GPUs): Communication Optimization (Billion Parameters per Second).
+
+Model Upload Upload+CommOpt Offload Offload+CommOpt
+
+OPT-1.3B 4.73 19.24 1.79 8.32
+
+OPT-2.7B 4.67 18.35 1.42 6.76
+
+OPT-6.7B 4.33 12.06 2.00 7.92
+
+OPT-13B 4.45 17.75 1.81 8.29
+
+OPT-30B 3.69 17.71 1.98 8.80
+
+OPT-66B 4.08 14.20 1.99 7.06
+
+OPT-175B 3.82 17.66 2.12 8.77
+
+Impact of Perturbation Parallelism (PertP) or Distributed Data Parallelism (DDP). Table 2 Columns 3-6 show that applying PertP or DDP allows ZO2 to maintain throughput comparable to MeZO across all model scales. This indicates that our distributed execution strategies effectively offset the inherent performance cost of ZO2’s CPU offloading and block-wise scheduling across all BSs. In other words, even though ZO2 trades computation speed for memory efficiency, PertP and DDP restore its throughput to match that of MeZO without compromising scalability or memory savings.
+
+Combined 2D Parallelism Efficiency. We combine PertP and DDP into a unified 2D parallelism framework, where each GPU performs a single forward pass on a disjoint data shard. Table 2, Columns 7–8, compare two design variants: (1) DDP(inner) + PertP(outer) and (2) PertP(inner) + DDP(outer). Across all model sizes on 4 GPUs, the PertP(inner) + DDP(outer) strategy consistently achieves higher throughput across all BSs. This result empirically confirms our design choice and supports the theoretical justification presented in Section 6.2, where we argue that minimizing cross-branch communication and maintaining standard DDP compatibility makes PertP(inner) the preferable configuration.
+
+Effect of Communication Optimization. To reduce PCIe bottlenecks, we introduce a communication strategy that slices parameter blocks and redistributes them via NVLink. Table 3 reports upload and offload throughput (in billion parameters/sec) before and after applying our optimization. We isolate communication bandwidth rather than overall training throughput, since computation may still dominate end-to-end runtime. Nevertheless, our optimization achieves up to 4.6×4.6\times improvement in both upload and offload speeds, which is essential for enabling effective overlap with forward computation in multi-GPU execution.
+
+8 Conclusion
+
+We present DistZO2, a high-throughput and memory-efficient framework for zeroth-order fine-tuning of large language models. Building upon the memory-saving design of ZO2, DistZO2 introduces three distributed strategies—Perturbation Parallelism, Distributed Data Parallelism, and their unified 2D parallelism—that significantly improve throughput without increasing GPU memory usage. Through extensive experiments on models up to OPT-175B, we show that DistZO2 achieves up to 3×3\times speedup over ZO2 and restores throughput to the level of MeZO, while maintaining the ability to run on GPUs with less than 20GB memory. Our hardware-aware communication optimization further enhances multi-GPU efficiency, enabling scalable and practical fine-tuning for multi-hundred-billion-parameter models.
+
+References
+
+Ansel et al. (2024)
+
+Jason Ansel, Edward Yang, Horace He, Natalia Gimelshein, Animesh Jain, Michael Voznesensky, Bin Bao, Peter Bell, David Berard, Evgeni Burovski, et al.
+
+Pytorch 2: Faster machine learning through dynamic python bytecode transformation and graph compilation.
+
+In Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2, pp. 929–947, 2024.
+
+Brown et al. (2020)
+
+Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, et al.
+
+Language models are few-shot learners.
+
+Advances in neural information processing systems, 33:1877–1901, 2020.
+
+Cai et al. (2021)
+
+HanQin Cai, Yuchen Lou, Daniel McKenzie, and Wotao Yin.
+
+A zeroth-order block coordinate descent algorithm for huge-scale black-box optimization.
+
+In International Conference on Machine Learning, pp. 1193–1203. PMLR, 2021.
+
+Cai et al. (2022)
+
+HanQin Cai, Daniel McKenzie, Wotao Yin, and Zhenliang Zhang.
+
+Zeroth-order regularized optimization (zoro): Approximately sparse gradients and adaptive sampling.
+
+SIAM Journal on Optimization, 32(2):687–714, 2022.
+
+Chen et al. (2017)
+
+Pin-Yu Chen, Huan Zhang, Yash Sharma, Jinfeng Yi, and Cho-Jui Hsieh.
+
+Zoo: Zeroth order optimization based black-box attacks to deep neural networks without training substitute models.
+
+In Proceedings of the 10th ACM workshop on artificial intelligence and security, pp. 15–26, 2017.
+
+Dao (2023)
+
+Tri Dao.
+
+Flashattention-2: Faster attention with better parallelism and work partitioning.
+
+arXiv preprint arXiv:2307.08691, 2023.
+
+Flaxman et al. (2004)
+
+Abraham D Flaxman, Adam Tauman Kalai, and H Brendan McMahan.
+
+Online convex optimization in the bandit setting: gradient descent without a gradient.
+
+arXiv preprint cs/0408007, 2004.
+
+Grattafiori et al. (2024)
+
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, et al.
+
+The llama 3 herd of models.
+
+arXiv preprint arXiv:2407.21783, 2024.
+
+Jia et al. (2019)
+
+Zhihao Jia, Matei Zaharia, and Alex Aiken.
+
+Beyond data and model parallelism for deep neural networks.
+
+Proceedings of Machine Learning and Systems, 1:1–13, 2019.
+
+Li et al. (2020)
+
+Shen Li, Yanli Zhao, Rohan Varma, Omkar Salpekar, Pieter Noordhuis, Teng Li, Adam Paszke, Jeff Smith, Brian Vaughan, Pritam Damania, et al.
+
+Pytorch distributed: Experiences on accelerating data parallel training.
+
+arXiv preprint arXiv:2006.15704, 2020.
+
+Liu et al. (2024)
+
+Aixin Liu, Bei Feng, Bing Xue, Bingxuan Wang, Bochao Wu, Chengda Lu, Chenggang Zhao, Chengqi Deng, Chenyu Zhang, Chong Ruan, et al.
+
+Deepseek-v3 technical report.
+
+arXiv preprint arXiv:2412.19437, 2024.
+
+Loshchilov & Hutter (2017)
+
+Ilya Loshchilov and Frank Hutter.
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101, 2017.
+
+Malladi et al. (2023)
+
+Sadhika Malladi, Tianyu Gao, Eshaan Nichani, Alex Damian, Jason D Lee, Danqi Chen, and Sanjeev Arora.
+
+Fine-tuning language models with just forward passes.
+
+Advances in Neural Information Processing Systems, 36:53038–53075, 2023.
+
+Nesterov & Spokoiny (2017)
+
+Yurii Nesterov and Vladimir Spokoiny.
+
+Random gradient-free minimization of convex functions.
+
+Foundations of Computational Mathematics, 17(2):527–566, 2017.
+
+Rajbhandari et al. (2020)
+
+Samyam Rajbhandari, Jeff Rasley, Olatunji Ruwase, and Yuxiong He.
+
+Zero: Memory optimizations toward training trillion parameter models.
+
+In SC20: International Conference for High Performance Computing, Networking, Storage and Analysis, pp. 1–16. IEEE, 2020.
+
+Ruder (2016)
+
+Sebastian Ruder.
+
+An overview of gradient descent optimization algorithms.
+
+arXiv preprint arXiv:1609.04747, 2016.
+
+Salimans et al. (2017)
+
+Tim Salimans, Jonathan Ho, Xi Chen, Szymon Sidor, and Ilya Sutskever.
+
+Evolution strategies as a scalable alternative to reinforcement learning.
+
+arXiv preprint arXiv:1703.03864, 2017.
+
+Shoeybi et al. (2019)
+
+Mohammad Shoeybi, Mostofa Patwary, Raul Puri, Patrick LeGresley, Jared Casper, and Bryan Catanzaro.
+
+Megatron-lm: Training multi-billion parameter language models using model parallelism.
+
+arXiv preprint arXiv:1909.08053, 2019.
+
+Socher et al. (2013)
+
+Richard Socher, Alex Perelygin, Jean Wu, Jason Chuang, Christopher D Manning, Andrew Y Ng, and Christopher Potts.
+
+Recursive deep models for semantic compositionality over a sentiment treebank.
+
+In Proceedings of the 2013 conference on empirical methods in natural language processing, pp. 1631–1642, 2013.
+
+Wang et al. (2025)
+
+Liangyu Wang, Jie Ren, Hang Xu, Junxiao Wang, Huanyi Xie, David E Keyes, and Di Wang.
+
+Zo2: Scalable zeroth-order fine-tuning for extremely large language models with limited gpu memory.
+
+arXiv preprint arXiv:2503.12668, 2025.
+
+Zhang et al. (2022)
+
+Susan Zhang, Stephen Roller, Naman Goyal, Mikel Artetxe, Moya Chen, Shuohui Chen, Christopher Dewan, Mona Diab, Xian Li, Xi Victoria Lin, et al.
+
+Opt: Open pre-trained transformer language models.
+
+arXiv preprint arXiv:2205.01068, 2022.
+
+Zhang et al. (2024)
+
+Yihua Zhang, Pingzhi Li, Junyuan Hong, Jiaxiang Li, Yimeng Zhang, Wenqing Zheng, Pin-Yu Chen, Jason D Lee, Wotao Yin, Mingyi Hong, et al.
+
+Revisiting zeroth-order optimization for memory-efficient llm fine-tuning: A benchmark.
+
+arXiv preprint arXiv:2402.11592, 2024.
+
+Zheng et al. (2022)
+
+Lianmin Zheng, Zhuohan Li, Hao Zhang, Yonghao Zhuang, Zhifeng Chen, Yanping Huang, Yida Wang, Yuanzhong Xu, Danyang Zhuo, Eric P Xing, et al.
+
+Alpa: Automating inter-and {\{Intra-Operator}\} parallelism for distributed deep learning.
+
+In 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22), pp. 559–578, 2022.
+
+Appendix A More Figures, Algorithms, and Tables
+
+Algorithm 1 MeZO (Malladi et al., 2023)
+
+1: Model parameters θ∈ℝd\theta\in\mathbb{R}^{d}, loss function L:ℝd→ℝL:\mathbb{R}^{d}\rightarrow\mathbb{R}, training iterations TT, perturbation step size ϵ\epsilon, data batch BB, learning rate ηt\eta_{t}
+
+2: for j=1,…,Tj=1,\dots,T do
+
+3: Set random seed ss and sample batch B⊂DB\subset D
+
+4: θ←PerturbParameters​(θ,ϵ)\theta\leftarrow\text{PerturbParameters}(\theta,\epsilon)
+
+5: ℓ+←L⁡(θ,B)\ell_{+}\leftarrow L(\theta;B)
+
+6: Reset RNG with seed ss
+
+7: θ←PerturbParameters​(θ,−2​ϵ)\theta\leftarrow\text{PerturbParameters}(\theta,-2\epsilon)
+
+8: ℓ−←L⁡(θ,B)\ell_{-}\leftarrow L(\theta;B)
+
+9: Reset RNG with seed ss
+
+10: θ←PerturbParameters​(θ,ϵ)\theta\leftarrow\text{PerturbParameters}(\theta,\epsilon)
+
+11: g←(ℓ+−ℓ−)/(2​ϵ)g\leftarrow(\ell_{+}-\ell_{-})/(2\epsilon)
+
+12: Reset RNG with seed ss
+
+13: θ←UpdateParameters​(θ,g)\theta\leftarrow\text{UpdateParameters}(\theta,g)
+
+14: end for
+
+15:
+
+16: function UpdateParameters(θ,g\theta,g)
+
+17: for each θi∈θ\theta_{i}\in\theta, where θi∈ℝdi\theta_{i}\in\mathbb{R}^{d_{i}} do
+
+18: zi∼𝒩⁡(0,1)∈ℝdiz_{i}\sim\mathcal{N}(0,1)\in\mathbb{R}^{d_{i}}
+
+19: θi←θi−ηt⋅g⋅zi\theta_{i}\leftarrow\theta_{i}-\eta_{t}\cdot g\cdot z_{i}
+
+20: end for
+
+21: return θ\theta
+
+22: end function
+
+23:
+
+24: function PerturbParameters(θ,ϵ\theta,\epsilon)
+
+25: for each θi∈θ\theta_{i}\in\theta, where θi∈ℝdi\theta_{i}\in\mathbb{R}^{d_{i}} do
+
+26: zi∼𝒩⁡(0,1)∈ℝdiz_{i}\sim\mathcal{N}(0,1)\in\mathbb{R}^{d_{i}}
+
+27: θi←θi+ϵ​zi\theta_{i}\leftarrow\theta_{i}+\epsilon z_{i}
+
+28: end for
+
+29: return θ\theta
+
+30: end function
+
+Figure 5: ZO2 (Wang et al., 2025) workflow.
+
+Algorithm 2 ZO2 (Wang et al., 2025) Computation with RNG State Manager
+
+1: Transformer blocks {Wi}i=1N\{W_{i}\}_{i=1}^{N} with number of transformer blocks NN, embedding parameters E​m​b​e​d​d​i​n​gEmbedding, and LM head L​M​h​e​a​dLMhead, module parameter θ\theta, module forward function f​o​r​w​a​r​dforward, loss function LL, training iterations TT, perturbation step size ϵ\epsilon, data batch BB, learning rate ηt\eta_{t}, random seed ss, random state buffer r​s​brsb, last iteration’s random state l​r​slrs.
+
+2: Initialize g=0g=0.
+
+3: for j=1,…,Tj=1,\dots,T do
+
+4: Set random seed ss and sample batch B⊂DB\subset D
+
+5: Get random state r​srs = GetRngState(ss), and push r​srs into r​s​brsb.
+
+6: if jj ¿ 1 then
+
+7: Update last iteration’s random state l​r​slrs = PopLeft(r​s​brsb)
+
+8: else
+
+9: l​r​slrs = N​o​n​eNone
+
+10: end if
+
+11: o​u​t+,o​u​t−,r​s,l​r​sout_{+},out_{-},rs,lrs = DualForward(
+
+12: E​m​b​e​d​d​i​n​g,ϵ,s,r​s,l​r​s,g,B,BEmbedding,\epsilon,s,rs,lrs,g,B,B)
+
+13: for i=1i=1 to NN do
+
+14: o​u​t+,o​u​t−,r​s,l​r​sout_{+},out_{-},rs,lrs = DualForward(
+
+15: Wi,ϵ,s,r​s,l​r​s,g,o​u​t+,o​u​t−W_{i},\epsilon,s,rs,lrs,g,out_{+},out_{-})
+
+16: end for
+
+17: o​u​t+,o​u​t−,r​s,l​r​sout_{+},out_{-},rs,lrs = DualForward(
+
+18: L​M​h​e​a​d,ϵ,s,r​s,l​r​s,g,o​u​t+,o​u​t−LMhead,\epsilon,s,rs,lrs,g,out_{+},out_{-})
+
+19: ℓ+=L⁡(o​u​t+)\ell_{+}=L(out_{+}), ℓ−=L⁡(o​u​t−)\ell_{-}=L(out_{-})
+
+20: g←(ℓ+−ℓ−)/(2​ϵ)g\leftarrow(\ell_{+}-\ell_{-})/(2\epsilon)
+
+21: end for
+
+22:
+
+23: function DualForward(θ,ϵ,s,r​s,l​r​s,g,i​n​p​u​t+,i​n​p​u​t−\theta,\epsilon,s,rs,lrs,g,input_{+},input_{-})
+
+24: if gg != 0 then
+
+25: SetRngState(s,l​r​ss,lrs)
+
+26: θ,l​r​s←\theta,lrs\leftarrow UpdateParameters(θ,g\theta,g)
+
+27: end if
+
+28: SetRngState(s,r​ss,rs), θ←PerturbParameters​(θ,ϵ)\theta\leftarrow\text{PerturbParameters}(\theta,\epsilon)
+
+29: o​u​t+←f​o​r​w​a​r​d​(θ,i​n​p​u​t+)out_{+}\leftarrow forward(\theta;input_{+})
+
+30: SetRngState(s,r​ss,rs), θ←PerturbParameters​(θ,−2​ϵ)\theta\leftarrow\text{PerturbParameters}(\theta,-2\epsilon)
+
+31: o​u​t−←f​o​r​w​a​r​d​(θ,i​n​p​u​t−)out_{-}\leftarrow forward(\theta;input_{-})
+
+32: SetRngState(s,r​ss,rs), θ←PerturbParameters​(θ,ϵ)\theta\leftarrow\text{PerturbParameters}(\theta,\epsilon)
+
+33: r​srs = GetRngState(ss)
+
+34: return o​u​t+,o​u​t−,r​s,l​r​sout_{+},out_{-},rs,lrs
+
+35: end function
+
+36:
+
+37: function SetRngState(s,r​ss,rs)
+
+38: Store r​srs associated with seed ss.
+
+39: end function
+
+40:
+
+41: function GetRngState(ss)
+
+42: return r​srs associated with seed ss from the storage.
+
+43: end function
+
+44:
+
+45: function UpdateParameters(θ,g\theta,g)
+
+46: Same as Algorithm 1’s UpdateParameters
+
+47: end function
+
+48:
+
+49: function PerturbParameters(θ,ϵ\theta,\epsilon)
+
+50: Same as Algorithm 1’s PerturbParameters
+
+51: end function
+
+Algorithm 3 ZO2 (Wang et al., 2025) Dynamic Scheduler
+
+1: Transformer blocks {Wi}i=1N\{W_{i}\}_{i=1}^{N} with number of transformer blocks NN, embedding parameters E​m​b​e​d​d​i​n​gEmbedding, and LM head L​M​h​e​a​dLMhead.
+
+2: Initialize a dynamic scheduler S​{⋅}S\{\cdot\} to control dual forward computation C⁡(⋅)C(\cdot), uploading U⁡(⋅)U(\cdot), and offloading O⁡(⋅)O(\cdot) operations.
+
+3: Asynchronously launch S⁡{C⁡(E​m​b​e​d​d​i​n​g),U⁡(W1)}S\{C(Embedding),U(W_{1})\}.
+
+4: for i=1i=1 to N−1N-1 do
+
+5: Synchronously wait until U⁡(Wi)U(W_{i}) finished.
+
+6: if i=1i=1 then
+
+7: Asynchronously launch S⁡{C⁡(Wi),U⁡(Wi+1)}S\{C(W_{i}),U(W_{i+1})\}.
+
+8: else
+
+9: Synchronously wait until C⁡(Wi−1)C(W_{i-1}) finished.
+
+10: Asynchronously launch S⁡{O⁡(Wi−1),C⁡(Wi),U⁡(Wi+1)}S\{O(W_{i-1}),C(W_{i}),U(W_{i+1})\}.
+
+11: end if
+
+12: end for
+
+13: Synchronously wait until C⁡(WN−1)C(W_{N-1}) and U⁡(WN)U(W_{N}) finished.
+
+14: Asynchronously launch S⁡{O⁡(WN−1),C⁡(WN)}S\{O(W_{N-1}),C(W_{N})\}.
+
+15: Synchronously wait until C⁡(WN)C(W_{N}) finished.
+
+16: Asynchronously launch S⁡{O⁡(WN),C⁡(L​M​h​e​a​d)}S\{O(W_{N}),C(LMhead)\}.
+
+Appendix B Full Related Work
+
+Zeroth-order (ZO) optimization has emerged as a memory-efficient alternative for fine-tuning large language models (LLMs), as it avoids backward passes by estimating gradients using forward-only computations. MeZO (Malladi et al., 2023) and ZO2 (Wang et al., 2025) demonstrate that ZO methods can significantly reduce memory usage and enable tuning of multi-hundred-billion-parameter models on a single GPU. However, these methods suffer from low throughput and poor scalability.
+
+B.1 Zeroth-Order Optimization
+
+Zeroth-order (ZO) optimization provides a gradient-free alternative to first-order methods by estimating gradients solely from function evaluations. Foundational approaches such as random perturbation-based gradient estimation (Flaxman et al., 2004) and two-point finite differences (Nesterov & Spokoiny, 2017) have established theoretical guarantees under smoothness assumptions. ZO methods have found applications in black-box adversarial attacks (Chen et al., 2017), reinforcement learning (Salimans et al., 2017), and model-agnostic optimization.
+
+Despite scalability concerns due to dimension-dependent query complexity, techniques such as block-coordinate estimation (Cai et al., 2021) and sparsity-aware gradient estimation (Cai et al., 2022) have been proposed to improve efficiency in high-dimensional settings.
+
+B.2 Zeroth-Order Optimization for LLM Fine-Tuning
+
+As large language models (LLMs) grow in scale, memory-efficient fine-tuning becomes increasingly critical. MeZO (Malladi et al., 2023) introduced a backpropagation-free fine-tuning framework using ZO-SGD, enabling forward-only updates with drastically reduced memory footprint. This approach eliminates the need to store activation states and gradient tensors, allowing large-scale models to be fine-tuned on commodity hardware.
+
+Subsequent work (Zhang et al., 2024) expanded the study of ZO methods by benchmarking a wide range of optimizers, including ZO-Adam, momentum-based ZO-SGD, and block-wise strategies. These improvements yield better stability and convergence, although most assume the full model fits in GPU memory.
+
+More recently, ZO2 (Wang et al., 2025) demonstrated that ZO optimization is particularly well-suited for CPU offloading due to its forward-only execution pattern. ZO2 introduces system-level innovations such as an RNG state manager, a lightweight CUDA stream-based scheduler, and AMP-aware low-bit communication. These enable efficient fine-tuning of models up to 175B parameters using just 18GB of GPU memory, without sacrificing accuracy or throughput.
+
+Together, these works show that ZO-based fine-tuning, once considered too inefficient for large-scale models, is becoming a practical solution for memory-constrained LLM training.
+
+B.3 Distributed Computing
+
+Meanwhile, distributed training strategies such as Distributed Data Parallelism (DDP) (Li et al., 2020) is widely used in first-order training (Ruder, 2016; Loshchilov & Hutter, 2017), but require adaptation for ZO due to its scalar-gradient nature and dual forward passes. In particular, DDP must synchronize scalar gradients and coordinate consistent perturbation vectors across devices. These adaptations are non-trivial and introduce scheduling and communication challenges.
+
+To address these, DistZO2 first introduces Perturbation Parallelism (PertP), and then adapts DDP to support ZO training. Furthermore, it proposes a unified 2D parallelism framework that combines PertP with DDP, enabling parallelism along both perturbation and data dimensions. It further proposes a hardware-aware communication strategy that slices parameter blocks and redistributes them via fast interconnects like NVLink to alleviate PCIe bottlenecks. These innovations allow DistZO2 to significantly improve throughput while preserving ZO2’s memory efficiency. Our approach is also compatible with recent forward acceleration techniques such as FlashAttention (Dao, 2023) and torch.compile (Ansel et al., 2024), which further emphasize the need for efficient communication in forward-only training.
+
+Appendix C More Experiments
+
+C.1 Additional Scaling Results with GPU Count
+
+Table 4: Throughput (Tokens/Second) Comparison Across Models and GPU Counts. Batch size is fixed at 4, using fp16 precision.
+
+Model Num GPUs MeZO+DDP ZO2+DDP
+
+OPT-1.3B
+
+18509 18446
+
+OPT-2.7B
+
+9485 9566
+
+OPT-6.7B 1 4062 4060
+
+OPT-13B
+
+2177 2179
+
+OPT-30B
+
+968 961
+
+OPT-1.3B
+
+31772 31585
+
+OPT-2.7B
+
+16148 16106
+
+OPT-6.7B 2 7062 7062
+
+OPT-13B
+
+3730 3730
+
+OPT-30B
+
+1661 1661
+
+OPT-1.3B
+
+48041 45684
+
+OPT-2.7B
+
+24802 24640
+
+OPT-6.7B 4 11234 11284
+
+OPT-13B
+
+5966 5955
+
+OPT-30B
+
+2658 2637
+
+To further validate the scalability of DistZO2, we compare MeZO+DDP and ZO2+DDP across 1, 2 and 4 GPUs while fixing the batch size to 4 and using fp16 precision. As shown in Table 4, both methods scale consistently with GPU count, achieving nearly linear throughput improvements from 1 to 4 GPUs. Importantly, the performance gap between MeZO and ZO2 remains negligible throughout, confirming that ZO2’s offloading mechanism does not introduce any significant parallelization overhead when using DDP.
+
+C.2 Sequence Length Sensitivity Across Parallelism Strategies
+
+Table 5: Throughput (Tokens per Second) Analysis Across Different Parallelism Methods.
+
+Model
+
+Sequence Length
+
+ZO2 +PerP
+
+MeZO +DDP
+
+ZO2 +DDP
+
+ZO2 +DDP+PertP
+
+ZO2 +PertP+DDP
+
+OPT-1.3B
+
+29701 24845 24194 33796 32608
+
+OPT-2.7B
+
+15110 12850 12399 11070 10231
+
+OPT-6.7B 1024 7250 5738 5711 5151 5351
+
+OPT-13B
+
+2118 3034 2996 2807 2658
+
+OPT-30B
+
+1703 1344 1344 1119 1239
+
+OPT-1.3B
+
+34225 31772 31585 54343 60091
+
+OPT-2.7B
+
+17720 16148 16106 28998 30918
+
+OPT-6.7B 2048 7653 7062 7062 12669 14417
+
+OPT-13B
+
+4091 3730 3770 6676 7057
+
+OPT-30B
+
+1820 1661 1661 3079 3221
+
+OPT-1.3B
+
+35008 33762 33465 63377 44876
+
+OPT-2.7B
+
+17983 17326 17234 22558 24713
+
+OPT-6.7B 4096 8077 7715 7763 11033 10941
+
+OPT-13B
+
+4327 4147 4135 5917 5943
+
+OPT-30B
+
+1920 1863 1860 2657 2625
+
+OPT-1.3B
+
+31948 31269 31236 61766 51007
+
+OPT-2.7B
+
+16231 15955 15942 26245 26741
+
+OPT-6.7B 8192 7782 7609 7625 12581 12668
+
+OPT-13B
+
+4218 4145 4139 6867 6886
+
+OPT-30B
+
+1780 1883 1874 3116 3100
+
+We also evaluate how different parallelism strategies perform under varying sequence lengths, ranging from 1024 to 8192. As shown in Table 5, all methods experience reduced throughput with longer sequences, as expected. However, DistZO2 maintains strong relative performance across all sequence lengths, with the unified 2D strategy (ZO2+PertP+DDP) consistently achieving the highest throughput.

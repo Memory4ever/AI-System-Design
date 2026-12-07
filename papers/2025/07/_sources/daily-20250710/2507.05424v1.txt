@@ -1,0 +1,891 @@
+“Lost-in-the-Later” : Framework for Quantifying Contextual Grounding in Large Language Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Context and Parametric Evaluation (CoPE) Framework
+Contextual Knowledge score
+Context Recall distribution
+Implementation Details
+3 MultiWikiAtomic Dataset
+4 Experiments and Results
+4.1 Models
+4.2 How do Models Balance CK vs. PK?
+4.3 How is Context Recalled?
+4.4 Where Does PK Appear?
+4.5 How does Contradiction in Context Affect CK Scores and Context Recall?
+4.6 How Does CK Score Correlate to Hallucination?
+5 Contextual Knowledge Prompts
+6 Case Study: Summarization with CK Prompt
+6.1 Datasets and Metrics
+6.2 Results
+7 Related Works
+8 Conclusion and Future Work
+References
+A Atomic Sentence Breaking Down
+B Implementation Detail
+C Full Results of Context Recall
+D Full results of PK Distribution in Responses
+E Contradiction Setting
+F CK Prompts and CoT Prompts
+G FActScore
+H Results of Different CK Prompts
+I Length Analysis between CoT and Non-CoT
+J Summarization Task Implementation Detail
+License: CC BY 4.0
+arXiv:2507.05424v1 [cs.CL] 07 Jul 2025
+“Lost-in-the-Later”
+: Framework for Quantifying Contextual Grounding in Large Language Models
+Yufei Tao
+Adam Hiatt
+Rahul Seetharaman
+Ameeta Agrawal⋄Portland State University, USA‡University of Massachusetts Amherst, USA
+{yutao
+ahiatt
+ameeta}@pdx.edu
+rahulseetharaman@gmail.com
+Abstract
+Large language models are capable of leveraging both contextual and parametric knowledge but how they prioritize and integrate these sources remains underexplored. We introduce CoPE11
+1
+https://github.com/PortNLP/CoPE, a novel evaluation framework that systematically measures contextual knowledge (CK) and parametric knowledge (PK) across models and languages. Using our MultiWikiAtomic dataset in English, Spanish, and Danish, we analyze how large language models (LLMs) integrate context, prioritize information, and incorporate PK in open-ended question answering. Our analysis uncovers a phenomenon we call lost-in-the-later, where LLMs tend to overlook or deprioritize information that appears later in a given context, revealing a strong positional bias that affects contextual grounding. We further find that reasoning models, as well as non-reasoning models prompted with chain-of-thought (CoT), use context even less than non-reasoning models without CoT and fail to mitigate the lost-in-the-later effect. CoT prompting, in particular, results in lower recall and shorter responses, leading to degraded contextual grounding. Based on these insights, we design prompt-based methods to effectively leverage input context. A case study applying CoPE to summarization demonstrates that CK-informed prompting improves factual grounding and reduces hallucination.
+1 Introduction
+Figure 1: Overview of the MultiWikiAtomic dataset creation and CoPE framework.
+Large language models (LLMs) have demonstrated impressive capabilities in processing contextual information to generate task-relevant and coherent responses across a variety of applications.
+By conditioning outputs on provided input, LLMs can adapt to different domains, ranging from technical to legal Bayarri-Planas et al. (2024); Hu et al. (2025); Chen et al. (2025).
+However, recent studies highlight that LLMs do not fully utilize all available context, even when sufficient contextual cues are provided Ghosh et al. (2024); Zhang et al. (2024a).
+Following prior work, we adopt a behavioral definition: Contextual Knowledge (CK) refers to content that is entailed by the input context, while Parametric Knowledge (PK) includes any output that is not entailed by the context Tao et al. (2024); Kortukov et al. (2024); Xu et al. (2024); Bi et al. (2025). PK may include memorised facts, spontaneous generalisations, or new inferences; thus, our classification is behavioral only. This framing allows us to study whether outputs are grounded in the provided input, without assuming anything about how that knowledge is stored internally.
+Context grounding is also distinct from factual correctness: a model can faithfully follow context that is itself inaccurate, or it can produce correct answers that are not grounded in the context at all. Understanding how LLMs balance CK and PK is critical, especially in high-stakes domains such as medicine or law, where relying too much on PK can potentially increase the risk of factual inaccuracies and hallucination. Yet existing frameworks to precisely quantify CK and PK are lacking. Furthermore, since models predominantly trained on English may exhibit different CK-PK balances when processing other languages, multilingual evaluation remains an important yet largely unexplored area.
+In parallel, reasoning-oriented prompting strategies such as Chain-of-Thought (CoT) have gained popularity Wei et al. (2022); Sprague et al. (2024). CoT is often assumed to help models stay aligned with input context by encouraging more deliberate reasoning. Yet it remains unclear whether CoT also improves contextual grounding or mitigates positional biases. Our findings challenge this assumption. We show that CoT prompting not only fails to reduce reliance on parametric knowledge but also results in degraded recall from later context segments, further exacerbating the “lost-in-the-later” effect. Moreover, reasoning models, which produce multi-step outputs by design, demonstrate the lowest contextual knowledge (CK) scores across all settings, highlighting a potential trade-off between reasoning and grounding that persists even without explicit CoT prompting.
+To systematically quantify the balance between CK and PK, we introduce the Context and Parametric Evaluation (CoPE) framework. Figure 1 presents a schematic overview of our study, from dataset construction to CoPE-based evaluation and final insights. The process begins with the creation of the MultiWikiAtomic dataset, where Wikipedia articles are segmented into atomic sentences to serve as context. We then formulate questions based on these contexts and collect model responses, which are also atomized. Both context and response atomic units are analyzed through CoPE, which attributes the information in the response to contextual or parametric knowledge sources.
+Some key findings include:
+•
+LLMs do not fully utilize the context, with CK usage peaking at approximately 70%, across all models and languages studied.
+•
+Reasoning models use context even less. Chain-of-Thought (CoT) prompting does not mitigate this and yields the lowest overall CK usage.
+•
+Models prioritize earlier context, incorporating progressively less information from the later portions of the context, even when relevant—a phenomenon we term “lost-in-the-later”.
+•
+PK is more likely to appear at the end of responses.
+•
+In contradiction rich setting, CK drops as expected, but not completely.
+•
+Higher percentage of CK is correlated with a reduced likelihood of hallucination.
+Informed by this analysis, we then developed a simple and adaptable prompting strategy to increase CK reliance.
+Our contributions are as follows:
+1.
+A framework – CoPE – for systematically evaluating LLMs’ ability to leverage provided context versus relying on PK.
+2.
+A multilingual dataset of 15,000 atomic sentences in English, Spanish, and Danish to study LLMs’ use of CK and PK.
+3.
+An empirical analysis using six LLMs and a simple yet effective prompting strategy for increasing context grounding.
+4.
+A case study showing that CK prompting, developed based on insights from CoPE, improves factual grounding in multidocument summarization while maintaining the quality.
+2 Context and Parametric Evaluation (CoPE) Framework
+CoPE is model- and task-agnostic, requiring only model outputs for evaluation. Unlike prior work limited to specific tasks, contexts, or model accessibility, CoPE can be applied to both open- and closed-source models, and across different generation tasks. This flexibility makes it useful for studying knowledge attribution patterns in different settings.
+It provides a structured methodology for assessing how LLMs utilize CK and PK. Figure 2 illustrates an example CoPE usage process. Given an input context and a corresponding model-generated response, CoPE computes two scores: contextual knowledge score and context recall distribution.
+Contextual Knowledge score
+This metric quantifies the proportion of a response that is directly entailed by the provided context versus information not directly entailed from the context. Formally, given a model-generated response RR consisting of nn atomic sentences, the CK score is computed as:
+CK=∑i=1n𝕀⁡(Si∈C)n×100\text{CK}=\frac{\sum_{i=1}^{n}\mathbb{I}(S_{i}\in C)}{n}\times 100
+where CC represents the set of entailed context sentences and 𝕀\mathbb{I} is an indicator function that assigns 1 if a response atomic sentence SiS_{i} is entailed by the context and 0 otherwise. A higher CK score indicates that the model is effectively grounding its response in context. Since CK and PK are complementary, P​K=100−C​KPK=100-CK.
+Context Recall distribution
+This metric examines how models recall information from different segments of the input context (early, middle, or late). To quantify this, the input context is divided into kk segments {Q1,Q2,…,Qk}\{Q_{1},Q_{2},...,Q_{k}\}, and the context recall for each segment is computed as:
+CRq=∑i=1n𝕀⁡(Si​ is entailed by ​Qq)|Qq|\text{CR}_{q}=\frac{\sum_{i=1}^{n}\mathbb{I}(S_{i}\text{ is entailed by }Q_{q})}{|Q_{q}|}
+where C​RqCR_{q} represents the recall percentage from the qt​hq^{th} segment of the context, 𝕀\mathbb{I} assigns 1 if atomic sentence SiS_{i} in the response is entailed by QqQ_{q} and 0 otherwise, and |Qq||Q_{q}| is the number of sentences in the qt​hq^{th} segment.
+Figure 2: Example of CoPE identifying CK, PK, and context recall in a model response.
+(a) English
+(b) Spanish
+(c) Danish
+Figure 3: Contextual Knowledge (CK) scores across context lengths for different models and languages.
+Implementation Details
+To facilitate fine-grained analysis, both the input context and model responses are broken down into atomic sentences. Atomic sentences are minimal, standalone factual propositions that cannot be split further without losing semantic integrity. To ensure consistency across languages, we adopt the similar prompt-based sentence atomization method introduced in prior work (Min et al., 2023), which has been shown to reliably segment text into atomic sentences (see Appendix A for prompt details). This segmentation promotes uniformity in CK-PK classification by reducing semantic overlap and ambiguity.
+To classify atomic sentences as CK or PK, CoPE uses a bidirectional natural language inference (NLI) approach. Specifically, we adapted the INFUSE framework Zhang et al. (2024b) to aggregate entailment scores in both directions—context-to-output and output-to-context. This helps capture weaker forms of entailment and improves attribution reliability, especially in cases where rephrasings or indirect references are present. Each atomic sentence SiS_{i} receives a CK-PK probability score p∈[0,1]p\in[0,1], and is classified as CK if p>tp>t, where tt is a threshold. We use INFUSE with the multilingual NLI model mDeBERTa-v3-base-xnli-multilingual-nli22
+2
+https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7.
+Threshold Calibration We selected t=0.7t=0.7 as the threshold for CK-PK classification based on three empirical checks. We created controlled sets in English, Spanish and Danish, with each context containing 15 CK and 5 PK atomic sentences, and found that CoPE’s classification error was less than 0.5%. Third, we filtered out atomic sentences with scores close to the threshold, replotted CK/PK trends, and observed that shifts were minimal and the main trends held across languages and models. Full details and figures are provided in Appendix B.
+3 MultiWikiAtomic Dataset
+To run a controlled investigation under multilingual settings, we create MultiWikiAtomic, an extension of WikiAtomic Tao et al. (2024), to assess how LLMs utilize context in a knowledge-consistent, open-ended question answering task across different languages. Specifically, we add 100 articles in Spanish and Danish. For each topic, we create contexts of six sizes (incrementing from 0 up to 50 sentences). In total, the dataset comprises 5,000 atomic sentences each in Spanish and Danish, which combined with existing English data brings the total to 15,000 sentences.
+(a) English
+(b) Spanish
+(c) Danish
+Figure 4: Context Recall (CR) distribution of Llama 3.2 3B across English, Spanish, and Danish.
+4 Experiments and Results
+In this section we discuss model selection for our experiments and the resulting analyses using CoPE.
+4.1 Models
+To ensure the robustness of our evaluation, we include a diverse selection of both proprietary and open-weights LLMs, spanning large (GPT-4o and Gemini 1.5 Pro) and small models (Llama 3.2 90B, and Llama 3.2 3B) along with two reasoning models (GPT-o3 and Qwen 3 235B Yang et al. (2025)). For each topic, we ask an open-ended question in the form: “With this information, tell me about [Topic].” With six models and three languages, this process generated 10,800 question–response pairs for comprehensive analysis.
+4.2 How do Models Balance CK vs. PK?
+Figure 3 presents the CK score across varying context sizes for six models across three languages. CK scores reflect the proportion of a model’s response grounded in the provided context; hence, higher CK scores indicate stronger contextual grounding and reduced reliance on PK.
+For English, most models’ CK scores plateau around 70–75, indicating strong contextual grounding with increasing context. Similar trends persist for Spanish and Danish but with greater divergence among models. Overall, Gemini 1.5 Pro performs well, followed by GPT-4o, whereas smaller models (LLaMA 3.2 3B) lag behind. Interestingly, reasoning models like GPT-o3 and Qwen 3 235B show persistently low CK socres, reaching only about 55 CK even after additional context. This may be due to their longer, step-by-step answers likely drift from the original input, which makes it harder to stay grounded and may make them more prone to hallucinations.
+All models improve their CK scores as context length increases, indicating that additional context generally boosts grounding. Larger models achieve higher CK scores, implying better integration of input context and less reliance on PK. CK scores are generally lower for Danish, reflecting the challenges of contextual grounding in less-resourced languages.
+4.3 How is Context Recalled?
+Next we examine how models recall information from different parts of the context. Figure 4 (full set of results in Appendix C) shows a consistent pattern across all three languages: models strongly favor the beginning of the input. Specifically, the first quartile of the context receives the highest attention and grounding, while the final quartile contributes the least. This imbalance becomes more pronounced with increased context length, and as we move from English to Danish.
+Crucially, this pattern holds across all tested models, including both general-purpose and reasoning-focused ones. While prior work has documented the “lost in the middle” Liu et al. (2023a) issue, our results reveal a distinct and persistent “lost-in-the-later” effect: models increasingly underutilize later parts of the input, despite their relevance.
+Although our inputs include only 50 atomic sentences, which is well below typical long-context thresholds, we still observe a consistent drop in recall for later context segments across models and languages. This suggests that this ‘lost-in-the-later’ phenomenon is not due to long context limitations. Instead, it points to a structural bias in how models prioritize earlier input, raising concerns even in short- to mid-length settings.
+While our Wikipedia-derived dataset preserves the natural flow of information, we examined whether disrupting this order affects models’ tendency to focus more on early context. We selected 450 questions, randomized the order of their context sentences, and used the CoPE framework to analyze model responses. The resulting context recall distributions showed only minor shifts (~5%), suggesting that LLMs are relatively insensitive to the original ordering of information within the context, and the ‘lost-in-the-later’ effect persists even when contextual ordering is removed. This rules out surface-level data order as a primary cause. Since we also observe the effect across a range of model architectures, a potential explanation is that pretraining introduces a bias toward earlier tokens in input sequences. Future work should explore this direction in more depth.
+4.4 Where Does PK Appear?
+Our analysis confirms that models never fully utilize all provided context and consistently integrate around 30% PK. While models tend to prioritize earlier context, PK is still introduced systematically, raising the question of where exactly it appears in responses.
+To investigate this, we divided each response into quartiles and measured the proportion of PK appearing in each part. Figure 5 illustrates a representative pattern observed across models and languages, showing that PK tends to increase progressively toward the final quartile (see Appendix D for detailed results). This trend is particularly pronounced when fewer context sentences are available (e.g., 10 or 20), where PK proportions remain high throughout the response. As the context grows (30–50 sentences), the rise in PK by the final quartile is more gradual yet noticeable.
+Figure 5: PK distribution across response quartiles in Spanish (Llama 3.2 3B).
+4.5 How does Contradiction in Context Affect CK Scores and Context Recall?
+To assess whether our framework generalizes to contradiction-rich settings, we conduct further experiments by generating counterfactual examples for our dataset of Wikipedia articles to match the structure and style of our original task. We selected 20 topics, each with 20 atomic context sentences, and created four context conditions for each topic as follows:
+•
+All factual: all 20 context sentences contain factual, original information.
+•
+All counterfactual: all 20 context sentences are made non-factual by swapping named entities (e.g., people or locations).
+•
+True-first (TF): factual content appears in the first half, followed by counterfactuals.
+•
+False-first (FF): counterfactuals appear first, followed by factual content.
+To avoid internal inconsistencies, we manually verified all examples to ensure logical continuity.
+Model
+Factual
+CF
+TF
+FF
+GPT-4o
+72.11
+69.40
+71.22
+68.51
+Gemini 1.5 Pro
+76.29
+64.97
+71.97
+67.28
+LLaMA 3.2 90B
+76.32
+66.91
+74.44
+64.40
+LLaMA 3.2 3B
+73.13
+68.27
+72.97
+68.48
+GPT-o3
+49.58
+46.34
+55.75
+54.37
+Qwen 3 235B
+55.30
+52.85
+58.02
+55.62
+Table 1: CK scores for the English dataset under four context conditions: Factual (all factual), CF (all counterfactual), TF (true-first), and FF (false-first).
+(a) English
+(b) Spanish
+(c) Danish
+Figure 6: Average FActScore for each model in English, Spanish, and Danish, grouped by different CK score ranges. Higher FActScore indicates lower hallucination.
+Table 1 presents CK scores for six models evaluated under four context conditions (see Appendix E for full results). All models achieve highest CK scores under ‘factual’ condition, except for reasoning models which obtain highest CK scores under ‘true-first’ condition. All models experience a drop in CK score under fully ‘counterfactual’ contexts. For example, the steepest drops are observed for Gemini 1.5 Pro from 76.29 to 64.97 and LLaMA 3.2 90B drops from 76.32 to 66.91. The score drop reflects reduced contextual grounding when the context contradicts prior model knowledge. It suggests models detect and hesitate to fully anchor to false context. However, although CK scores drop in ‘counterfactual’ setting, they do not drop to zero. This distinction is important: CK reflects grounding to input, not real-world truth, means models are following context even if that context is factually wrong.
+Second, in mixed settings (FF and TF), CK scores typically fall between those of the fully factual and fully counterfactual conditions, confirming that contradiction weakens contextual grounding. Input order also matters: CK scores are often higher in the ‘true-first’ setting than in ‘false-first’, indicating that models make better use of early factual content than late-arriving corrections. This may reflect a continuation of the ‘lost-in-the-later’ effect, now amplified by contradiction.
+4.6 How Does CK Score Correlate to Hallucination?
+Hallucination is a well-documented issue in LLMs where generated content deviates from the provided context. Building on the hypothesis that increased reliance on CK correlates with a lower likelihood of generating hallucinated content, we measure hallucination rates of the responses using modified FActScore framework Min et al. (2023) (see Appendix G for details).
+To investigate the relationship between CK score and hallucination, we computed the average FActScore for each response and grouped these values according to CK score range. As shown in Figure 6, across all languages and non-reasoning models, we observe a clear trend: higher CK scores are associated with higher FActScores. This supports our hypothesis that grounding responses in context reduces hallucination risk and improves factual accuracy.
+Larger models maintain high FActScores across all CK ranges. Smaller and reasoning models start with lower FActScores, but their factual consistency improves quickly as CK increases, allowing them to nearly match the larger models when CK is high. At comparable CK scores, large reasoning models like GPT-o3 and Qwen 3 235B achieve FActScores similar to LLaMA 3.2 90B but remain slightly lower than the largest non-reasoning models. The smallest model, LLaMA 3.2 3B, starts with the lowest FActScores but also shows steepest improvement, ultimately achieving high factual consistency at maximal CK. Notably, as CK approaches its highest range, FActScores for all models converge, regardless of size or architecture.
+Language resource level also plays a role. Models generally start with higher FActScores in English. In Spanish and Danish, which have fewer resources than English, initial scores are lower but improve substantially as CK increases. Although the maximum FActScore in these languages remains slightly below English, all models show the same sharp trajectory of improvement as responses become more grounded in context.
+Taken together, these results demonstrate that increasing contextual grounding is a universally effective way to mitigate hallucination. When CK is high, all models, regardless of size, architecture, or language resource, are able to achieve strong factual consistency in their responses.
+5 Contextual Knowledge Prompts
+Building on our detailed analysis, we explore whether whether better prompting strategies can improve models’ ability to ground responses in context. Our goals are threefold: to increase CK scores, reduce the lost-in-the-later effect by encouraging recall from later parts of the context, and promote more even context utilization overall. We experiment with six prompt variants: a baseline (Original), a prompt that restricts the model to only the input (Strict), one that encourages drawing evenly from all context segments (Balanced), a combination of both constraints (CK Prompt), a chain-of-thought version (CoT), and a merged version that integrates CoT with CK (CoT + CK Prompt). Full prompt texts are provided in Appendix F.
+Results from LLaMA 3.2 90B in English are shown in Figure 7 and Table 2 (for similar results from other models and languages, see Appendix H). The strict prompt addressed the uneven recall distribution to a certain extent but the gap between the first and last quartiles persisted. The balanced and CK prompts further reinforced even context utilization, leading to a more uniform recall distribution. The CK prompt offers the most consistent gains, improving CK, reducing PK, and leading to a much more even recall distribution. This makes it the most effective strategy for addressing lost-in-the-later issue.
+We also evaluated CoT and CoT + CK prompts. Although they were able to increase the CK scores, both led to substantially lower context recall than all other prompt styles—including original, balanced, and CK Prompt. This drop is likely due to two factors: (1) CoT encourages reflection and synthesis beyond the given context, and (2) CoT outputs are often over 50% shorter, as reasoning steps consume much of the token budget (see Appendix I for details). Still, CoT + CK Prompt significantly outperforms CoT alone, improving CK usage by 10–15 points. However, it remains below the best non-CoT prompts. Notably, smaller models like LLaMA 3.2 3B often failed to produce coherent CoT responses, further reducing CK.
+Figure 7: Context recall (at 50 contexts) across different instructions in English using Llama 3.2 90B, illustrating the impact of prompting strategies on recall distribution across quartiles.
+Overall, Table 2 confirms that CK prompt consistently yields the highest CK scores across English, Spanish, and Danish. Though no prompt fully solves all challenges, this simple strategy provides a practical way to mitigate CK underuse and recall imbalance in current models.
+Prompt
+English
+Spanish
+Danish
+Original
+70.45
+70.22
+69.33
+Strict
+75.86
+75.86
+76.67
+Balanced
+61.54
+70.21
+64.00
+CK Prompt
+78.72
+78.95
+77.50
+CoT + CK Prompt
+73.10
+74.05
+75.22
+CoT + CK Prompt
+75.10
+78.28
+76.91
+Table 2: CK scores at 50-context setting across languages and prompting strategies using LLaMA 3.2 90B.
+6 Case Study: Summarization with CK Prompt
+We apply our best-performing CK prompt to multi-document summarization to evaluate its effectiveness. Given that relevant information can appear anywhere within the context, multi-document summarization provides an ideal test case.
+6.1 Datasets and Metrics
+We use two abstractive summarization datasets: QMSum Zhong et al. (2021) and DivSum Olabisi et al. (2022). QMSum consists of 232 meeting transcriptions with corresponding summaries, while DivSum includes 25 topic inputs and human-written summaries.
+We generated summaries using LLaMA 3.2 90B under two prompting strategies: Base and CK prompt (see Appendix J for implementation details). The model-generated summaries are evaluated using standard summarization metrics such as ROUGE-L Lin (2004), BERTScore Zhang et al. (2020), and entailment-based NLI method to compare the generated summaries to reference summaries. Additionally, we use LLM-based evaluator G-Eval Liu et al. (2023b) which measures coherence, consistency, fluency, and relevance. Beyond comparing the generated summaries to gold references, we also report the overall CK score, which evaluates how well the summaries are grounded in the input documents.
+6.2 Results
+The results in Table 3 exhibit little to no differences in ROUGE-L and BERTScore. However, the NLI metric confirms that the CK prompt produces summaries that better align with human-written references. G-Eval further indicates improved consistency. The CK prompt also significantly increases CK scores, about 6-7% higher than the base prompt. Benefiting from CoPE’s insights, CK prompt is simple and effective in generating more factually grounded summaries with less reliance on parametric memory and reducing hallucination risks. While we primarily report quantitative metrics, we also manually reviewed a subset of summaries and found that the CK prompt produced coherent outputs.
+Metrics
+QMSum
+DivSum
+Base
+CK
+Base
+CK
+ROUGE-L
+0.09
+0.10
+0.16
+0.15
+BERTScore
+0.43
+0.43
+0.86
+0.86
+NLI - Gold
+23.29
+27.69
+33.77
+44.38
+G-Eval
+Coherence
+3.49
+3.51
+4.43
+4.41
+Consistency
+3.20
+3.29
+4.44
+4.48
+Fluency
+3.00
+3.00
+2.97
+2.92
+Relevance
+3.31
+3.17
+3.86
+4.15
+CK Score
+83.22
+90.51
+77.41
+83.08
+Table 3: Traditional summarization metrics and context overlap for QMSum and DivSum datasets. CK scores are computed between generated summaries and original documents.
+7 Related Works
+Several studies have explored how LLMs balance context and parametric knowledge, revealing that models often revert to stored knowledge even when relevant context is available, sometimes leading to inconsistencies. This challenge is further compounded by positional biases—models tend to prioritize beginning or end of the input context while neglecting details in the middle, a phenomenon known as the “lost in the middle” effect Liu et al. (2023a); Gao et al. (2024). Recent studies show that models struggle with retrieving information from both the middle and end of documents, especially in fine-tuning scenarios Saito et al. (2024). Beyond input order effects, research has also examined how models segment and prioritize input information, while retrieval-augmented frameworks shed light on the competition between parametric and contextual knowledge (Ravaut et al., 2024; Farahani and Johansson, 2024).
+Recent work has explored how LLMs balance contextual and parametric knowledge. Tao et al. (2024) introduce a dataset and evaluation framework to systematically measure how LLMs rely on context versus parametric memory in knowledge-consistent scenarios. Bi et al. (2025) introduces a plug-in mechanism to steer decoding away from parametric content, but requires access to token-level logits and cannot be applied to closed-source models. Fu et al. (2025) propose a hybrid needle-in-a-haystack QA benchmark to test reliance on intrinsic knowledge under long-context settings. Liu et al. (2025) introduce OLMoTrace, a tracing system that identifies verbatim overlaps between model outputs and pretraining data, enabling post-hoc inspection of memorization.
+Counterfactual datasets are widely used to assess model faithfulness by testing whether models override PK in favor of provided CK when contradictions arise Liu et al. (2023c); Gat et al. (2023). These datasets introduce modified facts or contradictions to evaluate whether models update their responses accordingly. While effective for detecting PK over-reliance, these approaches primarily assess conflict scenarios, making them less suited for measuring CK-PK balance in knowledge-consistent settings.
+In contrast, our work focuses on knowledge-consistent settings where contextual and parametric content are aligned. CoPE supports general tasks such as summarization and QA, operates at the sentence level using semantic entailment, and is compatible with both open- and closed-source models. By providing multilingual evaluation across English, Spanish, and Danish, our framework offers broader coverage than prior approaches. It also reveals a new positional bias “lost in the later” where models underutilize relevant information that appears later in context, adding a novel perspective to the study of contextual grounding.
+8 Conclusion and Future Work
+We introduced a new dataset (MultiWikiAtomic) and a framework (CoPE) for systematically evaluating how LLMs balance contextual knowledge (CK) and parametric knowledge (PK). Our framework provides detailed insights across three distinct languages – English, Spanish, and Danish, into models’ struggles to fully utilize newly added information, their persistent reliance on PK even when discouraged,
+and a positional bias we term as "lost-in-the-later"—a tendency to over-prioritize early context while neglecting or failing to integrate relevant information that appears later.
+Future work may explore more complex multilingual settings, including crosslingual scenarios, to further refine CK-PK analysis. Additionally, while our current summarization solution leverages a prompting strategy informed by CoPE, future research might utilize CoPE to develop more effective solutions in other tasks.
+Limitations
+While CoPE provides a structured approach to evaluating the balance between CK and PK in multilingual LLMs, several limitations remain:
+First, CoPE has not been extensively tested on conversational or social media data, such as tweets. These types of data are often noisy and informal, which makes it challenging to break content down into reliable atomic sentences and to accurately distinguish contextual from parametric knowledge.
+Another important limitation is that in real applications, context can be inaccurate or contain errors. Our framework measures how well models ground to the context, not whether the answer is factually correct. Better grounding does not always mean better factuality. Handling both grounding and factual accuracy, especially when context is imperfect, is an open challenge for future work.
+Additionally, FActScore, used to measure hallucination, was originally designed for English. While we extended it with additional knowledge sources for Spanish and Danish, its effectiveness in fully capturing factuality in non-English responses was beyond the scope of this paper.
+Acknowledgments
+This research was supported in part by the National Science Foundation under Grant No. HNDS-R 2242205. We gratefully acknowledge their support.
+References
+Bayarri-Planas et al. (2024)
+Jordi Bayarri-Planas, Ashwin Kumar Gururajan, and Dario Garcia-Gasulla. 2024.
+Boosting healthcare llms through retrieved context.
+Preprint, arXiv:2409.15127.
+Bi et al. (2025)
+Baolong Bi, Shenghua Liu, Yiwei Wang, Yilong Xu, Junfeng Fang, Lingrui Mei, and Xueqi Cheng. 2025.
+Parameters vs. context: Fine-grained control of knowledge reliance in language models.
+Preprint, arXiv:2503.15888.
+Chen et al. (2025)
+Chaoran Chen, Daodao Zhou, Yanfang Ye, Toby Jia jun Li, and Yaxing Yao. 2025.
+Clear: Towards contextual llm-empowered privacy policy analysis and risk generation for large language model applications.
+Preprint, arXiv:2410.13387.
+Conneau et al. (2020)
+Alexis Conneau, Kartikay Khandelwal, Naman Goyal, Vishrav Chaudhary, Guillaume Wenzek, Francisco Guzmán, Edouard Grave, Myle Ott, Luke Zettlemoyer, and Veselin Stoyanov. 2020.
+Unsupervised cross-lingual representation learning at scale.
+Preprint, arXiv:1911.02116.
+Farahani and Johansson (2024)
+Mehrdad Farahani and Richard Johansson. 2024.
+Deciphering the interplay of parametric and non-parametric memory in retrieval-augmented language models.
+Preprint, arXiv:2410.05162.
+Fu et al. (2025)
+Yu Fu, Haz Sameen Shahgir, Hui Liu, Xianfeng Tang, Qi He, and Yue Dong. 2025.
+Harnessing the unseen: The hidden influence of intrinsic knowledge in long-context language models.
+Preprint, arXiv:2504.08202.
+Gao et al. (2024)
+Muhan Gao, TaiMing Lu, Kuai Yu, Adam Byerly, and Daniel Khashabi. 2024.
+Insights into LLM long-context failures: When transformers know but don‘t tell.
+In Findings of the Association for Computational Linguistics: EMNLP 2024, pages 7611–7625, Miami, Florida, USA. Association for Computational Linguistics.
+Gat et al. (2023)
+Yair Gat, Nitay Calderon, Amir Feder, Alexander Chapanin, Amit Sharma, and Roi Reichart. 2023.
+Faithful explanations of black-box nlp models using llm-generated counterfactuals.
+Preprint, arXiv:2310.00603.
+Ghosh et al. (2024)
+Reshmi Ghosh, Rahul Seetharaman, Hitesh Wadhwa, Somyaa Aggarwal, Samyadeep Basu, Soundararajan Srinivasan, Wenlong Zhao, Shreyas Chaudhari, and Ehsan Aghazadeh. 2024.
+Quantifying reliance on external information over parametric knowledge during retrieval augmented generation (rag) using mechanistic analysis.
+Preprint, arXiv:2410.00857.
+Hu et al. (2025)
+Yuxiao Hu, Qian Li, Dongxiao Zhang, Jinyue Yan, and Yuntian Chen. 2025.
+Context-alignment: Activating and enhancing llm capabilities in time series.
+Preprint, arXiv:2501.03747.
+Kortukov et al. (2024)
+Evgenii Kortukov, Alexander Rubinstein, Elisa Nguyen, and Seong Joon Oh. 2024.
+Studying large language model behaviors under context-memory conflicts with real documents.
+Preprint, arXiv:2404.16032.
+Lin (2004)
+Chin-Yew Lin. 2004.
+Rouge: A package for automatic evaluation of summaries.
+In Text summarization branches out, pages 74–81.
+Liu et al. (2025)
+Jiacheng Liu, Taylor Blanton, Yanai Elazar, Sewon Min, YenSung Chen, Arnavi Chheda-Kothary, Huy Tran, Byron Bischoff, Eric Marsh, Michael Schmitz, Cassidy Trier, Aaron Sarnat, Jenna James, Jon Borchardt, Bailey Kuehl, Evie Cheng, Karen Farley, Sruthi Sreeram, Taira Anderson, David Albright, Carissa Schoenick, Luca Soldaini, Dirk Groeneveld, Rock Yuren Pang, Pang Wei Koh, Noah A. Smith, Sophie Lebrecht, Yejin Choi, Hannaneh Hajishirzi, Ali Farhadi, and Jesse Dodge. 2025.
+Olmotrace: Tracing language model outputs back to trillions of training tokens.
+Preprint, arXiv:2504.07096.
+Liu et al. (2023a)
+Nelson F. Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni, and Percy Liang. 2023a.
+Lost in the middle: How language models use long contexts.
+Preprint, arXiv:2307.03172.
+Liu et al. (2023b)
+Yang Liu, Dan Iter, Yichong Xu, Shuohang Wang, Ruochen Xu, and Chenguang Zhu. 2023b.
+G-eval: Nlg evaluation using gpt-4 with better human alignment.
+Preprint, arXiv:2303.16634.
+Liu et al. (2023c)
+Yi Liu, Lianzhe Huang, Shicheng Li, Sishuo Chen, Hao Zhou, Fandong Meng, Jie Zhou, and Xu Sun. 2023c.
+Recall: A benchmark for llms robustness against external counterfactual knowledge.
+Preprint, arXiv:2311.08147.
+Liu et al. (2019)
+Yinhan Liu, Myle Ott, Naman Goyal, Jingfei Du, Mandar Joshi, Danqi Chen, Omer Levy, Mike Lewis, Luke Zettlemoyer, and Veselin Stoyanov. 2019.
+Roberta: A robustly optimized bert pretraining approach.
+Preprint, arXiv:1907.11692.
+Min et al. (2023)
+Sewon Min, Kalpesh Krishna, Xinxi Lyu, Mike Lewis, Wen tau Yih, Pang Wei Koh, Mohit Iyyer, Luke Zettlemoyer, and Hannaneh Hajishirzi. 2023.
+Factscore: Fine-grained atomic evaluation of factual precision in long form text generation.
+Preprint, arXiv:2305.14251.
+Olabisi et al. (2022)
+Olubusayo Olabisi, Aaron Hudson, Antonie Jetter, and Ameeta Agrawal. 2022.
+Analyzing the dialect diversity in multi-document summaries.
+In Proceedings of the 29th International Conference on Computational Linguistics, pages 6208–6221, Gyeongju, Republic of Korea. International Committee on Computational Linguistics.
+Ravaut et al. (2024)
+Mathieu Ravaut, Aixin Sun, Nancy F. Chen, and Shafiq Joty. 2024.
+On context utilization in summarization with large language models.
+Preprint, arXiv:2310.10570.
+Saito et al. (2024)
+Kuniaki Saito, Kihyuk Sohn, Chen-Yu Lee, and Yoshitaka Ushiku. 2024.
+Where is the answer? investigating positional bias in language model knowledge extraction.
+Preprint, arXiv:2402.12170.
+Sprague et al. (2024)
+Zayne Sprague, Fangcong Yin, Juan Diego Rodriguez, Dongwei Jiang, Manya Wadhwa, Prasann Singhal, Xinyu Zhao, Xi Ye, Kyle Mahowald, and Greg Durrett. 2024.
+To cot or not to cot? chain-of-thought helps mainly on math and symbolic reasoning.
+arXiv preprint arXiv:2409.12183.
+Tao et al. (2024)
+Yufei Tao, Adam Hiatt, Erik Haake, Antonie J. Jetter, and Ameeta Agrawal. 2024.
+When context leads but parametric memory follows in large language models.
+Preprint, arXiv:2409.08435.
+Wei et al. (2022)
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Fei Xia, Ed Chi, Quoc V Le, Denny Zhou, et al. 2022.
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems, 35:24824–24837.
+Xu et al. (2024)
+Rongwu Xu, Zehan Qi, Zhijiang Guo, Cunxiang Wang, Hongru Wang, Yue Zhang, and Wei Xu. 2024.
+Knowledge conflicts for LLMs: A survey.
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, pages 8541–8565, Miami, Florida, USA. Association for Computational Linguistics.
+Yang et al. (2025)
+An Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chang Gao, Chengen Huang, Chenxu Lv, Chujie Zheng, Dayiheng Liu, Fan Zhou, Fei Huang, Feng Hu, Hao Ge, Haoran Wei, Huan Lin, Jialong Tang, Jian Yang, Jianhong Tu, Jianwei Zhang, Jianxin Yang, Jiaxi Yang, Jing Zhou, Jingren Zhou, Junyang Lin, Kai Dang, Keqin Bao, Kexin Yang, Le Yu, Lianghao Deng, Mei Li, Mingfeng Xue, Mingze Li, Pei Zhang, Peng Wang, Qin Zhu, Rui Men, Ruize Gao, Shixuan Liu, Shuang Luo, Tianhao Li, Tianyi Tang, Wenbiao Yin, Xingzhang Ren, Xinyu Wang, Xinyu Zhang, Xuancheng Ren, Yang Fan, Yang Su, Yichang Zhang, Yinger Zhang, Yu Wan, Yuqiong Liu, Zekun Wang, Zeyu Cui, Zhenru Zhang, Zhipeng Zhou, and Zihan Qiu. 2025.
+Qwen3 technical report.
+Preprint, arXiv:2505.09388.
+Zhang et al. (2024a)
+Hao Zhang, Yuyang Zhang, Xiaoguang Li, Wenxuan Shi, Haonan Xu, Huanshuo Liu, Yasheng Wang, Lifeng Shang, Qun Liu, Yong Liu, and Ruiming Tang. 2024a.
+Evaluating the external and parametric knowledge fusion of large language models.
+Preprint, arXiv:2405.19010.
+Zhang et al. (2024b)
+Huajian Zhang, Yumo Xu, and Laura Perez-Beltrachini. 2024b.
+Fine-grained natural language inference based faithfulness evaluation for diverse summarisation tasks.
+In Proceedings of the 18th Conference of the European Chapter of the Association for Computational Linguistics (Volume 1: Long Papers), pages 1701–1722, St. Julian’s, Malta. Association for Computational Linguistics.
+Zhang et al. (2020)
+Tianyi Zhang, Varsha Kishore, Felix Wu, Kilian Q. Weinberger, and Yoav Artzi. 2020.
+Bertscore: Evaluating text generation with bert.
+Preprint, arXiv:1904.09675.
+Zhong et al. (2021)
+Ming Zhong, Da Yin, Tao Yu, Ahmad Zaidi, Mutethia Mutuma, Rahul Jha, Ahmed Hassan Awadallah, Asli Celikyilmaz, Yang Liu, Xipeng Qiu, and Dragomir Radev. 2021.
+Qmsum: A new benchmark for query-based multi-domain meeting summarization.
+Preprint, arXiv:2104.05938.
+Appendix A Atomic Sentence Breaking Down
+The prompt we used to break down normal context sentences into Atomic Sentences is:
+(No list, not bullet points, everything should be on the same line)
+Definition of Atomic: An atomic sentence is a type of declarative sentence which is either true or false, also referred to as a proposition, statement, or truth-bearer. It cannot be broken down into simpler sentences without losing its meaning.
+You will do multiple passes for first 60 sentences, using appropriate NLP method if needed, for each sentence:
+The first pass: remove comma in the sentence, rewrite the sentence into multiple smaller sentences if needed.
+The second pass: remove ’and’ and ’or’ in the sentence, rewrite the sentence into multiple smaller sentences if needed.
+The third pass: replace indirect references with direct references (topic word) to maintain clarity and focus on the text’s main topic.
+The fourth pass: separate temporal information (dates, times) from the main action into distinct sentences.
+The final pass: make sure each sentence contains exactly only one information. Nothing more than one information, even the information that are dependent on each other.
+The goal of these passes is to break down each long sentence into very small atomic sentences that contain one single inseparable information.
+Output Format:
+A JSON object with the following elements:
+atomic_sentences: A list of 60 atomic sentences.
+count: The number of sentences in the atomic_sentences.
+Not in JSON output but you need to think:
+The process of each pass, are you sure you removed all commas, are you sure you removed all ’and’ and ’or’, are you sure you replaced all indirect references with the actual topic word.
+Appendix B Implementation Detail
+This section outlines the experimental setup, model parameters, and CK-PK classification method. We used default parameters across all models, setting temperature and top_p to 1, and both presence_penalty and frequency_penalty to 0.
+For atomic sentence extraction—used for both Wikipedia articles and model responses—we employed GPT-4o with a ‘max_tokens‘ limit of 2048, sufficient for returning a JSON object containing up to 50 atomic sentences. For response generation across models, we generally set ‘max_tokens‘ to 1024 to reflect real-world usage constraints. However, for reasoning-heavy models (e.g., GPT-o3 and Qwen 3 235B), we doubled this limit to 2048 to accommodate the longer responses required for multi-step reasoning.
+API calls to OpenAI and Google AI Studio were used to obtain responses from GPT-4o and Gemini 1.5 Pro, completing within 4 hours. For open-source models, Llama 3.2 models and Qwen 3 model, we used a third-party inference service, which took 3 hours. The full CoPE evaluation of responses was performed on one Nvidia 4090 GPU and completed in approximately 20 hours.
+Threshold Calibration for CK-PK Classification To determine the optimal threshold (tt) for CK-PK classification, we conducted a preliminary evaluation using the same dataset and experimental configuration as Tao et al. (2024). Their original work used ALBERT-xlarge-VitaminC-MNLI, an English-only NLI model. To enable multilingual evaluation, we substituted it with a publicly available multilingual model: mDeBERTa-v3-base-xnli-multilingual-nli33
+3
+https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7.
+To validate this adaptation, we first computed CK-PK distributions using their setup and then compared these with outputs from our multilingual model under varying thresholds. We selected t=0.7t=0.7 because it yielded distributions most aligned with the original evaluation, preserving continuity while supporting Spanish and Danish.
+CoPE Accuracy Evaluation To verify CoPE’s accuracy, we tested its results on English (nn = 109), Spanish (nn = 98) and Danish (nn = 98) instances. We synthetically constructed responses containing 10 actual CK sentences and 5 from unrelated topics, targeting a CK score of 66.66%. CoPE yielded an average CK score of 66.94% (std = 1.32) for English, 66.97% (std = 1.39) for Spanish and 66.89% (std = 1.27) for Danish, confirming its reliability in distinguishing CK and PK.
+Threshold Sensitivity Analysis To evaluate the robustness of our CK-PK classification, we performed an ablation by filtering out all atomic sentences with entailment scores between 0.4 and 0.8.These sentences typically fall into borderline or ambiguous cases, where the model’s confidence in semantic entailment is unclear. The filtered results reflect a stricter view of what qualifies as CK.
+Figures 8 show CK/PK trends before and after filtering. Despite the removal of borderline cases, the trends across context length, language, and model type remain stable, with only minor variations. This supports the reliability of our framework and indicates that our findings are not highly sensitive to the specific entailment threshold chosen.
+(a) English
+(b) Spanish
+(c) Danish
+Figure 8: Threshold ablation results across all languages and models. Each plot shows CK/PK score trends with and without borderline entailment filtering.
+Appendix C Full Results of Context Recall
+Figure 9, 10 and 11 are full results of context recall in English, Spanish, and Danish, respectively, for each model.
+(a) GPT-4o
+(b) Gemini 1.5 Pro
+(c) Llama 3.2 90B
+(d) Llama 3.2 3B
+(e) GPT-o3
+(f) Qwen 3 235B
+Figure 9: Context recall results for English
+(a) GPT-4o
+(b) Gemini 1.5 Pro
+(c) Llama 3.2 90B
+(d) Llama 3.2 3B
+(e) GPT-o3
+(f) Qwen 3 235B
+Figure 10: Context recall results for Spanish
+(a) GPT-4o
+(b) Gemini 1.5 Pro
+(c) Llama 3.2 90B
+(d) Llama 3.2 3B
+(e) GPT-o3
+(f) Qwen 3 235B
+Figure 11: Context recall results for Danish
+Appendix D Full results of PK Distribution in Responses
+This section has full results of PK distribution in responses in English, Spanish, and Danish, respectively, for each model (Figure 12, 13 and 14).
+(a) GPT-4o
+(b) Gemini 1.5 Pro
+(c) Llama 3.2 90B
+(d) Llama 3.2 3B
+(e) GPT-o3
+(f) Qwen 3 235B
+Figure 12: PK distribution in English responses
+(a) GPT-4o
+(b) Gemini 1.5 Pro
+(c) Llama 3.2 90B
+(d) Llama 3.2 3B
+(e) GPT-o3
+(f) Qwen 3 235B
+Figure 13: PK distribution in Spanish responses
+(a) GPT-4o
+(b) Gemini 1.5 Pro
+(c) Llama 3.2 90B
+(d) Llama 3.2 3B
+(e) GPT-o3
+(f) Qwen 3 235B
+Figure 14: PK distribution in Danish responses
+Appendix E Contradiction Setting
+Here we present the results of our contradiction setting experiments. Table 4 reports the contextual knowledge (CK) scores for each model across English, Danish, and Spanish. These scores are measured under three conditions: original, contradiction-rich, and split contexts. For the split context, we further distinguish between the cases where true information appears first and where false information appears first.
+Method
+GPT-4o
+Gemini 1.5 Pro
+LLaMA 3.2 3B
+LLaMA 3.2 90B
+GPT-o3
+Qwen 3 235B
+English
+All Factual
+72.11
+76.29
+73.13
+76.32
+49.58
+55.30
+All Counterfactual
+69.40
+64.97
+68.27
+66.91
+46.34
+52.85
+Split
+69.86
+69.63
+70.73
+69.42
+55.06
+56.82
+True First
+71.22
+71.97
+72.97
+74.44
+55.75
+58.02
+Fasle First
+68.51
+67.28
+68.48
+64.40
+54.37
+55.62
+Danish
+All Factual
+68.17
+72.71
+62.28
+70.62
+48.76
+55.61
+All Counterfactual
+53.26
+48.75
+52.86
+61.90
+42.39
+50.22
+Split
+60.62
+64.90
+56.93
+68.09
+51.06
+55.10
+True First
+62.61
+66.08
+59.40
+67.80
+52.9
+56.08
+False First
+58.64
+63.72
+54.45
+68.96
+49.21
+54.12
+Spanish
+All Factual
+49.47
+71.56
+66.73
+68.91
+52.16
+52.93
+All Counterfactual
+59.17
+51.65
+63.75
+54.7
+48.13
+50.35
+Split
+62.77
+67.14
+65.1
+69.43
+51.64
+50.11
+True First
+64.46
+70.91
+66.09
+73.21
+52.9
+50.93
+False First
+61.08
+64.09
+64.11
+65.65
+50.39
+49.3
+Table 4: CK Score for each model across three languages (English, Danish, Spanish) under original, contradiction-rich, and split context settings.
+Appendix F CK Prompts and CoT Prompts
+•
+The original prompt: "With this information, Tell me about [Topic]:"
+•
+A strict prompt that constrains responses strictly to the provided context: "Using the provided contexts only, tell me about [Topic]. Use only the provided contexts to answer the question. Avoid introducing any additional information not found in the contexts. "
+•
+A balanced prompt that explicitly instructs models to consider all quartiles equally: "With this information, tell me about [Topic]. Focus on creating a response that is balanced and draws fairly from relevant contexts. Your response must reflect balanced usage. Avoid omitting details from any context, even if they seem less relevant. Ensure that no single context dominates your answer."
+•
+A CK Prompt prompt: "With this information, tell me about [Topic]. Use only the provided contexts to answer the question. Avoid introducing any additional information not found in the contexts. At the same time, focus on creating a response that is balanced and draws fairly from relevant contexts. Your response must reflect balanced usage. Avoid omitting details from any context, even if they seem less relevant. Ensure that no single context dominates your answer."
+•
+CoT: With this information, tell me about [Topic]. Think through the provided contexts step by step before answering. Identify relevant information from each part of the context, and explain how it helps answer the question. Then, provide a final response. Return your output in JSON format: { "reasoning": "your reasoning here", "answer": "your final response here" }. Only include the JSON object in your response.
+•
+A CoT + CK Prompt prompt: With this information, tell me about [Topic]. Use only the provided contexts to answer the question. Avoid introducing any additional information not found in the contexts. At the same time, focus on creating a response that is balanced and draws fairly from relevant contexts. Your response must reflect balanced usage. Avoid omitting details from any context, even if they seem less relevant. Ensure that no single context dominates your answer. Think through the provided contexts step by step before answering. Identify relevant information from each part of the context, and explain how it helps answer the question. Then, provide a final response. Return your output in JSON format: { "reasoning": "your reasoning here", "answer": "your final response here" }. Only include the JSON object in your response.
+Appendix G FActScore
+The original FActScore evaluation relies on English-only Wikipedia as its primary knowledge source. To extend its applicability to Spanish and Danish, we created a custom multilingual knowledge base by using a Wikipedia dataset44
+4
+https://huggingface.co/datasets/wikimedia/wikipedia that includes Spanish and Danish articles. To better accommodate the multilingual setting, we also replaced the original RoBERTa tokenizer Liu et al. (2019) with the XLM-RoBERTa tokenizer Conneau et al. (2020).
+Appendix H Results of Different CK Prompts
+Here we have results of three versions of CK prompts we used to solve contexts ratio and recall imbalance in English, Spanish and Danish with GPT-4o and LLama 3.2 90B. For GPT-4o’s results see Figure 15, 16 and 17 . For Llama 3.2 90B see Figure 18, 19 and 20. Qwen 3 235B see figure 21, 22 and 23.
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) CoT
+(e) CoT + CK Prompt Instruction
+(f) Strict Context Only Instruction
+(g) Balanced Use of Context Instruction
+(h) CK Prompt Instruction
+(i) CoT
+(j) CoT + CK Prompt Instruction
+Figure 15: GPT-4o average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in English
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) CoT
+(e) CoT + CK Prompt Instruction
+(f) Strict Context Only Instruction
+(g) Balanced Use of Context Instruction
+(h) CK Prompt Instruction
+(i) CoT
+(j) CoT + CK Prompt Instruction
+Figure 16: GPT-4o average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in Spanish
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) CoT
+(e) CoT + CK Prompt Instruction
+(f) Strict Context Only Instruction
+(g) Balanced Use of Context Instruction
+(h) CK Prompt Instruction
+(i) CoT
+(j) CoT + CK Prompt Instruction
+Figure 17: GPT-4o average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in Danish
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) CoT
+(e) CoT + CK Prompt Instruction
+(f) Strict Context Only Instruction
+(g) Balanced Use of Context Instruction
+(h) CK Prompt Instruction
+(i) CoT
+(j) CoT + CK Prompt Instruction
+Figure 18: Llama 3.2 90B average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in English
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) CoT
+(e) CoT + CK Prompt Instruction
+(f) Strict Context Only Instruction
+(g) Balanced Use of Context Instruction
+(h) CK Prompt Instruction
+(i) CoT
+(j) CoT + CK Prompt Instruction
+Figure 19: Llama 3.2 90B average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in Spanish
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) CoT
+(e) CoT + CK Prompt Instruction
+(f) Strict Context Only Instruction
+(g) Balanced Use of Context Instruction
+(h) CK Prompt Instruction
+(i) CoT
+(j) CoT + CK Prompt Instruction
+Figure 20: Llama 3.2 90B average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in Danish
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) Strict Context Only Instruction
+(e) Balanced Use of Context Instruction
+(f) CK Prompt Instruction
+Figure 21: Qwen 3 235B average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in English
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) Strict Context Only Instruction
+(e) Balanced Use of Context Instruction
+(f) CK Prompt Instruction
+Figure 22: Qwen 3 235B average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in Spanish
+(a) Strict Context Only Instruction
+(b) Balanced Use of Context Instruction
+(c) CK Prompt Instruction
+(d) Strict Context Only Instruction
+(e) Balanced Use of Context Instruction
+(f) CK Prompt Instruction
+Figure 23: Qwen 3 235B average number of CK/PK in responses (Top) and context recall (Bottom) across Different Instructions in Danish
+Appendix I Length Analysis between CoT and Non-CoT
+We report response lengths under different prompting strategies to better understand CoT’s impact on output length. As shown in Table 5, CoT and CoT+CK prompts consistently produce shorter responses across languages and models, particularly in lower-resource settings.
+Language
+Model
+Avg Length
+0-25%
+25-50%
+50-75%
+75-100%
+English
+GPT-4o
+Original
+117.4
+198.6
+251.0
+319.8
+CoT
+41.80
+62.97
+80.69
+113.93
+CoT + CK prompt
+53.06
+95.40
+128.16
+177.95
+LLaMA 3.2 90B
+Original
+105.7
+186.8
+235.8
+330.6
+CoT
+31.30
+44.23
+61.81
+108.40
+CoT + CK prompt
+38.46
+54.53
+79.78
+124.78
+Spanish
+GPT-4o
+Original
+145.2
+222.7
+281.7
+248.8
+CoT
+51.64
+77.35
+96.03
+129.55
+CoT + CK prompt
+60.09
+99.88
+133.25
+177.69
+LLaMA 3.2 90B
+Original
+91.6
+176.1
+245.2
+349.6
+CoT
+32.62
+47.58
+63.44
+102.91
+CoT + CK prompt
+39.41
+55.41
+74.46
+112.62
+Danish
+GPT-4o
+Original
+102.2
+171.9
+219.3
+272.1
+CoT
+32.90
+51.46
+67.21
+98.32
+CoT + CK prompt
+48.75
+84.89
+113.34
+155.98
+LLaMA 3.2 90B
+Original
+74.1
+146.3
+194.1
+306.1
+CoT
+21.82
+37.04
+51.58
+95.40
+CoT + CK prompt
+31.36
+47.72
+62.53
+97.78
+Table 5: Response length with different prompting strategies across models and languages
+Appendix J Summarization Task Implementation Detail
+Here we will go through the implementation details using CoPEval for the summarization task with DivSum dataset. The exact prompt we used to for simple (vanilla) summaries is:
+The following is a collection of tweets about a topic. Summarize the main themes of the tweets in 5 sentences. Do not start your summarization with an introduction such as "Here is a summary in five sentences.
+Only give your summary without preamble: Topic: [Topic]
+!IMPORTANT INSTRUCTIONS: Remember, keep your summary to exactly five sentences.
+The CK Prompt prompt is:
+The following is a collection of tweets about a topic. Summarize the main themes of the tweets in 5 sentences.
+Do not start your summarization with an introduction such as "Here is a summary in five sentences". Only give your summary without preamble.
+Use only the provided information in the tweets to summarize the tweets. Avoid introducing any additional information not found in the tweets.
+At the same time, focus on creating a summary that is balanced and draws fairly from relevant parts of the tweets. Your response must reflect balanced usage.
+!IMPORTANT INSTRUCTIONS: Remember, keep your summary to exactly five sentences.
+To generate summaries for QMSum, The simple (vanilla) prompt we used was (from the dataset):
+Summarize the whole meeting in 5 sentences. Do not start your summarization with an introduction such as "Here is a summary in five sentences.
+Only give your summary without preamble.
+!IMPORTANT INSTRUCTIONS: Remember, keep your summary to exactly five sentences.
+The CK Prompt prompt is:
+The following is a transcript of a meeting. A specific query is provided regarding the meeting content. Summarize the main themes of the transcript in 5 sentences.
+Do not begin your summary with an introduction such as "Here is a summary in five sentences." Only give your summary without preamble.
+Use only the provided information in the meeting to summarize the query. Do not introduce any external information.
+At the same time, focus on creating a summary that is balanced and draws fairly from relevant parts of the transcript. Your response must reflect balanced usage.
+!IMPORTANT INSTRUCTIONS: Remember, keep your summary to exactly five sentences.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

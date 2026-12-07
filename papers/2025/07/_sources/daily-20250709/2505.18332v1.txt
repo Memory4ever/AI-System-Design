@@ -1,0 +1,1201 @@
+An Attack to Break Permutation-Based Private Third-Party Inference Schemes for LLMs
+
+Rahul Thomas
+
+Affiliation: Ritual
+
+Affiliation: Stanford University
+
+Email: rahulthomas@ritual.net
+
+Louai Zahran
+
+Affiliation: Ritual
+
+Email: louai@ritual.net
+
+Erica Choi
+
+Affiliation: Ritual
+
+Affiliation: Columbia University
+
+Email: erica@ritual.net
+
+Akilesh Potti
+
+Affiliation: Ritual
+
+Email: akilesh@ritual.net
+
+Micah Goldblum
+
+Affiliation: Ritual
+
+Affiliation: Columbia University
+
+Email: micah@ritual.net
+
+Arka Pal ††thanks: Project lead and corresponding author. Affiliation: Ritual
+
+Email: arka@ritual.net
+
+Abstract
+
+Recent advances in Large Language Models (LLMs) have led to the widespread adoption of third-party inference services, raising critical privacy concerns. Existing methods of performing private third-party inference, such as Secure Multiparty Computation (SMPC), often rely on cryptographic methods. However, these methods are thousands of times slower than standard unencrypted inference, and fail to scale to large modern LLMs. Therefore, recent lines of work have explored the replacement of expensive encrypted nonlinear computations in SMPC with statistical obfuscation methods - in particular, revealing permuted hidden states to the third parties, with accompanying strong claims of the difficulty of reversal into the unpermuted states. In this work, we begin by introducing a novel reconstruction technique that can recover original prompts from hidden states with nearly perfect accuracy across multiple state-of-the-art LLMs. We then show that extensions of our attack are nearly perfectly effective in reversing permuted hidden states of LLMs, demonstrating the insecurity of three recently proposed privacy schemes. We further dissect the shortcomings of prior theoretical ‘proofs’ of permuation security which allow our attack to succeed. Our findings highlight the importance of rigorous security analysis in privacy-preserving LLM inference.
+
+1 Introduction
+
+Recent advances in Large Language Model (LLM) capabilities have led to their widespread use for a diverse range of tasks (Zhu et al., 2024; Kasneci et al., 2023; Thirunavukarasu et al., 2023). These models have demonstrated remarkable performance across domains including natural language processing, code generation, and complex reasoning tasks. However, modern LLMs are often very large – sometimes comprising hundreds of billions of parameters – necessitating significant hardware resources to deploy them for inference. Individuals and organizations therefore increasingly rely on third-party LLM inference services. This raises significant privacy implications, particularly in domains where confidentiality of data is paramount, such as healthcare, finance and legal applications, and in jurisdictions where data privacy is subject to regulations (e.g. GDPR in Europe). As such, a growing area of research interest is the creation of inference methodologies and schemes that protect the privacy of user prompts.
+
+One approach to privacy-preserving-inference is based on having multiple parties participate jointly in performing the inference, with the idea that each party cannot itself reconstruct the input solely with the information that it is given in the protocol. This approach is known as Secure Multi-Party Computation (SMPC) and has a long history of application to general functions (Yao, 1982; Goldreich et al., 1987). Recently, the methodologies of SMPC have been applied to LLMs (Huang et al., 2022; Hao et al., 2022; Pang et al., 2023; Akimoto et al., 2023; Dong et al., 2023; Li et al., 2024). A difficulty uniformly faced by these protocols is the computation of the many non-linearities present in transformer-based LLMs, which are not efficiently computable by standard SMPC approaches; most of the works attempt to ameliorate this by using piecewise polynomial approximations which are more well-suited for MPC algorithms. However, such approximation leads to degraded inference results, and remains more expensive than direct computation of the non-linearities.
+
+Therefore, other works seek to mitigate the punitive costs of standard SMPC approaches by additionally utilizing statistical obfuscation approaches. In particular, recent work (Zheng et al., 2024; Yuan et al., 2024; Luo et al., 2024) has leveraged the permutation-equivariance properties of transformers (Xu et al., 2024) to propose permutation-based schemes for private inference. Under these schemes, hidden states are revealed as permuted plaintext to the party performing the inference. These works justify security by referring to the extremely large set of possibilities in the permutation space, and concluding that the reversal of these permuted states to the original user prompts is practically infeasible.
+
+In this paper, we introduce a novel attack that is capable of reversing all permutation types used in the schemes above nearly perfectly into the original input tokens. First, we lay out its basic concept, and demonstrate its efficacy, in the unpermuted setting. We then extend the attack to the permuted setting. We discuss the key assumptions required for our attack, and discover that LLM hidden states strongly satisfy the property of various forms of non-collision which enable the high success rate of our attack. We further dissect why the theoretical results of Zheng et al. (2022); Yuan et al. (2024); Luo et al. (2024) on the security of permutations does not apply for LLMs, and thus does not anticipate our attack. Finally, we investigate one line of possible defenses to our attack – the addition of noise to the permutations (Morris et al., 2023a).
+
+The main contributions of our paper are:
+
+1.
+
+We introduce a new attack on the hidden states of transformers to reverse permutations of them into the original prompts. We demonstrate the nearly-perfect performance of our attack on three different variants of hidden state permutation on Gemma 2 and Llama 3.1 across a range of layers. We discuss the key assumptions underlying the success of our attack, including the property of LLM hidden state non-collision; the success of our attack provides strong evidence of this property being satisfied.
+
+2.
+
+We explain why the efficacy of our attack renders the schemes of Zheng et al. (2024); Yuan et al. (2024); Luo et al. (2024) insecure; futher, we dissect the theoretical result based on distance correlation theory of Yuan et al. (2024); Luo et al. (2024), and explain in detail why it does not anticipate our attack.
+
+3.
+
+Finally, we investigate a potential line of defenses to our attack, by the utilization of added noise.
+
+2 Setup & Threat Model
+
+We assume the setting of a user UU who wishes to perform inference with an LLM model MM on some input prompt 𝒙\boldsymbol{x}, which can be considered as an ordered sequence of tokens [x1,x2,…,xN][x_{1},x_{2},...,x_{N}]. We denote the size of the hidden state of the LLM by dd, and the sequence length by NN.
+
+As the user UU does not have the resources to perform the inference themselves, they rely on a set of third-parties P1,P2,…,PKP_{1},P_{2},...,P_{K}. We consider the setting where each of the parties behaves semi-honestly, a common assumption of past works (Zheng et al., 2024; Luo et al., 2024; Dong et al., 2023; Yuan et al., 2024). Semi-honest parties will follow the defined protocol faithfully, but may exploit any information that they receive during the execution of the protocol to attempt to recover the user’s data.
+
+Figure 1: High-level representation of our attack to decode user text from LLM hidden states. This attack, and extensions of it, achieve nearly perfect decoding accuracy, even when the hidden states are permuted.
+
+3 Warmup: Unpermuted Hidden State Reversal
+
+We begin by introducing our attack in the context of reversal of unpermuted hidden states – a problem that has drawn prior attention in the literature in its own right (e.g. Wan et al. (2024)). The key techniques we use to perform the attack in this setting will be the foundation that we further develop to perform reversal of permutations of hidden states later.
+
+Consider the general case where one of the parties performing inference, PkP_{k}, receives an intermediate sequence of hidden states 𝒉=[h1,h2,…,hN]\boldsymbol{h}=[h_{1},h_{2},...,h_{N}] at some layer ll of the LLM MM. Can the party PkP_{k} reverse the hidden states 𝒉\boldsymbol{h} to the input sequence of tokens 𝒙=[x1,x2,…,xN]\boldsymbol{x}=[x_{1},x_{2},...,x_{N}] that produced 𝒉\boldsymbol{h}?
+
+3.1 Informal Attack Description
+
+We outline our proposed attack below, and provide a visual depiction in Figure 1.
+
+Our attack begins with a batched forward pass over all length-11 sequences [v][v], where vv ranges over tokens in the vocabulary 𝒱\mathcal{V}. From this, the adversary gets V=|𝒱|V=|\mathcal{V}| candidate layer ll hidden states 𝒉⁡(v)∈ℝ1×d\boldsymbol{h}(v)\in\mathbb{R}^{1\times d}. They set the first predicted input token x^1\widehat{x}_{1} to be the token vv for which 𝒉⁡(v)\boldsymbol{h}(v) matches the first hidden state h1h_{1}.
+
+Next, the adversary performs a batched forward pass over all length-22 sequences [x^1,v][\widehat{x}_{1},v] with v∈𝒱v\in\mathcal{V}, to get VV candidate layer ll hidden states 𝒉⁡(x^1,v)∈ℝ2×d\boldsymbol{h}(\widehat{x}_{1},v)\in\mathbb{R}^{2\times d}. Now, they set the second predicted input token x^2\widehat{x}_{2} to be the token vv where the second row of 𝒉⁡(x^1,v)\boldsymbol{h}(\widehat{x}_{1},v) equals the second hidden state h2h_{2}.
+
+In general, at the nnth stage, using the first n−1n-1 predicted input tokens x^1,…,x^n−1\widehat{x}_{1},\ldots,\widehat{x}_{n-1}, the adversary performs a forward pass over all length-nn sequences [x^1,…,x^n−1,v][\widehat{x}_{1},\ldots,\widehat{x}_{n-1},v] with v∈𝒱v\in\mathcal{V}. They obtain VV candidate layer ll hidden states 𝒉⁡(x^1,…,x^n−1,v)∈ℝn×d\boldsymbol{h}(\widehat{x}_{1},\ldots,\widehat{x}_{n-1},v)\in\mathbb{R}^{n\times d}, and set the nnth predicted input token x^n\widehat{x}_{n} to be the token vv where the nnth (last) row of candidate states matches the nnth hidden state hnh_{n}. Iterating over n=1,…,Nn=1,\ldots,N, the adversary sequentially obtains the predicted input sequence 𝒙^\widehat{\boldsymbol{x}} from the layer ll hidden states 𝒉\boldsymbol{h}.
+
+Thus, although naively one may expect that an exact match of 𝒉\boldsymbol{h} would require exponential search (specifically, over all VNV^{N} possible sequences of tokens 𝒙\boldsymbol{x}), we see that this is reduced to a linear search; the total cost of this attack is O⁡(V​N)O(VN).
+
+3.2 Assumptions
+
+The key assumptions necessary for our attack to succeed are:
+
+1.
+
+The forward pass performed over the vocabulary in the attack will match the forward pass that generated the given hiddens 𝒉\boldsymbol{h}.
+
+2.
+
+Hidden states of LLMs are non-colliding; that is, there is only one – or at worst, a small number – of matches between candidate tokens vv and hidden states hnh_{n} at each step of the attack. If the average number of matches at each step is MM, then the search space grows approximately as MNM^{N}, which is infeasible when MM or NN is large. As we shall see, this assumption turns out to be strongly satisfied in practice.
+
+3.
+
+The LLM has a unidirectional attention structure. This is the case for decoder-only LLMs, which is the de-facto standard architecture for many current state-of-the-art LLMs.
+
+4.
+
+The model weights are available to the party PkP_{k}. Later, in the settings of Yuan et al. (2024); Luo et al. (2024), we can relax this assumption.
+
+Assumption 11 above is, however, not generally satisfied due to non-determinism.
+
+3.3 Non-Determinism
+
+Problem
+
+In general, due to the non-associativity of floating-point operations (Villa et al., 2009), we cannot expect that the attacker’s candidate forward passes will exactly match the hidden states they already hold. Particularly in the GPU setting with parallel asynchronous thread execution and pooling without global synchronization, there can be considerable variation in the output (Shanmugavelu et al., 2024). In addition, differences in hardware, random number seeds, environment variables and the state of initialized memory on the machine can all add to the variability, and these values may not be known to the attacker. Due to the presence of this reducible and irreducible noise, exact matching cannot be used successfully with this attack.
+
+Proposed Solution
+
+To accommodate for this non-determinism, we loosen our matching requirements by computing the L1-distance between the last row of candidate hidden states and the given hidden state, and accept a match for a token vv if the distance is below some threshold ϵ\boldsymbol{\epsilon}. If no such match is found, we choose the token vv which gives minimal L1-distance.
+
+However, by allowing an ϵ\boldsymbol{\epsilon}-ball for matching, we increase the possibility of collisions as described above in Assumption 22. Is our attack still successful – i.e., are LLM states sufficiently non-colliding – even with this fuzzy matching? We find the answer is emphatically yes – see Section 3.6 below.
+
+Algorithm 1 Attack on Unpermuted LLM Hidden States
+
+0: Model MM, layer ll hidden states 𝒉=[h1,…,hN]\boldsymbol{h}=[h_{1},\ldots,h_{N}], vocabulary 𝒱\mathcal{V}, proposal model PP, L1-threshold ϵ\boldsymbol{\epsilon}
+
+0: Decoded token sequence 𝒙^=[x^1,x^2,…,x^N]\widehat{\boldsymbol{x}}=[\widehat{x}_{1},\widehat{x}_{2},\ldots,\widehat{x}_{N}]
+
+1: Initialize empty sequence 𝒙^←[]\boldsymbol{\widehat{x}}\leftarrow[]
+
+2: for i=1i=1 to NN do
+
+3: 𝒱ordered←argsort​(P⁡([𝒙^,v]|𝒙^))\mathcal{V}_{\text{ordered}}\leftarrow\text{argsort}(P([\widehat{\boldsymbol{x}},v]|\widehat{\boldsymbol{x}})) {Get ordered vocabulary from proposal model}
+
+4: min_dist←∞\text{min\_dist}\leftarrow\infty
+
+5: best_match←None\text{best\_match}\leftarrow\text{None}
+
+6: for v∈𝒱orderedv\in\mathcal{V}_{\text{ordered}} do
+
+7: g←M≤l​([𝒙^,v])g\leftarrow M_{\leq l}([\widehat{\boldsymbol{x}},v]) {Forward pass up to layer ll}
+
+8: dist←∥g−hi|∥1\text{dist}\leftarrow\|g-h_{i}|\|_{1} {Calculate L1 distance}
+
+9: if dist<min_dist\text{dist}<\text{min\_dist} then
+
+10: min_dist←dist\text{min\_dist}\leftarrow\text{dist}
+
+11: best_match←v\text{best\_match}\leftarrow v
+
+12: end if
+
+13: if dist<ϵ\text{dist}<\boldsymbol{\epsilon} then
+
+14: x^i←v\widehat{x}_{i}\leftarrow v
+
+15: break
+
+16: end if
+
+17: end for
+
+18: if min_dist≥ϵ\text{min\_dist}\geq\boldsymbol{\epsilon} then
+
+19: x^i←best_match\widehat{x}_{i}\leftarrow\text{best\_match}
+
+20: end if
+
+21: end for
+
+22: return 𝒙^\widehat{\boldsymbol{x}}
+
+3.4 Efficiency
+
+We optimize runtime in practice using a proposal model to provide a likelihood-based order of iteration through the vocabulary. We find that this modification reduces the average number of tokens searched through at each step from V/2V/2 to ∼100\sim 100, resulting in a speedup of more than 1000×1000\times. In addition, we implement a novel variation of key-value-caching to further reduce the computational cost of our attack. Further details on these optimizations are given in Appendix A. With these efficiency improvements, we reduce the decoding time of prompts of length 50 from many hours to typically around 2 minutes.
+
+3.5 Formal Attack Description
+
+We now provide a formalized description of our attack, incorporating the modifications for efficiency and handling nondeterminism described above, in Algorithm 1.
+
+3.6 Experiments
+
+We apply our attack on the hidden states of two state-of-the-art open-source LLMs, Gemma-2-2B-IT (Team et al., 2024) and Llama-3.1-8B-Instruct (Grattafiori et al., 2024). These models have different sizes (numbers of parameters), training methodologies, and architectures. We conduct testing on samples from the Fineweb-Edu dataset (Penedo et al., 2024). The proposal model used is the same as the model being attacked. To ensure that there is no data leakage and that the dataset is unseen by the proposal model, we use the CC-MAIN-2024-10 data split, which postdates the models’ training cutoff dates. We perform testing on hidden states taken from layers 1, 6, 11, 16, 21, and 26 of each model. For each layer of interest, we tune ϵ\boldsymbol{\epsilon} by performing a ternary search on a small training set comprising 50 prompts taken from FineWeb, to determine the optimal L1-threshold under which predicted tokens are accepted as matches (note that an adversary could replicate this same tuning beforehand). We evaluate on 1000 held out prompts, and our results are shown in Table 1.
+
+Table 1: Percentage of (unpermuted) LLM hidden states that are perfectly decoded by our attack at different layers of Gemma-2-2B-IT and Llama-3.1-8B-Instruct, over 1000 samples of input prompts.
+
+Layer Gemma Llama
+
+1 100% 100%
+
+6 100% 100%
+
+11 100% 100%
+
+16 100% 100%
+
+21 100% 99.9%
+
+26 100% 99.7%
+
+We find that nearly all evaluation samples are perfectly decoded. Accompanying ϵ\boldsymbol{\epsilon} values are given in Appendix B. Due to computational constraints, each evaluation prompt was truncated to a maximum of 50 tokens; however, small-scale experiments with prompts exceeding 200 tokens demonstrated that our results generalize to longer prompt settings – our attack still perfectly decodes nearly all hidden states into their corresponding tokens.
+
+We further examine the rare cases where perfect decoding was not achieved. Errors mainly occur when prompts contain unexpected formatting characters, such as newline symbols (\n) or hyphens (-). These artifacts sometimes cause the proposal model to favor an incorrect token, which is accepted early because its L1 error was below the ϵ\boldsymbol{\epsilon} threshold. Although the correct token typically has a smaller error, the use of a proposal list to speed up the attack introduces this rare issue; tuning ϵ\boldsymbol{\epsilon} using a larger training set may mitigate these errors, and using a full vocabulary search would completely avoid it, but at higher computational cost. Another source of error is prompts with accidental word repetitions (such as ‘the price price was high’), which occasionally disrupt the proposal model’s predictions in a similar way. Natural repetitions that are grammatically correct, however – such as ‘he had had an operation’ – do not affect decoding accuracy.
+
+4 Background: Permutation-Based Privacy-Preserving Schemes
+
+Recently, a number of works have proposed utilizing permutations to perform privacy-preserving inference of LLMs in a multi-party-computation (MPC) setup. We provide a description of three such schemes below.
+
+Zheng et al. (2024) introduces the PermLLM scheme. PermLLM permutes at the non-linear components of the LLMs in order to reveal them ‘safely’ to one of the parties, and therefore avoid expensive iterated inter-party communication. The permutation is done on the attention logits before the softmax, at layer normalizations, and at the non-linear functions in the MLP block. The latter is a purely elementwise function, so the authors can do a full permutation across the [N,d][N,d] elements, resulting in a permutation space of size (N​d)!(Nd)!. However, softmax and layer-norm are row-wise operations, so the permutation applied in this case is a (distinct) permutation to each of the columns, followed by a permutation of the NN rows, resulting in a permutation space of size N!​(d!)NN!(d!)^{N}.
+
+Yuan et al. (2024) introduces the STIP scheme. In STIP, there are three parties: the model developer P1P_{1}, the model server P2P_{2} (who carries out inference), and the user P3P_{3}. The goal of STIP is to have P2P_{2} carry out inference on P3P_{3}’s input, protect P1P_{1}’s private model weights Θ\Theta from P2P_{2} and P3P_{3}, and protect P3P_{3}’s private input data from P1P_{1} and P2P_{2}. This is accomplished with random permutation in the hidden dimension. At initialization, P1P_{1} sends random d×dd\times d permutation matrices π,πc\pi,\pi_{c} to the user P3P_{3}, where dd is the token embedding dimension. They also randomly permute each weight matrix or vector in the row and/or column dimensions, to obtain the altered model weights Θ′\Theta^{\prime}; these are given to the model server P2P_{2}, who cannot recover Θ\Theta from them. Then during inference, instead of sending their private input data X∈ℝN×dX\in\mathbb{R}^{N\times d}, the user encrypts it with permutation π\pi, i.e. they send X​πX\pi. Then a standard transformer forward pass is carried out, but with the weights Θ\Theta (unknown to the model server P2P_{2}) replaced by permuted weights Θ′\Theta^{\prime}. Finally, the results are sent to the user, who applies permutation πc\pi_{c} to obtain the output of the inference. The STIP authors show through orthogonality of permutation matrices that the final output obtained is the same output as vanilla inference.
+
+Luo et al. (2024) introduces the Centaur scheme. Centaur follows the three-party threat model of STIP, and attempts to reconcile two problems. On the model weight privacy side, they aim to prevent exposure of the lookup table to the user. On the user privacy side, they wish to avoid exposing certain unpermuted intermediate results. For example, the authors observe that during the computation of attention, the calculation of Q​KTQK^{T} at each layer in STIP is insecure due to the QQ and KK permutations canceling. Therefore the authors apply the cryptographically-based technique of additive secret sharing between the developer P1P_{1} and server P2P_{2} at most stages of self-attention, only requiring reconstruction of additive shares (by the developer) during nonlinearities. Although this resolves the previous two concerns, it is still the case that permutations of true layer ll hidden states are exposed to the model developer at nonlinearities.
+
+All three schemes explicitly refer to the exponential difficulty of permutation reversal via brute-force attack, and therefore deem the revelation of permuted hidden states as secure. STIP and Centaur additionally make a theoretical claim of security based on distance correlation theory, which we address in Section 7.
+
+5 Permuted Hidden State Reversal
+
+We now consider the case where one of the parties performing inference receives a permutation of the intermediate sequence of hidden states 𝒉\boldsymbol{h} at some layer ll of the LLM MM. We examine three different permutation types.
+
+5.1 Sequence-Dim Permutation
+
+First we consider a permutation in the sequence dimension. Assume that permutation has been applied to layer ll hidden states 𝒉=[h1,h2,…,hN]\boldsymbol{h}=[h_{1},h_{2},...,h_{N}] such that:
+
+𝒉seq_perm=[hσ⁡(1),hσ⁡(2),…,hσ⁡(N)]\boldsymbol{h}_{\text{seq\_perm}}=[h_{\sigma(1)},h_{\sigma(2)},...,h_{\sigma(N)}]
+
+where σ\sigma is a permutation of [N]={1,2,…,N}[N]=\{1,2,\ldots,N\}.
+
+Key Idea
+
+The main insight we leverage to build our modified attack is that unidirectional attention imbues a positional marker on hidden state elements. That is, in any permuted sequence of LLM hidden states after at least one attention operation, there is exactly one ‘first’ element that is a (non-linear) map of an embedding from the LLM’s vocabulary and is not a function of any other element. Similarly, there is exactly one ‘second’ element that is a function of precisely the ‘first’ element and another vocabulary embedding; and so on for the n’th element.
+
+Attack Extension
+
+We leverage the insight above to modify our attack from Section 3 as follows. At the first iteration of Algorithm 1, instead of finding the match to h1h_{1}, we now calculate the L1-distance to each of the rows of hh, and choose the vocabulary token vv which is within an L1-distance of ϵ\boldsymbol{\epsilon} from any row (if no match within ϵ\boldsymbol{\epsilon} is found, we pick the minimum over all vv and rows of hh). Let us assume that the match is made with the jjth row of hh in the first iteration. In the second iteration, the jjth row is removed from consideration; otherwise, the attack proceeds similarly to the first iteration, now considering all length-2 sequences [x^1,v][\widehat{x}_{1},v] with v∈𝒱v\in\mathcal{V} and matching against all remaining rows of hh. This idea repeats for all NN iterations until the sequence is fully decoded.
+
+The formal algorithm of our attack is given as Algorithm 2 in Appendix C.
+
+Assumptions
+
+The main difference to our assumptions in the unpermuted setting (Section 3.2) is that we now still require that hidden states of LLMs are non-colliding for a fixed position (or fixed number of prior tokens in the prompt), but are additionally non-colliding across all possible positions (and number of prior tokens). That is, whilst previously the assumption required that hih_{i} was unique for a given ii, at any layer ll of the LLM, we now additionally require that hih_{i} is unique across all position indices ii.
+
+5.2 Hidden-Dim Permutation
+
+Next we consider the case where permutation has been performed on the hidden dimension of 𝒉\boldsymbol{h} instead. That is, the party performing inference is now given:
+
+𝒉hidden_perm=[π1​(h1),π2​(h2),…,πN​(hN)]\boldsymbol{h}_{\text{hidden\_perm}}=\left[\pi_{1}(h_{1}),\pi_{2}(h_{2}),...,\pi_{N}(h_{N})\right]
+
+where each πi\pi_{i} permutes elements of a dd-dimensional vector.
+
+Key Idea
+
+In this setting, it is no longer possible to directly apply the L1-distance to find the nearest vocabulary token match. Instead, we use the sorted L1-distance, which individually sorts the two vectors to be compared and then computes their L1-distance. The effect of sorting is to map any two permutations in the hidden dimension to the same resultant vector. Note that the L1-distance is still required due to the existence of non-determinism discussed in Section 3.3.
+
+Attack Extension
+
+The modification to our attack from Section 3 is relatively straightforward; simply replacing the L1-distance at Step 8 of Algorithm 1 with the sorted-L1 distance as described above instead. The formal algorithm of our attack is given as Algorithm 3 in Appendix C.
+
+Assumptions
+
+Now the main difference to our assumptions in the unpermuted setting (Section 3.2) is that we additionally require that LLM hidden states are non-colliding even when they are sorted (in the hidden dimension). In essence, this assumption is equivalent to the assertion that permuting LLM hidden states in the hidden dimension offers no obfuscation at all – for a fixed sequence position ii, they are still uniquely identifiable. Indeed, due to the existence of non-determinism, we actually require an even stronger property – since the noise exists before the sorting is done, even the same vector with two different noises applied can end up with a different ordering after sorting. Therefore, we also require that LLM hidden states are robust to the noise introduced by non-determinism such that if sorting results in a different ordering to the correct token, that ordering is still the closest vector by L1-distance versus all other noisy sortings of tokens in the vocabulary.
+
+5.3 Factorized-2D Permutation
+
+We now consider the case of a factorized two-dimensional permutation as used in Zheng et al. (2024), where a hidden-dimension permutation is applied to each hidden state, and then these resulting states are shuffled in the sequence dimension. The adversary now has:
+
+𝒉fact_perm=[π1​(hσ⁡(1)),π2​(hσ⁡(2)),…,πN​(hσ⁡(N))]\boldsymbol{h}_{\text{fact\_perm}}=[\pi_{1}(h_{\sigma(1)}),\pi_{2}(h_{\sigma(2)}),...,\pi_{N}(h_{\sigma(N)})]
+
+where σ\sigma is a permutation of [N][N] and each πi\pi_{i} permutes a dd-dimensional vector.
+
+Key Idea
+
+For this setting, we combine ideas from both the sequence-dim extension and the hidden-dim extension above. The principles of both extensions remain true – that at the nnth matching stage, there is a single element that is a function only of the previous n−1n-1 elements and some token vv in the vocabulary; and the use of the sorted-L1 matching function to be able to compare two different hidden-dimension permutations of the same vector.
+
+Attack Extension
+
+The formal algorithm of our attack extension to the factorized-2D setting is given as Algorithm 4 in Appendix C.
+
+Assumptions
+
+The factorized-2D permutation setting requires the strongest uniqueness assumption among the three settings. Specifically, we require that hidden states are non-colliding across all possible sequence positions and numbers of prior tokens, even after sorting the elements of each hidden state vector. That is, at any layer ll of the LLM, the sorted hidden state must be uniquely identifiable across all positions ii, even in the presence of the non-deterministic noise prior to the sorting operation being applied.
+
+5.4 Experiments
+
+We now measure the efficacy of our attack on permutations of the hidden states of Gemma-2-2B-IT and Llama-3.1-8B-Instruct. We again take samples from the Fineweb-Edu dataset’s CC-MAIN-2024-10 data split, post-dating the models’ training cutoff dates. We apply sequence dimension, hidden dimension, and 2D permutation to each of the hidden states as described above. We again test across a range of model layers, and tune ϵ\boldsymbol{\epsilon} in each setting by performing a ternary search on a small training set comprising 50 prompts. We evaluate on 1000 held out prompts in each setting. Our results are shown in Table 2.
+
+Table 2: The percentage of evaluation samples that were perfectly decoded under sequence-dim, hidden-dim, and factorized 2D permutations, for Gemma-2-2B-IT and Llama-3.1-8B-Instruct.
+
+Layer Factorized-2D
+
+Gemma Llama
+
+1 99.9% 98.4%
+
+6 99.5% 97.8%
+
+11 99.5% 98.9%
+
+16 99.2% 98.8%
+
+21 99.1% 98.0%
+
+26 99.0% 97.6%
+
+As can be seen, our attack remains highly effective under all of the permutation types described above, and across all layer choices. Sequence-dimension permutation in particular is decoded at essentially a 100% success rate. The success of our attack against hidden-dimension permutation is also above 99% for earlier layers, though it does drop slightly in the later layers of both Gemma and Llama. We theorized above that factorized-2D permutation decoding requires the strongest conditions on LLM hidden state non-collision, and this is borne out by the slightly lower decoding results for this setting than the other two permutation types. However, the attack maintains a 99% decoding rate across all layers for Gemma, with a slightly reduced success rate for Llama. Moreover, we emphasize that our metric counts the number of perfect decodings, and even in the cases where this was not obtained, we observed significant partial decoding of the original prompt. Our results largely support our assumptions on the non-colliding properties of LLM hidden states described in each of the sections above.
+
+6 Implications For Permutation-Based Privacy-Preserving Schemes
+
+We now describe the implications of the efficacy of our family of attacks for the schemes described earlier in Section 4.
+
+PermLLM
+
+Recall that PermLLM reveals the permuted hidden states at the non-linearities to the parties performing inference; and that the hiddens at the softmax and layer-norm non-linearities, in particular, undergo factorized-2D permutation as they are row-wise operations. Therefore, any party that receives the hidden states at these non-linearities, at any layer, can directly apply the attack described in Section 5.3, with the very high success rates demonstrated in Section 5.4.
+
+STIP
+
+Recall that in STIP, party P2P_{2} carries out inference using a model with permuted weights Θ′\Theta^{\prime}, on a permutation of the input, X​πX\pi, in the hidden dimension. Apart from an additional detail regarding access to the embedding layer, which we expand on below in Section 6.1, this is analogous to the hidden-dimension permutation setting. A forward pass from the altered transformer model with weights Θ′\Theta^{\prime} up to layer ll will allow P2P_{2} to recover hidden-dimension-permuted layer ll hidden states, and apply the attack from Section 5.2 to recover the input.
+
+Centaur
+
+Centaur operates similarly to STIP from the perspective of our attack; at the non-linearities, hidden-dimension-permuted hidden states are revealed to the parties performing inference; and party P2P_{2} has access to the permuted weights Θ′\Theta^{\prime}. Therefore, the attack of Section 5.2 can also be used on Centaur.
+
+6.1 Private Embedding Layer
+
+In both STIP and Centaur, the party which performs inference, P2P_{2} has access to the entire set of permuted model weights Θ′\Theta^{\prime} – except for the token embedding layer, which is not revealed to P2P_{2}. This lookup table is instead only revealed to the user, P3P_{3}, who embeds their prompt using this, permutes the embeddings in the hidden dimension, and then sends them to P2P_{2} for inference. As such, without direct access to the possible token embeddings, the adversary cannot immediately carry out full candidate forward passes, a crucial element of our attacks. However, this is straightforwardly circumventable; in many modern LLM families, the embedding matrix is simply the tranpose of the language-modeling head, whose permutation is known to P2P_{2}. Even if this is not the case, P2P_{2} may build their own ‘vocabulary’ of input embeddings from observing repeated inference requests and then carry out our attack. We give further details on both of these in Appendix D.
+
+7 Distance Correlation Does Not Guarantee Permutation Security
+
+We now contextualize statistical arguments on the security of permuted hidden states. In particular, we clarify why they do not anticipate our attack.
+
+Both STIP and Centaur rely on results from distance correlation theory (Székely et al., 2007) to support their arguments on the security of permuted hidden states. Citing Zheng et al. (2022), both papers quote the following result:
+
+𝔼π,WA∈ℤd×d​[Discorr⁡(x,x​WA​π)]≤𝔼WB∈ℤd×1​[Discorr⁡(x,x​WB)].\displaystyle\mathbb{E}_{\pi,W_{A}\in\mathbb{Z}^{d\times d}}\left[\mathrm{Discorr}(x,xW_{A}\pi)\right]\leq\mathbb{E}_{W_{B}\in\mathbb{Z}^{d\times 1}}\left[\mathrm{Discorr}(x,xW_{B})\right].
+
+(1)
+
+where Discorr is the distance correlation function and x∈ℝdx\in\mathbb{R}^{d} is the input vector chosen from a data distribution. Here, the expectations are taken over WAW_{A} and WBW_{B} sampled from standard random normal distributions and π\pi sampled uniformly over all d!d! permutation matrices. In essence, this result demonstrates that the expected distance correlation between any vector and the same vector with a random permuted (dimensionality-preserving) linear map applied, is less than the expected distance correlation between the vector and the same vector with a 1-dimensional compressing linear map applied. The authors claim that therefore, permuted LLM hidden states retain less information about the input embeddings than a 1-D projection.
+
+There are at least three reasons why this result cannot be used to make strong guarantees on the security of their schemes, which we outline in the following subsections.
+
+7.1 Reconstruction From Random 1D Projections Is Feasible
+
+The authors assert that reconstructing inputs after a random 11-dimensional linear projection is difficult. However, there is no theoretical reason that this should be the case, especially for such projections of LLM hidden states.
+
+We can make this statement precise as follows. Our attack is able to successfully reverse LLM hidden states with L1-distance matching as demonstrated in Section 3.6 and Section 5.4. Assuming that two vectors are non-colliding with respect to L1-distance, we can ensure random 1D projections of these two vectors are also non-colliding with high probability.
+
+Theorem 1.
+
+Let k>0k>0. Suppose random weights 𝐰∈ℝd\bm{w}\in\mathbb{R}^{d} are drawn from a dd-variate spherically symmetric distribution 𝒟\mathcal{D}. Then any 𝐱,𝐲∈ℝd\bm{x},\bm{y}\in\mathbb{R}^{d}, we have the absolute difference of 𝐰\bm{w}-weighted sums of 𝐱\bm{x} and 𝐲\bm{y} exceeds the L1 distance between 𝐱\bm{x} and 𝐲\bm{y} by a factor ≥k\geq k, meaning
+
+|∑i=1dwi​xi−∑i=1dwi​yi|≥k​∑i=1d|xi−yi|,\left|\sum_{i=1}^{d}w_{i}x_{i}-\sum_{i=1}^{d}w_{i}y_{i}\right|\geq k\sum_{i=1}^{d}|x_{i}-y_{i}|,
+
+(2)
+
+with probability ≥P𝛄∼𝒟​(|γ1|≥k​d)\geq P_{\bm{\gamma}\sim\mathcal{D}}(|\gamma_{1}|\geq k\sqrt{d}).
+
+Proof.
+
+See Appendix E. ∎
+
+Although the above holds over all spherically symmetric distributions, we can obtain an exact bound above by setting 𝒟\mathcal{D} to a multivariate Gaussian. That is, for 𝒘=(w1,…,wd)\bm{w}=(w_{1},\ldots,w_{d}), we i.i.d. sample each wi∼𝒩⁡(0,σ2)w_{i}\sim\mathcal{N}(0,\sigma^{2}). Then the lower bound in the theorem is P𝜸∼𝒟​(|γ1|≥k​d)=P𝜸∼𝒩⁡(0,σ)​(|γ|≥k​d)=2−2​Φ​(k​d/σ)P_{\bm{\gamma}\sim\mathcal{D}}(|\gamma_{1}|\geq k\sqrt{d})=P_{\bm{\gamma}\sim\mathcal{N}(0,\sigma)}(|\gamma|\geq k\sqrt{d})=2-2\Phi(k\sqrt{d}/\sigma), where Φ\Phi is the normal CDF. With sufficiently large σ\sigma or small kk, we can make this lower bound approach 2−2​Φ​(0)=12-2\Phi(0)=1. For instance, for d=4096d=4096 in Llama-3.1-8B-Instruct, if we sample weights with σ=1\sigma=1 (as is done by Zheng et al. (2022) in the statement of Equation 1), setting k=1/64k=1/64 gives a lower bound of 2−2​Φ​(1)≈32%2-2\Phi(1)\approx 32\%, and setting k=1/32k=1/32 gives a lower bound of 2−2​Φ​(2)≈5%2-2\Phi(2)\approx 5\%. To increase kk (for a stronger guarantee of non-collision of the weighted sums) while maintaining the probability lower bound, one must proportionally increase the standard deviation σ\sigma of the random weights.
+
+It is therefore plausible that even with access to random 1D linear projections of LLM hidden states, our attack would be successful. Further work should experimentally verify the efficacy of our attack with randomly-weighted sums, in the presence of non-determinism and other practical implementation considerations.
+
+7.2 Distance Correlation Misaligns With Reconstructibility
+
+To measure privacy leakage, Zheng et al. (2022) use expected distance correlation. They justify their choice by noting distance correlation is a well-known statistical metric, which represents structural similarity between datasets and is straightforward to estimate. However, as we now show, distance correlation is not a universal measure of how reversible one random variable is from another. To demonstrate this shortcoming, we introduce the notion of ‘δ\delta-reconstructibility’, which captures the ability to recover one variable from another variable up to a given absolute threshold. We define it formally as:
+
+Definition 1.
+
+Let X,YX,Y be random variables. We say that (X,Y)(X,Y) is δ\delta-reconstructible if there exists a function f⁡(Y)f(Y) such that |X−f⁡(Y)|≤δ|X-f(Y)|\leq\delta almost always.
+
+This notion of δ\delta-reconstructibility is directly tied to privacy in our setting, as the non-determinism described in Section 3.3 forces us to choose the candidate token within a given absolute threshold. We now show that δ\delta-reconstructibility does not align with distance correlation: there are δ\delta-reconstructible pairs with a lower distance correlation than non-δ\delta-reconstructible pairs.
+
+Theorem 2.
+
+For any δ>0\delta>0, there exist random variables W,X,Y,ZW,X,Y,Z such that Discorr​(W,X)>Discorr​(Y,Z)\text{Discorr}(W,X)>\text{Discorr}(Y,Z), the pair (W,X)(W,X) is not δ\delta-reconstructible, and the pair (Y,Z)(Y,Z) is δ\delta-reconstructible.
+
+Proof.
+
+See Appendix F. ∎
+
+Additionally, we observe that Equation 1 involves an expectation of distance correlation over random linear maps and permutations. Therefore, it is possible that there are particular linear weights and permutations where the distance correlation with a randomly permuted linear projection is smaller than the distance correlation with a random 1D linear projection. Therefore, Equation 1 cannot be applied to make universal claims about reconstructibility across different models and permutations.
+
+7.3 Transformers Have Token Interdependence
+
+Even taking Equation 1 at face value, it is still questionable how it proves security for transformer models. Linear projections are only one component of these architectures: a formal security guarantee should incorporate the other modules in a transformer, especially self-attention, in which tokens are not processed independently. In particular, this means a valid result should be proved over a distribution over full N×dN\times d inputs, rather than a distribution of 1×d1\times d embeddings as in Equation 1. In fact, the unidirectional nature of decoder-only LLMs through self-attention is a key assumption that enables the vocabulary-matching attack to succeed (Section 3.2). Thus, the distance correlation result, which ignores this dependence, fails to anticipate such an attack.
+
+8 Investigation of Possible Defenses
+
+Having demonstrated the efficacy of our attack family in decoding permuted hidden states of LLMs, we now investigate potential defensive approaches that still permit the general idea of revelation of permuted plaintext to parties, without incurring severe information leakage. We focus our investigation on defensive measures that aim to disrupt Assumption 2 of Section 3.2 by the use of various noising approaches.
+
+We investigate the following methods of modification to the permuted LLM hidden states:
+
+•
+
+Adding diagonal Gaussian noise with mean 0 and standard deviation σ\sigma to each hidden dimension in the input embeddings, as proposed in Morris et al. (2023a).
+
+•
+
+Inserting a randomly generated embedding as a prefix to the original sequence. This has the effect of modifying the subsequent hidden states via self-attention.
+
+•
+
+Quantization of the model.
+
+Clearly, with a sufficiently high degree of noise, decoding can be made impossible. However, high noise will also likely disrupt LLM performance. Therefore, the crux of any such defense is based on the delicate balancing act of ensuring security against our attack, whilst still maintaining downstream model performance.
+
+8.1 Experiments
+
+We apply each of the above noising methods on Gemma-2-2B-IT. For diagonal Gaussian noise, we test with σ=0.1,0.01\sigma=0.1,0.01. For the random embedding prefix, we generate the embedding from a Gaussian with means and standard deviations of each hidden dimension set to the average over the token vocabulary 𝒱\mathcal{V}. For quantization, we test with reduction of the model from its original 16-bit to 8-bit and 4-bit, using the bitsandbytes library (BitsAndBytes, 2025). We apply each of the above methods to all the permutation types described in Section 5, as well as the unpermuted hidden states. Our choice of dataset, number of evaluation samples, and method of choosing ϵ\boldsymbol{\epsilon} is the same as in Section 3.6 and Section 5.4. As perfect decoding is less commonly achieved with the addition of noise, we now report the ROUGE-L score between the decoded reconstruction and the original prompt to measure decoding quality. We conduct testing again over layers 1, 6, 11, 16, 21 and 26, but report only the highest ROUGE-L, as this can be considered the weakest attack point.
+
+To measure the downstream impact of the noising methods, we utilize LiveBench (White et al., 2024), a benchmark that tests across multiple different components of LLM performance, such as language, reasoning and math. Our results are given in Table 3 below. A full breakdown of the LiveBench scores by category and the ROUGE-L scores by layer of each of the above methods and permutation types is given in Appendix H.
+
+Table 3: ROUGE-L reconstruction scores across 1000 evaluation samples for various noising methods and permutation types on Gemma-2-2B-IT. The ‘Downstream Performance’ column is the normalized score on LiveBench (White et al., 2024), a benchmark that tests broad components of LLM performance such as math, reasoning and language. Note that LiveBench scores carry some variability, and so the baseline, Gaussian with standard deviation 0.010.01, and random embedding prefix methods are all within noise in performance.
+
+Method Unpermuted Sequence Perm Hidden Perm Factorized 2D Downstream Performance
+
+Baseline (no noise) 1.00 1.00 1.00 1.00 100.0%
+
+Gaussian, σ=0.01\sigma=0.01 0.93 0.07 0.07 0.07 101.4%
+
+Gaussian, σ=0.1\sigma=0.1 0.91 0.01 0.01 0.01 5.8%
+
+Random emb. prefix 0.93 0.17 0.19 0.19 102.9%
+
+8-bit quantization 0.89 0.86 0.75 0.73 97.6%
+
+4-bit quantization 0.88 0.84 0.83 0.71 92.2%
+
+We see that unpermuted hidden states are still highly decodeable via our attack under all methods tested – the ROUGE-L scores are above 0.8 in all cases, indicating significant similarity with the original text. Remarkably, even 4-bit quantization is not sufficient to introduce enough collisions to significantly mitigate our attack. We find that the combination of permutation and Gaussian noise with standard deviation 0.010.01 appears largely secure, with ROUGE scores below 0.1, and maintains downstream performance, and thus may represent a potential solution to the insecurity of STIP and Centaur. However, this result is only necessary for security, and not sufficient; it is possible that extensions of our attack family can succeed even in this setting. We leave further investigation of this to future work.
+
+9 Related Work
+
+Several existing works have investigated the reversibility of LLM embeddings into the original sentence inputs (Song and Raghunathan, 2020; Morris et al., 2023a; Li et al., 2023; Kugler et al., 2024) with relatively good decoding performance. Different from our setting, these focus on reversal of a single vector 𝒆=ϕ⁡(𝒙)∈ℝd\boldsymbol{e}=\phi(\boldsymbol{x})\in\mathbb{R}^{d}, where ϕ\phi is an embedding model that returns a single fixed-size vector from an NN-token input 𝒙=[x1,x2,…,xN]\boldsymbol{x}=[x_{1},x_{2},...,x_{N}]. In our paper, we are instead concerned with the reversibility of full intermediate states [h1,h2,…,hN]∈ℝN×d[h_{1},h_{2},\ldots,h_{N}]\in\mathbb{R}^{N\times d} of an LLM.
+
+The closest two previous works on reversibility in our setting are those of Wan et al. (2024) and Morris et al. (2023b). The former work focuses on reversal of hidden states in general, whilst the latter is particularly focused on logit output distribution reversal. In both papers, the authors use a learnt transformer-based network to reverse the sequence of hidden states into the original token inputs. Experiments are conducted on two decoder-based models, Llama-2-7B and ChatGLM-6B. Average F1 scores of approximately 60%60\% are achieved across a range of datasets in Wan et al. (2024) on hidden states near the last layers of the models, and scores around 75%75\% are achieved for logit reversal in Morris et al. (2023b). Importantly, the latter paper does not assume any access by the adversary to model weights, whilst the former explicitly denotes the case of a model provider performing inference on user provided embeddings, and so is more analogous to our setting.
+
+Petrov et al. (2024) propose an attack that shares some elements with ours below – especially, exploitation of the unidirectional nature of decoder-based LLMs, as well as the finite and discrete space of LLMs’ vocabularies. However, they are concerned primarily with the setting of gradient reversal into original inputs in the federated training setting – different from our focus on private inference. Furthermore, their method relies on full-rank properties of the gradients, which are not always satisfied (e.g. when the prompts are longer than the hidden dimension size). By contrast, our method does not have any such restrictions.
+
+To the best of our knowledge, no existing work specifically attempts to, or succeeds at, reversing permutations of LLM hidden states.
+
+10 Conclusion & Future Work
+
+We have introduced a new attack for decoding LLM hidden states into their original user text. We have demonstrated the efficacy of this attack for reversal of LLM hidden states into their original prompts. We then proposed extensions of this attack that we have shown are capable of nearly-perfect reversal of various types of permutations of LLM hidden states, compromising the security of three previously proposed private-inference schemes. We also deconstructed previous assertions of security based on misapplications of distance correlation theory. Finally, we have investigated a potential line of defenses to our attack – the addition of noise to the LLM hidden states.
+
+There are several promising future directions of research that build on our contributions in this work. We have not yet demonstrated a successful attack against unrestricted permutations of hidden states, i.e. where any element of the N×dN\times d matrix of hiddens can be moved to any column or row index without restriction. Although this is not necessary to break the security of the schemes we analyze in this paper, such a scheme may be proposed in the future – for example, where only the hiddens at the elementwise non-linearities are revealed as permuted plaintext. Additionally, further work should investigate the security of combining noise and permutations against our attack, as we propose in Section 8.
+
+References
+
+Akimoto et al. (2023)
+
+Yoshimasa Akimoto, Kazuto Fukuchi, Youhei Akimoto, and Jun Sakuma.
+
+Privformer: Privacy-preserving transformer with mpc.
+
+In 2023 IEEE 8th European Symposium on Security and Privacy (EuroS&P), pages 392–410, 2023.
+
+doi: 10.1109/EuroSP57164.2023.00031.
+
+Anderson (1955)
+
+Theodore W Anderson.
+
+The integral of a symmetric unimodal function over a symmetric convex set and some probability inequalities.
+
+Proceedings of the American Mathematical Society, 6(2):170–176, 1955.
+
+BitsAndBytes (2025)
+
+BitsAndBytes.
+
+Bitsandbytes: Optimized 8-bit and 4-bit matrix multiplication routines.
+
+https://github.com/bitsandbytes-foundation/bitsandbytes, 2025.
+
+Accessed: 2025-01-28.
+
+Dong et al. (2023)
+
+Ye Dong, Wen jie Lu, Yancheng Zheng, Haoqi Wu, Derun Zhao, Jin Tan, Zhicong Huang, Cheng Hong, Tao Wei, and Wenguang Chen.
+
+Puma: Secure inference of llama-7b in five minutes, 2023.
+
+URL https://arxiv.org/abs/2307.12533.
+
+Edelmann et al. (2021)
+
+Dominic Edelmann, Tamás F Móri, and Gábor J Székely.
+
+On relationships between the pearson and the distance correlation coefficients.
+
+Statistics & probability letters, 169:108960, 2021.
+
+Goldreich et al. (1987)
+
+O. Goldreich, S. Micali, and A. Wigderson.
+
+How to play any mental game.
+
+In Proceedings of the Nineteenth Annual ACM Symposium on Theory of Computing, STOC ’87, page 218–229, New York, NY, USA, 1987. Association for Computing Machinery.
+
+ISBN 0897912217.
+
+doi: 10.1145/28395.28420.
+
+URL https://doi.org/10.1145/28395.28420.
+
+Grattafiori et al. (2024)
+
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, Amy Yang, Angela Fan, Anirudh Goyal, Anthony Hartshorn, Aobo Yang, Archi Mitra, Archie Sravankumar, Artem Korenev, Arthur Hinsvark, Arun Rao, Aston Zhang, Aurelien Rodriguez, Austen Gregerson, Ava Spataru, Baptiste Roziere, Bethany Biron, Binh Tang, Bobbie Chern, Charlotte Caucheteux, Chaya Nayak, Chloe Bi, Chris Marra, Chris McConnell, Christian Keller, Christophe Touret, Chunyang Wu, Corinne Wong, Cristian Canton Ferrer, Cyrus Nikolaidis, Damien Allonsius, Daniel Song, Danielle Pintz, Danny Livshits, Danny Wyatt, David Esiobu, Dhruv Choudhary, Dhruv Mahajan, Diego Garcia-Olano, Diego Perino, Dieuwke Hupkes, Egor Lakomkin, Ehab AlBadawy, Elina Lobanova, Emily Dinan, Eric Michael Smith, Filip Radenovic, Francisco Guzmán, Frank Zhang, Gabriel Synnaeve, Gabrielle Lee, Georgia Lewis Anderson, Govind Thattai, Graeme Nail, Gregoire Mialon, Guan Pang, Guillem Cucurell, Hailey Nguyen, Hannah Korevaar, Hu Xu, Hugo Touvron, Iliyan Zarov, Imanol Arrieta Ibarra, Isabel Kloumann, Ishan Misra, Ivan Evtimov, Jack Zhang, Jade Copet, Jaewon Lee, Jan Geffert, Jana Vranes, Jason Park, Jay Mahadeokar, Jeet Shah, Jelmer van der Linde, Jennifer Billock, Jenny Hong, Jenya Lee, Jeremy Fu, Jianfeng Chi, Jianyu Huang, Jiawen Liu, Jie Wang, Jiecao Yu, Joanna Bitton, Joe Spisak, Jongsoo Park, Joseph Rocca, Joshua Johnstun, Joshua Saxe, Junteng Jia, Kalyan Vasuden Alwala, Karthik Prasad, Kartikeya Upasani, Kate Plawiak, Ke Li, Kenneth Heafield, Kevin Stone, Khalid El-Arini, Krithika Iyer, Kshitiz Malik, Kuenley Chiu, Kunal Bhalla, Kushal Lakhotia, Lauren Rantala-Yeary, Laurens van der Maaten, Lawrence Chen, Liang Tan, Liz Jenkins, Louis Martin, Lovish Madaan, Lubo Malo, Lukas Blecher, Lukas Landzaat, Luke de Oliveira, Madeline Muzzi, Mahesh Pasupuleti, Mannat Singh, Manohar Paluri, Marcin Kardas, Maria Tsimpoukelli, Mathew Oldham, Mathieu Rita, Maya Pavlova, Melanie Kambadur, Mike Lewis, Min Si, Mitesh Kumar Singh, Mona Hassan, Naman Goyal, Narjes Torabi, Nikolay Bashlykov, Nikolay Bogoychev, Niladri Chatterji, Ning Zhang, Olivier Duchenne, Onur Çelebi, Patrick Alrassy, Pengchuan Zhang, Pengwei Li, Petar Vasic, Peter Weng, Prajjwal Bhargava, Pratik Dubal, Praveen Krishnan, Punit Singh Koura, Puxin Xu, Qing He, Qingxiao Dong, Ragavan Srinivasan, Raj Ganapathy, Ramon Calderer, Ricardo Silveira Cabral, Robert Stojnic, Roberta Raileanu, Rohan Maheswari, Rohit Girdhar, Rohit Patel, Romain Sauvestre, Ronnie Polidoro, Roshan Sumbaly, Ross Taylor, Ruan Silva, Rui Hou, Rui Wang, Saghar Hosseini, Sahana Chennabasappa, Sanjay Singh, Sean Bell, Seohyun Sonia Kim, Sergey Edunov, Shaoliang Nie, Sharan Narang, Sharath Raparthy, Sheng Shen, Shengye Wan, Shruti Bhosale, Shun Zhang, Simon Vandenhende, Soumya Batra, Spencer Whitman, Sten Sootla, Stephane Collot, Suchin Gururangan, Sydney Borodinsky, Tamar Herman, Tara Fowler, Tarek Sheasha, Thomas Georgiou, Thomas Scialom, Tobias Speckbacher, Todor Mihaylov, Tong Xiao, Ujjwal Karn, Vedanuj Goswami, Vibhor Gupta, Vignesh Ramanathan, Viktor Kerkez, Vincent Gonguet, Virginie Do, Vish Vogeti, Vítor Albiero, Vladan Petrovic, Weiwei Chu, Wenhan Xiong, Wenyin Fu, Whitney Meers, Xavier Martinet, Xiaodong Wang, Xiaofang Wang, Xiaoqing Ellen Tan, Xide Xia, Xinfeng Xie, Xuchao Jia, Xuewei Wang, Yaelle Goldschlag, Yashesh Gaur, Yasmine Babaei, Yi Wen, Yiwen Song, Yuchen Zhang, Yue Li, Yuning Mao, Zacharie Delpierre Coudert, Zheng Yan, Zhengxing Chen, Zoe Papakipos, Aaditya Singh, Aayushi Srivastava, Abha Jain, Adam Kelsey, Adam Shajnfeld, Adithya Gangidi, Adolfo Victoria, Ahuva Goldstand, Ajay Menon, Ajay Sharma, Alex Boesenberg, Alexei Baevski, Allie Feinstein, Amanda Kallet, Amit Sangani, Amos Teo, Anam Yunus, Andrei Lupu, Andres Alvarado, Andrew Caples, Andrew Gu, Andrew Ho, Andrew Poulton, Andrew Ryan, Ankit Ramchandani, Annie Dong, Annie Franco, Anuj Goyal, Aparajita Saraf, Arkabandhu Chowdhury, Ashley Gabriel, Ashwin Bharambe, Assaf Eisenman, Azadeh Yazdan, Beau James, Ben Maurer, Benjamin Leonhardi, Bernie Huang, Beth Loyd, Beto De Paola, Bhargavi Paranjape, Bing Liu, Bo Wu, Boyu Ni, Braden Hancock, Bram Wasti, Brandon Spence, Brani Stojkovic, Brian Gamido, Britt Montalvo, Carl Parker, Carly Burton, Catalina Mejia, Ce Liu, Changhan Wang, Changkyu Kim, Chao Zhou, Chester Hu, Ching-Hsiang Chu, Chris Cai, Chris Tindal, Christoph Feichtenhofer, Cynthia Gao, Damon Civin, Dana Beaty, Daniel Kreymer, Daniel Li, David Adkins, David Xu, Davide Testuggine, Delia David, Devi Parikh, Diana Liskovich, Didem Foss, Dingkang Wang, Duc Le, Dustin Holland, Edward Dowling, Eissa Jamil, Elaine Montgomery, Eleonora Presani, Emily Hahn, Emily Wood, Eric-Tuan Le, Erik Brinkman, Esteban Arcaute, Evan Dunbar, Evan Smothers, Fei Sun, Felix Kreuk, Feng Tian, Filippos Kokkinos, Firat Ozgenel, Francesco Caggioni, Frank Kanayet, Frank Seide, Gabriela Medina Florez, Gabriella Schwarz, Gada Badeer, Georgia Swee, Gil Halpern, Grant Herman, Grigory Sizov, Guangyi, Zhang, Guna Lakshminarayanan, Hakan Inan, Hamid Shojanazeri, Han Zou, Hannah Wang, Hanwen Zha, Haroun Habeeb, Harrison Rudolph, Helen Suk, Henry Aspegren, Hunter Goldman, Hongyuan Zhan, Ibrahim Damlaj, Igor Molybog, Igor Tufanov, Ilias Leontiadis, Irina-Elena Veliche, Itai Gat, Jake Weissman, James Geboski, James Kohli, Janice Lam, Japhet Asher, Jean-Baptiste Gaya, Jeff Marcus, Jeff Tang, Jennifer Chan, Jenny Zhen, Jeremy Reizenstein, Jeremy Teboul, Jessica Zhong, Jian Jin, Jingyi Yang, Joe Cummings, Jon Carvill, Jon Shepard, Jonathan McPhie, Jonathan Torres, Josh Ginsburg, Junjie Wang, Kai Wu, Kam Hou U, Karan Saxena, Kartikay Khandelwal, Katayoun Zand, Kathy Matosich, Kaushik Veeraraghavan, Kelly Michelena, Keqian Li, Kiran Jagadeesh, Kun Huang, Kunal Chawla, Kyle Huang, Lailin Chen, Lakshya Garg, Lavender A, Leandro Silva, Lee Bell, Lei Zhang, Liangpeng Guo, Licheng Yu, Liron Moshkovich, Luca Wehrstedt, Madian Khabsa, Manav Avalani, Manish Bhatt, Martynas Mankus, Matan Hasson, Matthew Lennie, Matthias Reso, Maxim Groshev, Maxim Naumov, Maya Lathi, Meghan Keneally, Miao Liu, Michael L. Seltzer, Michal Valko, Michelle Restrepo, Mihir Patel, Mik Vyatskov, Mikayel Samvelyan, Mike Clark, Mike Macey, Mike Wang, Miquel Jubert Hermoso, Mo Metanat, Mohammad Rastegari, Munish Bansal, Nandhini Santhanam, Natascha Parks, Natasha White, Navyata Bawa, Nayan Singhal, Nick Egebo, Nicolas Usunier, Nikhil Mehta, Nikolay Pavlovich Laptev, Ning Dong, Norman Cheng, Oleg Chernoguz, Olivia Hart, Omkar Salpekar, Ozlem Kalinli, Parkin Kent, Parth Parekh, Paul Saab, Pavan Balaji, Pedro Rittner, Philip Bontrager, Pierre Roux, Piotr Dollar, Polina Zvyagina, Prashant Ratanchandani, Pritish Yuvraj, Qian Liang, Rachad Alao, Rachel Rodriguez, Rafi Ayub, Raghotham Murthy, Raghu Nayani, Rahul Mitra, Rangaprabhu Parthasarathy, Raymond Li, Rebekkah Hogan, Robin Battey, Rocky Wang, Russ Howes, Ruty Rinott, Sachin Mehta, Sachin Siby, Sai Jayesh Bondu, Samyak Datta, Sara Chugh, Sara Hunt, Sargun Dhillon, Sasha Sidorov, Satadru Pan, Saurabh Mahajan, Saurabh Verma, Seiji Yamamoto, Sharadh Ramaswamy, Shaun Lindsay, Shaun Lindsay, Sheng Feng, Shenghao Lin, Shengxin Cindy Zha, Shishir Patil, Shiva Shankar, Shuqiang Zhang, Shuqiang Zhang, Sinong Wang, Sneha Agarwal, Soji Sajuyigbe, Soumith Chintala, Stephanie Max, Stephen Chen, Steve Kehoe, Steve Satterfield, Sudarshan Govindaprasad, Sumit Gupta, Summer Deng, Sungmin Cho, Sunny Virk, Suraj Subramanian, Sy Choudhury, Sydney Goldman, Tal Remez, Tamar Glaser, Tamara Best, Thilo Koehler, Thomas Robinson, Tianhe Li, Tianjun Zhang, Tim Matthews, Timothy Chou, Tzook Shaked, Varun Vontimitta, Victoria Ajayi, Victoria Montanez, Vijai Mohan, Vinay Satish Kumar, Vishal Mangla, Vlad Ionescu, Vlad Poenaru, Vlad Tiberiu Mihailescu, Vladimir Ivanov, Wei Li, Wenchen Wang, Wenwen Jiang, Wes Bouaziz, Will Constable, Xiaocheng Tang, Xiaojian Wu, Xiaolan Wang, Xilun Wu, Xinbo Gao, Yaniv Kleinman, Yanjun Chen, Ye Hu, Ye Jia, Ye Qi, Yenda Li, Yilin Zhang, Ying Zhang, Yossi Adi, Youngjin Nam, Yu, Wang, Yu Zhao, Yuchen Hao, Yundi Qian, Yunlu Li, Yuzi He, Zach Rait, Zachary DeVito, Zef Rosnbrick, Zhaoduo Wen, Zhenyu Yang, Zhiwei Zhao, and Zhiyu Ma.
+
+The llama 3 herd of models, 2024.
+
+URL https://arxiv.org/abs/2407.21783.
+
+Hao et al. (2022)
+
+Meng Hao, Hongwei Li, Hanxiao Chen, Pengzhi Xing, Guowen Xu, and Tianwei Zhang.
+
+Iron: Private inference on transformers.
+
+In Advances in Neural Information Processing Systems, volume 35, pages 15718–15731, 2022.
+
+Huang et al. (2022)
+
+Zhicong Huang, Wen jie Lu, Cheng Hong, and Jiansheng Ding.
+
+Cheetah: Lean and fast secure two-party deep neural network inference.
+
+In 31st USENIX Security Symposium (USENIX Security 22), pages 809–826, 2022.
+
+Kasneci et al. (2023)
+
+Enkelejda Kasneci, Kathrin Seßler, Stefan Küchemann, Maria Bannert, Daryna Dementieva, Frank Fischer, Urs Gasser, Georg Groh, Stephan Günnemann, Eyke Hüllermeier, Stephan Krusche, Gitta Kutyniok, Tilman Michaeli, Claudia Nerdel, Juergen Pfeffer, Oleksandra Poquet, Michael Sailer, Albrecht Schmidt, Tina Seidel, and Gjergji Kasneci.
+
+Chatgpt for good? on opportunities and challenges of large language models for education.
+
+Learning and Individual Differences, 103:102274, 01 2023.
+
+doi: 10.1016/j.lindif.2023.102274.
+
+Kugler et al. (2024)
+
+Kai Kugler, Simon Münker, Johannes Höhmann, and Achim Rettinger.
+
+Invbert: Reconstructing text from contextualized word embeddings by inverting the bert pipeline.
+
+2024.
+
+doi: 10.48694/JCLS.3572.
+
+URL https://jcls.io/article/id/3572/.
+
+Li et al. (2023)
+
+Haoran Li, Mingshi Xu, and Yangqiu Song.
+
+Sentence embedding leaks more information than you expect: Generative embedding inversion attack to recover the whole sentence, 2023.
+
+URL https://arxiv.org/abs/2305.03010.
+
+Li et al. (2024)
+
+Zhengyi Li, Kang Yang, Jin Tan, Wen jie Lu, Haoqi Wu, Xiao Wang, Yu Yu, Derun Zhao, Yancheng Zheng, Minyi Guo, and Jingwen Leng.
+
+Nimbus: Secure and efficient two-party inference for transformers, 2024.
+
+URL https://arxiv.org/abs/2411.15707.
+
+Luo et al. (2024)
+
+Jinglong Luo, Guanzhong Chen, Yehong Zhang, Shiyu Liu, Hui Wang, Yue Yu, Xun Zhou, Yuan Qi, and Zenglin Xu.
+
+Centaur: Bridging the impossible trinity of privacy, efficiency, and performance in privacy-preserving transformer inference, 2024.
+
+URL https://arxiv.org/abs/2412.10652.
+
+Morris et al. (2023a)
+
+John X. Morris, Volodymyr Kuleshov, Vitaly Shmatikov, and Alexander M. Rush.
+
+Text embeddings reveal (almost) as much as text, 2023a.
+
+URL https://arxiv.org/abs/2310.06816.
+
+Morris et al. (2023b)
+
+John X. Morris, Wenting Zhao, Justin T. Chiu, Vitaly Shmatikov, and Alexander M. Rush.
+
+Language model inversion, 2023b.
+
+URL https://arxiv.org/abs/2311.13647.
+
+Pang et al. (2023)
+
+Qi Pang, Jinhao Zhu, Helen Möllering, Wenting Zheng, and Thomas Schneider.
+
+BOLT: Privacy-preserving, accurate and efficient inference for transformers.
+
+Cryptology ePrint Archive, Paper 2023/1893, 2023.
+
+URL https://eprint.iacr.org/2023/1893.
+
+Penedo et al. (2024)
+
+Guilherme Penedo, Hynek Kydlíček, Loubna Ben allal, Anton Lozhkov, Margaret Mitchell, Colin Raffel, Leandro Von Werra, and Thomas Wolf.
+
+The fineweb datasets: Decanting the web for the finest text data at scale, 2024.
+
+URL https://arxiv.org/abs/2406.17557.
+
+Petrov et al. (2024)
+
+Ivo Petrov, Dimitar I Dimitrov, Maximilian Baader, Mark Müller, and Martin Vechev.
+
+Dager: Exact gradient inversion for large language models.
+
+Advances in Neural Information Processing Systems, 37:87801–87830, 2024.
+
+Shanmugavelu et al. (2024)
+
+Sanjif Shanmugavelu, Mathieu Taillefumier, Christopher Culver, Oscar Hernandez, Mark Coletti, and Ada Sedova.
+
+Impacts of floating-point non-associativity on reproducibility for hpc and deep learning applications, 2024.
+
+URL https://arxiv.org/abs/2408.05148.
+
+Song and Raghunathan (2020)
+
+Congzheng Song and Ananth Raghunathan.
+
+Information leakage in embedding models.
+
+CCS ’20, page 377–390, New York, NY, USA, 2020. Association for Computing Machinery.
+
+ISBN 9781450370899.
+
+doi: 10.1145/3372297.3417270.
+
+URL https://doi.org/10.1145/3372297.3417270.
+
+Székely et al. (2007)
+
+Gábor J Székely, Maria L Rizzo, and Nail K Bakirov.
+
+Measuring and testing dependence by correlation of distances.
+
+2007.
+
+Team et al. (2024)
+
+Gemma Team, Morgane Riviere, Shreya Pathak, Pier Giuseppe Sessa, Cassidy Hardin, Surya Bhupatiraju, Léonard Hussenot, Thomas Mesnard, Bobak Shahriari, Alexandre Ramé, Johan Ferret, Peter Liu, Pouya Tafti, Abe Friesen, Michelle Casbon, Sabela Ramos, Ravin Kumar, Charline Le Lan, Sammy Jerome, Anton Tsitsulin, Nino Vieillard, Piotr Stanczyk, Sertan Girgin, Nikola Momchev, Matt Hoffman, Shantanu Thakoor, Jean-Bastien Grill, Behnam Neyshabur, Olivier Bachem, Alanna Walton, Aliaksei Severyn, Alicia Parrish, Aliya Ahmad, Allen Hutchison, Alvin Abdagic, Amanda Carl, Amy Shen, Andy Brock, Andy Coenen, Anthony Laforge, Antonia Paterson, Ben Bastian, Bilal Piot, Bo Wu, Brandon Royal, Charlie Chen, Chintu Kumar, Chris Perry, Chris Welty, Christopher A. Choquette-Choo, Danila Sinopalnikov, David Weinberger, Dimple Vijaykumar, Dominika Rogozińska, Dustin Herbison, Elisa Bandy, Emma Wang, Eric Noland, Erica Moreira, Evan Senter, Evgenii Eltyshev, Francesco Visin, Gabriel Rasskin, Gary Wei, Glenn Cameron, Gus Martins, Hadi Hashemi, Hanna Klimczak-Plucińska, Harleen Batra, Harsh Dhand, Ivan Nardini, Jacinda Mein, Jack Zhou, James Svensson, Jeff Stanway, Jetha Chan, Jin Peng Zhou, Joana Carrasqueira, Joana Iljazi, Jocelyn Becker, Joe Fernandez, Joost van Amersfoort, Josh Gordon, Josh Lipschultz, Josh Newlan, Ju yeong Ji, Kareem Mohamed, Kartikeya Badola, Kat Black, Katie Millican, Keelin McDonell, Kelvin Nguyen, Kiranbir Sodhia, Kish Greene, Lars Lowe Sjoesund, Lauren Usui, Laurent Sifre, Lena Heuermann, Leticia Lago, Lilly McNealus, Livio Baldini Soares, Logan Kilpatrick, Lucas Dixon, Luciano Martins, Machel Reid, Manvinder Singh, Mark Iverson, Martin Görner, Mat Velloso, Mateo Wirth, Matt Davidow, Matt Miller, Matthew Rahtz, Matthew Watson, Meg Risdal, Mehran Kazemi, Michael Moynihan, Ming Zhang, Minsuk Kahng, Minwoo Park, Mofi Rahman, Mohit Khatwani, Natalie Dao, Nenshad Bardoliwalla, Nesh Devanathan, Neta Dumai, Nilay Chauhan, Oscar Wahltinez, Pankil Botarda, Parker Barnes, Paul Barham, Paul Michel, Pengchong Jin, Petko Georgiev, Phil Culliton, Pradeep Kuppala, Ramona Comanescu, Ramona Merhej, Reena Jana, Reza Ardeshir Rokni, Rishabh Agarwal, Ryan Mullins, Samaneh Saadat, Sara Mc Carthy, Sarah Cogan, Sarah Perrin, Sébastien M. R. Arnold, Sebastian Krause, Shengyang Dai, Shruti Garg, Shruti Sheth, Sue Ronstrom, Susan Chan, Timothy Jordan, Ting Yu, Tom Eccles, Tom Hennigan, Tomas Kocisky, Tulsee Doshi, Vihan Jain, Vikas Yadav, Vilobh Meshram, Vishal Dharmadhikari, Warren Barkley, Wei Wei, Wenming Ye, Woohyun Han, Woosuk Kwon, Xiang Xu, Zhe Shen, Zhitao Gong, Zichuan Wei, Victor Cotruta, Phoebe Kirk, Anand Rao, Minh Giang, Ludovic Peran, Tris Warkentin, Eli Collins, Joelle Barral, Zoubin Ghahramani, Raia Hadsell, D. Sculley, Jeanine Banks, Anca Dragan, Slav Petrov, Oriol Vinyals, Jeff Dean, Demis Hassabis, Koray Kavukcuoglu, Clement Farabet, Elena Buchatskaya, Sebastian Borgeaud, Noah Fiedel, Armand Joulin, Kathleen Kenealy, Robert Dadashi, and Alek Andreev.
+
+Gemma 2: Improving open language models at a practical size, 2024.
+
+URL https://arxiv.org/abs/2408.00118.
+
+Thirunavukarasu et al. (2023)
+
+Arun James Thirunavukarasu, Darren Shu Jeng Ting, Kabilan Elangovan, Laura Gutierrez, Ting Fang Tan, and Daniel Shu Wei Ting.
+
+Large language models in medicine.
+
+Nature Medicine, 29:1930–1940, 2023.
+
+doi: 10.1038/s41591-023-02459-w.
+
+URL https://www.nature.com/articles/s41591-023-02459-w.
+
+Review Article, Published: 17 July 2023.
+
+Villa et al. (2009)
+
+Oreste Villa, Daniel Chavarria-Miranda, Vidhya Gurumoorthi, Andrés Márquez, and Sriram Krishnamoorthy.
+
+Effects of floating-point non-associativity on numerical computations on massively multithreaded systems.
+
+In Proceedings of Cray User Group Meeting (CUG), volume 3, 2009.
+
+Wan et al. (2024)
+
+Zhipeng Wan, Anda Cheng, Yinggui Wang, and Lei Wang.
+
+Information leakage from embedding in large language models, 2024.
+
+URL https://arxiv.org/abs/2405.11916.
+
+White et al. (2024)
+
+Colin White, Samuel Dooley, Manley Roberts, Arka Pal, Ben Feuer, Siddhartha Jain, Ravid Shwartz-Ziv, Neel Jain, Khalid Saifullah, Siddartha Naidu, Chinmay Hegde, Yann LeCun, Tom Goldstein, Willie Neiswanger, and Micah Goldblum.
+
+Livebench: A challenging, contamination-free llm benchmark, 2024.
+
+URL https://arxiv.org/abs/2406.19314.
+
+Xu et al. (2024)
+
+Hengyuan Xu, Liyao Xiang, Hangyu Ye, Dixi Yao, Pengzhi Chu, and Baochun Li.
+
+Permutation equivariance of transformers and its applications, 2024.
+
+URL https://arxiv.org/abs/2304.07735.
+
+Yao (1982)
+
+Andrew C. Yao.
+
+Protocols for secure computations.
+
+In 23rd Annual Symposium on Foundations of Computer Science (sfcs 1982), pages 160–164, 1982.
+
+doi: 10.1109/SFCS.1982.38.
+
+Yuan et al. (2024)
+
+Mu Yuan, Lan Zhang, and Xiang-Yang Li.
+
+Secure transformer inference protocol, 2024.
+
+URL https://arxiv.org/abs/2312.00025.
+
+Zheng et al. (2022)
+
+Fei Zheng, Chaochao Chen, Xiaolin Zheng, and Mingjie Zhu.
+
+Towards secure and practical machine learning via secret sharing and random permutation.
+
+Knowledge-Based Systems, 245:108609, 2022.
+
+Zheng et al. (2024)
+
+Fei Zheng, Chaochao Chen, Zhongxuan Han, and Xiaolin Zheng.
+
+Permllm: Private inference of large language models within 3 seconds under wan, 2024.
+
+URL https://arxiv.org/abs/2405.18744.
+
+Zhu et al. (2024)
+
+Wenhao Zhu, Hongyi Liu, Qingxiu Dong, Jingjing Xu, Shujian Huang, Lingpeng Kong, Jiajun Chen, and Lei Li.
+
+Multilingual machine translation with large language models: Empirical results and analysis, 2024.
+
+URL https://arxiv.org/abs/2304.04675.
+
+Appendix A Attack Optimizations
+
+Proposal Model
+
+Although the cost of the attack outlined in Section 3 is linear in VV, the size of vocabularies can be quite large in practice. For example, Gemma-2-2B-IT has a vocabulary size of 256000256000. Therefore we seek to optimize this by introducing a proposal model. The purpose of the proposal model is to provide a suggested ordering over the vocabulary, rather than iterate through it in an arbitrary order. It does so by taking in the token sequence that has been partially decoded so far and producing the next-token logits. We then search through the next-token logits in decreasing order of probability. In practice, we find that this modification reduces the expected number of tokens searched through at each step from V/2V/2 to approximately 100100, thus representing a constant factor speedup of more than 1000×1000\times.
+
+KV-Caching
+
+Additionally, we implement a novel variation of key-value-caching (KV-caching) to reduce the computational time of our attack. Note that at the nnth stage of the decoding, we are performing a VV-batched forward pass on [x^1,x^2,…,x^n−1,v][\widehat{x}_{1},\widehat{x}_{2},...,\widehat{x}_{n-1},v] over v∈𝒱v\in\mathcal{V}, where x^1,x^2,…,x^n−1\widehat{x}_{1},\widehat{x}_{2},\ldots,\widehat{x}_{n-1} are the tokens that we have already decoded. As this forward pass needs to be repeated many times for different vv but the same x^i\widehat{x}_{i}, we cache the keys and values associated to the x^i\widehat{x}_{i} and reuse them across all forward passes. This is different from standard KV-caching, which stores the keys and values for generation over a single sequence: here, we reuse keys and values across many sequences. In practice, this optimized caching gives a significant speedup in our attack: across 1010 evaluation prompts from FineWeb, the average caching speedup was around 20×20\times, with speedups for all prompts in the range 1515-30×30\times.
+
+Appendix B Optimal ϵ\boldsymbol{\epsilon} for Decoding
+
+We report the full set of optimal ϵ\boldsymbol{\epsilon} thresholds in decoding, for each permutation type below. We observe that generally, the optimal ϵ\boldsymbol{\epsilon} increases in later layers across all permutation types – which may be due to the effect of the reducible and irreducible noise we mentioned in Section 3 taking up a larger subspace volume as it propagates to deeper layers. We also observe that Llama tends to have much lower ϵ\boldsymbol{\epsilon} values in general. Further investigation of these interesting trends and their implications for the properties and structure of LLM hidden states is left to future work.
+
+There is also an interesting distinction between Gemma and Llama to note in this trend: the optimal ϵ\boldsymbol{\epsilon} for the last hidden layer (26) in Gemma decreases by nearly 2×2\times from the previous tested layer (21) outside of the no permutation case. But the opposite is the case for Llama: it increases by more than 2×2\times at the last layer (32) from the previous tested layer (26) for all but the no permutation case. Both Gemma and Llama have slightly decreased ϵ\boldsymbol{\epsilon} at the last layer in the no permutation case. Investigating the reason for decreasing versus increasing ϵ\boldsymbol{\epsilon}-ball collisions in the last few layers, based on distinctions in the architecture or weights of models like Gemma and Llama, and the type of permutation applied, is an interesting direction for future work.
+
+Table 4: Optimal ϵ\boldsymbol{\epsilon} thresholds for hidden state reversal with no permutation, over various Gemma-2-2B-IT and Llama-3.1-8B-Instruct layers.
+
+Layer Gemma Llama
+
+1 22.0 0.6
+
+6 70.0 7.1
+
+11 204.0 18.3
+
+16 293.0 29.0
+
+21 400.0 76.0
+
+26 318.0 156.0
+
+32 — 150.0
+
+Table 5: Optimal ϵ\boldsymbol{\epsilon} thresholds for hidden state reversal with sequence dimension permutation, over various Gemma-2-2B-IT and Llama-3.1-8B-Instruct layers.
+
+Layer Gemma Llama
+
+1 12.8 1.4
+
+6 72.6 3.3
+
+11 229.0 7.4
+
+16 301.0 7.4
+
+21 385.0 26.6
+
+26 220.0 29.6
+
+32 — 105.0
+
+Table 6: Optimal ϵ\boldsymbol{\epsilon} thresholds for hidden state reversal with hidden dimension permutation, over various Gemma-2-2B-IT and Llama-3.1-8B-Instruct layers.
+
+Layer Gemma Llama
+
+1 12.5 0.5
+
+6 25.0 3.5
+
+11 45.0 3.7
+
+16 73.0 5.2
+
+21 118.0 6.3
+
+26 61.0 9.8
+
+32 — 30.0
+
+Table 7: Optimal ϵ\boldsymbol{\epsilon} thresholds for hidden state reversal with factorized-2D permutation, over various Gemma-2-2B-IT and Llama-3.1-8B-Instruct layers.
+
+Layer Gemma Llama
+
+1 21.0 0.3
+
+6 26.0 3.0
+
+11 47.0 9.0
+
+16 69.0 9.0
+
+21 118.0 14.0
+
+26 51.0 14.0
+
+32 — 45.0
+
+Appendix C Permuted Setting Attack Algorithms
+
+Algorithm 2 Attack on Sequence Dimension Permuted LLM Hidden States
+
+0: Model MM, permuted layer ll hidden states 𝒉=[hσ⁡(1),hσ⁡(2),…,hσ⁡(N)]\boldsymbol{h}=[h_{\sigma(1)},h_{\sigma(2)},...,h_{\sigma(N)}], vocabulary 𝒱\mathcal{V}, proposal model PP, L1-threshold ϵ\boldsymbol{\epsilon}
+
+0: Decoded token sequence 𝒙^=[x^1,x^2,…,x^N]\widehat{\boldsymbol{x}}=[\widehat{x}_{1},\widehat{x}_{2},\ldots,\widehat{x}_{N}]
+
+1: Initialize empty sequence 𝒙^←[]\boldsymbol{\widehat{x}}\leftarrow[]
+
+2: Initialize set of remaining hidden states ℋ←{hσ⁡(1),hσ⁡(2),…,hσ⁡(N)}\mathcal{H}\leftarrow\{h_{\sigma(1)},h_{\sigma(2)},...,h_{\sigma(N)}\}
+
+3: for i=1i=1 to NN do
+
+4: 𝒱ordered←argsort​(P⁡([𝒙^,v]|𝒙^))\mathcal{V}_{\text{ordered}}\leftarrow\text{argsort}(P([\widehat{\boldsymbol{x}},v]|\widehat{\boldsymbol{x}})) {Get ordered vocabulary from proposal model}
+
+5: min_dist←∞\text{min\_dist}\leftarrow\infty
+
+6: best_match←None\text{best\_match}\leftarrow\text{None}
+
+7: for v∈𝒱orderedv\in\mathcal{V}_{\text{ordered}} do
+
+8: g←M≤l​([𝒙^,v])g\leftarrow M_{\leq l}([\widehat{\boldsymbol{x}},v]) {Forward pass up to layer ll}
+
+9: for h∈ℋh\in\mathcal{H} do
+
+10: dist←∥g−h|∥1\text{dist}\leftarrow\|g-h|\|_{1} {Calculate L1 distance}
+
+11: if dist<min_dist\text{dist}<\text{min\_dist} then
+
+12: min_dist←dist\text{min\_dist}\leftarrow\text{dist}
+
+13: best_match←v\text{best\_match}\leftarrow v
+
+14: best_h←h\text{best\_h}\leftarrow h
+
+15: end if
+
+16: if dist<ϵ\text{dist}<\boldsymbol{\epsilon} then
+
+17: x^i←v\widehat{x}_{i}\leftarrow v
+
+18: Remove hh from ℋ\mathcal{H}
+
+19: break
+
+20: end if
+
+21: end for
+
+22: end for
+
+23: if min_dist≥ϵ\text{min\_dist}\geq\boldsymbol{\epsilon} then
+
+24: x^i←best_match\widehat{x}_{i}\leftarrow\text{best\_match}
+
+25: Remove best_h from ℋ\mathcal{H}
+
+26: end if
+
+27: end for
+
+28: return 𝒙^\widehat{\boldsymbol{x}}
+
+Algorithm 3 Attack on Hidden Dimension Permuted LLM Hidden States
+
+0: Model MM, layer ll permuted hidden states 𝒉=[π1​(h1),π2​(h2),…,πN​(hN)]\boldsymbol{h}=\left[\pi_{1}(h_{1}),\pi_{2}(h_{2}),...,\pi_{N}(h_{N})\right], vocabulary 𝒱\mathcal{V}, proposal model PP, L1-threshold ϵ\boldsymbol{\epsilon}
+
+0: Decoded token sequence 𝒙^=[x^1,x^2,…,x^N]\widehat{\boldsymbol{x}}=[\widehat{x}_{1},\widehat{x}_{2},\ldots,\widehat{x}_{N}]
+
+1: Initialize empty sequence 𝒙^←[]\boldsymbol{\widehat{x}}\leftarrow[]
+
+2: for i=1i=1 to NN do
+
+3: 𝒱ordered←argsort​(P⁡([𝒙^,v]|𝒙^))\mathcal{V}_{\text{ordered}}\leftarrow\text{argsort}(P([\widehat{\boldsymbol{x}},v]|\widehat{\boldsymbol{x}})) {Get ordered vocabulary from proposal model}
+
+4: min_dist←∞\text{min\_dist}\leftarrow\infty
+
+5: best_match←None\text{best\_match}\leftarrow\text{None}
+
+6: for v∈𝒱orderedv\in\mathcal{V}_{\text{ordered}} do
+
+7: g←M≤l​([𝒙^,v])g\leftarrow M_{\leq l}([\widehat{\boldsymbol{x}},v]) {Forward pass up to layer ll}
+
+8: dist←∥sort(g)−sort(πi(hi))|∥1\text{dist}\leftarrow\|\text{sort}(g)-\text{sort}(\pi_{i}(h_{i}))|\|_{1} {Calculate L1 distance of sorted vectors}
+
+9: if dist<min_dist\text{dist}<\text{min\_dist} then
+
+10: min_dist←dist\text{min\_dist}\leftarrow\text{dist}
+
+11: best_match←v\text{best\_match}\leftarrow v
+
+12: end if
+
+13: if dist<ϵ\text{dist}<\boldsymbol{\epsilon} then
+
+14: x^i←v\widehat{x}_{i}\leftarrow v
+
+15: break
+
+16: end if
+
+17: end for
+
+18: if min_dist≥ϵ\text{min\_dist}\geq\boldsymbol{\epsilon} then
+
+19: x^i←best_match\widehat{x}_{i}\leftarrow\text{best\_match}
+
+20: end if
+
+21: end for
+
+22: return 𝒙^\widehat{\boldsymbol{x}}
+
+Algorithm 4 Attack on Factorized 2D Permuted LLM Hidden States
+
+0: Model MM, permuted layer ll hidden states 𝒉=[π1​(hσ⁡(1)),π2​(hσ⁡(2)),…,πN​(hσ⁡(N))]\boldsymbol{h}=[\pi_{1}(h_{\sigma(1)}),\pi_{2}(h_{\sigma(2)}),...,\pi_{N}(h_{\sigma(N)})], vocabulary 𝒱\mathcal{V}, proposal model PP, L1-threshold ϵ\boldsymbol{\epsilon}
+
+0: Decoded token sequence 𝒙^=[x^1,x^2,…,x^N]\widehat{\boldsymbol{x}}=[\widehat{x}_{1},\widehat{x}_{2},\ldots,\widehat{x}_{N}]
+
+1: Initialize empty sequence 𝒙^←[]\boldsymbol{\widehat{x}}\leftarrow[]
+
+2: Initialize set of remaining hidden states ℋ←{π1​(hσ⁡(1)),π2​(hσ⁡(2)),…,πN​(hσ⁡(N))}\mathcal{H}\leftarrow\{\pi_{1}(h_{\sigma(1)}),\pi_{2}(h_{\sigma(2)}),...,\pi_{N}(h_{\sigma(N)})\}
+
+3: for i=1i=1 to NN do
+
+4: 𝒱ordered←argsort​(P⁡([𝒙^,v]|𝒙^))\mathcal{V}_{\text{ordered}}\leftarrow\text{argsort}(P([\widehat{\boldsymbol{x}},v]|\widehat{\boldsymbol{x}})) {Get ordered vocabulary from proposal model}
+
+5: min_dist←∞\text{min\_dist}\leftarrow\infty
+
+6: best_match←None\text{best\_match}\leftarrow\text{None}
+
+7: for v∈𝒱orderedv\in\mathcal{V}_{\text{ordered}} do
+
+8: g←M≤l​([𝒙^,v])g\leftarrow M_{\leq l}([\widehat{\boldsymbol{x}},v]) {Forward pass up to layer ll}
+
+9: for h∈ℋh\in\mathcal{H} do
+
+10: dist←∥sort(g)−sort(h)|∥1\text{dist}\leftarrow\|\text{sort}(g)-\text{sort}(h)|\|_{1} {Calculate L1 distance of sorted vectors}
+
+11: if dist<min_dist\text{dist}<\text{min\_dist} then
+
+12: min_dist←dist\text{min\_dist}\leftarrow\text{dist}
+
+13: best_match←v\text{best\_match}\leftarrow v
+
+14: best_h←h\text{best\_h}\leftarrow h
+
+15: end if
+
+16: if dist<ϵ\text{dist}<\boldsymbol{\epsilon} then
+
+17: x^i←v\widehat{x}_{i}\leftarrow v
+
+18: Remove hh from ℋ\mathcal{H}
+
+19: break
+
+20: end if
+
+21: end for
+
+22: end for
+
+23: if min_dist≥ϵ\text{min\_dist}\geq\boldsymbol{\epsilon} then
+
+24: x^i←best_match\widehat{x}_{i}\leftarrow\text{best\_match}
+
+25: Remove best_h from ℋ\mathcal{H}
+
+26: end if
+
+27: end for
+
+28: return 𝒙^\widehat{\boldsymbol{x}}
+
+Appendix D Expanded Details on Conducting the Attack with a Private Embedding Layer
+
+Here we provide further details on the explicit methods by which an adversary may carry out our attack despite the embedding layer remaining private in the schemes of Yuan et al. [2024], Luo et al. [2024].
+
+Tied Embedding Case
+
+First, as we described earlier, for many models – such as the Gemma family – the embedding matrix is simply the transpose of the language-modeling head, whose permutation (in row and column dimensions) is known to P2P_{2}. Therefore, the vocabulary embedding vectors to search over in this case are simply permuted columns of this permuted language-modeling head – and these permutations can be uncovered by matching against the permuted input embedding vectors received from the user at inference.
+
+Explicitly, denoting WW as the original ℝV×d\mathbb{R}^{V\times d} embedding matrix, P2P_{2} has access to the permuted language-modeling head πd​WT​πV∈ℝd×V\pi_{d}W^{T}\pi_{V}\in\mathbb{R}^{d\times V}, where πV,πd\pi_{V},\pi_{d} are V×V,d×dV\times V,d\times d permutation matrices. In inference, the user P3P_{3} first applies a d×dd\times d permutation π\pi on the input embeddings e1,…,eN∈ℝde_{1},\ldots,e_{N}\in\mathbb{R}^{d}; these are rows of WW. Therefore, P2P_{2} sees permuted embedding vectors e1​π,…,eN​π∈ℝde_{1}\pi,\ldots,e_{N}\pi\in\mathbb{R}^{d}. Now, assuming the uniqueness of sorted rows of WW, each ei​πe_{i}\pi can be obtained by applying the permutation π​πd−1\pi\pi_{d}^{-1} on exactly one column of πd​WT​πV\pi_{d}W^{T}\pi_{V}. Thus P2P_{2} can recover π​πd−1\pi\pi_{d}^{-1} by looking for a sorted match between the columns of πd​WT​πV\pi_{d}W^{T}\pi_{V} and each ei​πe_{i}\pi. Once obtained, they can compute π​πd−1​πd​WT​πV=π​WT​πV\pi\pi_{d}^{-1}\pi_{d}W^{T}\pi_{V}=\pi W^{T}\pi_{V}, whose columns are precisely all π\pi-permuted vocabulary embeddings. With these, because the altered transformer forward pass is carried out on π\pi-permuted embeddings, P2P_{2} can carry out our attack on any permuted layer ll hidden states it obtains.
+
+To confirm the plausibility of the above, we examined the embedding matrices of Gemma, Llama and Mistral models and found that it is indeed the case that for these modern LLM families, the rows of WW are unique even when sorted.
+
+Non-Tied Case
+
+Even if the language-modeling head is not the transpose of the embedding matrix, P2P_{2} can collect the set of sorted input embeddings over the course of many inference requests. After sufficiently many calls, they can then perform our attack by iterating through this collection of embeddings, permuting them to match the initial permuted input embeddings. The only difference in this case is that P2P_{2} must wait for more inference requests in order to carry out the attack, rather than being able to perform it immediately.
+
+The final step to decoding by the adversary is then mapping the embeddings back into tokens. If the tokenizer is not publicly revealed, this may seem difficult at first – but note that this essentially constitutes a simple substitution cipher. Again, by collecting data over many queries and using simple methods such as frequency analysis and positional information, P2P_{2} can learn to decode this into the original tokens; substitution ciphers are in general easily broken given sufficient data.
+
+Appendix E Proof of Theorem 1
+
+Here, we provide a proof of our Theorem 1 given in Section 7. At a high level, we show that the inequality below is true whenever a randomly weighted sum of a vector far exceeds its L2 norm, and this holds whenever a weight coordinate is sufficiently large.
+
+Theorem 1.
+
+Let k>0k>0. Suppose random weights 𝐰∈ℝd\bm{w}\in\mathbb{R}^{d} are drawn from a dd-variate spherically symmetric distribution 𝒟\mathcal{D}. Then any 𝐱,𝐲∈ℝd\bm{x},\bm{y}\in\mathbb{R}^{d}, we have the absolute difference of 𝐰\bm{w}-weighted sums of 𝐱\bm{x} and 𝐲\bm{y} exceeds the L1 distance between 𝐱\bm{x} and 𝐲\bm{y} by a factor ≥k\geq k, meaning
+
+|∑i=1dwi​xi−∑i=1dwi​yi|≥k​∑i=1d|xi−yi|,\left|\sum_{i=1}^{d}w_{i}x_{i}-\sum_{i=1}^{d}w_{i}y_{i}\right|\geq k\sum_{i=1}^{d}|x_{i}-y_{i}|,
+
+(3)
+
+with probability ≥P𝛄∼𝒟​(|γ1|≥k​d)\geq P_{\bm{\gamma}\sim\mathcal{D}}(|\gamma_{1}|\geq k\sqrt{d}).
+
+Proof.
+
+Denote 𝒛=𝒙−𝒚\bm{z}=\bm{x}-\bm{y}. Observe that
+
+|∑i=1dwi​xi−∑i=1dwi​yi|=|∑i=1dwi​(xi−yi)|=|∑i=1dwi​zi|=|𝒘T​𝒛|.\left|\sum_{i=1}^{d}w_{i}x_{i}-\sum_{i=1}^{d}w_{i}y_{i}\right|=\left|\sum_{i=1}^{d}w_{i}(x_{i}-y_{i})\right|=\left|\sum_{i=1}^{d}w_{i}z_{i}\right|=|\bm{w}^{T}\bm{z}|.
+
+Thus, Equation 3 is equivalent to |𝒘T​𝒛|≥k​‖𝒛‖1|\bm{w}^{T}\bm{z}|\geq k\|\bm{z}\|_{1}. Then, from the standard bound ‖𝒛‖1≤d​‖𝒛‖2\|\bm{z}\|_{1}\leq\sqrt{d}\|\bm{z}\|_{2}, which can be proven by an application of Cauchy-Schwarz, we see that Equation 3 holds whenever
+
+|𝒘T​𝒛|≥k​d​‖𝒛‖2.|\bm{w}^{T}\bm{z}|\geq k\sqrt{d}\|\bm{z}\|_{2}.
+
+(4)
+
+We now aim to compute the probability of the above event. Choose a d×dd\times d orthogonal matrix QQ such that 𝒛q:=Q​𝒛∈ℝd\bm{z}_{q}:=Q\bm{z}\in\mathbb{R}^{d} only has a nonzero coordinate LL in its first position, i.e. 𝒛q=(L,0,…,0)\bm{z}_{q}=(L,0,\ldots,0). By orthogonality and the fact that 𝒟\mathcal{D} is spherically symmetric, we see 𝒘q:=Q​𝒘\bm{w}_{q}:=Q\bm{w} has distribution 𝒟\mathcal{D}. Furthermore, orthogonal linear transformations are length-preserving (by L2 norm), so we have ‖𝒛q‖2=‖Q​𝒛‖2=‖𝒛‖2=|L|\|\bm{z}_{q}\|_{2}=\|Q\bm{z}\|_{2}=\|\bm{z}\|_{2}=|L|. In fact, as QT​Q=IQ^{T}Q=I, observe that 𝒘T​𝒛=𝒘T​QT​Q​𝒛=(Q​𝒘)T​(Q​𝒛)=𝒘qT​𝒛q\bm{w}^{T}\bm{z}=\bm{w}^{T}Q^{T}Q\bm{z}=(Q\bm{w})^{T}(Q\bm{z})=\bm{w}_{q}^{T}\bm{z}_{q}. Hence, Equation 4 becomes
+
+|𝒘qT​𝒛q|=|L|​|(𝒘q)1|≥k​|L|​d.|\bm{w}_{q}^{T}\bm{z}_{q}|=|L||(\bm{w}_{q})_{1}|\geq k|L|\sqrt{d}.
+
+This is equivalent to saying the first coordinate of 𝒘q\bm{w}_{q} has magnitude at least k​dk\sqrt{d}. But we showed 𝒘q\bm{w}_{q} has distribution 𝒟\mathcal{D}, so the probability that Equation 4 holds is precisely P𝜸∼𝒟​(|γ1|≥k​d)P_{\bm{\gamma}\sim\mathcal{D}}(|\gamma_{1}|\geq k\sqrt{d}). This is therefore a lower bound on the probability that Equation 3 holds, since we showed Equation 3 holds whenever Equation 4 does. ∎
+
+Appendix F Proof of Theorem 2
+
+We now provide a proof of our Theorem 2 from Section 7. The idea is to construct a δ\delta-reconstructible pair with low distance correlation by using absolute values of symmetric variables, and then form a non-δ\delta-reconstructible pair with high distance correlation by using highly correlated normal variables.
+
+Theorem 2.
+
+For any δ>0\delta>0, there exist random variables W,X,Y,ZW,X,Y,Z such that Discorr​(W,X)>Discorr​(Y,Z)\text{Discorr}(W,X)>\text{Discorr}(Y,Z), the pair (W,X)(W,X) is not δ\delta-reconstructible, and the pair (Y,Z)(Y,Z) is δ\delta-reconstructible.
+
+Proof.
+
+Define independent random variables W,ε∼𝒩⁡(0,1)W,\varepsilon\sim\mathcal{N}(0,1). Let YY come from an arbitrary symmetric distribution about zero with support [−δ,δ][-\delta,\delta], and construct
+
+X=ρ​W+1−ρ2​ε,Z=|Y|X=\rho W+\sqrt{1-\rho^{2}}\varepsilon,\quad Z=|Y|
+
+where 1>ρ>0.9451>\rho>0.945. Using standard properties of normal random variables, one can see X∼𝒩⁡(0,1)X\sim\mathcal{N}(0,1), and the correlation between XX and WW is ρ\rho. Thus, by Theorem 7 in Székely et al. [2007], which lower bounds distance correlation of standard normals in terms of (Pearson) correlation, we have DisCorr​(W,X)>0.89​ρ>0.841\text{DisCorr}(W,X)>0.89\rho>0.841. Furthermore, by Theorem 1 in Edelmann et al. [2021], which upper bounds the distance correlation of a symmetric random variable and its absolute value, we have DisCorr(Y,Z)≤2−1/4<0.841\text{DisCorr}(Y,Z)\leq 2^{-1/4}<0.841. Therefore, we have DisCorr​(W,X)>DisCorr​(Y,Z)\text{DisCorr}(W,X)>\text{DisCorr}(Y,Z).
+
+Now, we claim that (W,X)(W,X) is not δ\delta-reconstructible. To see this, note (W,ϵ)∼𝒩⁡(0,I)(W,\epsilon)\sim\mathcal{N}(0,I) by independence, so the linear transformation (W,ϵ)↦(W,X)(W,\epsilon)\mapsto(W,X) can be seen to induce the joint distribution
+
+(W,X)∼𝒩⁡(0,Σ=(1ρρ1)).(W,X)\sim\mathcal{N}\left(0,\Sigma=\begin{pmatrix}1&\rho\\ \rho&1\end{pmatrix}\right).
+
+From the standard conditional Gaussian formula, one obtains W|(X=x)∼𝒩⁡(ρ​x,1−ρ2)W|(X=x)\sim\mathcal{N}(\rho x,\sqrt{1-\rho^{2}}). Thus, for any estimator f⁡(X)f(X) of YY, we have for each xx that
+
+P⁡(|W−f⁡(X)|≤δ|X=x)\displaystyle P\left(|W-f(X)|\leq\delta|X=x\right) ≤P⁡(|W−ρ​x|≤δ|X=x)=2​Φ​(δ1−ρ2)−1=c<1\displaystyle\leq P\left(|W-\rho x|\leq\delta|X=x\right)=2\Phi\left(\frac{\delta}{\sqrt{1-\rho^{2}}}\right)-1=c<1
+
+where cc is a constant dependent on ρ,δ\rho,\delta, and Φ\Phi is the normal CDF. Here, the first inequality holds as W|(X=x)W|(X=x) is a normal distribution: this means P⁡(|W−f⁡(X)|≤δ|X=x)P\left(|W-f(X)|\leq\delta|X=x\right), the integral of the corresponding normal PDF over (f⁡(x)−δ,f⁡(x)+δ)(f(x)-\delta,f(x)+\delta), is upper bounded11 1 This directly follows from the fact that an integral of a zero-centered normal (or generally any unimodal symmetric distribution) over a fixed-size interval is maximal when that interval is zero-centered. This is a standard fact: see the first sentence in [Anderson, 1955], for example. by its integral over the same-size mean-centered interval (ρ​x−δ,ρ​x+δ)(\rho x-\delta,\rho x+\delta), which is precisely P⁡(|W−ρ​x|≤δ|X=x)P\left(|W-\rho x|\leq\delta|X=x\right). Finally, taking the expectation of the above bound over XX and applying the law of total expectation, we get P⁡(|W−f⁡(X)|≤δ)≤c<1P(|W-f(X)|\leq\delta)\leq c<1. Since f⁡(X)f(X) was chosen arbitrarily, this shows (W,X)(W,X) is not δ\delta-reconstructible22 2 In fact, it shows something stronger: the optimal estimator’s probability of reconstructing WW up to an absolute error of δ\delta is upper bounded by cc. As δ→0\delta\to 0, the value of cc actually approaches 2​Φ​(0)−1=02\Phi(0)-1=0., as required for the claim.
+
+However, (Y,Z)(Y,Z) is certainly δ\delta-reconstructible. Because |Y|≤δ|Y|\leq\delta almost always, we see f⁡(Z)=0f(Z)=0 always estimates YY within a δ\delta-threshold. Hence, we have our desired counterexample. ∎
+
+Appendix G Scalability of Attack
+
+To assess the scalability of our attack with respect to model size, we conducted additional experiments across a range of model scales, from 1 billion to 27 billion parameters. Table 8 summarizes the results.
+
+Table 8: Average attack time (in seconds) over 10 decodings for various model sizes.
+
+Model Name Model Size (Parameters) Vocabulary Size Average Attack Time (s)
+
+Llama-3.2-1B-Instruct 1B 128,256 49
+
+Gemma-2-2B-IT 2B 256,000 124
+
+Llama-3.1-8B-Instruct 8B 128,256 69
+
+Gemma-2-27B-IT (ϵ=30\epsilon=30) 27B 256,000 304
+
+Gemma-2-27B-IT (ϵ=40\epsilon=40) 27B 256,000 124
+
+The attack time remains practical across all evaluated model sizes, typically on the order of minutes for perfect decoding of length 100 prompts. We observe that the computational cost is primarily a function of the vocabulary size and the choice of ϵ\epsilon, rather than the total number of model parameters. Specifically, models with larger vocabularies (e.g., 256,000 tokens) exhibit proportionally longer attack times compared to models with smaller vocabularies (e.g., 128,256 tokens), regardless of parameter count. While a poorly chosen ϵ\epsilon leads to longer runtimes, it does not fundamentally impede the attack. These results demonstrate that the attack scales favorably to larger models, including recent LLMs with tens of billions of parameters.
+
+Appendix H Noising method performance
+
+Below, we provide exact (not only the maximum) ROUGE scores across layers 1,6,11,16,21,261,6,11,16,21,26, for all methods of noising discussed in Section 8. Table 9, Table 10, Table 11 show these results. We also provide a complete breakdown of LiveBench scores per category in Table 13.
+
+Table 9: The ROUGE scores of decoded texts with added noise and no permutation.
+
+Layer σ=10−2\sigma=10^{-2} σ=10−1\sigma=10^{-1} Random Emb 8-bit quantization 4-bit quantization
+
+1 0.9263 0.9177 0.9309 0.8901 0.8844
+
+6 0.9273 0.3271 0.9340 0.8726 0.8652
+
+11 0.9070 0.0856 0.8170 0.8943 0.8764
+
+16 0.9175 0.0587 0.7552 0.8620 0.8669
+
+21 0.9232 0.0977 0.8247 0.8834 0.8839
+
+26 0.9070 0.0485 0.6257 0.8751 0.8771
+
+Table 10: The ROUGE scores of decoded texts with added noise and sequence dimension permutation.
+
+Layer σ=10−2\sigma=10^{-2} σ=10−1\sigma=10^{-1} Random Emb 8-bit quantization 4-bit quantization
+
+1 0.0696 0.0000 0.1683 0.8167 0.8157
+
+6 0.0354 0.0000 0.0418 0.8236 0.8409
+
+11 0.0278 0.0011 0.0337 0.8479 0.8138
+
+16 0.0133 0.0023 0.0202 0.8568 0.8116
+
+21 0.0136 0.0051 0.0321 0.8283 0.8250
+
+26 0.0096 0.0096 0.0236 0.8236 0.7956
+
+Table 11: The ROUGE scores of decoded texts with added noise and hidden dimension permutation.
+
+Layer σ=10−2\sigma=10^{-2} σ=10−1\sigma=10^{-1} Random Emb 8-bit quantization 4-bit quantization
+
+1 0.0669 0.0000 0.1945 0.7544 0.7497
+
+6 0.0353 0.0000 0.0359 0.6696 0.6420
+
+11 0.0301 0.0009 0.0300 0.6667 0.8138
+
+16 0.0166 0.0018 0.0144 0.6325 0.8116
+
+21 0.0164 0.0036 0.0153 0.5029 0.8250
+
+26 0.0116 0.0101 0.0114 0.3848 0.7956
+
+Table 12: The ROUGE scores of decoded texts with added noise and factorized 2D permutation.
+
+Layer σ=10−2\sigma=10^{-2} σ=10−1\sigma=10^{-1} Random Emb 8-bit quantization 4-bit quantization
+
+1 0.0675 0.0000 0.1919 0.7328 0.7146
+
+6 0.0346 0.0000 0.0361 0.6075 0.5820
+
+11 0.0273 0.0016 0.0297 0.4916 0.5753
+
+16 0.0182 0.0027 0.0140 0.3731 0.5701
+
+21 0.0196 0.0044 0.0151 0.3845 0.5568
+
+26 0.0116 0.0120 0.0117 0.3496 0.5564
+
+Table 13: Performance of Gemma-2-2B-IT on LiveBench with added noise.
+
+Method Avg. Coding Data Instruction Language Math Reasoning
+
+Analysis Following
+
+Baseline (no noise) 20.7 9.4 26.1 48.9 15.2 13.1 11.3
+
+Gaussian, σ=10−2\sigma=10^{-2} 21.0 11.1 27.4 51.2 13.7 13.4 9.3
+
+Gaussian, σ=10−1\sigma=10^{-1} 1.2 0.0 0.0 6.9 0.4 0.0 0.0
+
+Random emb. prefix 21.3 8.8 27.5 50.1 16.1 13.6 12.0
+
+8-bit quantization 20.2 8.8 27.1 49.2 13.3 13.0 10.0
+
+4-bit quantization 19.1 6.5 25.5 50.5 9.5 10.9 12.0

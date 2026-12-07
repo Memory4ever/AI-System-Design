@@ -1,0 +1,1162 @@
+Kernel Density Steering: Inference-Time Scaling via Mode Seeking for Image Restoration
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+2.1 Latent Diffusion Models
+2.2 LDM for Image Restoration
+2.3 Inference-Time Scaling in Diffusion Models
+2.4 Mean Shift for Mode Seeking
+3 Kernel Density Steering for Diffusion Samplers
+3.1 Patch-wise Mechanism and Integration
+4 Experiments
+4.1 KDS Sampling in a 2D Example Case
+4.2 Real-world Image Restoration
+4.2.1 Real-world Image Super-Resolution
+4.2.2 Image Inpainting
+4.3 Analysis of KDS Robustness
+4.4 Impact of KDS Hyperparameters: Number of Particles and Bandwidth
+5 Conclusion
+References
+A Supplementary Material
+A.1 Experiment details: Real-world Image Super Resolution
+A.1.1 Datasets
+A.1.2 Backbone Model Configurations
+A.1.3 Patch-wise KDS Mechanism: Configuration and Discussion
+A.1.4 Integration with Standard Diffusion Samplers
+A.1.5 Additional Comparisons on Various Degradations and Samplers
+A.1.6 Additional comparison with Best-of-N approaches:
+A.2 Experiment details: Image Inpainting
+A.3 Additional Visual Results
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.05604v1 [cs.CV] 08 Jul 2025
+Kernel Density Steering: Inference-Time Scaling
+via Mode Seeking for Image Restoration
+Yuyang Hu
+††thanks: This work was done during an internship at Google.
+Affiliation: Google,Washington University in St. Louis
+Email: kangfumei@google.com
+Kangfu Mei
+Email: mojtabaa@google.com
+Mojtaba Sahraee-Ardakan
+Email: milanfar@google.com
+Ulugbek S. Kamilov
+Affiliation: Google,Washington University in St. Louis
+Email: mdelbra@google.com
+Peyman Milanfar
+Email: h.yuyang@wustl.edu
+Mauricio Delbracio
+Email: kamilov@wustl.edu
+Abstract
+Diffusion models show promise for image restoration, but existing methods often struggle with inconsistent fidelity and undesirable artifacts. To address this, we introduce Kernel Density Steering (KDS), a novel inference-time framework promoting robust, high-fidelity outputs through explicit local mode-seeking. KDS employs an NN-particle ensemble of diffusion samples, computing patch-wise kernel density estimation gradients from their collective outputs. These gradients steer patches in each particle towards shared, higher-density regions identified within the ensemble. This collective local mode-seeking mechanism, acting as ”collective wisdom”, steers samples away from spurious modes prone to artifacts, arising from independent sampling or model imperfections, and towards more robust, high-fidelity structures. This allows us to obtain better quality samples at the expense of higher compute by simultaneously sampling multiple particles. As a plug-and-play framework, KDS requires no retraining or external verifiers, seamlessly integrating with various diffusion samplers. Extensive numerical validations demonstrate KDS substantially improves both quantitative and qualitative performance on challenging real-world super-resolution and image inpainting tasks.
+1 Introduction
+Image restoration (IR) seeks to recover a high-quality image 𝒙{\bm{x}} from its degraded observation 𝒚{\bm{y}}.
+Recently, diffusion models (DMs) [1, 2, 3] have been successfully applied to challenging IR tasks [4, 5, 6, 7, 8], including super-resolution (SR) [9, 10, 11, 12, 13, 14], image deblurring [15, 16, 17], and image inpainting [18, 19, 20].
+DMs operate on a dual process: a forward process introduces noise to a clean image 𝒙{\bm{x}} over T timesteps, creating a sequence of noisy latents 𝒛t{\bm{z}}_{t} where 𝒛T{\bm{z}}_{T} is approximately pure noise. A learned reverse process then iteratively refines these latents from 𝒛T{\bm{z}}_{T} back to an estimate of 𝒛0{\bm{z}}_{0}.
+To enable DMs for IR task, a straightforward way is to train diffusion models directly conditioned on information 𝒄{\bm{c}} derived from the low-quality image 𝒚{\bm{y}} [21, 22, 23]. Conditioning can be implemented through various techniques, for example, input concatenation [21], cross-attention [24, 25], adapters like ControlNet [26] or LoRA [27]. This allows the model’s network ϵθ​(𝒛t,t,𝒄)\bm{\epsilon}_{\theta}({\bm{z}}_{t},t,{\bm{c}}) to estimate the conditional score function ∇𝒛t𝗅𝗈𝗀​pt​(𝒙t|𝒄)\nabla_{{\bm{z}}_{t}}{\mathsf{log}}p_{t}({\bm{x}}_{t}|{\bm{c}}) to directly approximate target score function ∇𝒛t𝗅𝗈𝗀​pt​(𝒛t|𝒚)\nabla_{{\bm{z}}_{t}}{\mathsf{log}}p_{t}({\bm{z}}_{t}|{\bm{y}}), enabling standard sampling at inference.
+A key challenge here lies in navigating the perception-distortion trade-off [28]. Standard posterior sampling can yield perceptually sharp results, but often suffers from high distortion and hallucinations. Conversely, averaging multiple independent samples approximates the Minimum Mean Squared Error (MMSE) estimate, minimizing average distortion but leading to blurriness and poor perceptual quality [29]. Neither extreme is ideal for high-quality IR. Many existing methods improve this trade-off by additional model training or specialized network architectures [4, 29, 30, 31, 32, 33, 34].
+This paper introduces Kernel Density Steering (KDS), an inference-time framework designed to improve the distortion-perception trade-off without requiring any model retraining. KDS leverages collective information from an NN-particle ensemble by steering particles towards regions of high concentration within the ensemble. To identify these regions, KDS employs Kernel Density Estimation (KDE) [35, 36]. Specifically, at each time step t, we estimate a smoothed probability density p^K​(𝒛t|𝒄)\hat{p}_{K}({\bm{z}}_{t}|{\bm{c}}) over the particle ensemble via KDE:
+p^K​(𝒛t|𝒄)=1N​hd​∑k=1NK⁡(‖𝒛t−𝒛t(k)‖2h2),\hat{p}_{K}({\bm{z}}_{t}|{\bm{c}})=\frac{1}{Nh^{d}}\sum_{k=1}^{N}K\left(\frac{\|{\bm{z}}_{t}-{\bm{z}}_{t}^{(k)}\|^{2}}{h^{2}}\right),
+(1)
+where hh is bandwidth, dd is dimensionality. KDS then steers particles towards the modes of this dynamically estimated density p^K\hat{p}_{K}. We hypothesize these modes, areas of strong particle agreement, yield solutions with a better distortion-perception balance. The steering direction for each particle 𝒛t(i){\bm{z}}_{t}^{(i)} is the gradient of this log-density:
+∇𝒛t𝗅𝗈𝗀p^K(𝒛t(i)|𝒄)\nabla{{\bm{z}}_{t}}{\mathsf{log}}\hat{p}_{K}({\bm{z}}_{t}^{(i)}|{\bm{c}}),
+which points towards the steepest increase in p^K​(𝒛t|𝒄)\hat{p}_{K}({\bm{z}}_{t}|{\bm{c}}). This KDS guidance is added to the standard diffusion sampling update for each particle ii:
+d​𝒛t(i)=[f⁡(t)​𝒛t(i)−12​g​(t)2​∇𝒛t𝗅𝗈𝗀​pt​(𝒛t(i)|𝒄)⏟Standard Diffusion Update]​d​t+δt​g​(t)2​∇𝒛t𝗅𝗈𝗀​p^K​(𝒛t(i)|𝒄)⏟Kernel Density Steering Term​d​t,d{\bm{z}}_{t}^{(i)}=\left[\underbrace{f(t){\bm{z}}_{t}^{(i)}-\frac{1}{2}g(t)^{2}\nabla_{{\bm{z}}_{t}}{\mathsf{log}}p_{t}({\bm{z}}_{t}^{(i)}|{\bm{c}})}_{\text{Standard Diffusion Update}}\right]dt+\underbrace{\delta_{t}g(t)^{2}\nabla_{{\bm{z}}_{t}}{\mathsf{log}}\hat{p}_{K}({\bm{z}}_{t}^{(i)}|{\bm{c}})}_{\text{Kernel Density Steering Term}}dt,
+(2)
+where δt\delta_{t} is the KDS guidance strength. Thus, particles are influenced by the original model’s score and concurrently guided by the KDS term, which acts as a form of collaborative filtering across the multiple particles, pushing them towards areas of high ensemble consensus. This adaptive, internal guidance aims for restorations that are both quantitatively accurate and perceptually sharp.
+To demonstrate the effectiveness of this approach, we first evaluate KDS’s impact on posterior sampling in a controlled synthetic task. Subsequently, we provide extensive empirical validation, showing significant improvements in both quantitative performance and qualitative robustness on challenging real-world SR and inpainting tasks.
+Figure 1: Conceptual illustration of Kernel Density Steering (KDS) for diffusion sampling. Left: Standard diffusion sampling with NN independent particles (blue dots) can result in high variance. Right: KDS utilizes the ensemble of NN particles to estimate local density. It then guides these particles towards shared high-density modes (peaks in the density curve) during the diffusion process.
+Our contributions are:
+(1) We introduce Kernel Density Steering (KDS), a novel ensemble-based, inference time guidance method that uses patch-wise KDE gradients to steer diffusion sampling towards high-density posterior modes.
+(2) KDS improves the distortion-perception trade-off in image restoration by operating directly on the sampling process without retraining. (3) We design a patch-wise mechanism to overcome the curse of dimensionality, enabling KDS to scale to high-dimensional latent space.
+(4) Empirical validation showing significant improvements in fidelity, perception, and robustness on challenging real-world super-resolution and inpainting tasks.
+2 Background
+2.1 Latent Diffusion Models
+Latent Diffusion Models (LDMs) [24] efficiently perform image generation by operating in a lower-dimensional latent space learned by a pre-trained autoencoder [37], mitigating the computational cost of pixel-space methods on high-resolution images. The autoencoder includes an encoder ℰ\mathcal{E} mapping an image 𝒙{\bm{x}} to a latent 𝒛=ℰ⁡(𝒙){\bm{z}}=\mathcal{E}({\bm{x}}), and a decoder 𝒟\mathcal{D} mapping 𝒛{\bm{z}} back to 𝒙^=𝒟⁡(𝒛)\hat{{\bm{x}}}=\mathcal{D}({\bm{z}}).
+The forward diffusion process gradually adds Gaussian noise to the target latent sample 𝒛0=ℰ⁡(𝒙0){\bm{z}}_{0}=\mathcal{E}({\bm{x}}_{0}) over TT timesteps according to a noise schedule αt\alpha_{t}. This process results in the following marginal distribution for the latent 𝒛t{\bm{z}}_{t} at any timestep tt:
+q⁡(𝒛t|𝒛0):=𝒩⁡(𝒛t,α¯t​𝒛0,(1−α¯t)​𝐈),where​α¯t=∏s=1tαs.q({\bm{z}}_{t}|{\bm{z}}_{0}):={\mathcal{N}}({\bm{z}}_{t};\sqrt{\bar{\alpha}_{t}}{\bm{z}}_{0},(1-\bar{\alpha}_{t}){\mathbf{I}}),\text{where}\;\bar{\alpha}_{t}=\prod^{t}_{s=1}{\alpha}_{s}.
+(3)
+The reverse process aims to generate a clean latent variable 𝒛0{\bm{z}}_{0} from a noisy latent variable 𝒛T∼𝒩⁡(0,𝐈){\bm{z}}_{T}\sim{\mathcal{N}}(0,{\mathbf{I}}). This is achieved by training a neural network ϵθ​(𝒛t,t)\bm{\epsilon}_{\theta}({\bm{z}}_{t},t) to predict the noise component ϵt\bm{\epsilon}_{t} that was added during the forward process. This predicted noise is directly related to the score function of the noisy latent distribution pt​(𝒛t)p_{t}({\bm{z}}_{t}): ∇𝒛t𝗅𝗈𝗀​pt​(𝒛t)≈−11−α¯t​ϵθ​(𝒛t,t)\nabla_{{\bm{z}}_{t}}{\mathsf{log}}p_{t}({\bm{z}}_{t})\approx-\frac{1}{\sqrt{1-\bar{\alpha}_{t}}}\bm{\epsilon}_{\theta}({\bm{z}}_{t},t). By accurately predicting the noise, the network learns to estimate this score function, thereby implicitly capturing the data distribution p⁡(𝒛t)p({\bm{z}}_{t}) at different noise levels.
+To sample from the learned distribution, Denoising Diffusion Implicit Models (DDIM) [38] offer a fast, non-Markovian sampling procedure. The sampling step from 𝒛t{\bm{z}}_{t} to 𝒛t−1{\bm{z}}_{t-1} in DDIM, which predicts the latent state at t−1t-1 based on the estimated clean latent at time tt, is given by:
+𝒛t−1=α¯t−1​(𝒛t−1−α¯t​ϵθ​(𝒛t,t,𝒄)α¯t)+1−α¯t−1​ϵθ​(𝒛t,t,𝒄).{\bm{z}}_{t-1}=\sqrt{\bar{\alpha}_{t-1}}\left(\frac{{\bm{z}}_{t}-\sqrt{1-\bar{\alpha}_{t}}\bm{\epsilon}_{\theta}({\bm{z}}_{t},t,{\bm{c}})}{\sqrt{\bar{\alpha}_{t}}}\right)+\sqrt{1-\bar{\alpha}_{t-1}}\bm{\epsilon}_{\theta}({\bm{z}}_{t},t,{\bm{c}}).
+(4)
+At the end of sampling, the predicted 𝒛0{\bm{z}}_{0} is then decoded by 𝒟\mathcal{D} to obtain the generated image 𝒙^0\hat{{\bm{x}}}_{0}.
+2.2 LDM for Image Restoration
+Two primary methods exist for leveraging diffusion models in IR. Conditional LDMs [4, 5, 6, 9, 10, 11, 15, 16, 18, 19, 20, 39], learn the posterior p⁡(𝒛|𝒄)p({\bm{z}}|{\bm{c}}) directly, where the conditioning 𝒄{\bm{c}} is derived from 𝒚{\bm{y}}. These models can be highly effective but may face challenges in accurately modeling the true posterior for complex degradations, potentially impacting restoration fidelity. Alternatively, unconditional LDMs can be employed with inference-time guidance using Bayes’ rule [40, 41, 42, 43, 44]. These methods typically require computing gradients of the log-likelihood 𝗅𝗈𝗀​p​(𝒚|𝒙t){\mathsf{log}}p({\bm{y}}|{\bm{x}}_{t}) (often approximated via the estimate 𝒙^0|t\hat{{\bm{x}}}_{0|t}). This necessitates knowledge of the degradation process (e.g., the operator AA in 𝒚≈A​𝒙{\bm{y}}\approx A{\bm{x}}), limiting their applicability in scenarios where the degradation is unknown or cannot be accurately modeled which is the case in many real-world image SR or deblurring.
+2.3 Inference-Time Scaling in Diffusion Models
+Merely increasing the number of denoising steps (NFEs) for a single sample yields diminishing returns [45], motivating research into more effective inference-time strategies [46, 47]. One prominent avenue, particularly explored in Text-to-Image (T2I) generation, involves actively searching for optimal initial noise vectors (𝒛T{\bm{z}}_{T}) or resampling generation trajectories, often guided by external verifiers (e.g., CLIP score, pre-trained classifiers) to build a reward function and select promising candidates [46, 47]. However, this introduces reliance on these external verifiers, which can suffer from biases or misalignment with the true image restoration (IR) target.
+A second class of strategies are specifically designed for imaging inverse problems. These often employ ensemble methods, such as those based on Sequential Monte Carlo (SMC) techniques [48, 49, 50, 51], employ likelihood approximation and reweighting sampling trajectories to achieve more accurate approximation of the posterior distribution p⁡(𝒙|𝒚)p({\bm{x}}|{\bm{y}}) with unconditional DMs. These approaches, however, require accurate knowledge of the degradation model specific to the IR task. This assumption is often invalid in many real-world applications, such as real-world image SR and deblurring.
+In contrast to both these approaches, KDS introduces an ensemble method that operates without external verifiers or the need for the knowledge of degradation model. By focusing on internal consensus guidance derived directly from particle interactions within the ensemble, KDS offers a more robust and broadly applicable solution for enhancing image restoration quality.
+2.4 Mean Shift for Mode Seeking
+Mean Shift [52, 53] is a non-parametric clustering and mode-seeking algorithm. Given a set of points {𝒙k}k=1N\{{\bm{x}}_{k}\}_{k=1}^{N}, the goal is to find the modes (local maxima) of the underlying density function. The algorithm iteratively shifts each point towards the local mean of points within its neighborhood, weighted by a kernel function (often Gaussian). For a point 𝒙{\bm{x}} and a kernel KK with bandwidth hh, the mean shift vector is calculated as:
+𝐦⁡(𝒙)=∑k=1NK⁡(‖𝒙−𝒙k‖2h2)​𝒙k∑k=1NK⁡(‖𝒙−𝒙k‖2h2)−𝒙.\mathbf{m}({\bm{x}})=\frac{\sum_{k=1}^{N}K\left(\frac{\|{\bm{x}}-{\bm{x}}_{k}\|^{2}}{h^{2}}\right){\bm{x}}_{k}}{\sum_{k=1}^{N}K\left(\frac{\|{\bm{x}}-{\bm{x}}_{k}\|^{2}}{h^{2}}\right)}-{\bm{x}}.
+(5)
+A crucial property of the mean shift vector, 𝐦⁡(𝒙)\mathbf{m}({\bm{x}}), is its direct proportionality to the gradient of the logarithm of the Kernel Density Estimate (KDE):
+𝐦⁡(𝒙)∝∇𝒙𝗅𝗈𝗀​p^K​(𝒙).\mathbf{m}({\bm{x}})\propto\nabla_{{\bm{x}}}{\mathsf{log}}\hat{p}_{K}({\bm{x}}). Therefore, iteratively updating a point by adding its mean shift vector (𝒙←𝒙+𝐦⁡(𝒙){\bm{x}}\leftarrow{\bm{x}}+\mathbf{m}({\bm{x}})) is an effective method for performing gradient ascent on the KDE, guiding the point towards a local mode of the estimated density. This established connection is leveraged in our proposed KDS framework.
+3 Kernel Density Steering for Diffusion Samplers
+Kernel Density Steering (KDS) is an inference-time technique for Image Restoration that enhances diffusion model sampling by leveraging an NN-particle latent ensemble, 𝒁t={𝒛t(i)}i=1N{\bm{Z}}_{t}=\{{\bm{z}}_{t}^{(i)}\}_{i=1}^{N}. Standard diffusion sampling can result in outputs with inconsistent fidelity and undesirable artifacts. KDS addresses this by guiding all particles towards regions of high consensus within their own ensemble which is hypothesized to lead to more robust and high-fidelity restorations.
+KDS achieves this ensemble-driven mode-seeking by incorporating an additional steering term into the sampling update for each particle. This steering is inspired by the Mean Shift algorithm (Sec. 2.4). Specifically, for each particle, KDS computes a mean shift vector 𝐦⁡(𝒛t(i))\mathbf{m}({\bm{z}}_{t}^{(i)}) based on the current ensemble 𝒁t{\bm{Z}}_{t}. Then KDS steering is then applied by taking a step in the direction of this mean shift vector, which directs to a local mode of the ensemble’s Kernel Density Estimate (KDE).
+3.1 Patch-wise Mechanism and Integration
+Directly applying KDE and mean shift in the full, high-dimensional latent space 𝒛t{\bm{z}}_{t} is not achievable. A prohibitively large number of particles would be needed to obtain a reasonable density estimate via KDE in such high-dimensional spaces. To address this, we introduce a patch-wise mechanism to apply the KDS principle to smaller, more manageable, lower-dimensional patches. These patches are extracted from the predicted clean latent state 𝒛^0|t(i)\hat{{\bm{z}}}_{0|t}^{(i)} corresponding to each particle 𝒛t(i){\bm{z}}_{t}^{(i)} in the ensemble. This predicted clean latent, 𝒛^0|t(i)\hat{{\bm{z}}}_{0|t}^{(i)}, is the output of the diffusion model’s denoising step at time tt, obtained via:
+𝒛^0|t(i)=1α¯t​(𝒛t(i)−1−α¯t​ϵθ​(𝒛t(i),t,𝒄)).\hat{{\bm{z}}}_{0|t}^{(i)}=\frac{1}{\sqrt{\bar{\alpha}_{t}}}\left({\bm{z}}_{t}^{(i)}-\sqrt{1-\bar{\alpha}_{t}}\bm{\epsilon}_{\theta}({\bm{z}}_{t}^{(i)},t,{\bm{c}})\right).
+(6)
+Patch-wise Mechanism:
+To the ensemble of predicted clean latent states {𝒛^0|t(i)}i=1N\{\hat{{\bm{z}}}_{0|t}^{(i)}\}_{i=1}^{N}, our patch-wise mechanism involves the following steps at each timestep tt:
+1.
+Patch Extraction: For each predicted clean latent 𝒛^0|t(i)\hat{{\bm{z}}}_{0|t}^{(i)} in the ensemble (obtained from Eq. 6), extract a set of non-overlapped patches {𝒑j(i)}j\{{\bm{p}}_{j}^{(i)}\}_{j} where we have omitted the time index to simplify the notation. This yields an ensemble of corresponding patches 𝑷j={𝒑j(k)}k=1N{\bm{P}}_{j}=\{{\bm{p}}_{j}^{(k)}\}_{k=1}^{N} for each given spatial patch location jj.
+2.
+Compute and Apply Patch-wise Steering: For each patch 𝒑j(i){\bm{p}}_{j}^{(i)} (from particle ii at location jj), its mean shift vector 𝐦⁡(𝒑j(i))\mathbf{m}({\bm{p}}_{j}^{(i)}) is first computed based on the local ensemble of corresponding patches 𝑷j={𝒑j(k)}k=1N{\bm{P}}_{j}=\{{\bm{p}}_{j}^{(k)}\}_{k=1}^{N}. This vector, which directs the patch towards a region of higher consensus within the ensemble, is given by:
+𝐦⁡(𝒑j(i))=∑k=1NG⁡(‖𝒑j(i)−𝒑j(k)‖2h2)​𝒑j(k)∑k=1NG⁡(‖𝒑j(i)−𝒑j(k)‖2h2)−𝒑j(i).\mathbf{m}({\bm{p}}_{j}^{(i)})=\frac{\sum_{k=1}^{N}G\left(\frac{\|{\bm{p}}_{j}^{(i)}-{\bm{p}}_{j}^{(k)}\|^{2}}{h^{2}}\right){\bm{p}}_{j}^{(k)}}{\sum_{k=1}^{N}G\left(\frac{\|{\bm{p}}_{j}^{(i)}-{\bm{p}}_{j}^{(k)}\|^{2}}{h^{2}}\right)}-{\bm{p}}_{j}^{(i)}.
+(7)
+Here, GG is a Gaussian kernel function and hh is the bandwidth hyperparameter. As discussed in Sec. 2.4, this vector 𝐦⁡(𝒑j(i))\mathbf{m}({\bm{p}}_{j}^{(i)}) points from the current patch towards the estimated local mode of its ensemble’s density. This computed mean shift vector is then used to update the patch:
+𝒑^j(i),KDS←𝒑j(i)+δt​𝐦​(𝒑j(i)),\hat{\bm{p}}_{j}^{(i),\text{KDS}}\leftarrow{\bm{p}}_{j}^{(i)}+\delta_{t}\mathbf{m}({\bm{p}}_{j}^{(i)}),
+(8)
+where δt∈[0,1]\delta_{t}\in[0,1] is a time-dependent steering strength.
+3.
+Reconstruct Guided Latent Prediction: After all patches {𝒑j(i)}j\{{\bm{p}}_{j}^{(i)}\}_{j} from a given 𝒛^0|t(i)\hat{{\bm{z}}}_{0|t}^{(i)} have been updated to {𝒑^j(i),KDS}j\{\hat{\bm{p}}_{j}^{(i),\text{KDS}}\}_{j}, they are reassembled by direct replacement to original coordinate to form the KDS-refined clean latent prediction, 𝒛^0|t(i),KDS\hat{{\bm{z}}}_{0|t}^{(i),\text{KDS}}.
+Integration with Diffusion Samplers: KDS integrates seamlessly with standard diffusion samplers (e.g., first-order ODE DDIM solver and high-order ODE DPM-Solver++ [54]). At each sampling step tt, the sampler first computes the predicted clean latent for each particle, 𝒛^0|t(i)\hat{{\bm{z}}}_{0|t}^{(i)}, using (Eq. 6). Patch-wise KDS is then applied to this ensemble of predictions {𝒛^0|t(i)}i=1N\{\hat{{\bm{z}}}_{0|t}^{(i)}\}_{i=1}^{N} to produce the ensemble of refined predictions {𝒛^0|t(i),KDS}i=1N\{\hat{{\bm{z}}}_{0|t}^{(i),\text{KDS}}\}_{i=1}^{N}. The sampler subsequently uses these KDS-refined estimates to compute the next latent states {𝒛t−1(i)}i=1N\{{\bm{z}}_{t-1}^{(i)}\}_{i=1}^{N}. After the full reverse diffusion process, an ensemble of KDS-guided clean latent states {𝒛^0(i),KDS}i=1N\{\hat{{\bm{z}}}_{0}^{(i),\text{KDS}}\}_{i=1}^{N} is obtained.
+Final Particle Selection: To produce a single, representative output image from an ensemble of generated candidates {𝒛^0(i),KDS}i=1N\{\hat{{\bm{z}}}_{0}^{(i),\text{KDS}}\}_{i=1}^{N}, a selection is made in the latent space. Our proposed strategy is to choose the latent vector from the ensemble that is closest to the ensemble’s mean 𝒛¯0\bar{{\bm{z}}}_{0}:
+𝒛^0selected=arg𝗆𝗂𝗇𝒛^0(i)∥𝒛^0(i)−𝒛¯0∥22.\hat{{\bm{z}}}_{0}^{\text{selected}}=\arg\mathop{\mathsf{min}}_{\hat{{\bm{z}}}_{0}^{(i)}}\|\hat{{\bm{z}}}_{0}^{(i)}-\bar{{\bm{z}}}_{0}\|_{2}^{2}.
+(9)
+This selected latent vector 𝐳^0selected\hat{\mathbf{z}}_{0}^{\text{selected}} is then transformed by the decoder 𝒟\mathcal{D} into the final image 𝐱^0\hat{\mathbf{x}}_{0}, as represented by the equation 𝐱^0=𝒟⁡(𝐳^0selected)\hat{\mathbf{x}}_{0}=\mathcal{D}(\hat{\mathbf{z}}_{0}^{\text{selected}}).
+4 Experiments
+In this section, we present experiments to numerically evaluate our proposed method.
+First, we utilize a 2D toy example (Sec. 4.1) to visually illustrate the impact of our proposed Kernel Density Steering on the diffusion model sampling process, providing intuition for its mechanism. Subsequently, we demonstrate the effectiveness and practical applicability of our approach on two challenging real-world tasks: image super-resolution (SR) (Sec. 4.2.1) and image inpainting (Sec. 4.2.2).
+Figure 2: Kernel Density Steering (KDS) sharpens sample distributions in a 2D Mixture of Gaussians (MoG) toy problem. The target distribution p⁡(𝒙0)p({\bm{x}}_{0}) consists of three distinct Gaussian modes. Samples are drawn using DDIM with the exact score function (purple dots) versus DDIM augmented with KDS (green dots, N=50N=50 particles). KDS guides particles through the reverse diffusion progresses, leading to significantly higher sample concentration at the mode peaks compared to standard DDIM.
+4.1 KDS Sampling in a 2D Example Case
+To visualize KDS’s effect, we consider sampling from a 2D Mixture of Gaussians (MoG) target distribution p⁡(𝒙0)=∑c=1Cπc​𝒩​(𝒙0,𝝁c,𝚺c)p({\bm{x}}_{0})=\sum_{c=1}^{C}\pi_{c}\mathcal{N}({\bm{x}}_{0};\bm{\mu}_{c},\bm{\Sigma}_{c}). In this controlled setting, the exact score ∇𝒙t𝗅𝗈𝗀​pt​(𝒙t)\nabla_{{\bm{x}}_{t}}{\mathsf{log}}p_{t}({\bm{x}}_{t}) of the noisy distribution is known. KDS is applied by adding its steering term (derived from Eq. 8 using the 2D particle states {𝒙t(i)}i=1N\{{\bm{x}}_{t}^{(i)}\}_{i=1}^{N}) to the update driven by the exact score within a DDIM sampler. As the data dimension here is very low, we let the patch size equal to the full data size.
+As illustrated in Figure 2, KDS significantly sharpens the resulting sample distribution. Samples cluster more tightly around the true mode means (𝝁c\bm{\mu}_{c}), effectively reducing the spread (variance) of samples within each mode compared to using the exact score alone. This occurs because KDS actively guides particles towards their respective mode centers—which correspond to regions of high sample density in the ensemble—thereby improving concentration of samples around each mode.
+Table 1: Super-Resolution Performance on DIV2K dataset with DDIM (50 steps)
+Method
+PSNR
+SSIM
+LPIPS (↓\downarrow)
+NIMA
+DISTS (↓\downarrow)
+MANIQA
+CLIPIQA
+FID (↓\downarrow)
+LDM-SR
+22.05
+0.531
+0.307
+4.922
+0.179
+0.390
+0.594
+20.89
++ KDS (N=10N=10)
+22.37
+0.549
+0.292
+4.949
+0.176
+0.399
+0.601
+20.78
+DiffBIR
+21.56
+0.488
+0.377
+5.195
+0.223
+0.566
+0.730
+32.28
++ KDS (N=10N=10)
+22.44
+0.535
+0.348
+5.219
+0.220
+0.571
+0.744
+30.67
+SeeSR
+22.43
+0.573
+0.340
+4.902
+0.200
+0.423
+0.605
+25.96
++ KDS (N=10N=10)
+22.79
+0.587
+0.313
+5.026
+0.191
+0.488
+0.679
+25.44
+4.2 Real-world Image Restoration
+To demonstrate the effectiveness of our Kernel Density Steering (KDS), we compare its performance against baseline sampling method on image super-resolution and inpainting tasks. Our experiments utilize two widely used samplers (DDIM, DPM-Solver++). For each configuration, we contrast the results obtained with standard sampling versus KDS-enhanced sampling, ensuring fairness by using the same initial noise. We compare performance with and without KDS, using the same initial noise {𝒛T(i)}i=1N\{{\bm{z}}_{T}^{(i)}\}_{i=1}^{N} for fairness across an ensemble of N=10N=10 particles unless specified otherwise. Full experimental details, including hyperparameter settings (e.g., patch size, steering strength δt\delta_{t}) and comprehensive ablation studies, are provided in the Appendix.
+Figure 3: Qualitative comparison of 4×4\times Real-world Super-Resolution with KDS-enhanced DDIM sampling (Number of Particles N=10N=10). ’w/o KDS’ shows results from baseline DDIM, while ’w/ KDS’ shows results with KDS. KDS consistently produces images with improved sharpness, finer details, and reduced artifacts across LDM-SR, DiffBIR, and SeeSR backbones.
+Table 2: Super-Resolution Performance on real-world collected datasets with DDIM (50 steps)
+Datasets
+RealSR
+DrealSR
+Method
+PSNR
+SSIM
+LPIPS (↓\downarrow)
+DISTS (↓\downarrow)
+CLIPIQA
+PSNR
+SSIM
+LPIPS (↓\downarrow)
+DISTS (↓\downarrow)
+CLIPIQA
+LDM-SR
+24.01
+0.666
+0.308
+0.211
+0.624
+26.13
+0.689
+0.342
+0.222
+0.610
++ KDS (N=10N=10)
+24.68
+0.703
+0.275
+0.201
+0.622
+26.32
+0.702
+0.331
+0.317
+0.617
+DiffBIR
+23.21
+0.610
+0.370
+0.250
+0.689
+23.99
+0.551
+0.491
+0.293
+0.701
++ KDS (N=10N=10)
+24.39
+0.669
+0.339
+0.244
+0.692
+25.63
+0.645
+0.422
+0.276
+0.693
+SeeSR
+24.29
+0.710
+0.279
+0.204
+0.588
+26.97
+0.750
+0.300
+0.218
+0.625
++ KDS (N=10N=10)
+24.50
+0.719
+0.272
+0.206
+0.640
+27.42
+0.765
+0.287
+0.212
+0.651
+4.2.1 Real-world Image Super-Resolution
+We evaluated the performance of KDS for 4×4\times real-world super-resolution (SR). This evaluation utilized the LDM-SR [24], DiffBIR [4], and SeeSR [33] backbones across several datasets: DIV2K [55], RealSR [56], DrealSR [57]. Performance was evaluated using a comprehensive suite of metrics, including PSNR, SSIM [58], LPIPS [59], FID [60], NIMA [61], MANIQA [62], and CLIPIQA [63].
+Results: Quantitative results consistently show KDS’s benefits. Tables 1 and Tables 2 demonstrate that adding KDS significantly improves both distortion and perceptual metrics across different datasets, backbones, and samplers (DDIM, DPM-Solver++) compared to the respective baselines without KDS. Qualitative results in Figure 3 corroborate these findings, showing restorations with higher fidelity and fewer artifacts when using KDS.
+Compare with Best-of-N approaches: While inference-time scaling allows for the generation of multiple candidate solutions, especially beneficial for low-quality inputs, selecting the optimal one from an N-particle ensemble is non-trivial. As Table 4 shows, using a non-reference metric like LIQE [64] to pick the best particle results in significantly lower performance compared to our Kernel Density Smoothing (KDS) method. This demonstrates that, despite comparable computational costs, traditional post-sampling selection methods do not achieve the same level of performance as KDS.
+Table 3: Inpainting Performance on ImageNet with LDM-inpainting backbone.
+Method
+PSNR
+SSIM
+LPIPS(↓\downarrow)
+FID(↓\downarrow)
+DPM-Solver
+19.94
+0.725
+0.144
+11.70
++ KDS (N=10N\!=\!10)
+21.29
+0.747
+0.135
+11.29
+DDIM
+21.03
+0.736
+0.140
+11.47
++ KDS (N=10N\!=\!10)
+21.35
+0.748
+0.131
+11.18
+Table 4: Comparison to Best-of-NN (BoN) using LIQE [64] on RealSR with DiffBIR.
+Method
+NN
+PSNR
+LPIPS (↓\downarrow)
+Time
+Memory
+DDIM
+1
+23.21
+0.370
+7.9s
+8.0Gb
++ BoN
+5
+23.72
+0.361
+14.9s
+9.7Gb
++ KDS
+5
+24.17
+0.349
+15.6s
+9.7Gb
++ BoN
+10
+23.77
+0.366
+27.3s
+10.4Gb
++ KDS
+10
+24.39
+0.339
+28.4s
+10.4Gb
+Figure 4: Robustness analysis of KDS on the RealSR dataset. Left: Scatter plots comparing the PSNR and LPIPS of the DDIM with KDS versus a worst-performing particle of standard DDIM ensemble (N=10N=10). KDS consistently improves the quality of the worst-case samples. Right: Qualitative examples comparing the worst-performing output from a DDIM ensemble with KDS-guided DDIM with the same random seed, demonstrating KDS’s superior consistency and artifact reduction.
+Figure 5: Box-inpainting performance of KDS. KDS generates more coherent and detailed inpainted regions compared to standard DDIM sampling.
+4.2.2 Image Inpainting
+We evaluate the performance of KDS (N=10) on a center box inpainting task using the ImageNet dataset. For this task, the central 30% square region of each image is masked. We employ a Latent Diffusion Model (LDM) for inpainting, initialized with weights from a pretrained text-to-image model that matches the architecture and size of Stable Diffusion v2 [24]. The LDM was fine-tuned on ImageNet dataset for random box inpainting. The training utilized a batch size of 1024 and a learning rate of 1e-4, parameters empirically selected to maximize compute efficiency. Performance was measured using PSNR, SSIM, LPIPS, and FID.
+As shown in Table 4, our proposed KDS improves quantitative inpainting performance. Furthermore, Figure 5 demonstrates that KDS generates inpainted regions with enhanced fidelity, greater coherence with surrounding image content, and more plausible details compared to standard sampling.
+4.3 Analysis of KDS Robustness
+A key objective of KDS is to enhance the reliability and consistency of diffusion-based restorations, particularly by reducing artifacts and improving fidelity.
+Figure 4 demonstrates this improved stability. The scatter plots (left) compare the performance (PSNR and LPIPS) of DDIM enhanced by KDS against the worst-performing particle from a baseline DDIM ensemble (also N=10N=10) on RealSR dataset. Points above (PSNR) or below (LPIPS) the
+y=xy=x line signify that KDS improves the worst-case performance. These two scatter plots clearly demonstrate enhanced restoration reliability. Qualitative examples (right part of Figure 4) further illustrate KDS’s consistency and artifact reduction.
+Figure 6: Influence of Particle Number (NN) and Bandwidth (hh) on Real-world SR. Performance metrics (PSNR, SSIM, LPIPS, FID) are plotted against the number of particles (NN) for different bandwidth (hh) settings on the DIV2K dataset, using LDM-SR backbone with KDS.
+Figure 7: Influence of Bandwidth (hh) on Real-world SR based on LDM-SR backbone. Note, DDIM + averaging means a post-sampling averaging across the whole ensemble.
+4.4 Impact of KDS Hyperparameters: Number of Particles and Bandwidth
+The performance of KDS, as an ensemble-based technique, is inherently linked to its key hyperparameters: the number of particles NN and the kernel bandwidth hh. We analyze their impact on SR performance (PSNR, SSIM, LPIPS, FID) using the LDM-SR model on the DIV2K dataset, as illustrated in Figure 6.
+Number of Particles N\bm{N}: Increasing the ensemble size NN consistently enhances restoration quality. As shown in Figure 6, both distortion metrics (e.g., PSNR, SSIM) and perceptual metrics (e.g., LPIPS, FID) benefit, particularly as NN increases from small (e.g., N≈5−10N\approx 5-10), where kernel density estimates are less robust, to moderate (e.g., N≈15−20N\approx 15-20) values. While further increasing NN (e.g., beyond N>15N>15 in depicted scenarios) can yield additional improvements, the gains may become marginal, leading to saturation. This underscores the inherent trade-off between the computational cost, which scales linearly with NN, and the achievable performance boost.
+Kernel Bandwidth h\bm{h}: The kernel bandwidth hh plays a crucial role in balancing the perception-distortion trade-off. Figure 6 (different colored lines representing different hh settings) demonstrates that while larger ensembles generally improve performance, the choice of hh is critical. Excessively large bandwidths (e.g., h=0.6h=0.6 in some cases) can lead to over-smoothing, potentially enhancing distortion metrics like PSNR & SSIM at the cost of perceptual quality (higher LPIPS & FID). Conversely, a very small hh might not capture sufficient local consensus. Optimal hh selection is therefore essential for achieving the desired balance between quantitative accuracy and perceptual sharpness. Our experiments suggest that a moderate hh often provides a good compromise.
+5 Conclusion
+This work introduces Kernel Density Steering (KDS), a novel inference-time framework that enhances the fidelity and robustness of diffusion-based image restoration. The core of KDS lies in its local mode seeking strategy: it utilizes an NN-particle ensemble and computes patch-wise kernel density estimation (KDE) gradients from predicted clean latent patches. These gradients guide samples towards shared, high-density regions, effectively steering them away from spurious modes to produce robust, high-fidelity restorations. As a plug-and-play approach, KDS requires no retraining, external verifiers, or explicit degradation models, making it broadly applicable.
+Limitations & Future Work.
+Kernel Density Steering (KDS), like other ensemble methods, introduces a computational overhead that scales linearly with the number of particles. While our results indicate that moderate ensemble sizes (e.g., N=10−15N=10-15) offer a good balance between performance and cost, further research could explore strategies to mitigate this overhead, such as adaptive ensemble sizes or more efficient kernel density estimation techniques. Additionally, the performance of KDS is influenced by the choice of kernel bandwidth (hh), which requires careful tuning to avoid over-smoothing or insufficient consensus guidance. Future work could investigate adaptive bandwidth selection methods to further optimize performance across diverse image restoration tasks.
+Acknowledgements
+The authors would like to thank our colleagues Keren Ye and Mo Zhou for reviewing the manuscript and providing valuable feedback.
+References
+[1]
+Yang Song and Stefano Ermon,
+“Generative modeling by estimating gradients of the data
+distribution,”
+Advances in neural information processing systems, vol. 32,
+2019.
+[2]
+Jonathan Ho, Ajay Jain, and Pieter Abbeel,
+“Denoising diffusion probabilistic models,”
+Advances in neural information processing systems, vol. 33, pp.
+6840–6851, 2020.
+[3]
+Yang Song, Jascha Sohl-Dickstein, Diederik P Kingma, Abhishek Kumar, Stefano
+Ermon, and Ben Poole,
+“Score-based generative modeling through stochastic differential
+equations,”
+arXiv preprint arXiv:2011.13456, 2020.
+[4]
+Xinqi Lin, Jingwen He, Ziyan Chen, Zhaoyang Lyu, Bo Dai, Fanghua Yu, Yu Qiao,
+Wanli Ouyang, and Chao Dong,
+“Diffbir: Toward blind image restoration with generative diffusion
+prior,”
+in European Conference on Computer Vision. Springer, 2024, pp.
+430–448.
+[5]
+Bin Xia, Yulun Zhang, Shiyin Wang, Yitong Wang, Xinglong Wu, Yapeng Tian,
+Wenming Yang, and Luc Van Gool,
+“Diffir: Efficient diffusion model for image restoration,”
+in Proceedings of the IEEE/CVF International Conference on
+Computer Vision, 2023, pp. 13095–13105.
+[6]
+Xin Li, Yulin Ren, Xin Jin, Cuiling Lan, Xingrui Wang, Wenjun Zeng, Xinchao
+Wang, and Zhibo Chen,
+“Diffusion models for image restoration and enhancement–a
+comprehensive survey,”
+arXiv preprint arXiv:2308.09388, 2023.
+[7]
+Zhenning Shi, Chen Xu, Changsheng Dong, Bin Pan, Along He, Tao Li, Huazhu Fu,
+et al.,
+“Resfusion: Denoising diffusion probabilistic models for image
+restoration based on prior residual noise,”
+Advances in Neural Information Processing Systems, vol. 37, pp.
+130664–130693, 2024.
+[8]
+Yuyang Hu, Satya VVN Kothapalli, Weijie Gan, Alexander L Sukstanskii, Gregory F
+Wu, Manu Goyal, Dmitriy A Yablonskiy, and Ulugbek S Kamilov,
+“Diffgepci: 3d mri synthesis from mgre signals using 2.5 d diffusion
+model,”
+in 2024 IEEE International Symposium on Biomedical Imaging
+(ISBI). IEEE, 2024, pp. 1–4.
+[9]
+Chitwan Saharia, Jonathan Ho, William Chan, Tim Salimans, David J Fleet, and
+Mohammad Norouzi,
+“Image super-resolution via iterative refinement,”
+IEEE Transactions on Pattern Analysis and Machine Intelligence,
+vol. 45, no. 4, pp. 4713–4726, 2022.
+[10]
+Chitwan Saharia, Jonathan Ho, William Chan, Tim Salimans, David J Fleet, and
+Mohammad Norouzi,
+“Image super-resolution via iterative refinement,”
+IEEE Transactions on Pattern Analysis and Machine Intelligence,
+vol. 45, no. 4, pp. 4713–4726, 2022.
+[11]
+Jianyi Wang, Zongsheng Yue, Shangchen Zhou, Kelvin CK Chan, and Chen Change
+Loy,
+“Exploiting diffusion prior for real-world image super-resolution,”
+International Journal of Computer Vision, vol. 132, no. 12, pp.
+5929–5949, 2024.
+[12]
+Xinyi Zhang, Qiqi Bao, Qingmin Liao, Lu Tian, Zicheng Liu, Zhongdao Wang, Emad
+Barsoum, et al.,
+“Taming diffusion prior for image super-resolution with domain shift
+sdes,”
+Advances in Neural Information Processing Systems, vol. 37, pp.
+42765–42797, 2024.
+[13]
+Zheng Chen, Haotong Qin, Yong Guo, Xiongfei Su, Xin Yuan, Linghe Kong, and
+Yulun Zhang,
+“Binarized diffusion model for image super-resolution,”
+in The Thirty-eighth Annual Conference on Neural Information
+Processing Systems.
+[14]
+Rongyuan Wu, Lingchen Sun, Zhiyuan Ma, and Lei Zhang,
+“One-step effective diffusion network for real-world image
+super-resolution,”
+Advances in Neural Information Processing Systems, vol. 37, pp.
+92529–92553, 2024.
+[15]
+Jay Whang, Mauricio Delbracio, Hossein Talebi, Chitwan Saharia, Alexandros G
+Dimakis, and Peyman Milanfar,
+“Deblurring via stochastic refinement,”
+in CVPR, 2022, pp. 16293–16303.
+[16]
+Mengwei Ren, Mauricio Delbracio, Hossein Talebi, Guido Gerig, and Peyman
+Milanfar,
+“Multiscale structure guided diffusion for image deblurring,”
+in ICCV, 2023, pp. 10721–10733.
+[17]
+Zheng Chen, Yulun Zhang, Ding Liu, Jinjin Gu, Linghe Kong, Xin Yuan, et al.,
+“Hierarchical integration diffusion model for realistic image
+deblurring,”
+Advances in neural information processing systems, vol. 36,
+2024.
+[18]
+Chitwan Saharia, William Chan, Huiwen Chang, Chris Lee, Jonathan Ho, Tim
+Salimans, David Fleet, and Mohammad Norouzi,
+“Palette: Image-to-image diffusion models,”
+in ACM SIGGRAPH 2022 conference proceedings, 2022, pp. 1–10.
+[19]
+Andreas Lugmayr, Martin Danelljan, Andres Romero, Fisher Yu, Radu Timofte, and
+Luc Van Gool,
+“Repaint: Inpainting using denoising diffusion probabilistic
+models,”
+in Proceedings of the IEEE/CVF conference on computer vision and
+pattern recognition, 2022, pp. 11461–11471.
+[20]
+Ciprian Corneanu, Raghudeep Gadde, and Aleix M Martinez,
+“Latentpaint: Image inpainting in latent space with diffusion
+models,”
+in Proceedings of the IEEE/CVF winter conference on applications
+of computer vision, 2024, pp. 4334–4343.
+[21]
+Prafulla Dhariwal and Alex Nichol,
+“Diffusion models beat gans on image synthesis,”
+Neural Information Processing Systems, 2021.
+[22]
+Georgios Batzolis, Jan Stanczuk, Carola-Bibiane Schönlieb, and Christian
+Etmann,
+“Conditional image generation with score-based diffusion models,”
+arXiv preprint arXiv:2111.13606, 2021.
+[23]
+Kangfu Mei, Hossein Talebi, Mojtaba Ardakani, Vishal M Patel, Peyman Milanfar,
+and Mauricio Delbracio,
+“The power of context: How multimodality improves image
+super-resolution,”
+in Proceedings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, 2025.
+[24]
+Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn
+Ommer,
+“High-resolution image synthesis with latent diffusion models,”
+in Proceedings of the IEEE/CVF conference on computer vision and
+pattern recognition, 2022, pp. 10684–10695.
+[25]
+Yuyang Hu, Suhas Lohit, Ulugbek S Kamilov, and Tim K Marks,
+“Multimodal diffusion bridge with attention-based sar fusion for
+satellite image cloud removal,”
+arXiv preprint arXiv:2504.03607, 2025.
+[26]
+Lvmin Zhang, Anyi Rao, and Maneesh Agrawala,
+“Adding conditional control to text-to-image diffusion models,”
+in Proceedings of the IEEE/CVF international conference on
+computer vision, 2023, pp. 3836–3847.
+[27]
+Edward J Hu, yelong shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean
+Wang, Lu Wang, and Weizhu Chen,
+“LoRA: Low-rank adaptation of large language models,”
+in International Conference on Learning Representations, 2022.
+[28]
+Yochai Blau and Tomer Michaeli,
+“The perception-distortion tradeoff,”
+in Proceedings of the IEEE conference on computer vision and
+pattern recognition, 2018, pp. 6228–6237.
+[29]
+Mauricio Delbracio and Peyman Milanfar,
+“Inversion by direct iteration: An alternative to denoising
+diffusion for image restoration,”
+Transactions on Machine Learning Research, 2023,
+Featured Certification, Outstanding Certification.
+[30]
+Guy Ohayon, Michael Elad, and Tomer Michaeli,
+“Perceptual fairness in image restoration,”
+Advances in Neural Information Processing Systems, vol. 37, pp.
+70259–70312, 2024.
+[31]
+Guy Ohayon, Tomer Michaeli, and Michael Elad,
+“Posterior-mean rectified flow: Towards minimum mse photo-realistic
+image restoration,”
+arXiv preprint arXiv:2410.00418, 2024.
+[32]
+Guy Ohayon, Tomer Michaeli, and Michael Elad,
+“The perception-robustness tradeoff in deterministic image
+restoration,”
+in Forty-first International Conference on Machine Learning,
+2024.
+[33]
+Rongyuan Wu, Tao Yang, Lingchen Sun, Zhengqiang Zhang, Shuai Li, and Lei Zhang,
+“Seesr: Towards semantics-aware real-world image super-resolution,”
+in Proceedings of the IEEE/CVF conference on computer vision and
+pattern recognition, 2024, pp. 25456–25467.
+[34]
+Sean Man, Guy Ohayon, Ron Raphaeli, and Michael Elad,
+“Proxies for distortion and consistency with applications for
+real-world image restoration,”
+arXiv preprint arXiv:2501.12102, 2025.
+[35]
+Murray Rosenblatt,
+“Remarks on Some Nonparametric Estimates of a Density Function,”
+The Annals of Mathematical Statistics, vol. 27, no. 3, pp. 832
+– 837, 1956.
+[36]
+Emanuel Parzen,
+“On Estimation of a Probability Density Function and Mode,”
+The Annals of Mathematical Statistics, vol. 33, no. 3, pp. 1065
+– 1076, 1962.
+[37]
+Patrick Esser, Robin Rombach, and Bjorn Ommer,
+“Taming transformers for high-resolution image synthesis,”
+in Proceedings of the IEEE/CVF conference on computer vision and
+pattern recognition, 2021, pp. 12873–12883.
+[38]
+Jiaming Song, Chenlin Meng, and Stefano Ermon,
+“Denoising diffusion implicit models,”
+arXiv preprint arXiv:2010.02502, 2020.
+[39]
+Chi-Wei Hsiao, Yu-Lun Liu, Cheng-Kun Yang, Sheng-Po Kuo, Kevin Jou, and
+Chia-Ping Chen,
+“Ref-ldm: A latent diffusion model for reference-based face image
+restoration,”
+Advances in Neural Information Processing Systems, vol. 37, pp.
+74840–74867, 2024.
+[40]
+Hyungjin Chung, Jeongsol Kim, Michael Thompson Mccann, Marc Louis Klasky, and
+Jong Chul Ye,
+“Diffusion posterior sampling for general noisy inverse problems,”
+in International Conference on Learning Representations, 2023.
+[41]
+Yang Song, Liyue Shen, Lei Xing, and Stefano Ermon,
+“Solving inverse problems in medical imaging with score-based
+generative models,”
+in International Conference on Learning Representations, 2022.
+[42]
+Yinhuai Wang, Jiwen Yu, and Jian Zhang,
+“Zero-shot image restoration using denoising diffusion null-space
+model,”
+in The Eleventh International Conference on Learning
+Representations, 2023.
+[43]
+Yuanzhi Zhu, Kai Zhang, Jingyun Liang, Jiezhang Cao, Bihan Wen, Radu Timofte,
+and Luc Van Gool,
+“Denoising diffusion models for plug-and-play image restoration,”
+in Proceedings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, 2023, pp. 1219–1229.
+[44]
+Yuyang Hu, Albert Peng, Weijie Gan, Peyman Milanfar, Mauricio Delbracio, and
+Ulugbek S Kamilov,
+“Stochastic deep restoration priors for imaging inverse problems,”
+arXiv preprint arXiv:2410.02057, 2024.
+[45]
+Kangfu Mei, Zhengzhong Tu, Mauricio Delbracio, Hossein Talebi, Vishal M Patel,
+and Peyman Milanfar,
+“Bigger is not always better: Scaling properties of latent diffusion
+models,”
+Transactions on Machine Learning Research, 2024.
+[46]
+Nanye Ma, Shangyuan Tong, Haolin Jia, Hexiang Hu, Yu-Chuan Su, Mingda Zhang,
+Xuan Yang, Yandong Li, Tommi Jaakkola, Xuhui Jia, et al.,
+“Inference-time scaling for diffusion models beyond scaling
+denoising steps,”
+arXiv preprint arXiv:2501.09732, 2025.
+[47]
+Raghav Singhal, Zachary Horvitz, Ryan Teehan, Mengye Ren, Zhou Yu, Kathleen
+McKeown, and Rajesh Ranganath,
+“A general framework for inference-time scaling and steering of
+diffusion models,”
+arXiv preprint arXiv:2501.06848, 2025.
+[48]
+Idan Achituve, Hai Victor Habi, Amir Rosenfeld, Arnon Netzer, Idit Diamant, and
+Ethan Fetaya,
+“Inverse problem sampling in latent space using sequential monte
+carlo,”
+arXiv preprint arXiv:2502.05908, 2025.
+[49]
+Luhuan Wu, Brian Trippe, Christian Naesseth, David Blei, and John P Cunningham,
+“Practical and asymptotically exact conditional sampling in
+diffusion models,”
+Advances in Neural Information Processing Systems, vol. 36, pp.
+31372–31403, 2023.
+[50]
+Amir Nazemi, Mohammad Hadi Sepanj, Nicholas Pellegrino, Chris Czarnecki, and
+Paul Fieguth,
+“Particle-filtering-based latent diffusion for inverse problems,”
+arXiv preprint arXiv:2408.13868, 2024.
+[51]
+Zehao Dou and Yang Song,
+“Diffusion posterior sampling for linear inverse problem solving: A
+filtering perspective,”
+in The Twelfth International Conference on Learning
+Representations, 2024.
+[52]
+Keinosuke Fukunaga and Larry Hostetler,
+“The estimation of the gradient of a density function, with
+applications in pattern recognition,”
+IEEE Transactions on information theory, vol. 21, no. 1, pp.
+32–40, 1975.
+[53]
+Yizong Cheng,
+“Mean shift, mode seeking, and clustering,”
+IEEE transactions on pattern analysis and machine intelligence,
+vol. 17, no. 8, pp. 790–799, 1995.
+[54]
+Cheng Lu, Yuhao Zhou, Fan Bao, Jianfei Chen, Chongxuan Li, and Jun Zhu,
+“Dpm-solver: A fast ode solver for diffusion probabilistic model
+sampling in around 10 steps,”
+Advances in Neural Information Processing Systems, vol. 35, pp.
+5775–5787, 2022.
+[55]
+Eirikur Agustsson and Radu Timofte,
+“NTIRE 2017 challenge on single image super-resolution: Dataset
+and study,”
+in 2017 IEEE Conference on Computer Vision and Pattern
+Recognition Workshops, CVPR Workshops 2017, Honolulu, HI, USA, July 21-26,
+2017. 2017, pp. 1122–1131, IEEE Computer Society.
+[56]
+Jianrui Cai, Hui Zeng, Hongwei Yong, Zisheng Cao, and Lei Zhang,
+“Toward real-world single image super-resolution: A new benchmark
+and a new model,”
+in Proceedings of the IEEE/CVF international conference on
+computer vision, 2019, pp. 3086–3095.
+[57]
+Pengxu Wei, Ziwei Xie, Hannan Lu, Zongyuan Zhan, Qixiang Ye, Wangmeng Zuo, and
+Liang Lin,
+“Component divide-and-conquer for real-world image
+super-resolution,”
+in Computer Vision–ECCV 2020: 16th European Conference,
+Glasgow, UK, August 23–28, 2020, Proceedings, Part VIII 16. Springer, 2020,
+pp. 101–117.
+[58]
+Zhou Wang, Alan C Bovik, Hamid R Sheikh, and Eero P Simoncelli,
+“Image quality assessment: from error visibility to structural
+similarity,”
+IEEE transactions on image processing, vol. 13, no. 4, pp.
+600–612, 2004.
+[59]
+Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shechtman, and Oliver Wang,
+“The unreasonable effectiveness of deep features as a perceptual
+metric,”
+in Proceedings of the IEEE conference on computer vision and
+pattern recognition, 2018, pp. 586–595.
+[60]
+Martin Heusel, Hubert Ramsauer, Thomas Unterthiner, Bernhard Nessler, and Sepp
+Hochreiter,
+“Gans trained by a two time-scale update rule converge to a local
+nash equilibrium,”
+Advances in neural information processing systems, vol. 30,
+2017.
+[61]
+Hossein Talebi and Peyman Milanfar,
+“Nima: Neural image assessment,”
+IEEE transactions on image processing, vol. 27, no. 8, pp.
+3998–4011, 2018.
+[62]
+Sidi Yang, Tianhe Wu, Shuwei Shi, Shanshan Lao, Yuan Gong, Mingdeng Cao, Jiahao
+Wang, and Yujiu Yang,
+“Maniqa: Multi-dimension attention network for no-reference image
+quality assessment,”
+in Proceedings of the IEEE/CVF conference on computer vision and
+pattern recognition, 2022, pp. 1191–1200.
+[63]
+Jianyi Wang, Kelvin CK Chan, and Chen Change Loy,
+“Exploring clip for assessing the look and feel of images,”
+in Proceedings of the AAAI conference on artificial
+intelligence, 2023, pp. 2555–2563.
+[64]
+Weixia Zhang, Guangtao Zhai, Ying Wei, Xiaokang Yang, and Kede Ma,
+“Blind image quality assessment via vision-language correspondence:
+A multitask learning perspective,”
+in Proceedings of the IEEE/CVF conference on computer vision and
+pattern recognition, 2023, pp. 14071–14081.
+[65]
+Xintao Wang, Liangbin Xie, Chao Dong, and Ying Shan,
+“Real-esrgan: Training real-world blind super-resolution with pure
+synthetic data,”
+in ICCV, 2021, pp. 1905–1914.
+[66]
+Cheng Lu, Yuhao Zhou, Fan Bao, Jianfei Chen, Chongxuan Li, and Jun Zhu,
+“DPM-solver++: Fast solver for guided sampling of diffusion
+probabilistic models,” 2023.
+Appendix A Supplementary Material
+This supplementary material provides further details to the main paper. It covers the following aspects:
+•
+Section A.1: Experiment Details for Real-world Image Super-Resolution: Including dataset descriptions, backbone model configurations, an in-depth discussion of the patch-wise KDS mechanism with ablation studies, interaction of KDS with various diffusion samplers (DDIM, DPM-Solver++), and additional comparative results on severe degradation datasets.
+•
+Section A.2: Experiment Details for Image Inpainting: Covering the datasets used and the hyperparameter settings for the inpainting task.
+•
+Section A.3: Additional Visual Results: Presenting more qualitative examples for both super-resolution and image inpainting tasks to further demonstrate the efficacy of KDS.
+A.1 Experiment details: Real-world Image Super Resolution
+A.1.1 Datasets
+Our real-world image super-resolution experiments utilized a synthesized dataset derived from DIV2K [55], alongside two real-world datasets: RealSR [56] and DRealSR [57].
+For the DIV2K-based synthesized data, we used the same dataset provided by StableSR [11], which consists of 3,000 randomly cropped patches (resolution: 512×512512\times 512 each) from the DIV2K validation set [55]. Subsequently, we generated corresponding low-resolution (LR) images (resolution: 128×128128\times 128)) using the degradation model adopted in Real-ESRGAN [65].
+For the RealSR [56] and DRealSR [57] datasets, we adhered to the protocol from [11] to center-crop the provided LR images to 128×128128\times 128.
+A.1.2 Backbone Model Configurations
+To assess the effectiveness of our proposed KDS method, we applied it to three established backbone models: LDM-SR [24], DiffBIR [4], and SeeSR [33].
+For LDM-SR, the LR image was directly employed as a conditional input, concatenated with the LDM’s primary input.
+For DiffBIR [4] and SeeSR [33], we adopted the hyperparameter settings recommended on their official GitHub pages. This included their specified parameters for text prompting, classifier-free guidance, and the use of their official pre-trained model checkpoints.
+A.1.3 Patch-wise KDS Mechanism: Configuration and Discussion
+As introduced in Section 3.1, we employ a patch-wise mechanism to facilitate mode-seeking within the high-dimensional latent space. The motivation is that the accuracy of the mode-seeking process is intrinsically linked to both the number of samples available for kernel density estimation (KDE) and the dimensionality of these samples. In our case, direct mode-seeking on the entire 64×64×864\times 64\times 8 latent vector 𝒛{\bm{z}} (which encodes features for the 512×512×3512\times 512\times 3 image space) is impractical with a practical number of particles (e.g., 10-20).
+Patch Size Configuration: To effectively implement our patch-wise strategy, the patch size is chosen to balance accurate mode-seeking with computational efficiency. Accurate mode-seeking across the entire latent space would necessitate throunds of samples, which is impractical for real-world applications. Therefore, to achieve robust estimation with minimal samples, we set the patch size to 1×11\times 1. This processes each spatial location (h,w)(h,w) in the latent map as an individual 88-dimensional vector (i.e., batches of 1×1×81\times 1\times 8 vectors). This strategic choice significantly reduces the dimensionality for each kernel density estimation (KDE), enabling accurate estimation with limited samples while leveraging the rich, learned features of the 88 channels. Consequently, this facilitates more effective mode-seeking with a limited particle count. Ablation studies (Table 5) demonstrate that with a restricted particle count (N=10N=10), larger patch sizes lead to inaccurate mode-seeking and sub-optimal performance.
+Table 5: Ablation Study on Patch-size (N=10N=10)
+PSNR
+SSIM
+LPIPS ↓\downarrow
+FID
+DDIM
+22.05
+0.531
+0.307
+20.89
++ KDS (patch-size=1)
+22.52
+0.555
+0.289
+20.33
++ KDS (patch-size=4)
+22.35
+0.547
+0.296
+20.77
++ KDS (patch-size=16)
+22.17
+0.538
+0.304
+20.86
+Steering Strength δt\bm{\delta_{t}} Configuration: Another key hyperparameter in KDS is the steering strength, denoted as δt\delta_{t}. During the diffusion process, the sampling procedure exhibits varying sensitivity to guidance. Specifically, at later stages of the sampling process (i.e., smaller tt values, approaching the data), the model can be more sensitive. To ensure stability and effective guidance, we define δt\delta_{t} conditionally based on the timestep tt. Assuming TT is the total number of diffusion steps, we set:
+δt={0if ​t/T<0.30.3if ​t/T≥0.3\delta_{t}=\begin{cases}0&\text{if }t/T<0.3\\
+0.3&\text{if }t/T\geq 0.3\end{cases}
+(10)
+Note that, this hyperparameter setting is fixed for all the experiments across different applications and backbones.
+A.1.4 Integration with Standard Diffusion Samplers
+As discussed in the main paper, KDS is a flexible, plug and play approach that can be applied to all existing samplers. In this section, we will detailed introduce how to apply KDS to DDIM, and DPM-solver and how to interatve with Classifier-Free Guidance.
+Interaction with DDIM:
+To better illustrate the plug-and-play nature of KDS, we provide pseudocode for three scenarios:
+1.
+Algorithm 1: Standard DDIM sampling.
+2.
+Algorithm 2: DDIM integrated with KDS.
+3.
+Algorithm 3: DDIM combined with Classifier-Free Guidance (CFG) and KDS.
+As demonstrated in the pseudocode, KDS functions as a straightforward plug-in module (Line 5 - 15 in Algorithm 2). It enhances the predicted ensemble 𝐙^0|tpred\hat{\mathbf{Z}}_{0|t}^{\text{pred}} and maintain the rest sampling design of the base sampler.
+Interaction with Classifier-Free Guidance (CFG): CFG is frequently used in conditional diffusion models for SR (like DiffBIR [4], SeeSR [33]) to further improve perceptual quality. CFG is applied by adjusting the noise prediction, commonly via the extrapolation formula
+ϵ~​(𝒛t,t,𝒄)=ϵ⁡(𝒛t,t,∅)+w⁡(ϵ⁡(𝒛t,t,𝒄)−ϵ⁡(𝒛t,t,∅)),\tilde{\bm{\epsilon}}({\bm{z}}_{t},t,{\bm{c}})=\bm{\epsilon}({\bm{z}}_{t},t,\varnothing)+w(\bm{\epsilon}({\bm{z}}_{t},t,{\bm{c}})-\bm{\epsilon}({\bm{z}}_{t},t,\varnothing)),
+(11)
+where ww is the guidance scale. While higher ww can enhance perception, it sometimes introduces artifacts. We investigated how KDS interacts with CFG by varying ww in the DiffBIR model using DDIM sampling on the DrealSR dataset. As shown in Table 6, KDS consistently boosts performance across different CFG strengths (w=1,2,4w=1,2,4). For each value of ww, adding KDS leads to substantial improvements in PSNR and SSIM, along with generally better perceptual metrics (LPIPS, NIMA, CLIPIQA). This suggests that KDS provides benefits complementary to CFG, enhancing fidelity without hindering the perceptual adjustments offered by CFG.
+Table 6: Performance of DDIM with Varying CFG Weights ww on DrealSR Dataset.
+Method
+PSNR
+SSIM
+LPIPS (↓\downarrow)
+DISTS(↓\downarrow)
+DDIM (w=1w=1)
+25.11
+0.576
+0.492
+0.298
++ KDS (N=10N=10)
+26.94
+0.677
+0.427
+0.283
+DDIM (w=2w=2)
+24.75
+0.569
+0.486
+0.293
++ KDS (N=10N=10)
+26.60
+0.667
+0.428
+0.278
+DDIM (w=4w=4)
+23.99
+0.551
+0.491
+0.293
++ KDS (N=10N=10)
+25.63
+0.645
+0.422
+0.276
+DDIM (w=6w=6)
+23.27
+0.534
+0.497
+0.296
++ KDS (N=10N=10)
+25.04
+0.629
+0.440
+0.282
+Algorithm 1 Standard DDIM Sampling
+1:
+Model ϵθ\bm{\epsilon}_{\theta}, condition: 𝒄{\bm{c}}, Schedule α¯t\bar{\alpha}_{t}
+2:
+𝒛T∼𝒩⁡(0,𝐈){\bm{z}}_{T}\sim\mathcal{N}(0,\mathbf{I}) ⊳\triangleright Init noise
+3:
+for t=T,…,1t=T,\dots,1 do
+4:
+ϵθ,t←ϵθ​(𝒛t,t,𝒄)\bm{\epsilon}_{\theta,t}\leftarrow\bm{\epsilon}_{\theta}({\bm{z}}_{t},t,{\bm{c}}) ⊳\triangleright Predict noise
+5:
+𝒛^0|t←(𝒛t−1−α¯t​ϵθ,t)/α¯t\hat{{\bm{z}}}_{0|t}\leftarrow({\bm{z}}_{t}-\sqrt{1-\bar{\alpha}_{t}}\bm{\epsilon}_{\theta,t})/\sqrt{\bar{\alpha}_{t}} ⊳\triangleright Predict 𝒛0{\bm{z}}_{0}
+6:
+ϵt′←(𝒛t−α¯t​𝒛^0|t)/1−α¯t\bm{\epsilon}^{\prime}_{t}\leftarrow({\bm{z}}_{t}-\sqrt{\bar{\alpha}_{t}}\hat{{\bm{z}}}_{0|t})/\sqrt{1-\bar{\alpha}_{t}} ⊳\triangleright Update direction based on 𝒛^0|t\hat{{\bm{z}}}_{0|t}
+7:
+𝒛t−1←α¯t−1​𝒛^0|t+1−α¯t−1​ϵt′{\bm{z}}_{t-1}\leftarrow\sqrt{\bar{\alpha}_{t-1}}\hat{{\bm{z}}}_{0|t}+\sqrt{1-\bar{\alpha}_{t-1}}\bm{\epsilon}^{\prime}_{t} ⊳\triangleright DDIM step
+8:
+end for
+9:
+return 𝒛0{\bm{z}}_{0}
+Algorithm 2 DDIM + KDS
+1:
+Model ϵθ\bm{\epsilon}_{\theta}, Schedule α¯t\bar{\alpha}_{t}, condition: 𝒄{\bm{c}}, Number of particles: NN, bandwidth: hh, steering strength: δt\delta_{t}, PatchSize
+2:
+𝒁T∼𝒩⁡(0,𝐈){\bm{Z}}_{T}\sim\mathcal{N}(0,\mathbf{I}) (ensemble of NN samples) ⊳\triangleright Init noise ensemble
+3:
+for t=T,…,1t=T,\dots,1 do
+4:
+𝐄θ,t←ϵθ​(𝒁t,t,𝒄)\mathbf{E}_{\theta,t}\leftarrow\bm{\epsilon}_{\theta}({\bm{Z}}_{t},t,{\bm{c}}) ⊳\triangleright Predict ensemble noise
+5:
+𝒁^0|tpred←(𝒁t−1−α¯t​𝐄θ,t)/α¯t\hat{{\bm{Z}}}_{0|t}^{\text{pred}}\leftarrow({\bm{Z}}_{t}-\sqrt{1-\bar{\alpha}_{t}}\mathbf{E}_{\theta,t})/\sqrt{\bar{\alpha}_{t}} ⊳\triangleright Predict 𝐱0\mathbf{x}_{0} ensemble
+6:
+Patches←Patchify​(𝒁^0|tpred)\textbf{Patches}\leftarrow\text{Patchify}(\hat{{\bm{Z}}}_{0|t}^{\text{pred}})
+⊳\triangleright Extract all non-overlapped patches: Patches​[k,l​o​c]\textbf{Patches}[k,loc].
+7:
+for each patch location jj do ⊳\triangleright This loop over patch locations, can be executed in parallel.
+8:
+𝑷j←Patches[:,j]{\bm{P}}_{j}\leftarrow\textbf{Patches}[:,j]
+⊳\triangleright Ensemble of NN original patches at location jj.
+9:
+for i=1,…,Ni=1,\dots,N do ⊳\triangleright For particle ii’s patch at location jj, can be computed in parallel.
+10:
+𝒑j(i)←𝑷j​[i]{\bm{p}}_{j}^{(i)}\leftarrow{\bm{P}}_{j}[i] ⊳\triangleright Patch from particle ii at location jj.
+11:
+𝐦⁡(𝒑j(i))←∑k=1NG⁡(‖𝒑j(i)−𝑷j(k)‖2h2)​𝑷j(k)∑k=1NG⁡(‖𝒑j(i)−𝑷j(k)‖2h2)−𝒑j(i)\mathbf{m}({\bm{p}}_{j}^{(i)})\leftarrow\frac{\sum_{k=1}^{N}G\left(\frac{\|{\bm{p}}_{j}^{(i)}-{\bm{P}}_{j}^{(k)}\|^{2}}{h^{2}}\right){\bm{P}}_{j}^{(k)}}{\sum_{k=1}^{N}G\left(\frac{\|{\bm{p}}_{j}^{(i)}-{\bm{P}}_{j}^{(k)}\|^{2}}{h^{2}}\right)}-{\bm{p}}_{j}^{(i)}
+⊳\triangleright Mean shift vector (Eq. 7).
+12:
+𝒑^j(i),KDS←𝒑j(i)+δt​𝐦​(𝒑j(i))\hat{{\bm{p}}}_{j}^{(i),\text{KDS}}\leftarrow{\bm{p}}_{j}^{(i)}+\delta_{t}\mathbf{m}({\bm{p}}_{j}^{(i)}) ⊳\triangleright Apply steering (Eq. 8)
+13:
+Patches​[i,j]←𝒑^j(i),KDS\textbf{Patches}[i,j]\leftarrow\hat{{\bm{p}}}_{j}^{(i),\text{KDS}}
+⊳\triangleright Update the patch set with the guided patch.
+14:
+end for
+15:
+end for
+16:
+𝒁^0|tKDS←Unpatchify​(Patches)\hat{{\bm{Z}}}_{0|t}^{\text{KDS}}\leftarrow\text{Unpatchify}(\textbf{Patches}) ⊳\triangleright Reconstruct guided latent prediction.
+17:
+𝐄t′←(𝒁t−α¯t​𝒁^0|tKDS)/1−α¯t\mathbf{E}^{\prime}_{t}\leftarrow({\bm{Z}}_{t}-\sqrt{\bar{\alpha}_{t}}\hat{{\bm{Z}}}_{0|t}^{\text{KDS}})/\sqrt{1-\bar{\alpha}_{t}} ⊳\triangleright Update direction
+18:
+𝒁t−1←α¯t−1​𝒁^0|tKDS+1−α¯t−1​𝐄t′{\bm{Z}}_{t-1}\leftarrow\sqrt{\bar{\alpha}_{t-1}}\hat{{\bm{Z}}}_{0|t}^{\text{KDS}}+\sqrt{1-\bar{\alpha}_{t-1}}\mathbf{E}^{\prime}_{t} ⊳\triangleright DDIM step
+19:
+end for
+20:
+return 𝒁^0KDS\hat{{\bm{Z}}}_{0}^{\text{KDS}} ⊳\triangleright Return KDS-guided result
+Algorithm 3 DDIM + CFG + KDS
+1:
+Model ϵθ\bm{\epsilon}_{\theta}, Schedule α¯t\bar{\alpha}_{t}, condition: 𝒄{\bm{c}}, Number of particles: NN, bandwidth: hh, steering strength: δt\delta_{t}, CFG strength: ww, PatchSize
+2:
+𝒁T∼𝒩⁡(0,𝐈){\bm{Z}}_{T}\sim\mathcal{N}(0,\mathbf{I}) (ensemble of NN samples) ⊳\triangleright Init noise ensemble
+3:
+for t=T,…,1t=T,\dots,1 do
+4:
+𝐄θ,t←ϵθ​(𝒁t,t,∅)+w⁡(ϵθ​(𝒁t,t,𝒄)−ϵθ​(𝒁t,t,∅))\mathbf{E}_{\theta,t}\leftarrow\bm{\epsilon}_{\theta}({\bm{Z}}_{t},t,\varnothing)+w(\bm{\epsilon}_{\theta}({\bm{Z}}_{t},t,{\bm{c}})-\bm{\epsilon}_{\theta}({\bm{Z}}_{t},t,\varnothing)) ⊳\triangleright Predict ensemble noise with CFG
+5:
+𝒁^0|tpred←(𝒁t−1−α¯t​𝐄θ,t)/α¯t\hat{{\bm{Z}}}_{0|t}^{\text{pred}}\leftarrow({\bm{Z}}_{t}-\sqrt{1-\bar{\alpha}_{t}}\mathbf{E}_{\theta,t})/\sqrt{\bar{\alpha}_{t}} ⊳\triangleright Predict 𝐱0\mathbf{x}_{0} ensemble
+6:
+𝒁^0|tKDS←Patch-wise KDS​(𝒁^0|tpred)\hat{{\bm{Z}}}_{0|t}^{\text{KDS}}\leftarrow\textbf{Patch-wise KDS}(\hat{{\bm{Z}}}_{0|t}^{\text{pred}}) ⊳\triangleright Same as Step 5-15 in Algorithm 2
+7:
+𝐄t′←(𝒁t−α¯t​𝒁^0|tKDS)/1−α¯t\mathbf{E}^{\prime}_{t}\leftarrow({\bm{Z}}_{t}-\sqrt{\bar{\alpha}_{t}}\hat{{\bm{Z}}}_{0|t}^{\text{KDS}})/\sqrt{1-\bar{\alpha}_{t}} ⊳\triangleright Update direction based on KDS-guided 𝐱0\mathbf{x}_{0}
+8:
+𝒁t−1←α¯t−1​𝒁^0|tKDS+1−α¯t−1​𝐄t′{\bm{Z}}_{t-1}\leftarrow\sqrt{\bar{\alpha}_{t-1}}\hat{{\bm{Z}}}_{0|t}^{\text{KDS}}+\sqrt{1-\bar{\alpha}_{t-1}}\mathbf{E}^{\prime}_{t} ⊳\triangleright DDIM step with KDS-guided 𝐱0\mathbf{x}_{0}
+9:
+end for
+10:
+return 𝒁^0KDS\hat{{\bm{Z}}}_{0}^{\text{KDS}} ⊳\triangleright Return KDS-guided result
+Algorithm 4 DPM-Solver++.
+1:
+initial value 𝒁T{\bm{Z}}_{T}, time steps {ti}i=0M\{t_{i}\}_{i=0}^{M} and {si}i=1M\{s_{i}\}_{i=1}^{M}, data prediction model 𝒁θ{\bm{Z}}_{\theta}.
+2:
+𝒁T∼𝒩⁡(0,𝐈){\bm{Z}}_{T}\sim\mathcal{N}(0,\mathbf{I}) (ensemble of NN samples) ⊳\triangleright Init noise ensemble
+3:
+𝒁~t0←𝒁T\tilde{\bm{Z}}_{t_{0}}\leftarrow{\bm{Z}}_{T}.
+4:
+for i←1i\leftarrow 1 to MM do
+5:
+hi←λti−λti−1h_{i}\leftarrow\lambda_{t_{i}}-\lambda_{t_{i-1}}
+6:
+ri←λsi−λti−1hir_{i}\leftarrow\frac{\lambda_{s_{i}}-\lambda_{t_{i-1}}}{h_{i}}
+7:
+𝒁^0|tpred←𝒁θ​(𝒁~ti−1,ti−1)\hat{{\bm{Z}}}_{0|t}^{\text{pred}}\leftarrow{\bm{Z}}_{\theta}(\tilde{\bm{Z}}_{t_{i-1}},t_{i-1})
+8:
+𝑼i←σsiσti−1​𝒁~ti−1−αsi​(e−ri​hi−1)​𝒁^0|tpred{\bm{U}}_{i}\leftarrow\frac{\sigma_{s_{i}}}{\sigma_{t_{i-1}}}\tilde{\bm{Z}}_{t_{i-1}}-\alpha_{s_{i}}\left(e^{-r_{i}h_{i}}-1\right)\hat{{\bm{Z}}}_{0|t}^{\text{pred}}
+9:
+𝑼^0|spred←𝒁θ​(𝑼i,si)\hat{{\bm{U}}}_{0|s}^{\text{pred}}\leftarrow{\bm{Z}}_{\theta}({\bm{U}}_{i},s_{i})
+10:
+𝑫i←(1−12​ri)​𝒁^0|tpred+12​ri​𝑼^0|spred{\bm{D}}_{i}\leftarrow(1-\frac{1}{2r_{i}})\hat{{\bm{Z}}}_{0|t}^{\text{pred}}+\frac{1}{2r_{i}}\hat{{\bm{U}}}_{0|s}^{\text{pred}}
+11:
+𝒁~ti←σtiσti−1​𝒁~ti−1−αti​(e−hi−1)​𝑫i\tilde{\bm{Z}}_{t_{i}}\leftarrow\frac{\sigma_{t_{i}}}{\sigma_{t_{i-1}}}\tilde{\bm{Z}}_{t_{i-1}}-\alpha_{t_{i}}\left(e^{-h_{i}}-1\right){\bm{D}}_{i}
+12:
+end for
+13:
+return 𝒁~tM\tilde{\bm{Z}}_{t_{M}}
+Algorithm 5 DPM-Solver++ with KDS.
+1:
+initial value 𝒁T{\bm{Z}}_{T}, time steps {ti}i=0M\{t_{i}\}_{i=0}^{M} and {si}i=1M\{s_{i}\}_{i=1}^{M}, data prediction model 𝒁θ{\bm{Z}}_{\theta}.
+2:
+𝒁T∼𝒩⁡(0,𝐈){\bm{Z}}_{T}\sim\mathcal{N}(0,\mathbf{I}) (ensemble of NN samples) ⊳\triangleright Init noise ensemble
+3:
+𝒁~t0←𝒁T\tilde{\bm{Z}}_{t_{0}}\leftarrow{\bm{Z}}_{T}.
+4:
+for i←1i\leftarrow 1 to MM do
+5:
+hi←λti−λti−1h_{i}\leftarrow\lambda_{t_{i}}-\lambda_{t_{i-1}}
+6:
+ri←λsi−λti−1hir_{i}\leftarrow\frac{\lambda_{s_{i}}-\lambda_{t_{i-1}}}{h_{i}}
+7:
+𝒁^0|tpred←𝒁θ​(𝒁~ti−1,ti−1)\hat{{\bm{Z}}}_{0|t}^{\text{pred}}\leftarrow{\bm{Z}}_{\theta}(\tilde{\bm{Z}}_{t_{i-1}},t_{i-1})
+8:
+𝒁^0|tKDS←Patch-wise KDS​(𝒁^0|tpred)\hat{{\bm{Z}}}_{0|t}^{\text{KDS}}\leftarrow\textbf{Patch-wise KDS}(\hat{{\bm{Z}}}_{0|t}^{\text{pred}}) ⊳\triangleright Same as Step 5-15 in Algorithm 2
+9:
+𝑼i←σsiσti−1​𝒁~ti−1−αsi​(e−ri​hi−1)​𝒁^0|tKDS{\bm{U}}_{i}\leftarrow\frac{\sigma_{s_{i}}}{\sigma_{t_{i-1}}}\tilde{\bm{Z}}_{t_{i-1}}-\alpha_{s_{i}}\left(e^{-r_{i}h_{i}}-1\right)\hat{{\bm{Z}}}_{0|t}^{\text{KDS}}
+10:
+𝑼^0|spred←𝒁θ​(𝑼i,si)\hat{{\bm{U}}}_{0|s}^{\text{pred}}\leftarrow{\bm{Z}}_{\theta}({\bm{U}}_{i},s_{i})
+11:
+𝑼^0|sKDS←Patch-wise KDS​(𝑼^0|spred)\hat{{\bm{U}}}_{0|s}^{\text{KDS}}\leftarrow\textbf{Patch-wise KDS}(\hat{{\bm{U}}}_{0|s}^{\text{pred}}) ⊳\triangleright Same as Step 5-15 in Algorithm 2
+12:
+𝑫i←(1−12​ri)​𝒁^0|tKDS+12​ri​𝑼^0|sKDS{\bm{D}}_{i}\leftarrow(1-\frac{1}{2r_{i}})\hat{{\bm{Z}}}_{0|t}^{\text{KDS}}+\frac{1}{2r_{i}}\hat{{\bm{U}}}_{0|s}^{\text{KDS}}
+13:
+𝒁~ti←σtiσti−1​𝒁~ti−1−αti​(e−hi−1)​𝑫i\tilde{\bm{Z}}_{t_{i}}\leftarrow\frac{\sigma_{t_{i}}}{\sigma_{t_{i-1}}}\tilde{\bm{Z}}_{t_{i-1}}-\alpha_{t_{i}}\left(e^{-h_{i}}-1\right){\bm{D}}_{i}
+14:
+end for
+15:
+return 𝒁~tM\tilde{\bm{Z}}_{t_{M}}
+A.1.5 Additional Comparisons on Various Degradations and Samplers
+In this subsection, we further evaluate KDS’s performance on several additional real-world SR degradations and its effectiveness as a plug-in module for DPM-Solver++ [66]. We introduce a novel dataset, DF2K, generated by synthesizing 3,000 randomly degraded image pairs from the original DF2K dataset. While adopting the Real-ESRGAN pipeline, we employed hyperparameters that introduce more significant blur, noise, and JPEG artifacts, making it a more challenging benchmark compared to standard degradation levels, such as those in DIV2K. As shown in Table 7, KDS consistently improves performance on both the challenging DF2K dataset and the standard DIV2K degradation dataset.
+Table 7: Performance with LDM-SR backbone on different Real-world SR degradation levels.
+Datasets
+DF2k
+DIV2k
+Metrics
+PSNR
+SSIM
+LPIPS (↓\downarrow)
+NIMA
+FID (↓\downarrow)
+PSNR
+SSIM
+LPIPS (↓\downarrow)
+NIMA
+FID (↓\downarrow)
+DPM-Solver++
+23.11
+0.579
+0.276
+4.968
+18.76
+22.06
+0.532
+0.306
+4.922
+20.88
++ KDS
+23.70
+0.594
+0.265
+4.972
+18.38
+22.29
+0.542
+0.290
+4.947
+20.65
+DDIM
+22.88
+0.542
+0.276
+4.930
+18.59
+22.05
+0.531
+0.307
+4.922
+20.89
++ KDS
+23.71
+0.597
+0.261
+4.943
+18.11
+22.37
+0.549
+0.292
+4.949
+20.78
+A.1.6 Additional comparison with Best-of-N approaches:
+While inference-time scaling allows for generating multiple candidate solutions, particularly useful for low-quality inputs, selecting the optimal one from an N-particle ensemble remains a challenge. In our main paper, we didn’t cover the full scope of this experiment. Here, we expand on that by including more metrics. As Table 8 now demonstrates, using non-reference metrics like LIQE [64] or ClipiQA to pick the best particle from an N-selection (i.e., ”best LIQE best of N” or ”best CLIPIQA best of N”) results in significantly lower performance compared to our Kernel Density Steering (KDS) method. This shows that, despite comparable computational costs, traditional post-sampling selection methods don’t achieve the same performance level as KDS. As shown in Figure 8, KDS method acheve the most stable performance compared with both BoN baselines, which suffers from the artifacts which confused the non-reference metrics.
+Table 8: Comparison of BoN Selection Methods
+Method
+PSNR
+SSIM
+LPIPS (↓\downarrow)
+DISTS (↓\downarrow)
+LIQE
+CLIPIQA
+DDIM
+23.21
+0.610
+0.370
+0.250
+4.046
+0.689
++ BoN (LIQE)
+23.72
+0.622
+0.361
+0.246
+4.351
+0.741
++ BoN (CLIPIQA)
+23.01
+0.592
+0.382
+0.247
+4.187
+0.774
++ KDS
+24.39
+0.669
+0.339
+0.245
+3.819
+0.692
+Figure 8: Visual comparison between KDS and Best-of-N (BoN) selection. BoN (CLIPIQA) and BoN (LIQE) means the best particle in terms of these two metrics correspondingly.
+A.2 Experiment details: Image Inpainting
+Datasets
+We generated our inpainting test set by center corpped 30%30\% square region of each image. We generate used first 1,000 images from ImageNet testset.
+Hyperparameters: Similar to real-world SR settings, we fixed the patch size to 1, bandwidth hh to 0.3, steering strength δt\delta_{t} same as introduced in (Eq: 10).
+A.3 Additional Visual Results
+This section provides additional qualitative results to visually demonstrate the effectiveness of Kernel Density Steering (KDS). The figures included are:
+•
+Figure 9, Figure 10 and Figure 11: These figures showcase super-resolution performance on the DIV2K dataset using LDM-SR, DiffBIR and SeeSR backbones, respectively. They illustrate improvements in sharpness and detail recovery achieved with KDS.
+•
+Figure 12: This figure highlights KDS’s robustness, demonstrating its performance on the more challenging DF2K real-world SR dataset with the LDM-SR backbone.
+•
+Figures 13, 14, and 15: These figures display image inpainting results on the ImageNet dataset using LDM-inpainting. Each figure presents all 10 particles sampled with standard DDIM versus DDIM enhanced with KDS. They visually confirm KDS’s ability to improve fidelity and reduce artifacts across the ensemble for the inpainted regions.
+Figure 9: Real-world image super-resolution performance with LDM-SR on DIV2K dataset.
+Figure 10: Real-world image super-resolution performance with DiffBIR on DIV2K dataset.
+Figure 11: Real-world image super-resolution performance with SeeSR on DIV2K dataset.
+Figure 12: Real-world image super-resolution performance with LDM-SR on DF2K dataset.
+Figure 13: Image Inpainting performance with LDM-inpainting on ImageNet dataset. Visualizes all 10 particles for DDIM vs. DDIM + KDS. Regions with artifacts were highlighted with red box.
+Figure 14: Image Inpainting performance with LDM-inpainting on ImageNet dataset. Visualizes all 10 particles for DDIM vs. DDIM + KDS. Regions with artifacts were highlighted with red box.
+Figure 15: Image Inpainting performance with LDM-inpainting on ImageNet dataset. Visualizes all 10 particles for DDIM vs. DDIM + KDS. Regions with artifacts were highlighted with white box.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

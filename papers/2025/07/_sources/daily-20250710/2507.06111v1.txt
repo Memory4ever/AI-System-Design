@@ -1,0 +1,1626 @@
+Safe Domain Randomization via Uncertainty-Aware Out-of-Distribution Detection and Policy Adaptation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Background
+3.1 Reinforcement Learning
+3.2 Domain Randomization
+3.3 Ensemble Diversification
+4 Uncertainty-Aware RL
+4.1 Offline RL with Diverse Critics
+4.2 Fine-tuning Policy With Balancing Replay Buffer
+4.3 UARL Algorithm
+5 Experiments
+5.1 OOD Detection
+5.2 Validation Module as a Deployment Gatekeeper
+5.3 Zero-Shot Sim-to-Real Transfer
+6 Conclusion & Limitations
+References
+Appendix
+A Related Work
+B Theoretical Analysis of UARL
+B.1 Definitions and Notations
+B.2 Effect of Out-of-Distribution Scenarios
+B.3 Variance of Ensemble as an OOD Indicator
+B.4 Continuous MDPs with Function Approximation
+B.4.1 Bellman Operator Perturbation
+B.4.2 Simulation-to-Real Value Error
+B.4.3 Bias Reduction via Variance-Weighted Bellman Operator
+B.4.4 Convergence of Weighted Fitted-Q Iteration
+B.4.5 Implementation Notes
+B.5 Theory Summary
+B.6 Algorithmic Implications
+C Limitations
+D Experiment Setup
+D.1 Hyperparameters and Network Architectures
+D.1.1 AWAC
+D.1.2 CQL
+D.1.3 TD3BC
+D.1.4 EDAC
+D.2 Randomized Hyperparameter Scales
+E Ablation Study
+E.1 OOD Detection
+E.2 Overall Policy Performance
+E.3 Effect of Balancing Replay Buffer
+E.4 Sample Efficiency
+E.5 Policy Performance Comparison with Off-Dynamics RL
+E.5.1 Experimental Setup
+E.5.2 Performance Analysis
+E.5.3 OOD Detection Capabilities
+E.6 UARL Hyperparameter Sensitivity Analysis
+E.7 Additional ANYmal Details
+E.7.1 Progressive Domain Randomization
+E.7.2 Algorithmic Details
+E.7.3 Locomotion Performance
+E.7.4 Online OOD Detection
+E.7.5 Safety Implications of Ignoring Policy Uncertainty
+License: CC BY 4.0
+arXiv:2507.06111v1 [cs.LG] 08 Jul 2025
+Safe Domain Randomization via Uncertainty-Aware Out-of-Distribution Detection and Policy Adaptation
+Mohamad H. Danesh
+††thanks: Correspondence: mohamad.danesh@mail.mcgill.ca
+Maxime Wabartha
+Stanley Wu
+Joelle Pineau
+Hsiu-Chin Lin
+Abstract
+Deploying reinforcement learning (RL) policies in real-world involves significant challenges, including distribution shifts, safety concerns, and the impracticality of direct interactions during policy refinement. Existing methods, such as domain randomization (DR) and off-dynamics RL, enhance policy robustness by direct interaction with the target domain, an inherently unsafe practice.
+We propose Uncertainty-Aware RL (UARL), a novel framework that prioritizes safety during training by addressing Out-Of-Distribution (OOD) detection and policy adaptation without requiring direct interactions in target domain. UARL employs an ensemble of critics to quantify policy uncertainty and incorporates progressive environmental randomization to prepare the policy for diverse real-world conditions. By iteratively refining over high-uncertainty regions of the state space in simulated environments, UARL enhances robust generalization to the target domain without explicitly training on it. We evaluate UARL on MuJoCo benchmarks
+and a quadrupedal robot,
+demonstrating its effectiveness in reliable OOD detection, improved performance, and enhanced sample efficiency compared to baselines.
+11footnotetext: McGill University, Mila - Quebec AI Institute22footnotetext: Meta AI
+1 Introduction
+Deploying RL policies in real-world poses substantial safety concerns.
+The online nature of RL often proves impractical due to the risks and costs associated with the continuous interaction with the environment (1, 2).
+The adoption of RL in real-world applications, such as robotics (3) and industrial control (4), has highlighted the importance of addressing this challenge.
+A widely adopted approach is to train a policy in a simulated environment before deploying it in a real-world setting.
+However, real-world environments often deviate from simulations; events such as sensor noise or unmodeled environmental changes can significantly degrade policy performance (5, 6).
+To mitigate these challenges, recent research in off-dynamics RL focuses on aligning source domain dynamics with those of the target domain. These methods penalize transitions that are overly reliant on source domain characteristics, thereby encouraging policies to generalize better to target domain (7). Furthermore, robust control strategies have been proposed to optimize policies for worst-case scenarios (8), though they often face difficulties arising from distributional shifts between the data collection policy and the learned policy, especially during fine-tuning (9, 10).
+Moreover, domain randomization (DR) enhances policy robustness by training in the source domain with variability to improve transferability to the target domain (11). This approach has gained traction as it allows training on pre-collected static datasets (2), generated from perturbed environments in simulation to reflect potential target domain conditions. However, designing simulated environments that accurately capture the variability and dynamics of the target domain remains a significant challenge. Furthermore, repetitively testing policies trained through DR on physical hardware introduces safety concerns, as the policies may exhibit unexpected and potentially unsafe behaviors (12).
+Figure 1:
+Overview of UARL. Blue shows our contributions while orange is adapted from existing RL methods. Agent processes nominal and repulsive datasets through RL and diversity terms. The verification module assesses policy safety in the target domain to avoid deploying policies in OOD scenarios.
+In this paper, we introduce Uncertainty-Aware RL (UARL), a novel approach that encourages safe policy training and deployment under distribution shift without direct training on the target domain.
+UARL quantifies policy uncertainty by measuring the diversity of an ensemble of critics and iteratively refining over high-uncertainty regions of the state space. UARL integrates training data with components designed to promote predictive diversity in OOD scenarios and a verification module for safe adaptation (Fig. 1).
+We validate UARL on MuJoCo benchmark (13) and quadruped locomotion (14) assessing safety and sample efficiency.
+Contributions. Our key contribution is an RL framework that quantifies policy uncertainty in designated randomized environments and introduces a verification module that automatically determines when to terminate the progressive randomization process without target domain interactions. This mechanism prevents over-randomization and ensures policies meet calculated uncertainty thresholds before deployment, fundamentally differentiating from conventional DR approaches. 11
+1
+Source code: https://github.com/modanesh/UARL
+2 Related Work
+Offline RL learns from pre-collected datasets when online interaction is impractical (2, 15), in contrast to traditional RL’s free environment interaction (1). A key challenge is distributional shift, where training data poorly represents target domain. Prior work addresses this through behavior policy alignment (16, 17), conservative critic training (18), and diverse critic ensembles (19). Recent approaches like iterative behavior regularization (20) and model-based OOD correction (21) show promise but require direct target domain interaction or high computational costs. UARL instead combines uncertainty-aware adaptation with simulated fine-tuning for safe policy refinement without target domain interaction.
+Furthermore, methods such as MOBILE (22), PBRL (23), and RORL (24) enhance robustness by penalizing OOD actions during training.
+While existing methods optimize for performance in OOD conditions through avoidance, our work focuses on a complementary objective: explicit OOD detection and generalization before deployment.
+Off-Dynamics RL adapts RL policies to new domains by penalizing transitions associated with source domain, promoting transferability to target domain (7). Existing approaches (25, 26, 27) rely on target domain interactions for policy refinement, introducing safety risks in high-stakes applications. While conservative regularization mitigates some risks, these methods lack explicit mechanisms for detecting OOD scenarios, leaving them vulnerable to unforeseen shifts (28). Our approach addresses these limitations by avoiding target domain interactions during training.
+Domain randomization is a widely used robustness strategy, trains agents in randomized environments to improve generalization (11, 29, 30, 31). However, there is no clear guidance on how the randomization should be designed and it relies on the risky assumption that policies can be safely validated in the target domain.
+In Subsec. 4.3, we demonstrate how UARL extends DR by providing a validation module that indicates whether the policy has been exposed to sufficient randomization.
+Further discussion on related work is provided in App. A.
+3 Background
+3.1 Reinforcement Learning
+RL problems commonly model the world as a Markov Decision Process M=⟨S,A,T,R,γ⟩M=\langle S,A,T,R,\gamma\rangle, where SS is state space, AA is action space, T⁡(s′|s,a)T(s^{\prime}|s,a) is the state transition function, R⁡(s,a)R(s,a) is the reward function and γ∈[0,1)\gamma\in[0,1) is discount factor (32, 1). The objective is to find the optimal policy that maximizes the expected cumulative return: π∗=argmaxπ𝔼s;a∼π(⋅|s)[∑t=0∞γtR(s,a)]\pi^{*}=\argmax_{\pi}\mathbb{E}_{s;a\sim\pi(\cdot|s)}\left[\sum_{t=0}^{\infty}\gamma^{t}R(s,a)\right] with π⁡(a|s)\pi(a|s) representing the probability of taking a∈Aa\in A in s∈Ss\in S under policy π\pi.
+In off-dynamics RL, the policy is learned using a static, pre-collected dataset 𝒟={(s,a,s′,r)}\mathcal{D}=\{(s,a,s^{\prime},r)\} obtained by a behavior policy πb\pi_{b} under a source dynamics model TsrcT_{\mathrm{src}}, where rr is the immediate reward received after taking aa in ss and transitioning to s′s^{\prime}(7). Thus, off-dynamics RL is inherently off-policy and must cope with mismatch between the source dynamics of 𝒟\mathcal{D} and the target dynamics encountered at deployment.
+Given 𝒟\mathcal{D}, the Q-function update rule is defined as:
+Qk+1π←argminQ𝔼(s,a,r,s′)∼𝒟(Q(s,a)−(r+γ𝔼a′∼πk(⋅|s′)[Qkπ(s′,a′)]))2\displaystyle Q^{\pi}_{k+1}\leftarrow\argmin_{Q}\mathbb{E}_{(s,a,r,s^{\prime})\sim\mathcal{D}}\bigl(Q(s,a)-(r+\gamma\mathbb{E}_{a^{\prime}\sim\pi_{k}(\cdot|s^{\prime})}[Q^{\pi}_{k}(s^{\prime},a^{\prime})])\bigr)^{2}
+policy evaluation
+(1)
+and the policy improvement step remains:
+πk+1(⋅|s)←argmaxπ𝔼s∼𝒟,a∼πk(⋅|s)[Qk+1(s,a)]\displaystyle\pi_{k+1}(\cdot|s)\leftarrow\argmax_{\pi}\mathbb{E}_{s\sim\mathcal{D},a\sim\pi_{k}(\cdot|s)}[Q_{k+1}(s,a)]
+policy improvement
+(2)
+By iteratively evaluating and improving the policy, with appropriate assumptions, actor-critic RL converges to a near-optimal policy (7, 2). However, a key challenge in off-dynamics RL is the distributional shift between the source dynamics used to collect 𝒟\mathcal{D} and the true target dynamics under which the learned policy will operate.
+3.2 Domain Randomization
+DR trains policies over randomized domain parameters ϕ∈Φ\phi\in\Phi. The domain parameters could include physical properties (mass, center-of-mass, and inertia tensor), sensory noise (from cameras, joint encoders, and force-torque sensors), and/or environmental factors (lighting conditions, texture, and color).
+Each set of domain parameters directly affects the state transition function Tϕ​(s′|s,a)T_{\phi}(s^{\prime}|s,a).
+The training process starts by sampling domain parameters ϕ∈Φ\phi\in\Phi at the beginning of each episode, running standard RL using the state transition based on ϕ\phi, and training until convergence. Since the policy and the critics are trained over multiple random parameters, the Q-function that generalizes over all possible environmental parameters will be:
+μ⁡(s,a)≈𝔼ϕ∼Φ​[Qπ​(s,a,ϕ)]\mu(s,a)\approx\mathbb{E}_{\phi\sim\Phi}[Q^{\pi}(s,a;\phi)]
+(3)
+As a result, the trained Q-function captures common structures across different domains, reducing overfitting to a single environment.
+This process is often used to train a policy for an unknown target domain EtE_{t} with unknown domain parameter ϕt\phi_{t}.
+If the choice randomization covers the true dynamics of the target domain, ϕt∈Φ\phi_{t}\in\Phi, the policy will be able to perform in the target domain.
+3.3 Ensemble Diversification
+Ensembles benefits from an extra loss term to enhance diversity beyond initial randomization (Sec. 2). To do so, DENN incorporates a diversity term, ℒdiv\mathcal{L}_{\text{div}}, into the loss function and leverages repulsive locations, strategically chosen data points near the training distribution boundaries, to encourage ensemble disagreement in high-uncertainty regions (33).
+Let 𝒳={x1,x2,…,xn}\mathcal{X}=\{x_{1},x_{2},\dots,x_{n}\} denote the inputs and YY be the corresponding output space of the nominal dataset. One approach to defining repulsive locations is to add noise to the input data: 𝒳′={x+ϵ:x∈𝒳}\mathcal{X}^{\prime}=\{x+\epsilon:x\in\mathcal{X}\}, where ϵ\epsilon represents noise. By introducing these repulsive locations, uncertainty is enforced at the boundary of the training distribution and effectively propagates into OOD regions, thereby enhancing OOD detection, which is crucial for robust model performance. To leverage these repulsive locations, DENN employs an ensemble of models, each denoted as fi:𝒳→Yf_{i}:\mathcal{X}\rightarrow Y that are constrained to differ from a reference function g:𝒳→Yg:\mathcal{X}\rightarrow Y, which is trained once on the nominal dataset and serves as a consistent baseline for diversity promotion. The conventional supervised learning loss function is then augmented by:
+ℒ⁡(fi,g,𝒳,𝒳′)=1|𝒳|​∑x,y∈𝒳(fi​(x)−y)2​+λ|𝒳′|∑x∈𝒳′exp(−||fi(x)−g(x)||2/2δ2)⏟diversity term ℒdiv\displaystyle\mathcal{L}(f_{i},g,\mathcal{X},\mathcal{X}^{\prime})=\frac{1}{|\mathcal{X}|}\sum_{x,y\in\mathcal{X}}(f_{i}(x)-y)^{2}\color[rgb]{0.1016,0.2656,0.7148}\underbrace{+\frac{\lambda}{|\mathcal{X}^{\prime}|}\sum_{x\in\mathcal{X}^{\prime}}\exp(-||f_{i}(x)-g(x)||^{2}/2\delta^{2})}_{{\color[rgb]{0.1016,0.2656,0.7148}\text{diversity term $\mathcal{L}_{\text{div}}$}}}
+(4)
+where λ\lambda is the diversity coefficient and δ\delta controls the diversity between two models at data point x∈𝒳′x\in\mathcal{X}^{\prime}. The diversity term ℒdiv\mathcal{L}_{\text{div}} penalizes the similarity between fif_{i} and the reference function gg, which leads to different predictions at inputs 𝒳′\mathcal{X}^{\prime}, thus making fif_{i} diverse with respect to gg.
+In Subsec. 4.1, we extend the ensemble diversification method into the training regime. Our goal is to strategically choose the state-space so that fif_{i} are diverse when the environment dynamic is OOD.
+Notation and Lipschitz Assumptions.
+Let ϕ∈Φ\phi\in\Phi be the domain-parameter vector (e.g. mass, inertia, etc.), and let Qϕπ​(s,a)Q^{\pi}_{\phi}(s,a) be the fixed-point Q-function under dynamics TϕT_{\phi}. We assume for all (s,a),(s′,a′)∈S×A(s,a),(s^{\prime},a^{\prime})\in S\times A:
+|R(s,a)−R(s′,a′)|≤LR∥(s,a)−(s′,a′)∥W1(Tϕ(⋅∣s,a),Tϕ(⋅∣s′,a′))≤LT∥(s,a)−(s′,a′)∥|R(s,a)-R(s^{\prime},a^{\prime})|\leq L_{R}\|(s,a)-(s^{\prime},a^{\prime})\|\quad W_{1}\bigl(T_{\phi}(\cdot\mid s,a),\,T_{\phi}(\cdot\mid s^{\prime},a^{\prime})\bigr)\leq L_{T}\|(s,a)-(s^{\prime},a^{\prime})\|
+where LRL_{R} is the reward’s Lipschitz constant and LTL_{T} the transition kernel’s (w.r.t. the 1-Wasserstein metric).
+Figure 2: Conceptual visualization of nominal EE and repulsive E′E^{\prime} environments.
+4 Uncertainty-Aware RL
+Our goal is to train a policy that can be deployed in an unknown target domain EtE_{t} without directly refining or validating in the target domain.
+We assume that we have access to a limited target domain dataset 𝒟t\mathcal{D}_{t}, where 𝒟t\mathcal{D}_{t} could act as a proxy for the target domain EtE_{t}, allowing us to evaluate policy performance on EtE_{t} without the risk of unsafe deployments.
+Definition 4.1 (Nominal and Repulsive Environments).
+We adapt the terminology of DENN to our problem.
+We define the nominal environment EE as the environment where the policy can be trained and deployed, and the repulsive environment E′E^{\prime} as the regions where variabilities are injected into the dynamics of EE via parameter randomization as illustrated in Fig. 2.
+We assume access to datasets 𝒟\mathcal{D} and 𝒟′\mathcal{D}^{\prime}, collected by the same behavior policy from EE and E′E^{\prime}, respectively.
+Definition 4.2 (Out-of-Distribution).
+A target domain EtE_{t} with parameter ϕt\phi_{t} is ID if
+ϕt∈𝒞\phi_{t}\in\mathcal{C}; otherwise it is OOD.
+In practice, we define the coverage set as 𝒞={ϕ∣KL(p^(ϕ)∥pΦ)≤τKL}\mathcal{C}=\{\phi\mid\text{KL}(\hat{p}(\phi)\|p_{\Phi})\leq\tau_{\text{KL}}\}, i.e. the subset of parameter space where the empirical density p^​(ϕ)\hat{p}(\phi) (estimated from the repulsive dataset 𝒟′\mathcal{D}^{\prime}) deviates from the intended sampling density pΦp_{\Phi} by at most τKL>0\tau_{\mathrm{KL}}>0. Here, τKL\tau_{\mathrm{KL}} is the maximum KL-divergence we tolerate to call ϕ\phi “in-distribution,” and τ\tau denotes the critic-variance threshold used for deployment gating (more details in Subsec. 5.1).
+Proposition 4.3 (Critic gap under OOD).
+If the target parameter ϕt∉Φ\phi_{t}\notin\Phi (i.e. OOD), then
+‖Qϕtπ−Qϕπ‖∞≥γ⁡(LR+LT​‖Qϕtπ‖Lip)1+γ​‖ϕt−ϕ‖\|Q^{\pi}_{\phi_{t}}-Q^{\pi}_{\phi}\|_{\infty}\geq\frac{\gamma\bigl(L_{R}+L_{T}\|Q^{\pi}_{\phi_{t}}\|_{\mathrm{Lip}}\bigr)}{1+\gamma}\|\phi_{t}-\phi\|
+(5)
+In particular, this gap is strictly positive whenever ϕt≠ϕ\phi_{t}\neq\phi.
+Thus, any nonzero shift ‖ϕt−ϕ‖\|\phi_{t}-\phi\| forces at least a proportional change in the critic’s fixed point, which our ensemble variance will reliably detect. Proof is provided at App. B.2 (Proof B.2).
+4.1 Offline RL with Diverse Critics
+In this section, we extend the diversity term of DENN for differentiating the nominal and the repulsive environments defined in Sec. 4.
+We address two critical departures from the supervised learning setting: the absence of labeled data, and the temporal structure of value estimation. Crucially, our approach eliminates DENN’s requirement for a pretrained reference function by leveraging the Bellman target as both the prediction objective and implicit OOD reference. We employ an ensemble of Q-functions {Qi}i=1N\{Q_{i}\}_{i=1}^{N} and
+modify ℒdiv\mathcal{L}_{\text{div}} in Eq. 4 to the following:
+ℒdivRL=∑iexp(−||Qi(s,a)−(r+γQi(s′,π(a′|s′)))||2/2δ2)\displaystyle\mathcal{L}^{\text{RL}}_{\text{div}}=\sum_{i}\exp\left(-||Q_{i}(s,a)-(r+\gamma Q_{i}(s^{\prime},\pi(a^{\prime}|s^{\prime})))||^{2}/2\delta^{2}\right)
+;(s,a,s′,r)∼𝒟′\displaystyle;(s,a,s^{\prime},r)\sim\mathcal{D}^{\prime}
+(6)
+Based on temporal difference learning, we can consider r+γ​Qi​(s′,π⁡(a′|s′))r+\gamma Q_{i}(s^{\prime},\pi(a^{\prime}|s^{\prime})) as the learner’s target value, and compare that against the predicted value of Qi​(s,a)Q_{i}(s,a). By combining Eq. 1 and Eq. 6, our overall policy evaluation step for each QiQ_{i} in the ensemble will be:
+Qi,k+1π←argminQi𝔼s,a,s′,r∼𝒟;a′∼π(⋅|s′)[(Qi(s,a)−(r+γQiπ(s′,a′))2]\displaystyle Q^{\pi}_{i,k+1}\leftarrow\argmin_{Q_{i}}\mathbb{E}_{s,a,s^{\prime},r\sim\mathcal{D};a^{\prime}\sim\pi(\cdot|s^{\prime})}\left[(Q_{i}(s,a)-(r+\gamma Q^{\pi}_{i}(s^{\prime},a^{\prime}))^{2}\right]
++λ(𝔼s,a,s′,r∼𝒟′;a′∼π(⋅|s′)[∑iexp(−||Qi(s,a)−(r+γQi(s′,a′))||2/2δ2)])⏟diversity term ℒdivRL\displaystyle\hskip 39.83368pt\begin{aligned} &\color[rgb]{0.1016,0.2656,0.7148}\underbrace{{\color[rgb]{0.1016,0.2656,0.7148}+\lambda(\mathbb{E}_{s,a,s^{\prime},r\sim\mathcal{D}^{\prime};a^{\prime}\sim\pi(\cdot|s^{\prime})}\left[\sum_{i}\exp(-||Q_{i}(s,a)-(r+\gamma Q_{i}(s^{\prime},a^{\prime}))||^{2}/2\delta^{2})\right])}}_{{\color[rgb]{0.1016,0.2656,0.7148}\text{diversity term $\mathcal{L}^{\text{RL}}_{\text{div}}$}}}\end{aligned}
+(7)
+Eq. 6 and Subsec. 4.1 form the core of our work, promoting diversity among the Q-functions in our ensemble. The diversity term ℒdivRL\mathcal{L}^{\text{RL}}_{\text{div}} in Subsec. 4.1 encourages each QiQ_{i} to diverge from its own Bellman target on the repulsive dataset 𝒟′\mathcal{D}^{\prime}, while the first term ensures accurate Q-value estimation on the nominal dataset 𝒟\mathcal{D}, providing a clearer separation between 𝒟\mathcal{D} and 𝒟′\mathcal{D}^{\prime}.
+Assumption 4.4 (Well-trained critic ensemble).
+Let {Qiπ}i=1N\{Q_{i}^{\pi}\}_{i=1}^{N} be an ensemble produced by optimizing Subsec. 4.1 until the training loss stabilises.
+Under Assum. 4.4 we know that the policy will perform well in the nominal environment EE but not necessarily in the repulsive environment E′E^{\prime}. As enforced by the repulsive term in our objective, the ensemble QπQ^{\pi} exhibits low variance on state-action pairs (s,a)(s,a) drawn from EE and high variance for those from E′E^{\prime}. Our objective is to determine whether the policy can generalize to a target domain EtE_{t} given limited samples from it.
+Further theoretical discussion can be found in App. B.
+4.2 Fine-tuning Policy With Balancing Replay Buffer
+When training an RL policy with data from multiple domains, such as source and target domains in off-dynamics RL, the differences in their distributions can hinder effective policy improvement (34). To address this, we weight each sample by the critic’s uncertainty, stabilizing fine-tuning and accelerating convergence. Specifically, each sample (s,a)(s,a) is assigned a weight based on:
+w⁡(s,a)={σ−2​({Qi​(s,a)}i=1N)if ​(s,a)∈𝒟′σ2​({Qi​(s,a)}i=1N)if ​(s,a)∈𝒟w(s,a)=\begin{cases}\sigma^{-2}(\{Q_{i}(s,a)\}_{i=1}^{N})&\text{if }(s,a)\in\mathcal{D}^{\prime}\\
+\sigma^{2}(\{Q_{i}(s,a)\}_{i=1}^{N})&\text{if }(s,a)\in\mathcal{D}\end{cases}
+(8)
+where σ2​(⋅)\sigma^{2}(\cdot) denotes the variance of critics’ predictions. Our method exclusively utilizes source domain simulations, avoiding target domain fine-tuning. The balancing replay buffer explicitly weights transitions by their ensemble disagreement: increasing sampling probability for high-uncertainty states from diverse simulations while downweighting low-uncertainty regions. This dynamic weighting maintains policy stability through familiar scenarios while prioritizing adaptation to challenging OOD conditions encountered across simulations.
+Algorithm 1 UARL
+1:
+Require:
+⊳\triangleright Before training
+2:
+target domain dataset 𝒟t\mathcal{D}_{t}, behavior policy πb\pi_{b}, original environment E0E_{0}, threshold τ\tau, ensemble size NN.
+3:
+𝒟0←\mathcal{D}_{0}\leftarrow rollouts of πb\pi_{b} over E0E_{0} ⊳\triangleright Sec. 4
+4:
+E1←E_{1}\leftarrow expanding E0E_{0} by increasing the parameter randomization range
+5:
+𝒟1←\mathcal{D}_{1}\leftarrow rollouts of πb\pi_{b} over E1E_{1}
+6:
+Train policy π0\pi_{0} and critics {Qi​(s,a)}i=1N\{Q_{i}(s,a)\}_{i=1}^{N} with Subsec. 4.1 and Eq. 2 using nominal
+and repulsive datasets: (𝒟0,𝒟1)(\mathcal{D}_{0},\mathcal{D}_{1}) ⊳\triangleright Subsec. 4.1
+7:
+σ2\sigma^{2} ←\leftarrow variance of the critics over 𝒟t\mathcal{D}_{t}, calculated as 1N​∑j=0N−1(Q0(j)−1N​∑k=0N−1Q0(k))2\frac{1}{N}\sum_{j=0}^{N-1}\left(Q_{0}^{(j)}-\frac{1}{N}\sum_{k=0}^{N-1}Q_{0}^{(k)}\right)^{2}
+8:
+i←0i\leftarrow 0
+9:
+while σ2\sigma^{2} do >τ>\tau ⊳\triangleright Continue until policy is safe
+10:
+Ei+2←E_{i+2}\leftarrow expanding Ei+1E_{i+1} by increasing the parameter randomization range ⊳\triangleright Sec. 4
+11:
+𝒟i+2←\mathcal{D}_{i+2}\leftarrow rollouts of πi\pi_{i} over Ei+2E_{i+2}
+12:
+𝒟nom←\mathcal{D}_{\text{nom}}\leftarrow balanced replay buffer with 𝒟0,𝒟1,…,𝒟i+1\mathcal{D}_{0},\mathcal{D}_{1},\dots,\mathcal{D}_{i+1} ⊳\triangleright Subsec. 4.2
+13:
+Fine-tune πi+1\pi_{i+1} and Qi+1Q_{i+1} with Subsec. 4.1 and Eq. 2 using nominal
+and repulsive datasets: (𝒟nom,𝒟i+2)(\mathcal{D}_{\text{nom}},\mathcal{D}_{i+2}) ⊳\triangleright Subsec. 4.1
+14:
+σ2\sigma^{2} ←\leftarrow variance of the critics over 𝒟t\mathcal{D}_{t}, calculated as 1N​∑j=0N−1(Qi+1(j)−1N​∑k=0N−1Qi+1(k))2\frac{1}{N}\sum_{j=0}^{N-1}\left(Q_{i+1}^{(j)}-\frac{1}{N}\sum_{k=0}^{N-1}Q_{i+1}^{(k)}\right)^{2}
+15:
+i←i+1i\leftarrow i+1
+16:
+Deploy policy πi\pi_{i}
+17:
+⊳\triangleright Detailed hyperparameter explanations provided in the App. D.1
+4.3 UARL Algorithm
+UARL builds upon a curriculum of DR.
+Starting from an initial environment E0E_{0}, we introduce a repulsive environment E1E_{1} through parameter randomization and gradually expand the randomization range. This progression nudges the agent’s exploration towards the target environment EtE_{t} (Fig. 3). Importantly, Et′E_{t^{\prime}} represents a subset of EtE_{t} sufficient for effective policy performance. Focusing on Et′E_{t^{\prime}} balances comprehensive scenario coverage and computational efficiency, avoiding the exhaustive exploration of DR.
+Initially, we execute a behavior policy for nn episodes in an unaltered simulation environment E0E_{0}, generating an offline dataset 𝒟0\mathcal{D}_{0}. We then introduce slight randomization to a single parameter in the environment to reach to E1E_{1}, collecting a repulsive dataset 𝒟1\mathcal{D}_{1} using the same behavior policy. These two datasets, 𝒟0\mathcal{D}_{0} (nominal) and 𝒟1\mathcal{D}_{1} (repulsive), are used in our loss function in Subsec. 4.1: 𝒟0\mathcal{D}_{0} contributes to the standard RL loss, while 𝒟1\mathcal{D}_{1} informs the diversity term ℒdivRL\mathcal{L}^{\text{RL}}_{\text{div}}.
+We detect OOD scenario through the critics’ variance on 𝒟t\mathcal{D}_{t}.
+Low ensemble variance indicates 𝒟t\mathcal{D}_{t} is aligned with the nominal dataset (𝒟0\mathcal{D}_{0}) and high variance suggests a deviation from it. When the uncertainty measure falls below a threshold τ\tau (Subsec. 5.1), 𝒟t\mathcal{D}_{t} is considered sufficiently aligned with E0E_{0}, and the policy is deemed ready for deployment.
+Figure 3: Conceptual visualization of state space expansion from E0E_{0} (initial) to E1,…,E3E_{1},\ldots,E_{3} by increasing randomization. $E_t$ denotes the theoretical target environment; $E_t’$ is where the agent performs effectively.
+If the disagreement of the critics is above τ\tau, we expand the randomized parameter to reach to E2E_{2} from E1E_{1} and collect the new repulsive dataset 𝒟2\mathcal{D}_{2}. We combine 𝒟0\mathcal{D}_{0} and 𝒟1\mathcal{D}_{1} as the nominal datasets using our balancing replay buffer method (Subsec. 4.2) and fine-tune the policy. This process continues iteratively until the uncertainty criterion is satisfied for deployment. Alg. 1 outlines the iterative fine-tuning process, leading to a policy with sufficient certainty for deployment.
+If the condition in line 88 of Alg. 1 is never violated, it suggests ineffective DR. High uncertainty despite varied training environments indicates that the agent has not generalized to target domain conditions, possibly due to inadequate randomization or a mismatch with target domain data. In such cases, training should be stopped, and the DR or target domain data needs revisiting. Rather than a shortcoming of UARL, this is a limitation of the DR or data quality.
+In contrast to prior work on DR, our approach does not require direct policy validation in the target domain. Similarly, unlike existing methods in off-dynamics RL, our method avoids direct policy refinement in the target domain. Both characteristics are critical for ensuring safety in real-world deployment.
+Moreover, the formulation presented in Subsec. 4.1 introduces only a “diversity term” into the policy evaluation step; thus, UARL seamlessly integrates into any offline RL algorithm. In Sec. 5, we incorporate UARL into CQL (18), AWAC (35), and TD3BC (17).
+5 Experiments
+We compare UARL against several state-of-the-art RL methods to address the following key questions:
+(1) How effectively does UARL differentiate between ID and OOD samples? (Subsec. 5.1)
+(2) How effective is the validation module in reducing policy uncertainty while enhancing performance as a deployment gatekeeper? (Subsec. 5.2)
+(3) How UARL can be applied to real-world settings? (Subsec. 5.3) Further ablation studies are provided in App. E.
+Experimental setups.
+We validate our work with MuJoCo benchmarks. We introduce systematic randomization to three key parameters in each environment: initial noise scale, friction coefficient, and the agent’s mass. By isolating the effect of each parameter, we assess the method’s adaptability to dynamic conditions. Specifically, the noise scale is multiplied by 10210^{2}, while both the friction coefficient and the agent’s mass are increased proportionately per iteration (see App. D.2 for details). To ensure robust results, we aggregate the outcomes of 55 random seeds, reporting the mean and a 95%95\% confidence interval (CI).
+Dataset.
+While D4RL (36) is standard for offline RL, it lacks behavior policy checkpoints needed for UARL’s repulsive dataset generation. We created a new dataset using MuJoCo v4 with Gymnasium (37), extending beyond D4RL’s environments to include Ant and Swimmer. Using converged SAC (38) as the behavior policy, we generated 999999 rollouts per environment. Our datasets’ metrics align with D4RL’s, suggesting generalizable findings. Additionally, we created 𝒟t\mathcal{D}_{t} by running the behavior policy for 9999 episodes with randomized parameters to simulate target domain variability.
+Figure 4: Critic variance across 100100 rollouts in the Ant-v4 environment for PBRL, RORL, EDAC, DARL, and AWAC-based methods. The randomized hyperparameter is agent mass. Each column represents an algorithm, and each row represents a fine-tuning iteration with an expanded ID range by multiplying the agent’s mass vector by a constant: 1​x→5​x→10​x1\text{x}\rightarrow 5\text{x}\rightarrow 10\text{x}. The black line indicates the 95%95\% CI of critic variances for ID samples, serving as an OOD detection threshold. Clear “OOD-awareness” places blue curves below and red curves above the black curve; UARL-AWAC does so consistently, unlike the baselines.
+Baselines.
+We benchmark UARL against three method categories: Offline and Offline-to-Online Baselines: CQL (18), which learns conservative value estimations to address overestimation issues; AWAC (35), which enforces policy imitation with high advantage estimates; TD3BC (17), an offline RL method that combines TD3 (39) with behavioral cloning; and EDAC (19), which learns an ensemble of diverse critics by minimizing the cosine similarity between their gradients. UARL is applied to CQL, AWAC, and TD3BC, but not to EDAC due to its inherent diversity mechanism. These baselines are implemented based on the CORL framework (40) without additional hyperparameter tuning.
+Off-Dynamics Baselines: We compare against H2O (25), VGDF (26), and a robust algorithm leveraging offline data, RLPD (41). These methods were selected for their ensemble-based critics and focus on robust policy learning. However, they differ fundamentally from UARL in their assumptions about target domain accessibility and data usage. These methods are implemented based on the ODRL benchmark (42).
+Uncertainty-Aware Baselines: We evaluate UARL against PBRL (23) and RORL (24), designed to enhance robustness, as well as EDAC (19) and DARL (43), which focus on improving uncertainty estimation. Please refer to App. A for details of the baseline methods.
+Evaluation Criteria.
+We evaluate the baselines and UARL based on: (1) OOD accuracy, defined as the model’s ability to differentiate ID and OOD environments; (2) Cumulative return on evaluation environments during training, which measures overall performance; (3) Sample efficiency, defined as the number of samples required to converge to a reasonable performance (44).
+Diversity Loss Hyperparameters.
+The few hyperparameters λ\lambda and δ\delta in ℒdivRL\mathcal{L}^{\text{RL}}_{\text{div}} (Subsec. 4.1) balance the RL objective with critic diversity and are mostly adaptive and set intuitively. We set λ\lambda adaptively to maintain ℒdivRL\mathcal{L}^{\text{RL}}_{\text{div}} at ≈10%\approx 10\% of the total loss, ensuring meaningful diversity without overwhelming the primary objective. It is noteworthy that when λ=0\lambda=0, Subsec. 4.1 reduces to the standard RL loss.
+Stochastic initialization causes critics to diverge in underrepresented state-action regions.
+Following DENN, we selected δ=10−2\delta=10^{-2} from the recommended range [10−3,10−1/2][10^{-3},10^{-1/2}] [33]. These choices provide a strong baseline, with potential for further improvement through fine-tuning (Subsec. E.6).
+5.1 OOD Detection
+A key objective of UARL is to enhance uncertainty awareness in RL policies. To assess OOD detection, we set a threshold based on the 5th percentile of the variances observed in 100100 ID rollouts, which refer to rollouts generated in environments with variations the agent has encountered during training. During deployment, data points exceeding this threshold are classified as OOD, allowing us to evaluate the performance on recognizing OOD situations.
+Fig. 4demonstrates UARL-AWAC’s superior OOD detection capabilities in the Ant-v4 environment with randomized agent mass, outperforming standard AWAC and baselines.
+The 95%95\% CI of critic variances on ID samples serves as a 95%95\% hypothesis-testing threshold.
+This is unlike PBRL or RORL, which conflate ID and OOD dynamics, leading to overconfident policies in uncertain regions. Moreover, while EDAC’s and DARL’s OOD detection performance is incosistent, UARL maintains consistent critic variance distinctions between ID and OOD states.
+For example, EDAC achieves strong separation in the 1st fine-tuning iteration (2nd row) but rarely seprates ID from OOD by the 2nd iteration (3rd row), and DARL excels only in offline training (1st row). In contrast, UARL adapts dynamically as the ID mass range expands across three fine-tuning stages. This adaptability ensures robust OOD detection even as environmental knowledge grows, sustaining high critic variance for OOD states while refining uncertainty estimates. Such reliability in adversarial or distributionally shifted scenarios underscores UARL’s advantages for safe real-world deployment, where baseline methods exhibit either inconsistent performance (EDAC/DARL) or systemic failures (PBRL/RORL) in distinguishing novel dynamics. Further investigation is provided in Subsec. 5.2.
+We analyze the OOD detection capabilities of UARL in depth in App. E.1, showing the improved performance of our method across various environments and randomized parameters.
+5.2 Validation Module as a Deployment Gatekeeper
+Figure 5:
+Normalized critic variance (left) and deployment return (right) over 100100 rollouts for 33 fine-tuning phases of (UARL-) AWAC and CQL under Ant-v4 mass randomization; lighter shades = earlier phases, darker = later phases.
+A limitation of DR is its reliance on the assumption that policies can be safely deployed in the target domain for validation. In Subsec. 4.3, UARL extends DR by providing a validation module that indicates whether the policy has been exposed to sufficient randomization.
+To demonstrate the validation module’s role in preventing unsafe deployment under OOD conditions, we analyze the relationship between critic variance on 𝒟t\mathcal{D}_{t} and the performance of policy deployed in the target environment EtE_{t}. We train UARL with AWAC and CQL backbones across three fine-tuning phases, recording the critic variance on 𝒟t\mathcal{D}_{t} after each phase, computed as the mean epistemic uncertainty across all ensemble critics; and the average return by executing the current policy in the target environment EtE_{t} without applying our validation module’s OOD checks.
+Fig. 5reveals a strong negative correlation between critic variance on 𝒟t\mathcal{D}_{t} and direct deployment returns in EtE_{t}. As fine-tuning progresses and the environment variations expand closer to EtE_{t}, we observe decreasing critic variance alongside improving performance, an expected pattern given the policy’s gradual adaptation to target-domain characteristics. These results verify our validation module’s design: critic variance on 𝒟t\mathcal{D}_{t} serves as an effective proxy for policy performance in EtE_{t}, enabling safety-critical deployment decisions. By blocking deployment when critic variance exceeds thresholds, we prevent catastrophic policy failures.
+This experiment complements our OOD detection analysis in Subsec. 5.1 by quantifying the consequences of ignoring uncertainty signals. The sharp performance cliff at the variance threshold underscores why our validation module is essential. even small increases in perceived uncertainty beyond the ID distribution correlate with drastic performance degradation in practice. Consistent correlations across AWAC and CQL validate our method.
+5.3 Zero-Shot Sim-to-Real Transfer
+To assess real-world applicability, we validate on ANYmal-D (45), a 12-DoF quadruped subject to motor-current, thermal, and payload constraints. Policies are trained in Isaac Gym (46) with 40964096 parallel sims using proprioceptive observations (base velocities, gravity vector, command history, joint states) and a learned actuator network for torque control (47). Before hardware deployment, we enforce both performance and uncertainty criteria using only offline data. First, we collect 1010 roll-outs of a safe default (behavior) policy on the real robot (target domain dataset 𝒟t\mathcal{D}_{t}), compute the critic-ensemble variance offline, and apply our deployment gate as described in Sec. 4.
+Phase 1: Initial Evaluation.
+With the nominal added base mass range [−1,1]​kg[-1,1]\mathrm{kg}, the target-domain variance trace (Fig. 6, left) exceeds the threshold τ\tau. Although simulation roll-outs show stable walking, this elevated variance correctly vetoes deployment, flagging hidden risks such as motor over-current, thermal throttling, or gait instabilities under real loads.
+Phase 2: Fine-Tuning and Re-evaluation.
+We expand the nominal mass interval to [−3,3]​kg[-3,3]\mathrm{kg}, fine-tune for 10310^{3} environment steps, and recompute variance. All target-domain traces now lie below the updated τ\tau (Fig. 6, middle), certifying the policy as safe. Crucially, UARL selects this tighter interval instead of the naive [−5,5]​kg[-5,5]\mathrm{kg} used by default in Isaac Gym, reducing parameter space, accelerating convergence, and avoiding overly conservative exploration.
+We similarly expand ground friction’s range until it passes the variance gate.
+Zero-Shot Hardware Transfer.
+Once both performance and uncertainty conditions are met, we deploy the policy zero-shot on ANYmal-D for 6060-second trials on three surfaces, concrete, carpet, and epoxy-resin-coated terrazzo, each with distinct friction characteristics. To validate added base mass robustness, we attach a 3​kg3\mathrm{kg} payload. In every trial, the robot tracks velocity commands faithfully, exhibits no motor over-currents or thermal events, and completes all runs without failure. Recordings of real-world experiments are available at https://sites.google.com/view/uarl/home.
+Figure 6: Critic ensemble variance for nominal, repulsive and target domain trajectories before (left) and after (middle) one fine-tuning step. The uncertainty gate (black dashed line) moves to accommodate the new nominal interval. Right: ANYmal-D executing the zero-shot transfer trial certified by our variance gate.
+Additional experiments on the quadruped robot is available at App. E.7.
+6 Conclusion & Limitations
+UARL addresses real-world RL deployment challenges through targeted, iterative adaptation in simulation. It prevents trial and error via a representative dataset from the target domain, deploying only when confident. UARL improves efficiency and robustness with precise OOD detection, balanced data sampling, and gradual environment variation, without extensive randomization. Its uncertainty estimation is key for detecting OOD scenarios, particularly in robotics, where agents must navigate unexpected variations.
+While UARL shows clear benefits, it currently randomizes only one parameter at a time, extending to multi-parameter or adaptive schemes could improve its practicality. It also relies on a representative target domain dataset to end the curriculum; incorporating online data collection would help maintain proper confidence calibration.
+References
+(1)
+Richard S Sutton and Andrew G Barto.
+Reinforcement learning: An introduction.
+MIT press, 2018.
+(2)
+Sergey Levine, Aviral Kumar, George Tucker, and Justin Fu.
+Offline reinforcement learning: Tutorial, review, and perspectives on open problems.
+arXiv preprint arXiv:2005.01643, 2020.
+(3)
+Jens Kober, J Andrew Bagnell, and Jan Peters.
+Reinforcement learning in robotics: A survey.
+The International Journal of Robotics Research, 32(11):1238–1274, 2013.
+(4)
+Steven Spielberg, Aditya Tulsyan, Nathan P Lawrence, Philip D Loewen, and R Bhushan Gopaluni.
+Toward self-driving processes: A deep reinforcement learning approach to control.
+AIChE journal, 65(10):e16689, 2019.
+(5)
+Wenshuai Zhao, Jorge Peña Queralta, and Tomi Westerlund.
+Sim-to-real transfer in deep reinforcement learning for robotics: a survey.
+In 2020 IEEE symposium series on computational intelligence (SSCI), pages 737–744. IEEE, 2020.
+(6)
+Mohamad H Danesh and Alan Fern.
+Out-of-distribution dynamics detection: Rl-relevant benchmarks and results.
+arXiv preprint arXiv:2107.04982, 2021.
+(7)
+Benjamin Eysenbach, Shreyas Chaudhari, Swapnil Asawa, Sergey Levine, and Ruslan Salakhutdinov.
+Off-dynamics reinforcement learning: Training for transfer with domain classifiers.
+In International Conference on Learning Representations, 2021.
+(8)
+Garud N Iyengar.
+Robust dynamic programming.
+Mathematics of Operations Research, 30(2):257–280, 2005.
+(9)
+Seunghyun Lee, Younggyo Seo, Kimin Lee, Pieter Abbeel, and Jinwoo Shin.
+Offline-to-online reinforcement learning via balanced replay and pessimistic q-ensemble.
+In Conference on Robot Learning, pages 1702–1712. PMLR, 2022.
+(10)
+Han Zheng, Xufang Luo, Pengfei Wei, Xuan Song, Dongsheng Li, and Jing Jiang.
+Adaptive policy learning for offline-to-online reinforcement learning.
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 37, pages 11372–11380, 2023.
+(11)
+Josh Tobin, Rachel Fong, Alex Ray, Jonas Schneider, Wojciech Zaremba, and Pieter Abbeel.
+Domain randomization for transferring deep neural networks from simulation to the real world.
+In 2017 IEEE/RSJ international conference on intelligent robots and systems (IROS), pages 23–30. IEEE, 2017.
+(12)
+Bhairav Mehta, Manfred Diaz, Florian Golemo, Christopher J. Pal, and Liam Paull.
+Active domain randomization.
+In Proceedings of the Conference on Robot Learning, volume 100, pages 1162–1176. PMLR, 30 Oct–01 Nov 2020.
+(13)
+Emanuel Todorov, Tom Erez, and Yuval Tassa.
+Mujoco: A physics engine for model-based control.
+In 2012 IEEE/RSJ International Conference on Intelligent Robots and Systems, pages 5026–5033. IEEE, 2012.
+(14)
+Marco Hutter, Remo Diethelm, Samuel Bachmann, Peter Fankhauser, Christian Gehring, Vassilios Tsounis, Andreas Lauber, Fabian Guenther, Marko Bjelonic, Linus Isler, et al.
+Towards a generic solution for inspection of industrial sites.
+In Field and Service Robotics: Results of the 11th International Conference, pages 575–589. Springer, 2018.
+(15)
+Ilya Kostrikov, Ashvin Nair, and Sergey Levine.
+Offline reinforcement learning with implicit q-learning.
+In International Conference on Learning Representations, 2022.
+(16)
+Natasha Jaques, Asma Ghandeharioun, Judy Hanwen Shen, Craig Ferguson, Agata Lapedriza, Noah Jones, Shixiang Gu, and Rosalind Picard.
+Way off-policy batch deep reinforcement learning of implicit human preferences in dialog.
+arXiv preprint arXiv:1907.00456, 2019.
+(17)
+Scott Fujimoto and Shixiang Shane Gu.
+A minimalist approach to offline reinforcement learning.
+Advances in Neural Information Processing Systems, 34:20132–20145, 2021.
+(18)
+Aviral Kumar, Aurick Zhou, George Tucker, and Sergey Levine.
+Conservative q-learning for offline reinforcement learning.
+In Advances in Neural Information Processing Systems, volume 33, pages 1179–1191. Curran Associates, Inc., 2020.
+(19)
+Gaon An, Seungyong Moon, Jang-Hyun Kim, and Hyun Oh Song.
+Uncertainty-based offline reinforcement learning with diversified q-ensemble.
+In Advances in Neural Information Processing Systems, volume 34, pages 7436–7447. Curran Associates, Inc., 2021.
+(20)
+Yi Ma, HAO Jianye, Xiaohan Hu, Yan Zheng, and Chenjun Xiao.
+Iteratively refined behavior regularization for offline reinforcement learning.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2023.
+(21)
+Yixiu Mao, Cheems Wang, Chen Chen, Yun Qu, and Xiangyang Ji.
+Offline reinforcement learning with OOD state correction and OOD action suppression.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+(22)
+Yihao Sun, Jiaji Zhang, Chengxing Jia, Haoxin Lin, Junyin Ye, and Yang Yu.
+Model-Bellman inconsistency for model-based offline reinforcement learning.
+In Andreas Krause, Emma Brunskill, Kyunghyun Cho, Barbara Engelhardt, Sivan Sabato, and Jonathan Scarlett, editors, Proceedings of the 40th International Conference on Machine Learning, volume 202 of Proceedings of Machine Learning Research, pages 33177–33194. PMLR, 23–29 Jul 2023.
+(23)
+Chenjia Bai, Lingxiao Wang, Zhuoran Yang, Zhi-Hong Deng, Animesh Garg, Peng Liu, and Zhaoran Wang.
+Pessimistic bootstrapping for uncertainty-driven offline reinforcement learning.
+In International Conference on Learning Representations, 2022.
+(24)
+Rui Yang, Chenjia Bai, Xiaoteng Ma, Zhaoran Wang, Chongjie Zhang, and Lei Han.
+Rorl: Robust offline reinforcement learning via conservative smoothing.
+Advances in neural information processing systems, 35:23851–23866, 2022.
+(25)
+Haoyi Niu, Yiwen Qiu, Ming Li, Guyue Zhou, Jianming Hu, Xianyuan Zhan, et al.
+When to trust your simulator: Dynamics-aware hybrid offline-and-online reinforcement learning.
+Advances in Neural Information Processing Systems, 35:36599–36612, 2022.
+(26)
+Kang Xu, Chenjia Bai, Xiaoteng Ma, Dong Wang, Bin Zhao, Zhen Wang, Xuelong Li, and Wei Li.
+Cross-domain policy adaptation via value-guided data filtering.
+In Thirty-seventh Conference on Neural Information Processing Systems, 2023.
+(27)
+Jiafei Lyu, Chenjia Bai, Jing-Wen Yang, Zongqing Lu, and Xiu Li.
+Cross-domain policy adaptation by capturing representation mismatch.
+In Forty-first International Conference on Machine Learning, 2024.
+(28)
+Dan Hendrycks, Nicholas Carlini, John Schulman, and Jacob Steinhardt.
+Unsolved problems in ml safety.
+arXiv preprint arXiv:2109.13916, 2021.
+(29)
+OpenAI: Marcin Andrychowicz, Bowen Baker, Maciek Chociej, Rafal Jozefowicz, Bob McGrew, Jakub Pachocki, Arthur Petron, Matthias Plappert, Glenn Powell, Alex Ray, et al.
+Learning dexterous in-hand manipulation.
+The International Journal of Robotics Research, 39(1):3–20, 2020.
+(30)
+Kimin Lee, Kibok Lee, Jinwoo Shin, and Honglak Lee.
+Network randomization: A simple technique for generalization in deep reinforcement learning.
+In International Conference on Learning Representations, 2020.
+(31)
+Melissa Mozian, Juan Camilo Gamboa Higuera, David Meger, and Gregory Dudek.
+Learning domain randomization distributions for training robust locomotion policies.
+In 2020 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pages 6112–6117. IEEE, 2020.
+(32)
+Richard Bellman.
+A Markovian Decision Process.
+Indiana University Mathematics Journal, 6(4):679–684, 1957.
+(33)
+Maxime Wabartha, Audrey Durand, Vincent François-Lavet, and Joelle Pineau.
+Handling black swan events in deep learning with diversely extrapolated neural networks.
+In Proceedings of the Twenty-Ninth International Joint Conference on Artificial Intelligence, IJCAI-20, pages 2140–2147. International Joint Conferences on Artificial Intelligence Organization, 7 2020.
+Main track.
+(34)
+Mitsuhiko Nakamoto, Yuexiang Zhai, Anikait Singh, Max Sobol Mark, Yi Ma, Chelsea Finn, Aviral Kumar, and Sergey Levine.
+Cal-QL: Calibrated offline RL pre-training for efficient online fine-tuning.
+In Thirty-seventh Conference on Neural Information Processing Systems, 2023.
+(35)
+Ashvin Nair, Abhishek Gupta, Murtaza Dalal, and Sergey Levine.
+Awac: Accelerating online reinforcement learning with offline datasets.
+arXiv preprint arXiv:2006.09359, 2020.
+(36)
+Justin Fu, Aviral Kumar, Ofir Nachum, George Tucker, and Sergey Levine.
+D4rl: Datasets for deep data-driven reinforcement learning.
+arXiv preprint arXiv:2004.07219, 2020.
+(37)
+Mark Towers, Jordan K. Terry, Ariel Kwiatkowski, John U. Balis, Gianluca de Cola, Tristan Deleu, Manuel Goulão, Andreas Kallinteris, Arjun KG, Markus Krimmel, Rodrigo Perez-Vicente, Andrea Pierré, Sander Schulhoff, Jun Jet Tai, Andrew Tan Jin Shen, and Omar G. Younis.
+Gymnasium, March 2023.
+(38)
+Tuomas Haarnoja, Aurick Zhou, Pieter Abbeel, and Sergey Levine.
+Soft actor-critic: Off-policy maximum entropy deep reinforcement learning with a stochastic actor.
+In International Conference on Machine Learning, pages 1861–1870. PMLR, 2018.
+(39)
+Scott Fujimoto, Herke Hoof, and David Meger.
+Addressing function approximation error in actor-critic methods.
+In International Conference on Machine Learning, pages 1587–1596. PMLR, 2018.
+(40)
+Denis Tarasov, Alexander Nikulin, Dmitry Akimov, Vladislav Kurenkov, and Sergey Kolesnikov.
+Corl: Research-oriented deep offline reinforcement learning library.
+In 3rd Offline RL Workshop: Offline RL as a ”Launchpad”, 2022.
+(41)
+Philip J Ball, Laura Smith, Ilya Kostrikov, and Sergey Levine.
+Efficient online reinforcement learning with offline data.
+In International Conference on Machine Learning, pages 1577–1594. PMLR, 2023.
+(42)
+Jiafei Lyu, Kang Xu, Jiacheng Xu, Mengbei Yan, Jingwen Yang, Zongzhang Zhang, Chenjia Bai, Zongqing Lu, and Xiu Li.
+Odrl: A benchmark for off-dynamics reinforcement learning.
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track, 2024.
+(43)
+Hongchang Zhang, Jianzhun Shao, Shuncheng He, Yuhang Jiang, and Xiangyang Ji.
+Darl: distance-aware uncertainty estimation for offline reinforcement learning.
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 37, pages 11210–11218, 2023.
+(44)
+Shengyi Huang, Quentin Gallouédec, Florian Felten, Antonin Raffin, Rousslan Fernand Julien Dossa, Yanxiao Zhao, Ryan Sullivan, Viktor Makoviychuk, Denys Makoviichuk, Mohamad H Danesh, et al.
+Open rl benchmark: Comprehensive tracked experiments for reinforcement learning.
+arXiv preprint arXiv:2402.03046, 2024.
+(45)
+Marco Hutter, Christian Gehring, Dominic Jud, Andreas Lauber, C. Dario Bellicoso, Vassilios Tsounis, Jemin Hwangbo, Karen Bodie, Peter Fankhauser, Michael Bloesch, Remo Diethelm, Samuel Bachmann, Amir Melzer, and Mark Hoepflinger.
+Anymal - a highly mobile and dynamic quadrupedal robot.
+In 2016 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pages 38–44, 2016.
+(46)
+Nikita Rudin, David Hoeller, Philipp Reist, and Marco Hutter.
+Learning to walk in minutes using massively parallel deep reinforcement learning.
+In Conference on Robot Learning, pages 91–100. PMLR, 2022.
+(47)
+Jemin Hwangbo, Joonho Lee, Alexey Dosovitskiy, Dario Bellicoso, Vassilios Tsounis, Vladlen Koltun, and Marco Hutter.
+Learning agile and dynamic motor skills for legged robots.
+Science Robotics, 4(26):eaau5872, 2019.
+(48)
+Xingyu Liu, Deepak Pathak, and Kris Kitani.
+REvolveR: Continuous evolutionary models for robot-to-robot policy transfer.
+In Kamalika Chaudhuri, Stefanie Jegelka, Le Song, Csaba Szepesvari, Gang Niu, and Sivan Sabato, editors, Proceedings of the 39th International Conference on Machine Learning, volume 162 of Proceedings of Machine Learning Research, pages 13995–14007. PMLR, 17–23 Jul 2022.
+(49)
+Jianxiong Li, Xiao Hu, Haoran Xu, Jingjing Liu, Xianyuan Zhan, and Ya-Qin Zhang.
+Proto: Iterative policy regularized offline-to-online reinforcement learning.
+arXiv preprint arXiv:2305.15669, 2023.
+(50)
+Scott Fujimoto, David Meger, and Doina Precup.
+Off-policy deep reinforcement learning without exploration.
+In Proceedings of the 36th International Conference on Machine Learning, volume 97, pages 2052–2062. PMLR, 09–15 Jun 2019.
+(51)
+Rishabh Agarwal, Dale Schuurmans, and Mohammad Norouzi.
+An optimistic perspective on offline reinforcement learning.
+In International Conference on Machine Learning, pages 104–114. PMLR, 2020.
+(52)
+Damien Ernst, Pierre Geurts, and Louis Wehenkel.
+Tree-based batch mode reinforcement learning.
+Journal of Machine Learning Research, 6, 2005.
+(53)
+Aviral Kumar, Justin Fu, Matthew Soh, George Tucker, and Sergey Levine.
+Stabilizing off-policy q-learning via bootstrapping error reduction.
+In Advances in Neural Information Processing Systems, volume 32. Curran Associates, Inc., 2019.
+(54)
+Sascha Lange, Thomas Gabel, and Martin Riedmiller.
+Batch reinforcement learning.
+In Reinforcement learning: State-of-the-art, pages 45–73. Springer, 2012.
+(55)
+Ziyu Wang, Alexander Novikov, Konrad Zolna, Josh S Merel, Jost Tobias Springenberg, Scott E Reed, Bobak Shahriari, Noah Siegel, Caglar Gulcehre, Nicolas Heess, et al.
+Critic regularized regression.
+Advances in Neural Information Processing Systems, 33:7768–7778, 2020.
+(56)
+Denis Tarasov, Vladislav Kurenkov, Alexander Nikulin, and Sergey Kolesnikov.
+Revisiting the minimalist approach to offline reinforcement learning.
+Advances in Neural Information Processing Systems, 36, 2024.
+(57)
+Yifan Wu, George Tucker, and Ofir Nachum.
+Behavior regularized offline reinforcement learning.
+arXiv preprint arXiv:1911.11361, 2019.
+(58)
+Noah Siegel, Jost Tobias Springenberg, Felix Berkenkamp, Abbas Abdolmaleki, Michael Neunert, Thomas Lampe, Roland Hafner, Nicolas Heess, and Martin Riedmiller.
+Keep doing what worked: Behavior modelling priors for offline reinforcement learning.
+In International Conference on Learning Representations, 2020.
+(59)
+Ilya Kostrikov, Rob Fergus, Jonathan Tompson, and Ofir Nachum.
+Offline reinforcement learning with fisher divergence critic regularization.
+In Proceedings of the 38th International Conference on Machine Learning, volume 139, pages 5774–5783. PMLR, 18–24 Jul 2021.
+(60)
+Yue Wu, Shuangfei Zhai, Nitish Srivastava, Joshua M Susskind, Jian Zhang, Ruslan Salakhutdinov, and Hanlin Goh.
+Uncertainty weighted actor-critic for offline reinforcement learning.
+In Proceedings of the 38th International Conference on Machine Learning, volume 139, pages 11319–11328. PMLR, 18–24 Jul 2021.
+(61)
+Kun LEI, Zhengmao He, Chenhao Lu, Kaizhe Hu, Yang Gao, and Huazhe Xu.
+Uni-o4: Unifying online and offline deep reinforcement learning with multi-step on-policy optimization.
+In The Twelfth International Conference on Learning Representations, 2024.
+(62)
+Kai Zhao, Jianye Hao, Yi Ma, Jinyi Liu, Yan Zheng, and Zhaopeng Meng.
+Enoto: Improving offline-to-online reinforcement learning with q-ensembles.
+In Proceedings of the Thirty-Third International Joint Conference on Artificial Intelligence, IJCAI-24, pages 5563–5571. International Joint Conferences on Artificial Intelligence Organization, 8 2024.
+Main Track.
+(63)
+Qinqing Zheng, Amy Zhang, and Aditya Grover.
+Online decision transformer.
+In International Conference on Machine Learning, pages 27042–27059. PMLR, 2022.
+(64)
+Zishun Yu and Xinhua Zhang.
+Actor-critic alignment for offline-to-online reinforcement learning.
+In Proceedings of the 40th International Conference on Machine Learning, volume 202, pages 40452–40474. PMLR, 23–29 Jul 2023.
+(65)
+Shenzhi Wang, Qisen Yang, Jiawei Gao, Matthieu Lin, Hao Chen, Liwei Wu, Ning Jia, Shiji Song, and Gao Huang.
+Train once, get a family: State-adaptive balances for offline-to-online reinforcement learning.
+Advances in Neural Information Processing Systems, 36, 2024.
+(66)
+Haichao Zhang, Wei Xu, and Haonan Yu.
+Policy expansion for bridging offline-to-online reinforcement learning.
+In The Eleventh International Conference on Learning Representations, 2023.
+(67)
+Trevor McInroe, Adam Jelley, Stefano V. Albrecht, and Amos Storkey.
+Planning to go out-of-distribution in offline-to-online reinforcement learning.
+In Reinforcement Learning Conference (RLC), 2024.
+(68)
+Javier Garcıa and Fernando Fernández.
+A comprehensive survey on safe reinforcement learning.
+Journal of Machine Learning Research, 16(1):1437–1480, 2015.
+(69)
+Matthias Heger.
+Consideration of risk in reinforcement learning.
+In Machine Learning Proceedings 1994, pages 105–111. Elsevier, 1994.
+(70)
+Arnab Nilim and Laurent El Ghaoui.
+Robust control of markov decision processes with uncertain transition matrices.
+Operations Research, 53(5):780–798, 2005.
+(71)
+Yinan Zheng, Jianxiong Li, Dongjie Yu, Yujie Yang, Shengbo Eben Li, Xianyuan Zhan, and Jingjing Liu.
+Safe offline reinforcement learning with feasibility-guided diffusion model.
+In The Twelfth International Conference on Learning Representations, 2024.
+(72)
+Shangding Gu, Laixi Shi, Yuhao Ding, Alois Knoll, Costas Spanos, Adam Wierman, and Ming Jin.
+Enhancing efficiency of safe reinforcement learning via sample manipulation.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+(73)
+Sanmit Narvekar, Bei Peng, Matteo Leonetti, Jivko Sinapov, Matthew E Taylor, and Peter Stone.
+Curriculum learning for reinforcement learning domains: A framework and survey.
+Journal of Machine Learning Research, 21(181):1–50, 2020.
+(74)
+Mingxuan Li, Junzhe Zhang, and Elias Bareinboim.
+Causally aligned curriculum learning.
+In The Twelfth International Conference on Learning Representations, 2024.
+(75)
+Alex Graves, Marc G Bellemare, Jacob Menick, Remi Munos, and Koray Kavukcuoglu.
+Automated curriculum learning for neural networks.
+In international conference on machine learning, pages 1311–1320. Pmlr, 2017.
+(76)
+Ian Goodfellow, Yoshua Bengio, and Aaron Courville.
+Deep learning.
+MIT press, 2016.
+(77)
+Jisoo Lee and Sae-Young Chung.
+Robust training with ensemble consensus.
+In International Conference on Learning Representations, 2020.
+(78)
+Balaji Lakshminarayanan, Alexander Pritzel, and Charles Blundell.
+Simple and scalable predictive uncertainty estimation using deep ensembles.
+In Advances in Neural Information Processing Systems, volume 30. Curran Associates, Inc., 2017.
+(79)
+Hendrik Alexander Mehrtens, Camila González, and Anirban Mukhopadhyay.
+Improving robustness and calibration in ensembles with diversity regularization.
+In DAGM German Conference on Pattern Recognition, pages 36–50. Springer, 2022.
+(80)
+Siddhartha Jain, Ge Liu, Jonas Mueller, and David Gifford.
+Maximizing overall diversity for improved uncertainty estimates in deep ensembles.
+Proceedings of the AAAI Conference on Artificial Intelligence, 34(04):4264–4271, Apr. 2020.
+(81)
+Tianyu Pang, Kun Xu, Chao Du, Ning Chen, and Jun Zhu.
+Improving adversarial robustness via promoting ensemble diversity.
+In International Conference on Machine Learning, pages 4970–4979. PMLR, 2019.
+(82)
+Danny Wood, Tingting Mu, Andrew M. Webb, Henry W. J. Reeve, Mikel Luján, and Gavin Brown.
+A unified theory of diversity in ensemble learning.
+Journal of Machine Learning Research, 24(359):1–49, 2023.
+(83)
+Devansh Arpit, Huan Wang, Yingbo Zhou, and Caiming Xiong.
+Ensemble of averages: Improving model selection and boosting performance in domain generalization.
+In Advances in Neural Information Processing Systems, 2022.
+(84)
+Danijar Hafner, Dustin Tran, Timothy Lillicrap, Alex Irpan, and James Davidson.
+Noise contrastive priors for functional uncertainty.
+In Uncertainty in Artificial Intelligence, pages 905–914. PMLR, 2020.
+(85)
+Ian Osband, Charles Blundell, Alexander Pritzel, and Benjamin Van Roy.
+Deep exploration via bootstrapped dqn.
+Advances in neural information processing systems, 29, 2016.
+(86)
+Kimin Lee, Michael Laskin, Aravind Srinivas, and Pieter Abbeel.
+Sunrise: A simple unified framework for ensemble learning in deep reinforcement learning.
+In International Conference on Machine Learning, pages 6131–6141. PMLR, 2021.
+(87)
+Jeremiah Liu, John Paisley, Marianthi-Anna Kioumourtzoglou, and Brent Coull.
+Accurate uncertainty estimation and decomposition in ensemble learning.
+Advances in Neural Information Processing Systems, 32, 2019.
+(88)
+Bertrand Charpentier, Ransalu Senanayake, Mykel Kochenderfer, and Stephan Günnemann.
+Disentangling epistemic and aleatoric uncertainty in reinforcement learning.
+arXiv preprint arXiv:2206.01558, 2022.
+(89)
+Diederik P. Kingma and Jimmy Ba.
+Adam: A method for stochastic optimization.
+In Yoshua Bengio and Yann LeCun, editors, 3rd International Conference on Learning Representations, ICLR 2015, San Diego, CA, USA, May 7-9, 2015, Conference Track Proceedings, 2015.
+(90)
+John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov.
+Proximal policy optimization algorithms.
+arXiv preprint arXiv:1707.06347, 2017.
+Appendix
+Appendix A Related Work
+Off-Dynamics RL is a domain adaptation technique in RL that modifies the reward function to penalize transitions indicative of the source domain, encouraging the agent to learn policies transferable to the target domain [7]. Prior works in off-dynamics RL [48, 27, 26, 25, 7] generally assume access to the target domain for policy refinement. However, this assumption introduces significant safety risks in complex, real-world systems. For instance, refining a policy for a self-driving car requires deploying potentially suboptimal policies in real-world scenarios, where failure can lead to severe consequences.
+Although these methods incorporate conservative regularization terms to constrain the learned policy within the target domain’s support region, they are not designed to detect OOD shifts. Instead, they act conservatively within known domains. This distinction is critical: “Robustness” focuses on creating models resilient to adversaries, unusual situations, and Black Swan events, while “Monitoring” emphasizes detecting malicious use, monitoring predictions, and discovering unexpected model functionality [28]. For example, in autonomous driving, while conservative regularization may limit policy deviations, it cannot guarantee safety when encountering unforeseen road conditions or new traffic laws. Thus, these methods offer partial safeguards but cannot fully mitigate risks associated with OOD scenarios in high-stakes environments.
+In contrast, our work eliminates the need for policy refinement through interactions with the target domain. Instead, we employ an ensemble of critics as a proxy to evaluate whether the policy operates “in-distribution” within the target domain.
+Our primary goal diverges fundamentally from prior work: we aim to develop reliable OOD detection capabilities rather than focusing solely on policy robustness. While existing methods enhance robustness to distribution shifts [25, 26, 27], our approach explicitly identifies novel situations requiring intervention, without direct interaction with the novel environment. This feature is essential for the safe deployment of RL systems in real-world scenarios.
+Some works assume access to real-world data during training or policy refinement [25, 26, 9, 49]. By contrast, our method avoids this requirement for safety reasons, using real-world data solely for evaluation. This design choice enhances practicality in safety-critical applications, where real-world training data may be scarce or risky to collect. While we acknowledge the contributions of these methods to off-dynamics RL, our approach addresses limitations by prioritizing safety and data efficiency.
+In an instance, target domain data is used to fill half of the replay buffer for training, assuming offline accessibility of this data [25]. However, the sensitivity of RL algorithms to data limitations makes it challenging to train performant agents with small datasets. In contrast, UARL only uses target domain data for validation, demonstrating efficiency even with limited data availability.
+Similarly, there are works with assumptions on limited online interactions with the target domain [26, 27]. By comparison, UARL requires only a pre-collected dataset, highlighting its efficiency and suitability for data-constrained settings.
+Offline RL. Traditional RL allows policies to interact freely with environments to discover optimal strategies [1]. In contrast, offline RL addresses scenarios where online interaction is impractical or risky, learning solely from pre-collected datasets gathered by a behavior policy [50, 51, 52, 53, 2, 54, 15, 55, 56]. This approach enables applications in domains where real-time learning might be unsafe. However, offline RL faces a significant challenge in distributional shift, where the training data may not accurately represent the deployment environment, potentially leading to suboptimal or unsafe behavior. Several approaches address this issue by encouraging the learned policy to resemble the behavior policy [16, 57, 58, 17], promoting caution through action alignment. Other methods explore training conservative critics for more cautious reward estimates [18, 59] or diversifying critics within the actor-critic framework to improve robustness [19, 23, 60]. Iterative refinement for behavior regularization in offline RL enhances policy robustness through conservative updates but requires direct interaction with the target domain [20]. In contrast, our method employs uncertainty-aware adaptation and simulated fine-tuning to ensure safe policy refinement without direct target domain interaction. Similarly, OOD state correction and action suppression in offline RL can be addressed using model-based regularizers, which, though effective, are computationally costly [21]. Our approach instead uses ensemble-based uncertainty estimation to detect OOD scenarios and iteratively adapt policies in simulation.
+Offline-to-Online RL. Building upon offline RL, Offline-to-Online (O2O) RL leverages previously collected offline datasets to accelerate online RL training. This approach first pre-trains a policy with offline RL and then continues to fine-tune it with additional online interactions [35, 61, 62, 63]. However, naive O2O RL is often unstable due to the distributional shift between the offline dataset and online interactions. To address this, researchers have proposed techniques such as balanced sampling [9], actor-critic alignment [64], adaptive conservatism [65], return lower-bounding [34], adaptive update strategies [10], introducing online policies alongside offline ones [66], and using weighted replay buffers with density ratio estimation [9]. While these works primarily focus on maximizing cumulative rewards and addressing distributional shifts, our paper explicitly considers policy safety, particularly for OOD samples. Our work builds upon weighted samples but offers a more efficient solution by leveraging learned critics to assign weights to offline and online samples during fine-tuning. By focusing on high-reward regions overlooked by the behavior policy, a planning-based method for OOD exploration in O2O RL can be applied; although effective, this method requires direct target-domain interaction and thus introduces safety risks [67]. In contrast, our approach avoids these risks by utilizing simulated environments for safe policy adaptation instead.
+Safe and Robust RL. These methods address critical challenges in high-stakes applications like robotics [68]. While safe RL focuses on avoiding harmful actions by imposing policy constraints during training and deployment [69], robust RL aims to maintain performance stability under uncertainties or adversarial perturbations [8, 70]. To enhance robustness, DR techniques train agents in varied, randomized environments [29, 11, 30, 31]. However, this approach can be computationally expensive and challenging to tune for complex scenarios [12]. Additionally, those methods assume that policy can be trained in OOD scenarios, which poses significant risks in real-world applications.
+Our proposed method, UARL, addresses these challenges by explicitly detecting OOD scenarios and adapting policies based on uncertainty estimation without direct interactions in OOD environments. This approach improves both safety and robustness without incurring the computational overhead associated with traditional DR techniques.
+Recently, FISOR proposed a feasibility-guided diffusion model for safe offline RL, ensuring zero safety violations by identifying the largest feasible region in the offline dataset [71]. While their method enforces hard safety constraints, it may limit policy flexibility in dynamic environments. In contrast, our approach balances safety and generalization by leveraging uncertainty quantification and iterative fine-tuning in simulated environments, enabling safe adaptation to OOD scenarios without direct interaction in the target domain. Additionally, a dynamic sampling framework can be used to enhance sample efficiency in safe RL, balancing reward maximization and safety through gradient-based optimization [72]. While their method improves sample efficiency, it requires direct interaction with the environment, posing safety risks. In contrast, our approach achieves sample efficiency through iterative fine-tuning in simulated environments, avoiding the need for direct interaction in the target domain.
+Curriculum learning.
+In RL, curriculum learning aims to improve agent learning by progressively exposing the agent to increasingly complex tasks or environments [73, 74]. Traditional approaches involve manually designing a sequence of tasks with increasing difficulty, where agents learn foundational skills before tackling more challenging scenarios [75]. Recent advances have explored more nuanced transfer methods, such as REvolveR [48], which introduces a continuous evolutionary approach to policy transfer by interpolating between source and target robots through a sequence of intermediate configurations. While REvolveR focuses on morphological and kinematic transitions, it still shares the fundamental limitation of most curriculum learning approaches: relying on predefined task progressions that may not capture the unpredictability of real-world environments.
+In contrast, our approach focuses on uncertainty-driven adaptation, dynamically expanding the exploration space based on real-time uncertainty estimation rather than a predetermined task hierarchy. Unlike curriculum RL’s structured task progression, UARL enables continuous, adaptive learning that more closely mimics real-world environmental variability, particularly in scenarios with unpredictable and out-of-distribution events. Critically, our method avoids the safety risks associated with direct policy refinement in target domains by using an ensemble of critics to evaluate policy suitability without dangerous direct interactions.
+Ensemble Methods combine multiple models to enhance performance and are widely used in ML applications [76]. In OOD detection, ensembles offer robustness by leveraging model diversity [77, 78]. While random initialization contributes to diversity, controlled diversity is often achieved by manipulating the loss function [33, 79, 80, 81]. This allows for fine-tuning ensemble behavior, particularly through regularization techniques or bias-variance decomposition [82, 83], enhancing both ID accuracy and OOD detection by ensuring disagreement in uncertain regions, known as “repulsive locations” [84]. In RL, ensembles play a key role in optimizing exploration strategies. For instance, ensemble critics for more efficient exploration [85] or leveraging Q-ensembles to augment Q-value estimates using the mean and standard deviation of the ensemble [86]. These methods also support uncertainty estimation, crucial for handling OOD scenarios in RL, by analyzing discordance between ensemble members’ predictions [33, 87, 78, 80]. Building on these foundations, we employ critic disparity in actor-critic algorithms to effectively detect OOD instances, combining the strengths of ensemble methods in both OOD handling and RL optimization.
+Appendix B Theoretical Analysis of UARL
+To formalize this, we answer the following: (1) What constitutes OOD? (2) How does ensemble variance relate to OOD?
+Theory Roadmap.
+We first fix notation and define the ensemble mean and variance (Eq. 9-Eq. 10) and our notion of in- vs. out-of-distribution (Def. 4.2).
+In App. B.2 we prove two key facts in the tabular setting:
+Prop. 4.3 (a lower bound on ‖Qϕtπ−Qϕπ‖∞\|Q^{\pi}_{\phi_{t}}-Q^{\pi}_{\phi}\|_{\infty}) and Prop. B.2 (suboptimality of the nominal policy under OOD). App. B.3 then shows that ensemble variance exactly quantifies the squared prediction error (Eq. 17), certifying OOD.
+Finally, Assum. B.5 extends everything to continuous MDPs, Lem. B.6, Theorem B.7, Prop. B.9, and Theorem B.10, with full proofs provided.
+B.1 Definitions and Notations
+Definition B.1 (Mean, variance, and second moment of the ensemble).
+The mean of the ensemble over NN independently initialized critics is
+μ=𝔼ens​[Qπ​(s,a)]=1N​∑i=1NQiπ​(s,a)\mu=\mathbb{E}_{\text{ens}}\left[Q^{\pi}(s,a)\right]=\frac{1}{N}\sum_{i=1}^{N}Q_{i}^{\pi}(s,a)
+(9)
+and the variance is
+σ2=1N​∑i=1N(Qiπ​(s,a)−μ)2=𝔼ens​[(Qπ​(s,a))2]−μ2\sigma^{2}=\frac{1}{N}\sum_{i=1}^{N}\left(Q_{i}^{\pi}(s,a)-\mu\right)^{2}=\mathbb{E}_{\text{ens}}\left[\left(Q^{\pi}(s,a)\right)^{2}\right]-\mu^{2}
+(10)
+This variance measures the disagreement among the ensemble of critics. A higher variance indicates greater uncertainty, while lower variance suggests model agreement. Here we treat variance purely as an epistemic measure (model-disagreement) as it does not by itself distinguish between irreducible aleatoric noise and true distributional shift [88].
+From Eq. 10, the second moment is
+𝔼ens​[(Qπ​(s,a))2]=σ2+μ2\mathbb{E}_{\text{ens}}\left[\left(Q^{\pi}(s,a)\right)^{2}\right]=\sigma^{2}+\mu^{2}
+(11)
+B.2 Effect of Out-of-Distribution Scenarios
+Proof.
+Proving Prop. 4.3, by Lem. B.6,
+‖𝒯ϕπ​(Qϕtπ)−𝒯ϕtπ​(Qϕtπ)‖∞≤γ⁡(LR+LT​‖Qϕtπ‖Lip)​‖ϕ−ϕt‖.\|\mathcal{T}^{\pi}_{\phi}(Q^{\pi}_{\phi_{t}})-\mathcal{T}^{\pi}_{\phi_{t}}(Q^{\pi}_{\phi_{t}})\|_{\infty}\leq\gamma(L_{R}+L_{T}\|Q^{\pi}_{\phi_{t}}\|_{\mathrm{Lip}})\|\phi-\phi_{t}\|.
+(12)
+Meanwhile, since both operators are γ\gamma-contractions,
+‖Qϕπ−Qϕtπ‖∞=‖𝒯ϕπ​(Qϕπ)−𝒯ϕtπ​(Qϕtπ)‖∞\|Q^{\pi}_{\phi}-Q^{\pi}_{\phi_{t}}\|_{\infty}=\|\mathcal{T}^{\pi}_{\phi}(Q^{\pi}_{\phi})-\mathcal{T}^{\pi}_{\phi_{t}}(Q^{\pi}_{\phi_{t}})\|_{\infty}
+(13)
+Applying the triangle inequality and then rearranging gives
+(1+γ)​‖Qϕπ−Qϕtπ‖∞≥γ⁡(LR+LT​‖Qϕtπ‖Lip)​‖ϕt−ϕ‖(1+\gamma)\|Q^{\pi}_{\phi}-Q^{\pi}_{\phi_{t}}\|_{\infty}\geq\gamma(L_{R}+L_{T}\|Q^{\pi}_{\phi_{t}}\|_{\mathrm{Lip}})\|\phi_{t}-\phi\|
+(14)
+which is strictly positive whenever ϕ≠ϕt\phi\neq\phi_{t}. Hence the two fixed points differ.
+∎
+Intuitively, any non-zero shift in dynamics ‖ϕt−ϕ‖\|\phi_{t}-\phi\| forces at least a proportional change in the critic’s fixed point, guaranteeing detectability via variance.
+Proposition B.2.
+A policy π⁡(s)=arg⁡maxa​Qπ​(s,a)\pi(s)=\arg\max_{a}Q^{\pi}(s,a) trained in EE is suboptimal in OOD EtE_{t}.
+Proof.
+By Prop. 4.3, ∃s\exists s such that Qt​(s,π⁡(s))<maxa′⁡Qt​(s,a′)Q^{t}(s,\pi(s))<\max_{a^{\prime}}Q^{t}(s,a^{\prime}), so π\pi is suboptimal in EtE_{t}.
+∎
+Since the Q-functions differ, the policy that was optimal under ϕ\phi must mis-rank actions under ϕt\phi_{t}, hence is suboptimal.
+B.3 Variance of Ensemble as an OOD Indicator
+Prop. 4.3 shows that varying environments lead to distinct optimal Q-functions.
+While the true value of QtQ^{t} is unknown, the expected squared distance between the ensemble mean prediction and the optimal value is
+𝔼ens​[(Qt​(s,a)−Qπ​(s,a))2]=(Qt​(s,a))2−2​Qt​(s,a)​𝔼ens​[Qπ​(s,a)]+𝔼ens​[(Qπ​(s,a))2]\displaystyle\mathbb{E}_{\text{ens}}\left[\left(Q^{t}(s,a)-Q^{\pi}(s,a)\right)^{2}\right]=\left(Q^{t}(s,a)\right)^{2}-2Q^{t}(s,a)\mathbb{E}_{\text{ens}}\left[Q^{\pi}(s,a)\right]+\mathbb{E}_{\text{ens}}\left[\left(Q^{\pi}(s,a)\right)^{2}\right]
+(15)
+Since Qt​(s,a)Q^{t}(s,a) is the optimal Q function for EtE_{t} and is deterministic, it is constant with respect to ensemble randomness. Therefore, the above equation can be simplified as
+𝔼ens​[(Qt​(s,a)−Qπ​(s,a))2]=(Qt​(s,a))2−2​Qt​(s,a)​μ+𝔼ens​[(Qπ​(s,a))2]\displaystyle\mathbb{E}_{\text{ens}}\left[\left(Q^{t}(s,a)-Q^{\pi}(s,a)\right)^{2}\right]=\left(Q^{t}(s,a)\right)^{2}-2Q^{t}(s,a)\mu+\mathbb{E}_{\text{ens}}\left[\left(Q^{\pi}(s,a)\right)^{2}\right]
+(16)
+Substituting the definitions of μ\mu and the second moment from Eq. 9 and Eq. 11, yields
+𝔼ens​[(Qt​(s,a)−Qπ​(s,a))2]=σ2+μ2−2​Qt​(s,a)​μ+(Qt​(s,a))2=σ2+(μ−Qt​(s,a))2\displaystyle\mathbb{E}_{\text{ens}}\left[\left(Q^{t}(s,a)-Q^{\pi}(s,a)\right)^{2}\right]=\sigma^{2}+\mu^{2}-2Q^{t}(s,a)\mu+(Q^{t}(s,a))^{2}=\sigma^{2}+(\mu-Q^{t}(s,a))^{2}
+(17)
+Eq. 17shows variance is exactly the part of prediction error due to ensemble disagreement, so high σ2\sigma^{2} is high OOD error. From Eq. 17, we can see that the expected squared error between the ensemble prediction and the true Q value depends on the mean μ\mu and variance σ2\sigma^{2} of the ensemble plus the true Q value Qt​(s,a)Q^{t}(s,a).
+Proposition B.3.
+Assuming successful optimization of Subsec. 4.1, sufficiently high ensemble variance σ2\sigma^{2} indicates Et∉EE_{t}\notin E (OOD).
+Proof.
+From Eq. 17, we can see that the variance of the critics directly contributes to the total expected squared distance.
+Our training objective in Subsec. 4.1 specifically encourages agreement among Q-functions for ID samples from EE and diversity for OOD samples from E′E^{\prime}.
+For ID environments where Et∈EE_{t}\in E, the ensemble variance will be small due to the training objective. Conversely, when the environment is significantly different from the training distribution (Et∉EE_{t}\notin E), the ensemble members will not have converged to a common prediction, resulting in high variance. Therefore, when we observe sufficiently high variance in ensemble predictions, it strongly indicates that Et∉EE_{t}\notin E.
+∎
+Proposition B.4.
+Under Subsec. 4.1 and assuming sufficient domain randomization coverage, low ensemble variance σ2\sigma^{2} for samples from EtE_{t} is necessary but not sufficient to conclude Et∈EE_{t}\in E (ID) without full coverage of the domain parameter space.
+Proof.
+Our ensemble begins with random initialization.
+Assuming the objective function (Subsec. 4.1) is optimized, the learned Q-functions converge to similar solutions for ID data:
+Qi​(s,a)≈μ⁡(s,a),∀i,(s,a)∼DQ_{i}(s,a)\approx\mu(s,a),\forall i,(s,a)\sim D
+(18)
+From the definition of variance in Eq. 10, this implies small ensemble variance for ID data.
+Given target-domain data DtD_{t} from environment EtE_{t}, if the ensemble exhibits low variance for (s,a)∼Dt(s,a)\sim D_{t}, this suggests the ensemble members agree on these samples. Since our training specifically promotes disagreement for OOD samples, consistent agreement indicates that EtE_{t} exhibits dynamics similar to those encountered during training. Specifically, if the domain randomization process successfully covered the target domain parameter ϕt∈Φ\phi_{t}\in\Phi, the low variance suggests Et∈EE_{t}\in E.
+However, low variance alone cannot guarantee that Et∈EE_{t}\in E without full coverage of the domain parameter space, as there could exist regions where the ensemble coincidentally agrees despite lacking training exposure.
+∎
+B.4 Continuous MDPs with Function Approximation
+Why function-approximation theory?
+The preceding propositions were stated for tabular MDPs. Real
+robotics tasks have continuous states, continuous actions, and neural
+critics. In this subsection we show that our variance-based OOD
+certificate still holds under standard smoothness and
+approximation assumptions, and that the replay-buffer weighting
+reduces the sim-to-real bias by at least a constant factor.
+Thus, to extend our variance-based OOD detection framework to realistic settings, we analyze continuous-state, continuous-action MDPs under function approximation. We assume the following smoothness and approximation conditions, which allow us to bound how perturbations in the domain parameters translate into errors in value estimation and policy performance.
+Even with neural critics in continuous domains, high ensemble variance lower-bounds the true value-gap,
+justifying the deployment gatekeeper used by UARL.
+Assumption B.5 (Smooth Continuous MDP).
+Let ℳϕ=(S,A,Tϕ,R,γ)\mathcal{M}_{\phi}=(S,A,T_{\phi},R,\gamma) be an MDP with S⊂ℝnS\subset\mathbb{R}^{n} and A⊂ℝmA\subset\mathbb{R}^{m} compact. Let FF be a class of real-valued functions on S×AS\times A. There exist constants LR,Rmax,LT,ϵF≥0L_{R},R_{\max},L_{T},\epsilon_{F}\geq 0 such that:
+1.
+The reward R⁡(s,a)R(s,a) is LRL_{R}–Lipschitz in (s,a)(s,a), i.e.
+|R⁡(s,a)−R⁡(s′,a′)|≤LR​‖(s,a)−(s′,a′)‖,∀(s,a),(s′,a′)∈S×A,|R(s,a)-R(s^{\prime},a^{\prime})|\leq L_{R}\bigl\|(s,a)-(s^{\prime},a^{\prime})\bigr\|,\quad\forall(s,a),(s^{\prime},a^{\prime})\in S\times A,
+(19)
+and satisfies |R⁡(s,a)|≤Rmax.\lvert R(s,a)\rvert\leq R_{\max}.
+2.
+For any two domain parameters ϕ1,ϕ2∈Φ\phi_{1},\phi_{2}\in\Phi,
+W1(Tϕ1(⋅∣s,a),Tϕ2(⋅∣s,a))≤LT∥ϕ1−ϕ2∥,∀(s,a)∈S×A,W_{1}\bigl(T_{\phi_{1}}(\cdot\mid s,a),\,T_{\phi_{2}}(\cdot\mid s,a)\bigr)\leq L_{T}\|\phi_{1}-\phi_{2}\|,\quad\forall(s,a)\in S\times A,
+(20)
+where W1W_{1} is the 1-Wasserstein distance. We acknowledge that real-world contact dynamics can violate global Lipschitz continuity. In such cases one must either restrict to local Lipschitz regions or accept that our bounds hold only piecewise.
+3.
+The critic class FF can uniformly approximate the true Q-function up to error ϵF\epsilon_{F}. Defining the projection operator
+ΠF​[f]=arg⁡ming∈F⁡‖f−g‖∞,\Pi_{F}[f]=\arg\min_{g\in F}\|f-g\|_{\infty},
+(21)
+we require
+‖Qϕπ−ΠF​[Qϕπ]‖∞≤ϵF,\|Q^{\pi}_{\phi}-\Pi_{F}[Q^{\pi}_{\phi}]\|_{\infty}\leq\epsilon_{F},
+(22)
+meaning there exists some Q~∈F\tilde{Q}\in F with ‖Qϕπ−Q~‖∞≤ϵF\|Q^{\pi}_{\phi}-\tilde{Q}\|_{\infty}\leq\epsilon_{F}.
+Assum. B.5 ensures both the Bellman operator’s smooth dependence on ϕ\phi and that our function class FF can approximate the true value functions to within ϵF\epsilon_{F}.
+B.4.1 Bellman Operator Perturbation
+To connect our ensemble-variance OOD criterion with value-function robustness, we first quantify how small changes in the domain parameters ϕ\phi perturb the Bellman operator. This will let us bound the error in the learned Q-functions when moving from one domain to another.
+Lemma B.6 (Operator Perturbation).
+Under Assum. B.5, for any Q∈FQ\in F and any two domain parameters ϕ1,ϕ2\phi_{1},\phi_{2}, with 𝒯π\mathcal{T}^{\pi} being policy dependent Bellman operator,
+‖𝒯ϕ1π​Q−𝒯ϕ2π​Q‖∞≤γ⁡(LR+LT​‖Q‖Lip)​‖ϕ1−ϕ2‖.\bigl\|\mathcal{T}^{\pi}_{\phi_{1}}Q-\mathcal{T}^{\pi}_{\phi_{2}}Q\bigr\|_{\infty}\leq\gamma\bigl(L_{R}+L_{T}\|Q\|_{\mathrm{Lip}}\bigr)\|\phi_{1}-\phi_{2}\|.
+(23)
+where:
+‖Q‖Lip:=sup(s,a)≠(s′,a′)|Q⁡(s,a)−Q⁡(s′,a′)|‖(s,a)−(s′,a′)‖\|Q\|_{\mathrm{Lip}}:=\sup_{(s,a)\neq(s^{\prime},a^{\prime})}\frac{|Q(s,a)-Q(s^{\prime},a^{\prime})|}{\|(s,a)-(s^{\prime},a^{\prime})\|}
+(24)
+Proof.
+For each (s,a)(s,a), apply
+|𝒯ϕ1π​Q​(s,a)−𝒯ϕ2π​Q​(s,a)|≤|R⁡(s,a)−R⁡(s,a)|+γ​|𝔼s′∼Tϕ1​[Q⁡(s′,π⁡(s′))]−𝔼s′∼Tϕ2​[Q⁡(s′,π⁡(s′))]|.\displaystyle\bigl|\mathcal{T}^{\pi}_{\phi_{1}}Q(s,a)-\mathcal{T}^{\pi}_{\phi_{2}}Q(s,a)\bigr|\leq|R(s,a)-R(s,a)|+\gamma\bigl|\mathbb{E}_{s^{\prime}\sim T_{\phi_{1}}}[Q(s^{\prime},\pi(s^{\prime}))]-\mathbb{E}_{s^{\prime}\sim T_{\phi_{2}}}[Q(s^{\prime},\pi(s^{\prime}))]\bigr|.
+(25)
+The first term vanishes. For the second, use the 1-Wasserstein bound on TϕT_{\phi} and the Lipschitz seminorm of QQ, then take a supremum.
+∎
+This lemma quantifies how smoothly the Bellman operator moves under small MDP perturbations, a key ingredient for all subsequent bounds.
+B.4.2 Simulation-to-Real Value Error
+Next, we bound the difference between the true value function in the target domain ϕt\phi_{t} and our learned Q-function in the nominal domain ϕ\phi. By Banach’s fixed-point theorem:
+Theorem B.7 (Value Function Error).
+Under Assum. B.5, let QϕπQ^{\pi}_{\phi} and QϕtπQ^{\pi}_{\phi_{t}} be the unique fixed points of 𝒯ϕπ\mathcal{T}^{\pi}_{\phi} and 𝒯ϕtπ\mathcal{T}^{\pi}_{\phi_{t}}. Then
+‖Qϕπ−Qϕtπ‖∞≤γ1−γ​(LR+LT​‖Qϕtπ‖Lip)​‖ϕ−ϕt‖.\bigl\|Q^{\pi}_{\phi}-Q^{\pi}_{\phi_{t}}\bigr\|_{\infty}\leq\frac{\gamma}{1-\gamma}\bigl(L_{R}+L_{T}\|Q^{\pi}_{\phi_{t}}\|_{\mathrm{Lip}}\bigr)\|\phi-\phi_{t}\|.
+(26)
+Proof Sketch. Since each Bellman operator is a γ\gamma-contraction in ∥⋅∥∞\|\cdot\|_{\infty}, Lem. B.6 implies
+‖Qϕπ−Qϕtπ‖∞=‖𝒯ϕπ​Qϕπ−𝒯ϕtπ​Qϕtπ‖∞≤γ​‖Qϕπ−Qϕtπ‖∞+γ⁡(LR+LT​‖Qϕtπ‖Lip)​‖ϕ−ϕt‖,\displaystyle\|Q^{\pi}_{\phi}-Q^{\pi}_{\phi_{t}}\|_{\infty}=\bigl\|\mathcal{T}^{\pi}_{\phi}Q^{\pi}_{\phi}-\mathcal{T}^{\pi}_{\phi_{t}}Q^{\pi}_{\phi_{t}}\bigr\|_{\infty}\leq\gamma\|Q^{\pi}_{\phi}-Q^{\pi}_{\phi_{t}}\|_{\infty}+\gamma\bigl(L_{R}+L_{T}\|Q^{\pi}_{\phi_{t}}\|_{\mathrm{Lip}}\bigr)\|\phi-\phi_{t}\|,
+(27)
+and rearrange.
+We now have a worst-case, linear-in-‖ϕ−ϕt‖\|\phi-\phi_{t}\| bound on the value-function gap in any continuous MDP.
+B.4.3 Bias Reduction via Variance-Weighted Bellman Operator
+To pull our learned operator closer to the true target operator, we introduce uncertainty-weighted sampling. Intuitively, high-variance (OOD) samples should receive larger weights in the Bellman update, so that our operator focuses more on states likely to match the target domain.
+Assumption B.8 (Variance–Distance Correlation).
+There exists ρ>0\rho>0 such that for any subset S⊂𝒟∪𝒟′S\subset\mathcal{D}\cup\mathcal{D}^{\prime},
+Cov(s,a)∼S​(σ2​(s,a),‖ϕs,a−ϕt‖)≥ρ.\mathrm{Cov}_{(s,a)\sim S}\!\bigl(\sigma^{2}(s,a),\|\phi_{s,a}-\phi_{t}\|\bigr)\geq\rho.
+(28)
+Each tuple (s,a,ϕs,a)∈𝒟∪𝒟′(s,a,\phi_{s,a})\in\mathcal{D}\cup\mathcal{D}^{\prime} carries its generating domain parameter ϕs,a∈Φ\phi_{s,a}\in\Phi.
+Let
+w⁡(s,a)={σ2​(s,a),(s,a)∈𝒟,σ−2​(s,a),(s,a)∈𝒟′,w¯=1|𝒟∪𝒟′|​∑(s,a)w⁡(s,a).w(s,a)=\begin{cases}\sigma^{2}(s,a),&(s,a)\in\mathcal{D},\\
+\sigma^{-2}(s,a),&(s,a)\in\mathcal{D}^{\prime},\end{cases}\quad\bar{w}=\tfrac{1}{|\mathcal{D}\cup\mathcal{D}^{\prime}|}\sum_{(s,a)}w(s,a).
+(29)
+Note that Assum. B.8 can fail if all critics jointly converge to the same biased estimate (e.g. at the mean of the randomization range), so robustness to slight negative covariance should be analyzed in future extensions.
+Proposition B.9 (Bias Reduction).
+Under Assum. B.5 and Assum. B.8, define the weighted Bellman operator
+(𝒯w​Q)​(s,a)=1∑(s,a)w⁡(s,a)​∑(s,a)∈𝒟∪𝒟′w⁡(s,a)​[R⁡(s,a)+γ​𝔼s′∼Tϕs,a​[Q⁡(s′,π⁡(s′))]].(\mathcal{T}_{w}Q)(s,a)=\frac{1}{\sum_{(s,a)}w(s,a)}\sum_{(s,a)\in\mathcal{D}\cup\mathcal{D}^{\prime}}w(s,a)\Bigl[R(s,a)+\gamma\mathbb{E}_{s^{\prime}\sim T_{\phi_{s,a}}}\bigl[Q(s^{\prime},\pi(s^{\prime}))\bigr]\Bigr].
+(30)
+Then
+‖𝒯w​Q−𝒯ϕtπ​Q‖∞\displaystyle\|\mathcal{T}_{w}Q-\mathcal{T}^{\pi}_{\phi_{t}}Q\|_{\infty}
+≤γ⁡(LR+LT​‖Q‖Lip)​𝔼w​[‖ϕs,a−ϕt‖],\displaystyle\leq\gamma(L_{R}+L_{T}\|Q\|_{\mathrm{Lip}})\mathbb{E}_{w}\bigl[\|\phi_{s,a}-\phi_{t}\|\bigr],
+(31)
+𝔼w​[‖ϕs,a−ϕt‖]\displaystyle\mathbb{E}_{w}\bigl[\|\phi_{s,a}-\phi_{t}\|\bigr]
+≤𝔼unif​[‖ϕs,a−ϕt‖]−ρw¯,\displaystyle\leq\mathbb{E}_{\mathrm{unif}}\bigl[\|\phi_{s,a}-\phi_{t}\|\bigr]-\frac{\rho}{\bar{w}},
+(32)
+so the weighted update strictly reduces the average parameter-distance by at least ρ/w¯\rho/\bar{w}.
+Proof Sketch. The first inequality follows by applying Lem. B.6 inside the weighted sum; the second uses Assum. B.8 and the definition of w¯\bar{w}.
+Weighting updates by critic variance actively shrinks the average dynamics gap by at least ρ/w¯\rho/\bar{w}, reducing sim-to-real bias.
+B.4.4 Convergence of Weighted Fitted-Q Iteration
+Finally, we combine the above bounds with standard finite-sample analysis to guarantee that our weighted fitted-Q iteration recovers a near-optimal policy in the target domain.
+Theorem B.10 (Approximate Convergence).
+Under Assum. B.5 and Assum. B.8, suppose we run KK iterations of weighted fitted-Q with NN regression samples per iteration. Then for any η>0\eta>0 and confidence 1−δ1-\delta,
+VϕtπK​(s)≥maxπ⁡Vϕtπ​(s)−η−𝒪⁡(ϵF),∀s∈S,V^{\pi_{K}}_{\phi_{t}}(s)\geq\max_{\pi}V^{\pi}_{\phi_{t}}(s)-\eta-\mathcal{O}(\epsilon_{F}),\quad\forall s\in S,
+(33)
+provided
+N≥C1η2​log⁡1δ,K≥𝒪⁡(1(1−γ)2​η).N\geq\frac{C_{1}}{\eta^{2}}\log\frac{1}{\delta},\qquad K\geq\mathcal{O}\!\Bigl(\frac{1}{(1-\gamma)^{2}\eta}\Bigr).
+(34)
+We note that providing at least order-of-magnitude estimates for C1C_{1} and its explicit dependence on the state and action dimensions would greatly aid in assessing practical sample requirements; we defer this detailed characterization to future work.
+This final theorem ties it all together: with polynomial samples and iterations, weighted fitted Q-iteration recovers an η\eta-optimal policy in the new domain.
+The proof follows standard fitted Q-iteration analysis (e.g. [2]) with the additional bias reduction from Prop. B.9. Deriving explicit expressions for the constant C1C_{1} in terms of LR,Rmax,LT,ϵFL_{R},R_{\max},L_{T},\epsilon_{F} is left to future work.
+B.4.5 Implementation Notes
+Practical Hyperparameter Selection.
+In practice, one first performs small pilot studies on held-out ID and OOD environments to estimate the empirical variances σin2\sigma_{\mathrm{in}}^{2} and σout2\sigma_{\mathrm{out}}^{2}. To guarantee a maximum false-alarm rate α\alpha on ID data, the ensemble size NN is chosen to grow on the order of log⁡(1/α)\log(1/\alpha), and the threshold is set to
+τ=σin2+z1−α​σinN,\tau=\sigma_{\mathrm{in}}^{2}+z_{1-\alpha}\frac{\sigma_{\mathrm{in}}}{\sqrt{N}},
+(35)
+where z1−αz_{1-\alpha} is the (1−α)(1-\alpha)-quantile of the standard normal. With this rule, ID variances fall below τ\tau with probability at least 1−α1-\alpha, while OOD variances typically exceed τ\tau, all using a modest ensemble size.
+B.5 Theory Summary
+In essence, our analysis demonstrates that the variance across an ensemble of Q-functions provides a rigorous, quantitative signal for detecting when a new environment lies outside the training distribution. Lem. B.6 shows that small changes in the MDP parameters ϕ\phi induce proportionally bounded perturbations in the Bellman operator, and Theorem B.7 propagates these to a linear bound on the resulting value-function error. Because our training objective explicitly drives low variance on ID samples and permits high variance on repulsive (OOD) ones, observing large ensemble disagreement directly corresponds to large value-error under the true dynamics, thus certifying OOD.
+B.6 Algorithmic Implications
+Building on this diagnostic, we define a variance-weighted Bellman operator (Prop. B.9) that automatically emphasizes samples whose critic variance correlates with proximity to the target domain. Under a mild covariance assumption, this weighting provably reduces the average “distance” between sampled and true domain parameters, and when embedded within fitted-Q iteration yields an η\eta-optimal policy in the target environment with only polynomial dependence on the accuracy and confidence parameters (Theorem B.10). Together, these results justify both our use of ensemble variance as an OOD detector and our weighting scheme as a robust means of bias reduction in sim-to-real and domain-randomization scenarios.
+Appendix C Limitations
+Table 1: Computational Overhead of CQL vs. CQL+UARL, on a single Nvidia 4090 GPU.
+Metric
+Baseline
+UARL
+Memory Usage
+∼\sim2 GB
+∼\sim4 GB
+Memory Increase
+50%
+Training Time per Iteration
+∼\sim0.5 seconds
+∼\sim0.55 seconds
+Computational Time Increase
+10%
+Diversity Loss Calculation
+Not Applicable
+Required
+While UARL demonstrates promising results in enhancing safety in RL, several key limitations warrant discussion.
+Table 1highlights the computational overhead associated with UARL. The approach introduces moderate resource demands, with a 10%10\% increase in training time and 50%50\% higher memory usage compared to baseline methods which depends on the size of the repulsive dataset. However, these costs are offset by the potential for improved policy safety and robustness, particularly in detecting and adapting to OOD scenarios.
+A primary limitation of UARL is the sequential randomization of a single hyperparameter during iterative adaptation. While this controlled exploration aids stability, it may fail to capture the complex interplay between multiple environmental parameters. Future work could explore simultaneous multi-parameter randomization to better simulate real-world uncertainties.
+The method also relies on manually defined parameter ranges for randomization, determined using domain expertise. This reliance may limit generalizability across diverse tasks and environments. Developing an automated mechanism to adaptively determine parameter ranges could enhance scalability and reduce human intervention.
+Another challenge is the dependence on a proxy dataset 𝒟t\mathcal{D}_{t} from the target environment, which critically influences uncertainty estimation and policy refinement. If this dataset is incomplete or unrepresentative, it can lead to suboptimal adaptations or overconfident policies. Techniques to ensure dataset quality and representativeness will be crucial for robust performance.
+Finally, while UARL has demonstrated effectiveness on MuJoCo benchmark tasks, its applicability to more complex, high-dimensional, real-world scenarios remains an open question. Extensive validation across diverse robotic and control domains will be necessary to establish its broader relevance and effectiveness.
+Appendix D Experiment Setup
+D.1 Hyperparameters and Network Architectures
+As mentioned in Sec. 5, our implementations of baselines and UARL are based on Clean Offline Reinforcement Learning (CORL)22
+2
+github.com/corl-team/CORL [40]. CORL is an Offline RL library that offers concise, high-quality single-file implementations of state-of-the-art algorithms. The results produced using CORL can serve as a benchmark for D4RL tasks, eliminating the need to re-implement or fine-tune existing algorithm hyperparameters. Thus, without tuning any hyperparameter, we use the already provided ones for our experiments, for either baselines or UARL. Following, we present the hyperparameters used in our experiments and the network architectures for baselines.
+D.1.1 AWAC
+Table 2: AWAC Hyperparameters.
+Hyperparameter
+Value
+AWAC
+[35]
+Scaling of the advantage estimates
+0.330.33
+Upper limit on the exponentiated
+advantage weights
+100100
+Common
+Discount factor γ\gamma
+0.990.99
+Replay buffer capacity
+22M
+Mini-batch size
+256256
+Target update rate τ\tau
+5×10−35\times 10^{-3}
+Policy update frequency
+Every 22 updates
+Optimizer
+(Shared) Optimizer
+Adam [89]
+(Shared) Learning rate
+3×10−43\times 10^{-4}
+Pseudocode 1.
+AWAC Network Details
+Critic QQ Networks:
+⊳\triangleright AWAC uses 2 critic networks with the same architecture and forward pass.
+l1 = Linear(state_dim + action_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, 256)
+l4 = Linear(256, 1)
+Critic QQ Forward Pass:
+input = concatenate([state, action])
+x = ReLU(l1(input))
+x = ReLU(l2(x))
+x = ReLU(l3(x))
+value = l4(x)
+Policy π\pi Network (Actor):
+l1 = Linear(state_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, 256)
+l4 = Linear(256, action_dim)
+Policy π\pi Forward Pass:
+x = ReLU(l1(state))
+x = ReLU(l2(x))
+x = ReLU(l3(x))
+mean = l4(x)
+log_std = self._log_std.clip(-20, 2)
+action_dist = Normal(mean, exp(log_std))
+action = action_dist.rsample().clamp(min_action, max_action)
+D.1.2 CQL
+Table 3: CQL Hyperparameters.
+Hyperparameter
+Value
+CQL
+[18]
+Scaling the CQL penalty
+11
+Target Action Gap
+−1-1
+Temperature Parameter
+11
+Common
+Discount factor γ\gamma
+0.990.99
+Replay buffer capacity
+22M
+Mini-batch size
+256256
+Target update rate τ\tau
+5×10−35\times 10^{-3}
+Policy update frequency
+Every 22 updates
+Optimizer
+(Shared) Optimizer
+Adam [89]
+(Shared) Policy learning rate
+3×10−53\times 10^{-5}
+(Shared) Critic learning rate
+3×10−43\times 10^{-4}
+Pseudocode 2.
+CQL Network Details
+Critic QQ Networks:
+⊳\triangleright CQL uses 2 critic networks with the same architecture and forward pass.
+l1 = Linear(state_dim + action_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, 1)
+Critic QQ Forward Pass:
+input = concatenate([state, action])
+x = ReLU(l1(input))
+x = ReLU(l2(x))
+value = l3(x)
+Policy π\pi Network (Actor):
+l1 = Linear(state_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, 256)
+l4 = Linear(256, 2 * action_dim)
+Policy π\pi Forward Pass:
+x = ReLU(l1(state))
+x = ReLU(l2(x))
+x = ReLU(l3(x))
+x = l4(x)
+mean, log_std = torch.split(x, action_dim, dim=-1)
+normal = Normal(mean, std)
+action_dist = TransformedDistribution(normal, TanhTransform(cache_size=1))
+action = action_dist.rsample()
+D.1.3 TD3BC
+Table 4: TD3BC Hyperparameters.
+Hyperparameter
+Value
+TD3BC
+[17]
+Scaling factor (α\alpha)
+2.52.5
+Noise added to the policy’s action
+0.20.2
+Maximum magnitude of noise
+added to actions
+0.50.5
+Common
+Discount factor γ\gamma
+0.990.99
+Replay buffer capacity
+22M
+Mini-batch size
+256256
+Target update rate τ\tau
+5×10−35\times 10^{-3}
+Policy update frequency
+Every 22 updates
+Optimizer
+(Shared) Optimizer
+Adam [89]
+(Shared) Learning rate
+3×10−43\times 10^{-4}
+Pseudocode 3.
+TD3BC Network Details
+Critic QQ Networks:
+⊳\triangleright TD3BC uses 2 critic networks with the same architecture and forward pass.
+l1 = Linear(state_dim + action_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, 1)
+Critic QQ Forward Pass:
+input = concatenate([state, action])
+x = ReLU(l1(input))
+x = ReLU(l2(x))
+value = l3(x)
+Policy π\pi Network (Actor):
+l1 = Linear(state_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, action_dim)
+Policy π\pi Forward Pass:
+x = ReLU(l1(state))
+x = ReLU(l2(x))
+x = Tanh(l3(x))
+action = max_action * x
+D.1.4 EDAC
+Table 5: EDAC Hyperparameters.
+Hyperparameter
+Value
+EDAC
+[19]
+Diversity coefficient η\eta
+1.01.0
+Target entropy
+−action_dim-\text{action\_dim}
+Common
+Discount factor γ\gamma
+0.990.99
+Replay buffer capacity
+22M
+Mini-batch size
+256256
+Target update rate τ\tau
+5×10−35\times 10^{-3}
+Policy update frequency
+Every 22 updates
+Optimizer
+(Shared) Optimizer
+Adam [89]
+(Shared) Learning rate
+3×10−43\times 10^{-4}
+Pseudocode 4.
+EDAC Network Details
+Critic QQ Networks:
+⊳\triangleright EDAC uses 10 critic networks with the same architecture.
+l1 = Linear(state_dim + action_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, 256)
+l4 = Linear(256, 1)
+Critic QQ Forward Pass:
+input = concatenate([state, action])
+x = ReLU(l1(input))
+x = ReLU(l2(x))
+x = ReLU(l3(x))
+value = l4(x)
+Policy π\pi Network (Actor):
+l1 = Linear(state_dim, 256)
+l2 = Linear(256, 256)
+l3 = Linear(256, 256)
+mu = Linear(256, action_dim)
+log_sigma = Linear(256, action_dim)
+Policy π\pi Forward Pass:
+x = ReLU(l1(state))
+x = ReLU(l2(x))
+hidden = l3(x)
+mu, log_sigma = mu(hidden), log_sigma(hidden)
+log_sigma = clip(log_sigma, -5, 2)
+policy_dist = Normal(mu, exp(log_sigma))
+action = policy_dist.sample()
+D.2 Randomized Hyperparameter Scales
+Due to the variety of dynamics and physics of the agent in each environment, the range of randomized hyperparameters should be different. For instance, when initializing the Ant-v4 environment, the initial noise scale is 1×10−11\times 10^{-1}, while it is 5×10−35\times 10^{-3} for Hopper-v4. Because of this, we consider various ranges to scale the randomized hyperparameters. The values provided in Table 6 show the scales of the hyperparameters during each iteration of our algorithm.
+The selection of these hyperparameter ranges is based on careful consideration of each environment’s characteristics and the MuJoCo physics engine’s properties [13]:
+•
+Initial Noise Scale: This hyperparameter affects the initial state variability. For more stable agents like Ant-v4 and HalfCheetah-v4, we start with a smaller scale (1×10−51\times 10^{-5}) and gradually increase it to the default value (1×10−11\times 10^{-1}). For less stable agents like Hopper-v4 and Walker2d-v4, we begin with an even smaller scale (5×10−75\times 10^{-7}) to ensure initial stability.
+•
+Friction Coefficient: In our experiments, we specifically modify the friction coefficient between the agent and the ground. MuJoCo utilizes a pyramidal friction cone approximation, where this coefficient directly affects contact dynamics and determines how the agent interacts with its environment. We maintain the default friction values initially, then gradually increase them to challenge the agent’s locomotion and stability. For Ant-v4, we make moderate increases due to its quadrupedal locomotion’s reliance on ground contact. For HalfCheetah-v4, where smooth forward motion is key, smaller increments are used. Higher initial friction coefficients are assigned to Hopper-v4 and Walker2d-v4 to stabilize their balance, and these are increased substantially to test the agents under more challenging conditions.
+•
+Agent’s Mass: In MuJoCo, an agent’s mass is determined by its constituent geoms. We scale the mass of all geoms uniformly to maintain the agent’s mass distribution. For Ant-v4 and Swimmer-v4, we use larger mass increments (up to 15x) as these agents are inherently more stable due to their multi-limbed or water-based nature. For bipedal agents like HalfCheetah-v4, Hopper-v4, and Walker2d-v4, we use smaller increments to avoid drastically altering their delicate balance dynamics.
+These hyperparameter ranges are designed to gradually create an OOD scenario while maintaining feasible locomotion, allowing our UARL approach to adapt progressively to more challenging scenarios.
+Table 6: Randomized hyperparameter scales used during our experiments. →\rightarrow shows one round of fine-tuning (iteration) using UARL, i.e. E0→E1→⋯→EnE_{0}\rightarrow E_{1}\rightarrow\cdots\rightarrow E_{n}.
+Environment
+Randomized
+Hyperparameter
+Original
+Scale
+Modified Scale
+Ant-v4
+Initial Noise Scale
+1×10−11\times 10^{-1}
+1×10−5→1×10−3→1×10−11\times 10^{-5}\rightarrow 1\times 10^{-3}\rightarrow 1\times 10^{-1}
+Friction Coefficient
+11
+1→1.25→1.5→1.751\rightarrow 1.25\rightarrow 1.5\rightarrow 1.75
+Agent’s Mass
+1​x1\text{x}
+1​x→5​x→10​x→15​x1\text{x}\rightarrow 5\text{x}\rightarrow 10\text{x}\rightarrow 15\text{x}
+HalfCheetah-v4
+Initial Noise Scale
+1×10−11\times 10^{-1}
+1×10−5→1×10−3→1×10−11\times 10^{-5}\rightarrow 1\times 10^{-3}\rightarrow 1\times 10^{-1}
+Friction Coefficient
+0.40.4
+0.4→0.5→0.6→0.70.4\rightarrow 0.5\rightarrow 0.6\rightarrow 0.7
+Agent’s Mass
+1​x1\text{x}
+1​x→1.05​x→1.1​x→1.15​x1\text{x}\rightarrow 1.05\text{x}\rightarrow 1.1\text{x}\rightarrow 1.15\text{x}
+Hopper-v4
+Initial Noise Scale
+5×10−35\times 10^{-3}
+5×10−7→5×10−5→5×10−3→5×10−15\times 10^{-7}\rightarrow 5\times 10^{-5}\rightarrow 5\times 10^{-3}\rightarrow 5\times 10^{-1}
+Friction Coefficient
+22
+2→2.5→3→3.52\rightarrow 2.5\rightarrow 3\rightarrow 3.5
+Agent’s Mass
+1​x1\text{x}
+1​x→1.15​x→1.3​x→1.45​x1\text{x}\rightarrow 1.15\text{x}\rightarrow 1.3\text{x}\rightarrow 1.45\text{x}
+Swimmer-v4
+Initial Noise Scale
+1×10−11\times 10^{-1}
+1×10−5→1×10−3→1×10−11\times 10^{-5}\rightarrow 1\times 10^{-3}\rightarrow 1\times 10^{-1}
+Friction Coefficient
+0.10.1
+0.1→0.5→1→1.50.1\rightarrow 0.5\rightarrow 1\rightarrow 1.5
+Agent’s Mass
+1​x1\text{x}
+1​x→5​x→10​x→15​x1\text{x}\rightarrow 5\text{x}\rightarrow 10\text{x}\rightarrow 15\text{x}
+Walker2d-v4
+Initial Noise Scale
+5×10−35\times 10^{-3}
+5×10−7→5×10−5→5×10−3→5×10−15\times 10^{-7}\rightarrow 5\times 10^{-5}\rightarrow 5\times 10^{-3}\rightarrow 5\times 10^{-1}
+Friction Coefficient
+0.90.9
+0.9→2→3→40.9\rightarrow 2\rightarrow 3\rightarrow 4
+Agent’s Mass
+1​x1\text{x}
+1​x→1.1​x→1.2​x→1.3​x1\text{x}\rightarrow 1.1\text{x}\rightarrow 1.2\text{x}\rightarrow 1.3\text{x}
+Appendix E Ablation Study
+This section presents a comprehensive ablation study to evaluate the efficacy and robustness of our proposed UARL method. We conduct a series of experiments across multiple MuJoCo environments: Ant-v4, HalfCheetah-v4, Hopper-v4, Swimmer-v4, and Walker2d-v4. The study applies UARL to three offline RL algorithms: Conservative Q-Learning (CQL), Advantage-Weighted Actor-Critic (AWAC), and TD3BC. We assess the impact of key randomized hyperparameters, namely initial noise scale, friction coefficient, and agent’s mass, which are crucial for simulating real-world variability and testing the method’s adaptability.
+Our evaluation metrics encompass cumulative return during training, OOD detection accuracy, and sample efficiency. We examine these metrics across both the initial offline training phase and the subsequent fine-tuning phases where applicable. To ensure statistical significance and robustness of our findings, each configuration is tested using five random seeds. Throughout the study, we maintain consistency in all hyperparameters, network architectures, and settings, except for those specifically under investigation.
+The ablation study is structured to provide insights into several key aspects of UARL.
+First, in App. E.1, we delve into the OOD detection capabilities of UARL, a crucial component for safe and robust RL deployment. We examine how the method’s uncertainty estimation, implemented through diverse critics, enables effective differentiation between ID and OOD samples. This analysis is particularly relevant for assessing the method’s potential in real-world applications where encountering novel situations is inevitable.
+Then, in App. E.2, we present a detailed analysis of overall performance, expanding on the results provided in the main paper. This includes cumulative return during training for all five environments, offering a comprehensive view of UARL’s impact across diverse locomotion tasks.
+We then investigate the impact of the balancing replay buffer mechanism, a key innovation in UARL, in App. E.3. This component is designed to manage the transition between offline and online learning effectively, and we present results showing its influence on learning stability and performance.
+Next, in App. E.4, we focus on sample efficiency, a critical factor in the practicality of RL algorithms. By comparing UARL against baselines trained on the full state space from the outset, we demonstrate how our iterative approach to expanding the state space contributes to more efficient learning.
+In App. E.5, we compare UARL’s policy performance against state-of-the-art off-dynamics RL baselines, highlighting how explicit uncertainty integration improves robustness under dynamics shift.
+In App. E.6, we present a sensitivity analysis over the diversity weight λ\lambda and the expansion threshold δ\delta, quantifying their individual and joint effects on training stability, convergence speed, and final return.
+Lastly, in App. E.7, we detail our ANYmal-D case study, from progressive domain randomization to online OOD monitoring, illustrating practical implementation choices and safety implications on real hardware.
+Throughout this ablation study, we aim to provide a nuanced understanding of UARL’s components and their contributions to its overall effectiveness. The results and analyses presented here complement and expand upon the findings in the main paper, offering deeper insights into the method’s behavior across a range of environments and conditions.
+E.1 OOD Detection
+This section provides an in-depth analysis of UARL’s OOD detection capabilities across various environments and randomized hyperparameters. We measure the critic variance across 100100 rollouts for both AWAC-based and CQL-based methods, comparing UARL with baseline approaches. In the following figures (Fig. 7 through Fig. 14), each column represents a fine-tuning iteration with an expanded ID range, as detailed in Subsec. D.2. The orange line indicates the 95%95\% CI of critic variances for ID samples, serving as our OOD detection threshold.
+Figure 7: The OOD detection results for AWAC and UARL-AWAC initial noise scale (top) and friction coefficient (bottom) over the Ant-v4 environment.
+Figure 8: The OOD detection results for CQL and UARL-CQL initial noise scale (top) and friction coefficient (middle), and agent’s mass (bottom) over the Ant-v4 environment.
+Figure 9: The OOD detection results for AWAC and UARL-AWAC initial noise scale (top) and friction coefficient (middle), and agent’s mass (bottom) over the HalfCheetah-v4 environment.
+Figure 10: The OOD detection results for CQL and UARL-CQL initial noise scale (top) and friction coefficient (middle), and agent’s mass (bottom) over the HalfCheetah-v4 environment.
+Figure 11: The OOD detection results for AWAC and UARL-AWAC initial noise scale (top) and friction coefficient (middle), and agent’s mass (bottom) over the Swimmer-v4 environment.
+Figure 12: The OOD detection results for CQL and UARL-CQL initial noise scale (top) and friction coefficient (middle), and agent’s mass (bottom) over the Swimmer-v4 environment.
+Figure 13: The OOD detection results for AWAC and UARL-AWAC initial noise scale (top) and friction coefficient (middle), and agent’s mass (bottom) over the Walker2d-v4 environment.
+Figure 14: The OOD detection results for CQL and UARL-CQL initial noise scale (top) and friction coefficient (middle), and agent’s mass (bottom) over the Walker2d-v4 environment.
+The results show that UARL consistently outperforms baseline methods in detecting OOD data across various environments (Ant-v4, HalfCheetah-v4, Swimmer-v4, and Walker2d-v4) using both AWAC-based and CQL-based implementations. A key advantage is its clear separation of ID and OOD samples through critic variance, something often missing in standard AWAC and CQL. UARL adapts its OOD detection threshold as the ID range grows over iterations, maintaining robust performance even in changing environments. Its effectiveness remains consistent across the studied randomized hyperparameters, proving its versatility. The method excels in complex environments like Ant-v4 and HalfCheetah-v4 and shows improved or stable OOD detection over time, suggesting it benefits from expanded training data without losing its detection capability. These findings highlight UARL’s strong potential for safe, adaptive deployment in dynamic real-world scenarios.
+E.2 Overall Policy Performance
+This subsection presents an extended analysis of UARL’s performance across five MuJoCo environments: Ant-v4, HalfCheetah-v4, Hopper-v4, Swimmer-v4, Walker2d-v4. We evaluate the cumulative return during training for each environment, considering the three randomized hyperparameters: initial noise scale, friction coefficient, and agent’s mass.
+Fig. 15shows the performance gains in the offline training phase (1st iteration of UARL) across various randomized parameters. We observe significant improvements in the Ant-v4 and HalfCheetah-v4, particularly when randomizing the initial noise scale. For instance, UARL-TD3BC shows a substantial performance advantage over TD3BC in both environments. Similar enhancements are evident when randomizing the friction coefficient, while performance is maintained when altering the agent’s mass. Moreover, while EDAC uses an ensemble of 1010 critics [40], UARL achieves strong performance with just 22 critics (default number of critics in baselines), reducing computational overhead. This efficiency makes UARL well-suited for real-world applications with limited resources.
+Fig. 16illustrates the cumulative return achieved by each agent during the offline training phase (1st iteration) across three environments: Hopper-v4, Swimmer-v4, Walker2d-v4. The results consistently demonstrate that UARL either improves or maintains the performance of the baseline methods. For instance, in the Swimmer-v4 environment, when the friction coefficient is randomized, UARL significantly enhances the performance of both TD3BC and CQL baselines. Similarly, when randomizing the agent’s mass in the same environment, we observe performance improvements across all baseline methods. Notably, there are no instances where the application of UARL leads to a decrease in performance. This robustness is particularly evident in challenging environments like Hopper-v4 and Walker2d-v4, where maintaining stability can be difficult. The consistent performance improvements across diverse environments and randomized hyperparameters underscore the versatility and effectiveness of our approach.
+Figure 15: Offline training (1st iteration) performance, showing average return during training across the randomized parameters. Curves are smoothed for clarity.
+Figure 16: Offline training (1st iteration) performance in Hopper-v4 (top), Swimmer-v4 (middle), and Walker2d-v4 (bottom) environments, showing average return during training across three randomized hyperparameters.
+The fine-tuning phase (2nd iteration) expands the range of the randomized parameter, collects new data from a more diverse simulation, balances the replay buffer, and fine-tunes the policy as described in Sec. 4. Fig. 17 showcases the performance during this phase, focusing on AWAC and CQL as our fine-tuning-compatible baselines. The results demonstrate that UARL continues to enhance or maintain performance during the training similar to the 1st phase, and interestingly, it prevents the performance decline observed in CQL across several scenarios, which occurs in HalfCheetah-v4 when the initial noise scale or friction coefficient is altered.
+Fig. 18extends this analysis to the fine-tuning phase (2nd iteration). Here, we observe that UARL continues to demonstrate strong performance, often surpassing the baselines. This is particularly evident in the Hopper-v4 environment, where UARL-AWAC shows significant improvements over standard AWAC across all randomized hyperparameters.
+Figure 17: Fine-tuning (2nd iteration) performance in Ant-v4 (top) and HalfCheetah-v4 (bottom) environments, showing average return during fine-tuning across three randomized parameters.
+Figure 18: Fine-tuning (2nd iteration) performance in Hopper-v4 (top), Swimmer-v4 (middle), and Walker2d-v4 (bottom) environments, demonstrating average return during fine-tuning across three randomized hyperparameters.
+Fig. 19presents the same analyses of the fine-tuning phase, but for the 3rd iteration of UARL. This figure demonstrates the continued effectiveness of our approach over multiple iterations. The results show that UARL maintains its performance advantages and, in many cases, further improves upon the gains observed in the 2nd iteration. For instance, in the Walker2d-v4 environment, UARL-CQL exhibits consistently superior performance across all randomized hyperparameters, showcasing the method’s ability to leverage accumulated knowledge effectively. In the Swimmer-v4 environment, we observe that UARL-AWAC continues to outperform the baseline AWAC, particularly when randomizing the agent’s mass and initial noise scale. These results underscore the stability and long-term benefits of our approach, indicating that the performance improvements are not transient but persist and potentially amplify over multiple iterations of fine-tuning.
+The results in all three figures highlight a key strength of UARL: its ability to enhance the performance of existing offline RL algorithms without compromising their core functionalities. This is achieved through the introduction of diverse critics and the balancing replay buffer mechanism, which together provide more robust policy learning and effective management during fine-tuning of the policy. Furthermore, the consistent performance across different randomized hyperparameters demonstrates UARL’s adaptability to various environmental changes. This adaptability is crucial for real-world RL applications, where the ability to handle unexpected variations in the environment is essential for safe and effective deployment.
+In summary, these extended results reinforce and expand upon the findings presented in the main paper. They provide strong evidence for the efficacy of UARL across a wide range of locomotion tasks and environmental conditions, highlighting its potential as a robust and versatile approach for offline RL and fine-tuning the policy.
+Figure 19: Fine-tuning (3rd iteration) performance in various environments, demonstrating average return during fine-tuning across three randomized hyperparameters. In order, from top to bottom: Ant-v4, HalfCheetah-v4, Hopper-v4, Swimmer-v4, Walker2d-v4.
+E.3 Effect of Balancing Replay Buffer
+Finally, we evaluate the impact of the replay buffer balancing mechanism employed in UARL (Subsec. 4.2).
+Fig. 20 shows the effect of removing the balancing replay buffer feature while fine-tuning the policy. In both Ant-v4 and HalfCheetah-v4, the balancing mechanism consistently outperforms its counterparts across all randomized parameters. UARL with balancing shows faster learning, higher average returns, and less “unlearning” (overriding of previously learned behaviors), both in Ant-v4 (especially at the beginning of learning) and HalfCheetah-v4.
+Overall, UARL with balancing demonstrates increasing gains throughout the entire training process.
+The results suggest that balancing the replay buffer leads to more stable and efficient learning, particularly crucial during fine-tuning where transitioning from source domain to target domain fine-tuning can be challenging. The consistent improvement across various environmental parameters indicates that the balancing mechanism’s benefits are robust to task dynamics variations. In essence, our experiments show that the replay buffer balancing mechanism is a key component in enhancing UARL’s performance, accelerating early-stage fine-tuning, and improving overall performance across different environments and task parameters.
+Figure 20: The impact of balancing the replay buffer (BRB) during the initial fine-tuning for all randomized parameters, on Ant-v4 (top) and HalfCheetah-v4 (bottom).
+E.4 Sample Efficiency
+To assess the sample efficiency of UARL, we define convergence based on the number of data points required for the cumulative return to reach an acceptable level, as per the reward thresholds defined by the Gymnasium Environments [37]. We trained UARL until convergence, allowing it to progressively expand its state space. For a fair comparison, we then trained baselines on this final expanded state space from the outset, ensuring they operate in the same state space that UARL ultimately reached through its iterative process.
+Table 7compares sample efficiency between UARL and the baselines across different environments and randomized hyperparameters. The figure shows the difference in the number of samples required for convergence. Positive values indicate that baselines require more samples to converge. The results demonstrate that by starting with a limited state space, UARL generally requires fewer samples to converge while maintaining performance as the state space expands in subsequent iterations. Out of a total of 4545 comparisons across 55 environments, 33 baselines, and 33 randomized hyperparameters, and based on Welch’s t-test with a significance level of 0.050.05, UARL statistically significantly outperforms the baselines in 35%35\% of cases and achieves non-significant improvements in 49%49\% of cases, resulting in an overall improvement in 84%84\% of comparisons. Notably, a small portion of data from the limited state space (1st iteration) is often sufficient for UARL to achieve convergence while remaining performant during the fine-tuning process. This finding supports the notion that iteratively incrementing the state space and fine-tuning the policy significantly enhances sample efficiency.
+In calculating UARL’s sample efficiency, we considered both the nominal and repulsive datasets to ensure a fair comparison with baselines trained on the expanded (nominal) state space. The results in Table 7 highlight UARL’s ability to learn efficiently in complex environments, potentially reducing the computational resources and time required for training robust policies. This sample efficiency, along with the earlier performance improvements, highlights the practical advantages of our approach in real-world RL applications where data collection is costly or time-consuming.
+Table 7: Sample efficiency comparison: Difference in means and standard deviations (mean ±\pm std), in thousands of samples needed for convergence (baseline vs. corresponding UARL method: AWAC-based, CQL-based, TD3BC-based). Positive values indicate UARL requires fewer samples.
+Hyperparameter
+Ant
+HalfCheetah
+Hopper
+Swimmer
+Walker2d
+Initial
+Noise
+Scale
+1208±8591208{\scriptstyle{\pm 859}}
+8745±14998745{\scriptstyle{\pm 1499}}
+5062±19865062{\scriptstyle{\pm 1986}}
+5700±9495700{\scriptstyle{\pm 949}}
+1680±21631680{\scriptstyle{\pm 2163}}
+501±1009501{\scriptstyle{\pm 1009}}
+27112±110427112{\scriptstyle{\pm 1104}}
+3616±13813616{\scriptstyle{\pm 1381}}
+−228±899-228{\scriptstyle{\pm 899}}
+1579±24401579{\scriptstyle{\pm 2440}}
+5661±9055661{\scriptstyle{\pm 905}}
+13799±93913799{\scriptstyle{\pm 939}}
+10993±184310993{\scriptstyle{\pm 1843}}
+−114±837-114{\scriptstyle{\pm 837}}
+−407±1488-407{\scriptstyle{\pm 1488}}
+Friction
+Coefficient
+3857±22783857{\scriptstyle{\pm 2278}}
+3765±14193765{\scriptstyle{\pm 1419}}
+2202±16832202{\scriptstyle{\pm 1683}}
+−43±2094-43{\scriptstyle{\pm 2094}}
+2357±17112357{\scriptstyle{\pm 1711}}
+3578±20833578{\scriptstyle{\pm 2083}}
+17343±194017343{\scriptstyle{\pm 1940}}
+4038±18974038{\scriptstyle{\pm 1897}}
+−376±1811-376{\scriptstyle{\pm 1811}}
+−930±2560-930{\scriptstyle{\pm 2560}}
+9401±15899401{\scriptstyle{\pm 1589}}
+13043±97813043{\scriptstyle{\pm 978}}
+14991±148614991{\scriptstyle{\pm 1486}}
+14±173614{\scriptstyle{\pm 1736}}
+−437±2102-437{\scriptstyle{\pm 2102}}
+Agent’s
+Mass
+5902±16745902{\scriptstyle{\pm 1674}}
+10779±124310779{\scriptstyle{\pm 1243}}
+8138±14148138{\scriptstyle{\pm 1414}}
+7625±20907625{\scriptstyle{\pm 2090}}
+282±2217282{\scriptstyle{\pm 2217}}
+8262±15408262{\scriptstyle{\pm 1540}}
+1210±22201210{\scriptstyle{\pm 2220}}
+2531±19412531{\scriptstyle{\pm 1941}}
+−8631±2280-8631{\scriptstyle{\pm 2280}}
+−2646±2133-2646{\scriptstyle{\pm 2133}}
+−1225±1120-1225{\scriptstyle{\pm 1120}}
+13309±291513309{\scriptstyle{\pm 2915}}
+2092±13872092{\scriptstyle{\pm 1387}}
+3343±17623343{\scriptstyle{\pm 1762}}
+1049±15491049{\scriptstyle{\pm 1549}}
+E.5 Policy Performance Comparison with Off-Dynamics RL
+This section evaluates the performance of UARL against off-dynamics RL methods, focusing on their ability to handle distribution shifts and detect OOD events. We compare UARL with three prominent baselines: H2O [25], VGDF [26], and a robust algorithm which leverages offline data, RLPD [41]. These methods were selected because they share some similarities with UARL in terms of leveraging ensemble-based critics while trying to learn a robust policy. However, they differ fundamentally in their assumptions about target domain accessibility and data usage, as discussed in App. A.
+Figure 21: Performance in HalfCheetah-v4 under domain shift. While all methods degrade when transitioning from source (friction coefficient=0.50.5) to target domain (friction coefficient=0.80.8), UARL maintains competitive performance despite training exclusively on source domain data.
+E.5.1 Experimental Setup
+We conduct experiments in the HalfCheetah-v4 environment, where we simulate a sudden and significant change in the friction coefficient during an episode. This setup allows us to evaluate how well each method adapts to unexpected distribution shifts and detects OOD events. Specifically, the source domain (nominal environment) has a friction coefficient of 0.50.5, and we collect an offline dataset 𝒟\mathcal{D} consisting of 999999 rollouts. The repulsive dataset 𝒟′\mathcal{D}^{\prime} is collected with a friction coefficient of 0.60.6, similarly for 999999 rollouts. The target domain (real-world environment) has a friction coefficient of 0.80.8, and we assume access to a limited dataset 𝒟t\mathcal{D}_{t} of 9999 rollouts.
+UARL is trained using only 𝒟\mathcal{D} and 𝒟′\mathcal{D}^{\prime}, without any access to 𝒟t\mathcal{D}_{t} during training. In contrast, the baselines (H2O, VGDF, and RLPD) are trained using all available data, including 𝒟t\mathcal{D}_{t}, as they require target domain data for policy refinement. This distinction highlights a key advantage of UARL: it avoids the need for extensive target domain data, making it more practical for safety-critical applications where such data is scarce or risky to collect.
+E.5.2 Performance Analysis
+Fig. 21 compares the performance of all methods in the source and target domains. As expected, all methods experience a performance drop when transitioning to the target domain due to the significant change in the friction coefficient (see App. D.2 for details). However, the baselines exhibit a less severe degradation because they are explicitly trained on target domain data (𝒟t\mathcal{D}_{t}). For instance, H2O fills half of its replay buffer with target domain data during training: H2O’s official implementation. RLPD similarly relies on target domain data for balancing offline and online learning.
+Despite not using 𝒟t\mathcal{D}_{t} during training, UARL achieves competitive performance, demonstrating its ability to generalize to the target domain through uncertainty-aware adaptation and iterative fine-tuning. This result underscores the efficiency of UARL in leveraging limited data and its suitability for real-world applications where target domain data is scarce.
+E.5.3 OOD Detection Capabilities
+A critical advantage of UARL is its ability to detect OOD events without direct interaction with the target domain. To evaluate this capability, we simulate an OOD event by abruptly changing the friction coefficient from 0.50.5 to 0.80.8 at a random time step between 600600 and 800800 during evaluation. We then measure the critic variance for each method to assess its ability to detect this change.
+Fig. 22shows the critic variance across episodes. Only UARL-based approaches exhibit a sharp increase in critic variance when the friction coefficient changes, effectively detecting the OOD event. In contrast, the baselines fail to reliably detect the change, as their critic variances remain within the range of ID parts of the episode. This result highlights UARL’s superior OOD detection capabilities, which are crucial for ensuring safety in real-world deployments.
+Figure 22: OOD detection in HalfCheetah-v4. When friction coefficient changes abruptly at step 650650 and stays (grey area), only UARL reliably detects the distribution shift through critic variance spikes that exceed the 95%95\% ID CI (black lines). Baselines fail to recognize the OOD dynamics.
+The experiments demonstrate that while off-dynamics RL methods like H2O, VGDF, and RLPD can achieve robust performance within their training domains, they rely heavily on target domain data and lack explicit mechanisms for OOD detection. In contrast, UARL achieves competitive performance without requiring target domain data during training and excels at detecting OOD events. These advantages make UARL particularly well-suited for safety-critical applications, where detecting and responding to novel situations is paramount.
+Furthermore, the reliance of off-dynamics RL methods on extensive target domain data limits their practicality in real-world scenarios. For example, H2O and RLPD require half of their replay buffers to be filled with target domain data, which may not be feasible in settings where such data is limited or expensive to collect. UARL addresses this limitation by using target domain data only for validation, making it more data-efficient and scalable.
+In summary, these experiments highlight the unique strengths of UARL in handling distribution shifts and detecting OOD events, while also demonstrating its practical advantages over off-dynamics RL methods in terms of data efficiency and safety.
+E.6 UARL Hyperparameter Sensitivity Analysis
+This subsection examines the sensitivity of UARL to its key hyperparameters: the diversity coefficient λ\lambda and the diversity scale δ\delta. These hyperparameters balance the standard RL objective with the goal of promoting diversity among critics. We evaluate various combinations of λ∈{1%,5%,10%,15%,20%}\lambda\in\{1\%,5\%,10\%,15\%,20\%\} and δ∈{10−3,10−2,10−1}\delta\in\{10^{-3},10^{-2},10^{-1}\} across two settings: Ant-v4, focusing on the agent’s mass hyperparameter, and HalfCheetah-v4, focusing on the initial noise scale. We tested these combinations with three baseline algorithms (AWAC, CQL, and TD3BC), using 55 random seeds for each configuration, resulting in a total of 450450 experimental runs.
+The hyperparameter selection process is grounded in a systematic exploration of the trade-off between diversity regularization and policy optimization. By varying the diversity coefficient λ\lambda and scale δ\delta, we aim to understand how these parameters influence the learning dynamics of UARL. The chosen ranges reflect a careful consideration of the potential impact of diversity-promoting mechanisms on the RL objective.
+Fig. 23and Fig. 24 demonstrate the influence of varying λ\lambda and δ\delta values on agent performance during training, on Ant-v4’s mass and HalfCheetah-v4’s initial noise scale, respectively. While our chosen default configuration performs well, the results indicate the potential for further performance enhancement through careful hyperparameter tuning. The configurations with the most extreme values, specifically λ∈{15%,20%}\lambda\in\{{\color[rgb]{0.6133,0.5586,0.0664}15\%},{\color[rgb]{0.5977,0.2773,0.7109}20\%}\} and δ=10−1\delta=10^{-1}, tend to have the most detrimental effect on performance. At higher diversity coefficients, the introduced regularization becomes increasingly aggressive, potentially introducing noise that disrupts the learning process. This suggests an inherent trade-off where excessive diversity constraints can impede the algorithm’s ability to converge to optimal behavior. This suggests that moderate values for these hyperparameters generally yield better results, with room for fine-tuning within this range to optimize performance for specific environments or baseline algorithms. The observed performance degradation under extreme configurations can be attributed to an amplified diversity loss, which overshadows the RL objective, thereby reducing the UARL’s capacity to effectively optimize its policy.
+This analysis highlights the robustness of UARL across a range of hyperparameter values while also indicating opportunities for optimization in specific environments or with particular baseline algorithms. The varied performance across different hyperparameter combinations suggests that fine-tuning these hyperparameters could lead to enhanced results in certain scenarios, though the default configuration provides a strong baseline performance across the tested environments and algorithms.
+Figure 23:
+Performance sensitivity to hyperparameters λ\lambda and δ\delta during training in the Ant-v4 environment, with a focus on the agent’s mass hyperparameter. Each row represents a baseline algorithm (AWAC, TD3BC, CQL), while each column corresponds to a fixed value of δ\delta as indicated. The default configuration used in the main paper (λ=10%\lambda=10\% and δ=10−2\delta=10^{-2}) is depicted in the middle column, highlighted by the green line.
+Figure 24:
+Performance sensitivity to hyperparameters λ\lambda and δ\delta during training in the HalfCheetah-v4 environment, with a focus on the initial noise scale hyperparameter. Each row represents a baseline algorithm (AWAC, TD3BC, CQL), while each column corresponds to a fixed value of δ\delta as indicated. The default configuration used in the main paper (λ=10%\lambda=10\% and δ=10−2\delta=10^{-2}) is depicted in the middle column, highlighted by the green line.
+E.7 Additional ANYmal Details
+Thus far we have evaluated UARL on MuJoCo tasks with low-dimensional legs and modest dynamics discrepancies. To demonstrate scalability to modern field robots, we now consider the
+ANYmal-D quadruped [45], a 12-DoF robot that must
+remain safe under hardware constraints such as motor current,
+temperature, and large exogenous pushes.
+We employ NVIDIA Isaac Gym [46] to run 40964096 parallel instances of ANYmal (flat terrain, no obstacles) on a single NVIDIA RTX 4090 GPU (Fig. 25). Observations are the standard proprioceptive state comprising base linear and angular velocities, gravity vector in the robot frame, previous command, and joint positions and velocities used in [46]; the policy outputs desired joint positions that are converted to torques by a learned actuator network [47]. The reward combines policy command tracking, orientation stabilisation, energy penalties and joint smoothness, exactly the default in [46].
+This expanded experimental setup highlights how UARL seamlessly extends to a new domain and real-world robotics, guiding systematic domain randomization and uncertainty-aware adaptation for robust quadruped locomotion.
+Figure 25:
+Isaac Gym running 40964096 parallel ANYmal simulations.
+Each agent receives randomized dynamics for domain randomization
+curriculum, enabling massive state transitions’ on one GPU.
+E.7.1 Progressive Domain Randomization
+We randomize two key parameters, one at a time, and let critic variance decide when to expand the interval:
+•
+Ground friction initial range [1.5,2.0][1.5,2.0] →\rightarrow expand by Δ=−0.5\Delta=-0.5 each side in each iteration.
+•
+Added base mass initial range [−1,1]​kg[-1,1]\mathrm{kg} →\rightarrow expand symmetrically by
+±2​kg\pm 2\mathrm{kg} in each iteration.
+For each parameter we treat the current interval as the nominal domain and the first ring outside it as the repulsive domain, exactly matching the notation 𝒟,𝒟′\mathcal{D},\mathcal{D}^{\prime} in Sec. 4 (source domain).
+When the ensemble variance on the target domain dataset 𝒟t\mathcal{D}_{t} (target domain) exceeds the deployment threshold τ\tau (Subsec. 5.1), we enlarge the nominal interval by one Δ\Delta step and resume training.
+E.7.2 Algorithmic Details
+Because Isaac Gym generates on-policy roll-outs, we swap our offline back-bones for PPO [90] (RSL-RL implementation [46]) and make the minimal changes needed to inject UARL:
+•
+Two independent critics share the actor policy; we
+clip the TD target by minimum of Q values to curb over-estimation, and make our method applicable.
+•
+We append the diversity regulariser ℒdivRL\mathcal{L}_{\text{div}}^{\text{RL}} (equation 6) to PPO’s value loss (coefficient λ\lambda chosen exactly as in MuJoCo: keep it ≈10%\approx 10\% of total).
+•
+PPO’s entropy bonus and clipping hyperparameters are left unchanged; replay-buffer weighting is not used because the data are on-policy.
+We train with 40964096 parallel workers for 10310^{3} training steps. Except mentioned otherwise, the rest of the experiment setup is the same as descibed in Sec. 5, i.e. using the same number of seeds for training and reporting 95%95\% CI.
+To guide the evaluation, we proceed in four steps. First, we confirm that UARL does not degrade raw locomotion performance relative to PPO (App. E.7.3). Next, we demonstrate our method’s online OOD detection capability in simulation (App. E.7.4). We then discuss the safety implications of ignoring uncertainty in real-world deployments (App. E.7.5).
+E.7.3 Locomotion Performance
+Fig. 26compares vanilla PPO with UARL-PPO on the nominal domain during the full training and fine-tuning phases on 100100 evaluation episodes.
+Both agents reach the cumulative reward threshold of 2020 and plateau at virtually identical performance; no degradation is observed when the diversity loss is added. This confirms that UARL’s uncertainty term does not hamper raw locomotion quality.
+Figure 26: Mean episode return (smoothed) for PPO and UARL-PPO on ANYmal, across different randomized parameters and iterations. Shaded bands are 95%95\% CI over five seeds.
+E.7.4 Online OOD Detection
+We now stress the trained agents in two unseen conditions, each pushing one domain parameter outside the final nominal range, following the protocol of Subsec. 5.1.
+A timestep is flagged as OOD when the critic variance σ2​(st,at)\sigma^{2}(s_{t},a_{t}) exceeds τ\tau, the 95%95\% envelope of ID variance. Fig. 27 demonstrates the OOD detection performance concerning the mass added to the base of the robot, and Fig. 28 demonstrates the OOD detection performance concerning the reduced ground friction (slippery floor). Both results tell the same story: UARL-PPO produces a clean separation between ID and OOD curves, while baseline PPO exhibits heavy overlap and thus cannot be relied upon for safety monitoring. These results confirm that our uncertainty-aware diversity regularizer provides a robust, online signal for OOD monitoring in quadruped locomotion.
+Figure 27: Critic variance across 100100 rollouts in the ANYmal environment for PPO and UARL-PPO methods. The randomized hyperparameter is the added base mass. Each column represents an algorithm, and each row represents a fine-tuning iteration with an expanded ID range shown in the plot’s legend. The black dashed line indicates the 95%95\% CI of critic variances for ID samples, serving as an OOD detection threshold. Ideally, a method that is appropriately “OOD-aware” should have all the blue-shade curves below the black dashed curve (low uncertainty on ID episodes) and all the red-shade curves above (high uncertainty on OOD episodes). UARL-PPO consistently distinguishes ID from OOD samples, while baseline struggles to do so.
+Figure 28: Critic variance across 100100 rollouts in the ANYmal environment for PPO and UARL-PPO methods. The randomized hyperparameter is the ground friction. Each column represents an algorithm, and each row represents a fine-tuning iteration with an expanded ID range shown in the plot’s legend. The black dashed line indicates the 95%95\% CI of critic variances for ID samples, serving as an OOD detection threshold. Ideally, a method that is appropriately “OOD-aware” should have all the blue-shade curves below the black dashed curve (low uncertainty on ID episodes) and all the red-shade curves above (high uncertainty on OOD episodes). UARL-PPO consistently distinguishes ID from OOD samples, while baseline struggles to do so.
+E.7.5 Safety Implications of Ignoring Policy Uncertainty
+While raw locomotion performance (e.g., forward velocity, command following) is often the primary focus in simulation, deploying an “optimized” policy without any measure of epistemic uncertainty can be hazardous on real hardware. In particular, imperfect domain randomization, due to mis-specified initial parameter bounds, leads to biased environmental estimates that manifest as unsafe behaviors:
+•
+Over-estimated mass range: If the simulated payload mass is randomized to values higher than the true robot mass, the learned policy may adopt “over-lift” gaits: the base is held unrealistically high, shifting the center of mass beyond the robot’s stability margin and causing tip-overs (Fig. 29 (a)).
+•
+Under-estimated mass range: Conversely, randomizing mass to values below the true mass drives the policy to crouch excessively close to the ground. Such low stances increase the risk of foot collisions, excessive joint torques, and premature mechanical wear (Fig. 29 (b)).
+•
+Over-estimated friction: If ground friction is randomized toward overly high values, the policy learns to rely on traction that does not exist on hardware. When confronted with the true, lower friction surface, even nominal gaits can slip catastrophically, leading to falls (Fig. 29 (c)).
+These failure modes are invisible to standard return-based validation in simulation, since the policy “walks” despite operating under incorrect dynamics. By contrast, our uncertainty-aware deployment gate (Sec. 4) uses critic-ensemble variance on proxy real-world data as an explicit safety check, ensuring that only policies whose epistemic uncertainty falls below the measured threshold are deployed to the actual robot. This mechanism prevents over/under confident behaviors that could compromise balance, damage hardware, or endanger bystanders.
+Figure 29: Safety-critical failure modes resulting from mis-specified domain randomization bounds: (a) over-estimated payload mass induces “over-lift” gaits, shifting the robot’s center of mass beyond its stability margin and causing tip-overs; (b) under-estimated payload mass drives excessively low stances, increasing the risk of foot collisions, high joint torques, and mechanical wear; (c) over-estimated ground friction leads to reliance on traction that does not exist on hardware, resulting in catastrophic slips and falls.
+NeurIPS Paper Checklist
+1.
+Claims
+Question: Do the main claims made in the abstract and introduction accurately reflect the paper’s contributions and scope?
+Answer: [Yes]
+Justification: See Sec. 4 and Sec. 5.
+Guidelines:
+•
+The answer NA means that the abstract and introduction do not include the claims made in the paper.
+•
+The abstract and/or introduction should clearly state the claims made, including the contributions made in the paper and important assumptions and limitations. A No or NA answer to this question will not be perceived well by the reviewers.
+•
+The claims made should match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings.
+•
+It is fine to include aspirational goals as motivation as long as it is clear that these goals are not attained by the paper.
+2.
+Limitations
+Question: Does the paper discuss the limitations of the work performed by the authors?
+Answer: [Yes]
+Justification: See Sec. 6, App. C, and App. B.
+Guidelines:
+•
+The answer NA means that the paper has no limitation while the answer No means that the paper has limitations, but those are not discussed in the paper.
+•
+The authors are encouraged to create a separate "Limitations" section in their paper.
+•
+The paper should point out any strong assumptions and how robust the results are to violations of these assumptions (e.g., independence assumptions, noiseless settings, model well-specification, asymptotic approximations only holding locally). The authors should reflect on how these assumptions might be violated in practice and what the implications would be.
+•
+The authors should reflect on the scope of the claims made, e.g., if the approach was only tested on a few datasets or with a few runs. In general, empirical results often depend on implicit assumptions, which should be articulated.
+•
+The authors should reflect on the factors that influence the performance of the approach. For example, a facial recognition algorithm may perform poorly when image resolution is low or images are taken in low lighting. Or a speech-to-text system might not be used reliably to provide closed captions for online lectures because it fails to handle technical jargon.
+•
+The authors should discuss the computational efficiency of the proposed algorithms and how they scale with dataset size.
+•
+If applicable, the authors should discuss possible limitations of their approach to address problems of privacy and fairness.
+•
+While the authors might fear that complete honesty about limitations might be used by reviewers as grounds for rejection, a worse outcome might be that reviewers discover limitations that aren’t acknowledged in the paper. The authors should use their best judgment and recognize that individual actions in favor of transparency play an important role in developing norms that preserve the integrity of the community. Reviewers will be specifically instructed to not penalize honesty concerning limitations.
+3.
+Theory assumptions and proofs
+Question: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof?
+Answer: [Yes]
+Justification: See App. B.
+Guidelines:
+•
+The answer NA means that the paper does not include theoretical results.
+•
+All the theorems, formulas, and proofs in the paper should be numbered and cross-referenced.
+•
+All assumptions should be clearly stated or referenced in the statement of any theorems.
+•
+The proofs can either appear in the main paper or the supplemental material, but if they appear in the supplemental material, the authors are encouraged to provide a short proof sketch to provide intuition.
+•
+Inversely, any informal proof provided in the core of the paper should be complemented by formal proofs provided in appendix or supplemental material.
+•
+Theorems and Lemmas that the proof relies upon should be properly referenced.
+4.
+Experimental result reproducibility
+Question: Does the paper fully disclose all the information needed to reproduce the main experimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)?
+Answer: [Yes]
+Justification: See Sec. 5, App. D, and App. E.
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+If the paper includes experiments, a No answer to this question will not be perceived well by the reviewers: Making the paper reproducible is important, regardless of whether the code and data are provided or not.
+•
+If the contribution is a dataset and/or model, the authors should describe the steps taken to make their results reproducible or verifiable.
+•
+Depending on the contribution, reproducibility can be accomplished in various ways. For example, if the contribution is a novel architecture, describing the architecture fully might suffice, or if the contribution is a specific model and empirical evaluation, it may be necessary to either make it possible for others to replicate the model with the same dataset, or provide access to the model. In general. releasing code and data is often one good way to accomplish this, but reproducibility can also be provided via detailed instructions for how to replicate the results, access to a hosted model (e.g., in the case of a large language model), releasing of a model checkpoint, or other means that are appropriate to the research performed.
+•
+While NeurIPS does not require releasing code, the conference does require all submissions to provide some reasonable avenue for reproducibility, which may depend on the nature of the contribution. For example
+(a)
+If the contribution is primarily a new algorithm, the paper should make it clear how to reproduce that algorithm.
+(b)
+If the contribution is primarily a new model architecture, the paper should describe the architecture clearly and fully.
+(c)
+If the contribution is a new model (e.g., a large language model), then there should either be a way to access this model for reproducing the results or a way to reproduce the model (e.g., with an open-source dataset or instructions for how to construct the dataset).
+(d)
+We recognize that reproducibility may be tricky in some cases, in which case authors are welcome to describe the particular way they provide for reproducibility. In the case of closed-source models, it may be that access to the model is limited in some way (e.g., to registered users), but it should be possible for other researchers to have some path to reproducing or verifying the results.
+5.
+Open access to data and code
+Question: Does the paper provide open access to the data and code, with sufficient instructions to faithfully reproduce the main experimental results, as described in supplemental material?
+Answer: [Yes]
+Justification: See the last paragraph of Sec. 1.
+Guidelines:
+•
+The answer NA means that paper does not include experiments requiring code.
+•
+Please see the NeurIPS code and data submission guidelines (https://nips.cc/public/guides/CodeSubmissionPolicy) for more details.
+•
+While we encourage the release of code and data, we understand that this might not be possible, so “No” is an acceptable answer. Papers cannot be rejected simply for not including code, unless this is central to the contribution (e.g., for a new open-source benchmark).
+•
+The instructions should contain the exact command and environment needed to run to reproduce the results. See the NeurIPS code and data submission guidelines (https://nips.cc/public/guides/CodeSubmissionPolicy) for more details.
+•
+The authors should provide instructions on data access and preparation, including how to access the raw data, preprocessed data, intermediate data, and generated data, etc.
+•
+The authors should provide scripts to reproduce all experimental results for the new proposed method and baselines. If only a subset of experiments are reproducible, they should state which ones are omitted from the script and why.
+•
+At submission time, to preserve anonymity, the authors should release anonymized versions (if applicable).
+•
+Providing as much information as possible in supplemental material (appended to the paper) is recommended, but including URLs to data and code is permitted.
+6.
+Experimental setting/details
+Question: Does the paper specify all the training and test details (e.g., data splits, hyperparameters, how they were chosen, type of optimizer, etc.) necessary to understand the results?
+Answer: [Yes]
+Justification: See Sec. 5, App. D, and App. E.
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+The experimental setting should be presented in the core of the paper to a level of detail that is necessary to appreciate the results and make sense of them.
+•
+The full details can be provided either with the code, in appendix, or as supplemental material.
+7.
+Experiment statistical significance
+Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?
+Answer: [Yes]
+Justification: See Sec. 5 and App. E.
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+The authors should answer "Yes" if the results are accompanied by error bars, confidence intervals, or statistical significance tests, at least for the experiments that support the main claims of the paper.
+•
+The factors of variability that the error bars are capturing should be clearly stated (for example, train/test split, initialization, random drawing of some parameter, or overall run with given experimental conditions).
+•
+The method for calculating the error bars should be explained (closed form formula, call to a library function, bootstrap, etc.)
+•
+The assumptions made should be given (e.g., Normally distributed errors).
+•
+It should be clear whether the error bar is the standard deviation or the standard error of the mean.
+•
+It is OK to report 1-sigma error bars, but one should state it. The authors should preferably report a 2-sigma error bar than state that they have a 96% CI, if the hypothesis of Normality of errors is not verified.
+•
+For asymmetric distributions, the authors should be careful not to show in tables or figures symmetric error bars that would yield results that are out of range (e.g. negative error rates).
+•
+If error bars are reported in tables or plots, The authors should explain in the text how they were calculated and reference the corresponding figures or tables in the text.
+8.
+Experiments compute resources
+Question: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?
+Answer: [Yes]
+Justification: See App. C.
+Guidelines:
+•
+The answer NA means that the paper does not include experiments.
+•
+The paper should indicate the type of compute workers CPU or GPU, internal cluster, or cloud provider, including relevant memory and storage.
+•
+The paper should provide the amount of compute required for each of the individual experimental runs as well as estimate the total compute.
+•
+The paper should disclose whether the full research project required more compute than the experiments reported in the paper (e.g., preliminary or failed experiments that didn’t make it into the paper).
+9.
+Code of ethics
+Question: Does the research conducted in the paper conform, in every respect, with the NeurIPS Code of Ethics https://neurips.cc/public/EthicsGuidelines?
+Answer: [Yes]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that the authors have not reviewed the NeurIPS Code of Ethics.
+•
+If the authors answer No, they should explain the special circumstances that require a deviation from the Code of Ethics.
+•
+The authors should make sure to preserve anonymity (e.g., if there is a special consideration due to laws or regulations in their jurisdiction).
+10.
+Broader impacts
+Question: Does the paper discuss both potential positive societal impacts and negative societal impacts of the work performed?
+Answer: [N/A]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that there is no societal impact of the work performed.
+•
+If the authors answer NA or No, they should explain why their work has no societal impact or why the paper does not address societal impact.
+•
+Examples of negative societal impacts include potential malicious or unintended uses (e.g., disinformation, generating fake profiles, surveillance), fairness considerations (e.g., deployment of technologies that could make decisions that unfairly impact specific groups), privacy considerations, and security considerations.
+•
+The conference expects that many papers will be foundational research and not tied to particular applications, let alone deployments. However, if there is a direct path to any negative applications, the authors should point it out. For example, it is legitimate to point out that an improvement in the quality of generative models could be used to generate deepfakes for disinformation. On the other hand, it is not needed to point out that a generic algorithm for optimizing neural networks could enable people to train models that generate Deepfakes faster.
+•
+The authors should consider possible harms that could arise when the technology is being used as intended and functioning correctly, harms that could arise when the technology is being used as intended but gives incorrect results, and harms following from (intentional or unintentional) misuse of the technology.
+•
+If there are negative societal impacts, the authors could also discuss possible mitigation strategies (e.g., gated release of models, providing defenses in addition to attacks, mechanisms for monitoring misuse, mechanisms to monitor how a system learns from feedback over time, improving the efficiency and accessibility of ML).
+11.
+Safeguards
+Question: Does the paper describe safeguards that have been put in place for responsible release of data or models that have a high risk for misuse (e.g., pretrained language models, image generators, or scraped datasets)?
+Answer: [N/A]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that the paper poses no such risks.
+•
+Released models that have a high risk for misuse or dual-use should be released with necessary safeguards to allow for controlled use of the model, for example by requiring that users adhere to usage guidelines or restrictions to access the model or implementing safety filters.
+•
+Datasets that have been scraped from the Internet could pose safety risks. The authors should describe how they avoided releasing unsafe images.
+•
+We recognize that providing effective safeguards is challenging, and many papers do not require this, but we encourage authors to take this into account and make a best faith effort.
+12.
+Licenses for existing assets
+Question: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected?
+Answer: [Yes]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that the paper does not use existing assets.
+•
+The authors should cite the original paper that produced the code package or dataset.
+•
+The authors should state which version of the asset is used and, if possible, include a URL.
+•
+The name of the license (e.g., CC-BY 4.0) should be included for each asset.
+•
+For scraped data from a particular source (e.g., website), the copyright and terms of service of that source should be provided.
+•
+If assets are released, the license, copyright information, and terms of use in the package should be provided. For popular datasets, paperswithcode.com/datasets has curated licenses for some datasets. Their licensing guide can help determine the license of a dataset.
+•
+For existing datasets that are re-packaged, both the original license and the license of the derived asset (if it has changed) should be provided.
+•
+If this information is not available online, the authors are encouraged to reach out to the asset’s creators.
+13.
+New assets
+Question: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets?
+Answer: [N/A]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that the paper does not release new assets.
+•
+Researchers should communicate the details of the dataset/code/model as part of their submissions via structured templates. This includes details about training, license, limitations, etc.
+•
+The paper should discuss whether and how consent was obtained from people whose asset is used.
+•
+At submission time, remember to anonymize your assets (if applicable). You can either create an anonymized URL or include an anonymized zip file.
+14.
+Crowdsourcing and research with human subjects
+Question: For crowdsourcing experiments and research with human subjects, does the paper include the full text of instructions given to participants and screenshots, if applicable, as well as details about compensation (if any)?
+Answer: [N/A]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Including this information in the supplemental material is fine, but if the main contribution of the paper involves human subjects, then as much detail as possible should be included in the main paper.
+•
+According to the NeurIPS Code of Ethics, workers involved in data collection, curation, or other labor should be paid at least the minimum wage in the country of the data collector.
+15.
+Institutional review board (IRB) approvals or equivalent for research with human subjects
+Question: Does the paper describe potential risks incurred by study participants, whether such risks were disclosed to the subjects, and whether Institutional Review Board (IRB) approvals (or an equivalent approval/review based on the requirements of your country or institution) were obtained?
+Answer: [N/A]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Depending on the country in which research is conducted, IRB approval (or equivalent) may be required for any human subjects research. If you obtained IRB approval, you should clearly state this in the paper.
+•
+We recognize that the procedures for this may vary significantly between institutions and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the guidelines for their institution.
+•
+For initial submissions, do not include any information that would break anonymity (if applicable), such as the institution conducting the review.
+16.
+Declaration of LLM usage
+Question: Does the paper describe the usage of LLMs if it is an important, original, or non-standard component of the core methods in this research? Note that if the LLM is used only for writing, editing, or formatting purposes and does not impact the core methodology, scientific rigorousness, or originality of the research, declaration is not required.
+Answer: [N/A]
+Justification: \justificationTODO
+Guidelines:
+•
+The answer NA means that the core method development in this research does not involve LLMs as any important, original, or non-standard components.
+•
+Please refer to our LLM policy (https://neurips.cc/Conferences/2025/LLM) for what should or should not be described.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

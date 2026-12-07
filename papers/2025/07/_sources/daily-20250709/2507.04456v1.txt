@@ -1,0 +1,1601 @@
+BiVM: Accurate Binarized Neural Network for Efficient Video Matting
+
+Haotong Qin
+
+Xianglong Liu
+
+Xudong Ma
+
+Lei Ke
+
+Yulun Zhang
+
+Jie Luo
+
+Michele Magno ††thanks: H. Qin and M. Magno are from ETH Zurich. X. Ma and J. Luo are from Beihang University. X. Liu (corresponding author, email: xlliu@buaa.edu.cn) is from the State Key Laboratory of Complex & Critical Software Environment, Beihang University. L. Ke is from Carnegie Mellon University. Y. Zhang is from Shanghai Jiao Tong University.
+
+Abstract
+
+Deep neural networks for real-time video matting suffer significant computational limitations on edge devices, hindering their adoption in widespread applications such as online conferences and short-form video production. Binarization emerges as one of the most common neural network compression approaches, substantially curbing computational and memory requirements through compact 1-bit parameters and efficient bitwise operations. However, the empirical observation reveals that accuracy and efficiency limitations exist in the binarized video matting network due to its degenerated encoder and redundant decoder. Following a theoretical analysis based on the information bottleneck principle, the limitations are mainly caused by the degradation of prediction-relevant information in the intermediate features and the redundant computation in prediction-irrelevant areas. We present BiVM, an accurate and resource-efficient Binarized neural network for Video Matting, where architecture and optimization allow real-time video matting to proceed on edge hardware. First, we present a series of binarized computation structures with elastic shortcuts and evolvable topologies, enabling the constructed encoder backbone to extract high-quality representation from input videos for accurate prediction. Second, we sparse the intermediate feature of the binarized decoder by masking homogeneous parts, allowing the decoder to focus on representation with diverse details while alleviating the computation burden for efficient inference. Furthermore, we construct a localized binarization-aware mimicking framework with the information-guided strategy, prompting matting-related representation in full-precision counterparts to be accurately and fully utilized. Comprehensive experiments show that the proposed BiVM surpasses alternative binarized video matting networks, including state-of-the-art (SOTA) binarization methods, by a substantial margin. For example, BiVM surpasses 16.67 MAD compared to SOTA binarization on the VM dataset. Notably, our approach can even perform comparably to the full-precision counterpart in terms of visual quality. Moreover, our BiVM achieves significant savings of 14.3×\times and 21.6×\times in computation and storage costs, respectively. We also evaluate BiVM on ARM CPU hardware, underscoring its potential for deployment in resource-constrained scenarios.
+
+Index Terms: Video Matting, Binarization, Model Compression, Low-bit Quantization
+
+I Introduction
+
+The remarkable progress of deep neural networks has revolutionized computer vision tasks, notably in video matting (VM) [53, 2, 4, 16, 18, 26, 53, 48, 83, 102, 51, 77, 88, 98]. However, the demand for real-time video matting on edge devices in practical applications poses a serious challenge due to the high computational and storage requirements. To overcome this challenge, various lightweight video matting networks like Robust Video Matting (RVM) [53] and BGMv2 [51] have been developed. Despite achieving notable speedups and memory reductions, these methods rely on resource-intensive floating-point parameters and operations, leaving significant room for additional compression.
+
+Fig. 1: BiVM achieves impressive resource savings, surpassing SOTA 1-bit and even 32-bit video matting networks in accuracy.
+
+To address the pressing requirements of efficiency, researchers have explored network binarization [39, 104, 74, 10, 97, 59, 58, 78, 79, 8] as one of the most promising neural network compression approaches. As the neural network with the most aggressive bit-width, binarized neural networks (BNNs) utilize compact 1-bit parameters to compress the model size. The binarized parameter can achieve 32×\times storage savings compared to the full-precision counterparts. Benefits from the binarized weights and activations, the expensive floating-point operations can be replaced by efficient bitwise ones, i.e., XNOR and POPCNT, during inference, achieving 58×\times speedup in 64-bit ARM CPU hardware for standard convolution [74]. Adopting network binarization enables video matting applications to substantially save computational and storage costs and move towards real-time inference on resource-constrained devices.
+
+Despite the extensive exploration of generic binarization methods, the binarized video matting networks still suffer substantial limitations in terms of accuracy and efficiency: For the accuracy limitation, the direct binarization for the lightweight encoders of video matting networks causes catastrophic accuracy degradation. State-of-the-art (SOTA) video matting networks incorporate encoders with lightweight backbones to extract intermediate representations. For example, the MobileNet families are commonly employed as lightweight encoders in various video matting networks, contributing extracted features with different scales for feeding the following video matting decoders [53, 77]. However, directly binarizing these architecture variants leads to almost complete failure in extracting feature functions, which introduces catastrophic accuracy decline or even collapse in the binarized video matting network. The empirical accuracy analysis in Figure 2(a) quantitatively indicates that the binarization of the lightweight backbone of the encoder is the primary cause of the accuracy degradation, implying that the feature extraction functionality is severely impaired after binarization. For the efficiency limitation, the significant computational redundancy of the decoder is hard to eliminate directly through binarization. In the existing binarized video matting baseline, the decoder’s computation is processed on feature maps with multiple scales extracted by the encoder. However, since the application of intensive computation in large portions of certain foreground or background regions (spatial regions outside unknown parts of the trimap) of the high-resolution feature maps, a large amount of redundant computation counts exists in the decoder [53]. Though the computational resources are significantly saved with the reduced bit-width, the efficiency benefits of binarization are weakened due to the constant redundant computation counts. Quantitative efficiency analysis in Figure 2(b) reveals that the redundant decoder hinders efficiency improvements in extremely compressed bit-width.
+
+In this paper, our empirical studies present the aforementioned accuracy and efficiency challenges for binarizing video matting networks. Based on the information bottleneck principle, we attribute the primary challenges to 1) the binarized encoder cannot effectively compress prediction-relevant information into the intermediate representation and 2) the significantly redundant computation of the binarized decoder exists in background areas with massive prediction-irrelevant information. Our observations and analysis lead us to present BiVM, a novel Binarized neural network designed to enhance the accuracy and efficiency of Video Matting. First, we delve into the limitations of existing binarized encoders in feature extraction and propose the Evolvable Binarized Block (EBB), a binarized structure paradigm with evolvable elastic shortcuts. With the improved topologies, EBB allows the constructed lightweight binarized backbone to effectively extract sufficient prediction-relevant representation from input videos to achieve accurate matting. Second, we introduce the Sparse Heterogeneous Binarization (SHB) to diminish the redundant cost of the binarized encoder by skipping the feature computation for background on different scales. SHB reduces redundant prediction-irrelevant computation through spatial sparsification [43], resulting in a notable reduction in computation while focusing on the critical information in the representation. Moreover, we construct an Localized Binarization-aware Mimicking (LBM) framework for optimizing the binarized video matting network. LBM is assisted by the full-precision features and guided by the information-maximized mask, prompting the critical knowledge to be accurately learned for the binarized video matting network.
+
+Our BiVM is a novel binarized neural network for efficient video matting that stands out from traditional 1-bit matting models utilizing established binarization algorithms in previous methods [58, 39, 97, 104]. BiVM demonstrates significant superiority even compared to some floating-point video matting networks [77, 14] in terms of accuracy while maintaining impressive efficiency. Extensive experiments conducted across fundamental tasks on VideoMatte240K (VM) [51], Distinctions-646 (D646) [65], and Adobe Image Matting (AIM) [95] datasets establish that specific tasks do not constrain the advantages of BiVM. For example, compared to the video matting network binarized by ReActNet, a SOTA generic binarization algorithm, and BiMatting, BiVM achieves up to 16.67 and 1.00 Alpha-MAD accuracy improvement on the VM dataset, respectively, and even achieves 13.37 gains against the 32-bit BGMv2 network. Furthermore, our proposed structures showcase remarkable efficiency, enabling BiVM to achieve noteworthy 14.3×\times FLOPs and 21.6×\times storage savings compared to its full-precision counterpart and also achieve 13.2×\times latency reduction compared to the full-precision counterpart on mobile devices with 64-bit ARM CPUs. This opens up promising possibilities for video matting in edge scenarios (refer to Figure 1).
+
+We summarize our main contributions as follows:
+
+•
+
+We empirically reveal the accuracy and efficiency limitations of binarized video matting networks, showcasing the degradation of the binarized encoder backbone and the redundant computation in the binarized decoder.
+
+•
+
+We provide a theoretical perspective for the limitations of the binarized video matting baseline based on the information bottleneck principle, pointing out that the degradation of prediction-relevant information in the intermediate features and the redundant computation in prediction-irrelevant areas mainly hinder the accurate and efficient video matting, respectively.
+
+•
+
+We propose a novel binarized video matting framework, namely BiVM, to push the binarized video matting network to be accurate and efficient through comprehensive improvements of typology and optimization.
+
+•
+
+For the encoder structure, we propose a flexible binarized topology paradigm, namely Evolvable Binarized Block (EBB), to enhance the feature extraction capability of the encoder by evolvable and elastic shortcuts and extract features to prediction-relevant.
+
+•
+
+For the decoder structure, we propose an efficient sparse binarization technique to exclude the prediction-irrelevant information, namely Sparse Heterogeneous Binarization (SHB), allowing the binarized decoder to utilize the representations with low computation.
+
+•
+
+For the training strategy, we design an information-guided optimization scheme, namely Localized Binarization-aware Mimicking (LBM), learning critical representations of the external full-precision counterpart to improve the binarized video matting network.
+
+•
+
+We present detailed quantitative and visual results to verify the effectiveness of techniques in BiVM regarding accuracy and efficiency. Comprehensive experiments show that BiVM consistently outperforms video matting networks binarized by SOTA methods in accuracy and presents significant efficiency advantages on both theoretical and edge hardware.
+
+Note that our paper expands on the original conference version [70]. 1) This paper further offers a theoretical explanation for the empirical observations based on the information bottleneck principle, pointing out that the lack of prediction-relevant information in intermediate features and the redundant computation of prediction-irrelevant parts are the main reasons for the challenges in accuracy and efficiency faced by the existing binarized video matting network. 2) This work proposes a novel binarized neural network for accurate and efficient video matting, BiVM, including novel encoder and decoder structures and training strategies. The previous solution proposed in the original conference paper can be seen as a specified baseline method. Specifically, (a) in terms of structural design, we propose a flexible and evolvable information-elastic topology for the encoder with improved feature extraction capabilities compared to the original method. (b) We propose an efficient sparse binarization technique focused on high task-relevant information for the decoder that achieves higher accuracy with less computation than the original method. (c) We also designed a binarization-aware distillation scheme for training guided by the information-maximized mask, which improves the information representation of binarized video matting by focusing critical representations from an external full-precision counterpart. 3) We further evaluate and analyze the binarized video matting network in detail, including quantitative and visualization results on video and image matting datasets and the visualization analysis of the information plane during the training process, demonstrating significant accuracy and efficiency improvements brought by BiVM. We also conduct the real-world ARM CPU hardware evaluation of the proposed BiVM, demonstrating its efficiency potential in practical deployment scenarios.
+
+II Related Work
+
+II-A Video Matting
+
+Recent advancements in deep learning have significantly propelled the fields of matting forward. For image matting, neural network-based techniques estimate alpha mattes from image feature maps with auxiliary trimap supervisions in an end-to-end manne [18, 4, 28, 33, 16, 42, 26, 2, 47]. Some researchers explore trimap-free solutions utilizing segmentation networks [15, 46] or coarse annotations [56, 100]. Video matting is a recent development that benefits from integrating temporal information to enhance matting quality [88, 106, 92, 25]. Trimap-based methods [83, 102] focus on spatial-temporal feature aggregation for temporal feature fusion and alignment. Trimap-free methods [77, 45] leverage an auxiliary background image for the initial frame to provide crucial cues for alpha matte prediction. BGMv2 [51] extends this approach by offering high-resolution real-time video matting solutions. MODNet [46] proposes a light-weight and auxiliary-free matting model with neighbor frame smoothing. RVM [53] enhances matting quality robustness on real-world data through training on segmentation data. MatAnyone [98] further advances auxiliary-free video matting with a robust target-assigned framework that employs consistent memory propagation and a novel training strategy on a large diverse dataset, achieving strong performance and detail preservation in real-world scenarios. From an architecture perspective, VideoMatt [49] explores various temporal modeling methods based on CNNs, and some methods adopt vision transformer architectures [34, 94, 48] in the video matting task.
+
+Though many models have been proposed and built, running video matting tasks in real-time under limited resource environments still faces challenges. Among existing methods, some lightweight video matting algorithms, such as RVM [53], MODNet [46], and BGMv2 [51], have been proposed. Although significant speedups and memory reductions are achieved, these video matting methods still rely on resource-intensive floating-point operations, leaving room for further bit-width compression. [70] proposes the first 1-bit binarized video matting methods, leading a promising way to efficient video matting. However, a non-negligible accuracy degradation is caused by the binarization of the video matting network compared to the full-precision counterpart.
+
+II-B Network Quantization
+
+By considering the bit-width perspective, network quantization emerges as one of the most popular network compression approaches. Two main quantization paradigms exist: Post-Training Quantization (PTQ) and Quantization-Aware Training (QAT) [68, 30, 67].
+
+PTQ methods can efficiently reduce the computational overhead of quantizing neural network models without fine-tuning [22]. For instance, bias correction methods address inherent biases in weight values post-quantization, and techniques like ACIQ [6] and OMSE [17] optimize clipping ranges and L2 distance to reduce errors. Outlier channel splitting (OCS) [103] and adaptive rounding methods like AdaRound [62] and AdaQuant [40] enhance PTQ performance by addressing specific quantization challenges. PTQ is particularly advantageous for its speed and low overhead, but restricts the accuracy potential of quantized models. Fortunately, QAT methods allow us to utilize the entire training pipeline to achieve aggressive low-bit quantization [19, 39, 55, 38, 73, 101, 71]. In QAT, the forward and backward passes are performed in floating-point precision, while the model parameters are quantized after each gradient update [74, 84]. A key challenge in QAT is dealing with the non-differentiable quantization operator, often addressed by approximating the gradient of the quantization operation [7, 5, 99, 75, 24, 105]. While STE is widely used, other methods and regularization have also been explored [1, 12, 59]. Additionally, some QAT methods learn quantization parameters, such as clipping ranges and scaling factors, during training. QAT pushes the quantization to lower bit-width and demonstrates promising performance, even to extreme 1-bit binarization [74, 10, 60].
+
+Fig. 2: Limitations of the binarized video matting baseline in accuracy and efficiency on the VM dataset. We present (a) the MAD metrics for binarizing each component and (b) the FLOPs and storage requirements for each component in the binarized baseline.
+
+II-C Binarized Neural Network
+
+Existing studies have demonstrated that 1-bit quantization, namely binarization, is a highly efficient form of network quantization [39, 91, 90, 89, 68, 86, 87, 9, 50, 66, 37]. This technique compresses networks significantly, enabling extreme storage and computational efficiency through the use of 1-bit binarized parameters and bitwise XNOR-POPCNT operators.
+
+As binarization methods evolve, they can compress and accelerate deep neural networks across different neural architectures and learning tasks [69, 78, 11]. Several strategies were proposed to enhance the universal performance of binarized networks. These include minimizing quantization error by reducing information loss during the conversion of 32-bit values to 1-bit [74]; improving loss functions to narrow the accuracy discrepancy with full-precision networks [21] or employing knowledge distillation from full-precision to binarized networks [23]; and designing gradient approximations for backward propagation to match the gradient of the binarization function [61]. Tailoring specific binarization algorithms or structures for each network and task can enhance performance. This is evident in different network types such as CNNs [59, 58], transformer-based [3, 57], and MLP-based [96] networks. However, for video matting networks, especially those that adopt the lightweight backbone (e.g., MobileNetV3), generic binarization approaches often fall short due to stringent accuracy requirements, and specialized binarized networks still experience significant accuracy gaps.
+
+III BiVM: Binarized Video Matting Network
+
+III-A Preliminaries
+
+We establish a binarization baseline for video matting constructed from an advanced generic binarization approach and a lightweight video matting architecture.
+
+III-A1 Network Binarization Framework
+
+The application of binarization mainly involves utilizing the sign function to compress weights and activations to 1-bit values for the computation units within the binarized network [39]. The forward process can be expressed as
+
+sign⁡(𝒙)={+1,if​𝒙≥0−1,otherwise,\operatorname{sign}(\boldsymbol{x})=\begin{cases}+1,&\mathrm{if}\ \boldsymbol{x}\geq 0\\ -1,&\mathrm{otherwise}\end{cases},
+
+(1)
+
+and the backward process is
+
+∂ℒ∂𝒙={∂ℒ∂sign⁡(𝒙),if​x∈(−1,1)0,otherwise,\frac{\partial\mathcal{L}}{\partial\boldsymbol{x}}=\begin{cases}\frac{\partial\mathcal{L}}{\partial\operatorname{sign}(\boldsymbol{x})},&\mathrm{if}\ x\in\left(-1,1\right)\\ 0,&\mathrm{otherwise}\end{cases},
+
+(2)
+
+where ℒ\mathcal{L} denotes the loss function. To construct an advanced binarized baseline using existing methods, besides the standard sign function for binarization, we employ floating-point scaling factors for the weight 𝒘\boldsymbol{w} [74], along with adaptable thresholds for the activation 𝒂\boldsymbol{a} [58]:
+
+𝒃𝒘=sign⁡(𝒘),𝒃𝒂=sign⁡(𝒂−τ),\boldsymbol{b_{w}}=\operatorname{sign}(\boldsymbol{w}),\qquad\boldsymbol{b_{a}}=\operatorname{sign}(\boldsymbol{a}-\tau),
+
+(3)
+
+where 𝒃𝒘\boldsymbol{b_{w}} and 𝒃𝒂\boldsymbol{b_{a}} denote binarized weight and activation representations, respectively. The bitwise computation is
+
+o=s​𝒃𝒘⊗𝒃𝒂,{o}=s\boldsymbol{b_{w}}\otimes\boldsymbol{b_{a}},
+
+(4)
+
+where ss is the scalar which is obtained by mean⁡(|𝒘|)\operatorname{mean}(|\boldsymbol{w}|), while the initial value for layer-wise threshold τ\tau is set to 0, and ⊗\otimes denotes the bitwise convolution operator. In the backward propagation, Straight-Through Estimator (STE) [7] is consistently used across all settings, which approximates the gradient of the sign function as a clip function (as the backward process in Eq. (2)). Following the common practice, binarization is excluded in the computational layers that interact with original inputs or generate final outputs [59, 72].
+
+III-A2 Video Matting Architecture
+
+The goal of the matting network is to decompose a frame II into a foreground FF and a background BB. This is achieved by utilizing an α\alpha coefficient to express the linear combination of the two of them [48, 53], which can be expressed as
+
+I=α​F+(1−α)​B.I=\alpha F+(1-\alpha)B.
+
+(5)
+
+In contrast to various image matting approaches [2, 4, 16, 18, 26, 31, 15, 56, 100], matting techniques specifically designed for video are anticipated to exhibit enhanced efficacy by leveraging spatial-temporal information inherent [53, 48, 83, 102, 51, 77, 45, 32]. Among them, the recent state-of-the-art Robust Video Matting (RVM) [53] attains superior accuracy in video matting tasks, showcasing remarkable efficiency.
+
+Despite being one of the most lightweight video matting models, RVM architecture still holds substantial potential for bit-width compression, given the considerable expenses associated with floating-point parameters and computations. Specifically, the RVM is primarily constructed by a streamlined encoder based on MobileNetV3 (comprising both the backbone and Atrous Spatial Pyramid Pooling (ASPP) module [13]). As for the backbone, we can express the blocks in binarized MobileNetV3 as follows:
+
+ϕmbv3(𝒙)=bconv1(bconvnG(bconv1(𝒙)))+[c𝒙=c𝒐]𝒙,\phi_{\textrm{mbv3}}(\boldsymbol{x})=\operatorname{bconv}_{1}(\operatorname{bconv}_{n}^{\textrm{G}}(\operatorname{bconv}_{1}(\boldsymbol{x})))+[c_{\boldsymbol{x}}=c_{\boldsymbol{o}}]\boldsymbol{x},
+
+(6)
+
+where bconv\operatorname{bconv} denotes binarized convolution, the subscript nn (or a specific number) denotes the kernel size, the superscript G\operatorname{G} denotes the groupwise convolution, and 𝒙\boldsymbol{x} denotes the input. The kernel size is denoted by nn where nn takes values from the set {5,3}\{5,3\}. Additionally, [⋅][\cdot] represents the Iverson bracket [41], which results in 1 when the condition within the parentheses is true and 0 otherwise. The activation layers and batch normalization following convolutions are excluded. Except for the encoder, the binarized video matting baseline includes a recurrent decoder and a deep guided filter (DGF) module [93], where the convolutions in these parts are also binarized correspondingly for efficient computation.
+
+III-B Challenges of Video Matting Network Binarization
+
+While we construct a binarized video matting network baseline and its training pipeline using standard techniques, this approach still suffers significant limitations in accuracy and efficiency, which impede its practical application.
+
+III-B1 Limitations of Accuracy and Efficiency
+
+We aim to attain accurate and efficient video matting through binarization, focusing on practicality and resource utilization. Nevertheless, the encoder and decoder of binarized baseline suffer from accuracy and efficiency limitations.
+
+Accuracy Limitation: In terms of accuracy, Figure 2(a) illustrates the accuracy drops on the VideoMatting (VM) dataset by binarizing different parts in the RVM model. Notably, binarizing the lightweight MobileNetV3 backbone in the encoder causes the most significant accuracy drop, nearly equivalent to direct binarization of the entire network (Bi-All 28.49 vs. Bi-Backbone 23.56 for MAD metric). In contrast, binarizing ASPP, decoder, and DGF parts has a lesser impact on accuracy (less than a 3.05 MAD increase). Hence, prioritizing improvement in the encoder’s backbone for better binarization compatibility becomes essential to address accuracy drops.
+
+Efficiency Limitation: Figure 2(b) showcases the computation and storage usage for each part of the binarized video matting network to highlight individual efficiency consumption. Efficiency analysis reveals that the decoder utilizes a significant amount of computational resources, even constituting 71.8% (0.38G) FLOPs with only 12.1% parameters with binarization. On the contrary, the binarized encoder has a higher parameter count (81.8%), but its FLOP consumption is only 16.6%. Minimal consumption is observed for other parts. These observations indicate that the decoder’s computational redundancy significantly impacts overall model acceleration performance, leaving room for computational optimization even after direct binarization.
+
+Inspired by the aforementioned empirical observations, two significant challenges emerge in the current baseline: 1) the current lightweight backbone in the encoder is unsuitable for direct binarization, hindering the generation of practical representations, and 2) the decoder exhibits considerable computational redundancy after binarization. Consequently, we propose a novel binarized video matting network that includes a binarization-friendly encoder, a computationally efficient decoder, and an effective optimization scheme for accurate and efficient video matting.
+
+Fig. 3: Information planes of RVM, RVM-BNN, BiMatting, and BiVM on test sets. Darker dots represent later epochs.
+
+III-B2 Analysis from the Information Perspective
+
+We follow the Information Bottleneck (IB) principle to explain the performance degradation of video matting networks caused by binarization and to inspire designs that improve accuracy and efficiency. A video matting network MM can be viewed as a Markov chain Y→X→TY\rightarrow X\rightarrow T, where XX and YY are the video input and the ground truth of the matting, respectively. The intermediate representation TT is defined by the encoder Pθe⁡(T|X)\operatorname{P}_{\theta_{e}}(T|X) and the decoder Pθd⁡(Y|T)\operatorname{P}_{\theta_{d}}(Y|T), where θe\theta_{e} and θd\theta_{d} represent the parameters of the encoder and decoder, respectively. The goal of training the video matting network is to learn the optimal representation TT of XX with respect to YY, which can be expressed as:
+
+T=arg⁡minS⁡(X):I⁡(S⁡(X),Y)=I⁡(X,Y)I(S(X);X).T=\underset{S(X):I(S(X);Y)=I(X;Y)}{\arg\min}I(S(X);X).
+
+(7)
+
+In this context, a sufficient statistic of XX, denoted by S⁡(X)S(X), refers to a partition of XX that retains all the information that XX contains about YY, meaning that I⁡(S⁡(X),Y)=I⁡(X,Y)I(S(X);Y)=I(X;Y). The Information Bottleneck (IB) principle relaxes this objective to find the optimal balance between compressing XX and accurately predicting YY. The goal is to transmit all the relevant information from XX about YY through a bottleneck created by the compressed representation TT [82, 80]. Thus, the task of determining the compressed representation TT of XX translates into minimizing a Lagrangian objective:
+
+minθe,θd⁡I⁡(X,T)−β​I​(T,Y),\min_{\theta_{e},\theta_{d}}I(X;T)-\beta I(T;Y),
+
+(8)
+
+where β\beta is a Lagrange multiplier. For a binarized video matting network, the intermediate representation T^\hat{T} is defined by the encoder Pθe^⁡(T|X)\operatorname{P}_{\hat{\theta_{e}}}(T|X) and the decoder Pθd^⁡(Y|T)\operatorname{P}_{\hat{\theta_{d}}}(Y|T), where θe^\hat{\theta_{e}} and θd^\hat{\theta_{d}} represent the parameters of the binarized encoder and decoder, respectively.
+
+The binarized video matting network suffers a significantly degenerated representation capability compared to its full-precision counterpart, hindering the prediction of YY given XX. Figure 3 shows the changes in I⁡(X,T)I(X;T) and I⁡(T,Y)I(T;Y) during the training process of the full-precision and the binarized video matting networks (RVM-BNN, BiMatting, and our BiVM), which follows [81, 91] and covers epochs of four matting training stages. In Figure 3, I⁡(X,T)I(X;T) and I⁡(T,Y)I(T;Y) of RVM-BNN are correspondingly much lower than in the full-precision network. This suggests that in directly binarized networks, the information in XX is extremely compressed during encoding, and the extracted features TT contain less information related to the prediction YY and/or are not correctly decoded.
+
+Theorem 1.
+
+Let XX be a normally distributed random variable. Consider the two functions T^=f⁡(sign⁡(X))\hat{T}=f(\operatorname{sign}(X)) and T=f⁡(X)T=f(X), where sign⁡(⋅)\operatorname{sign}(\cdot) denotes the sign function and f⁡(x)=a​x+b⁡(a≠0)f(x)=ax+b\ (a\neq 0), then we have I⁡(X,T^)≪I⁡(X,T)I(X;\hat{T})\ll I(X;T).
+
+Theorem 1 demonstrates that extreme binarization functions cause the severe restriction of the information flow in the network. This implies that the significant decrease of I⁡(X,T)I(X;T) and I⁡(T,Y)I(T;Y) mainly arises from the binarization functions in the network. Although this aligns with the optimization objective of the encoder that minimizes I⁡(X,T)I(X;T) as described in Eq. (8), it also leads to the significantly reduced upper bound of I⁡(T,Y)I(T;Y) for the decoder. This means the extracted representation TT does not include enough relevant information about YY for accurate inference, and the decoding computations of prediction-irrelevant features can be considered significantly redundant.
+
+Overall, our analysis confirms our empirical results: the application of the binarization function in the encoder leads to a restriction in the information flow and a low correlation between the extracted features and the matting predictions; the decoder has significant computational redundancy to decode the low-correlation parts of the extracted features. We propose an accurate binarized network, BiVM, to solve the challenges above for efficient video matting.
+
+Fig. 4: The overview of BiVM. We apply the Evolvable Binarized Block (EBB) for the encoder, the Sparse Heterogeneous Binarization (SHB) for the decoder, and the Localized Binarization-aware Mimicking (LBM) for the training process. Arrows →\rightarrow indicate feature flow, ⊕\oplus, ⊘\oslash, and avg\operatorname{avg} indicate concatenation, splitting, and averaging features, respectively.
+
+III-C BiVM: Evolvable Binarized Block
+
+III-C1 Binarization-Evoked Encoder Degradation
+
+The binarization baseline for video matting, as detailed in Section III-A2, employs a compact MobileNetV3 architecture as the encoder backbone with directly binarized convolutional and linear layers. But as demonstrated in Figure 2, this direct binarization approach results in a degradation of over 4×\times in the MAD metric for the whole network.
+
+Theorem 2.
+
+Let XX be an input variable and {fk:k∈ℤ∩[1,N]}\{f_{k}:k\in\mathbb{Z}\cap[1,N]\} be a set of functions. Define the representation TnT_{n} as: Tn=∏k=1nfk​(X)T_{n}=\prod_{k=1}^{n}f_{k}(X) Then, for any i,j∈ℤ∩[1,N]i,j\in\mathbb{Z}\cap[1,N] with i<ji<j, we have: I⁡(X,Ti)⩾I⁡(X,Tj)I(X;T_{i})\geqslant I(X;T_{j}).
+
+Based on the analysis in Section III-B2, one of the main reasons for accuracy degradation is the extreme compression of I⁡(X,T)I(X;T) caused by the binarization function, which disrupts the information bottleneck trade-off among XX, TT, and YY. Thus, it is necessary to ensure that the obtained TT retains more prediction-relevant information to improve I⁡(T,Y)I(T;Y). Introducing direct shortcuts in the binarized backbone network is an intuitive approach. Theorem 2 shows that the representation feedforwarded by the more direct transformation function can preserve more amount of the original information from input XX for accurate prediction by preventing XX from being subject to the extreme discretization effect of the binarized branch of the network. One of the most direct transformation functions is the shortcut for consistent input and output dimensions or the fixed pooling mappings for inconsistent dimensions.
+
+The unsatisfactory performance of existing binarized video matting networks indicates that solely relying on a single short connection for each block is insufficient to improve the information flow and prevent accuracy collapse in binarized baselines. Some existing works attempt to construct per-convolution shortcuts [64, 58], but they struggle to adapt to channel variations in convolutions without significantly increasing computational burden. Additionally, their fixed feature mappings and strict convolutional co-location make it difficult to flexibly handle optimization challenges caused by extreme discretization, particularly the error accumulation across multiple binarized computational units.
+
+Another reason for degradation is that in the binarized MobileNetV3 blocks, all convolutions are grouped or pointwise, with fewer parameters than regular convolutions, making them sensitive to binarization and hard to recover from collapse caused by mutual interference [64, 58]. However, when considering potential alternatives, we find that existing binarized architectures face significant challenges to achieving the efficiency demonstrated by binarized MobileNetV3, making their direct application to a binarized matting network infeasible. For instance, some advanced binarized video matting architectures with a similar scale of parameters exhibit at least 3-8×\times higher FLOPs compared to binarized MobileNetV3 [58, 64, 8].
+
+Therefore, there is a pressing need for a novel binarized backbone that can effectively facilitate feature extraction, ensuring high-quality features for the decoder while maintaining an ultra-lightweight network architecture.
+
+III-C2 Evolvable Binarized Block for Accurate Encoder
+
+To mitigate the performance degradation of the encoder caused by binarization while maintaining a lightweight structure, we propose an Evolvable Binarization Block (EBB) to construct a binarized video matting encoder (as in Figure 4). The EBB consists of a computation structure robust to binarization and introduces multi-level evolvable shortcuts to improve the information flow in the binarized backbone.
+
+Based on the analysis presented in Section III-C1, the key to ensuring the accuracy of the binarized encoder is to improve its information flow to retain input-relevant information. Therefore, we define the following structural paradigm: a binarization-robust block structure composed of regular and pointwise convolutions, incorporating evolvable shortcuts at the layer-wise, cross-layer-wise, and block-wise levels. In terms of computational units, using computationally intensive regular convolutions instead of grouped convolutions can prevent the performance collapse caused by the mutual exclusion of grouped and pointwise convolutions after binarization. Regarding the topology, this paradigm establishes feature direct connections for binarized convolutions at various granular levels, achieving a reasonable balance between retaining prediction-relevant information and accurate information compression in the proposed evolvable strategy. Following this paradigm, the EBB reconstructs representations within binarized blocks, enhancing the backbone’s ability to extract efficient features in a flexible dimensional space.
+
+Specifically, the proposed EBB is mainly constructed by binarized convolutional layers without grouping and evolvable feature shortcuts. The sub-blocks of EBB can be expressed as follows, which can be seen as the basic units to construct the EBB backbone:
+
+Sub-EBB​θ​(𝒙):\displaystyle\text{Sub-EBB}\ \theta(\boldsymbol{x}): 𝒐=bconv1⁡(𝒙′)+γ1L​f​(𝒙′),\displaystyle\boldsymbol{o}=\operatorname{bconv}_{1}(\boldsymbol{x}^{\prime})+\gamma^{\text{L}}_{1}f(\boldsymbol{x}^{\prime}),
+
+(9)
+
+𝒙′=bconv3⁡(𝒙)+γ2L​f​(𝒙),\displaystyle\boldsymbol{x}^{\prime}=\operatorname{bconv}_{3}(\boldsymbol{x})+\gamma^{\text{L}}_{2}f(\boldsymbol{x}),
+
+s.t.​gcd⁡(c𝒙,c𝒐)=c𝒙​ or ​c𝒐,\displaystyle\text{s.t.}\ \operatorname{gcd}(c_{\boldsymbol{x}},c_{\boldsymbol{o}})=c_{\boldsymbol{x}}\text{ or }c_{\boldsymbol{o}},
+
+where γL\gamma^{\textit{L}} denotes the 0-dimension scaling factor for layer-wise shortcuts that is learnable during training, gcd⁡(⋅,⋅)\operatorname{gcd}(\cdot,\cdot) denotes the greatest common divisor function, and f⁡(⋅)f(\cdot) denotes the mapping function, which can be defined as follow according to the channel numbers of input and output:
+
+f(𝒙)={c𝒐c𝒙∑i=1c𝒙/c𝒐𝒙{(i−1)​c𝒐,i⋅c𝒐−1}, if ​c𝒙>c𝒐,∏c𝒐/c𝒙𝒙, otherwise,f(\boldsymbol{x})=\left\{\begin{aligned} \frac{c_{\boldsymbol{o}}}{c_{\boldsymbol{x}}}\sum_{i=1}^{c_{\boldsymbol{x}}/c_{\boldsymbol{o}}}&\boldsymbol{x}^{\left\{(i-1)c_{\boldsymbol{o}},i\cdot c_{\boldsymbol{o}}-1\right\}},&\text{ if }c_{\boldsymbol{x}}>c_{\boldsymbol{o}},\\ \prod^{c_{\boldsymbol{o}}/c_{\boldsymbol{x}}}&\boldsymbol{x},&\text{ otherwise},\end{aligned}\right.
+
+(10)
+
+where 𝒙{m:n}\boldsymbol{x}^{\left\{m:n\right\}} denotes taking the mm to nn dimension of 𝒙\boldsymbol{x}, ∑\sum denotes the summation of all divided features, and ∏\prod denotes the c𝒐c𝒙\frac{c_{\boldsymbol{o}}}{c_{\boldsymbol{x}}}-time repeated concatenation. The constructed sub-block allows autonomous modification, i.e., channel expansion, retention, or reduction of the output, corresponding θ↑\theta^{\uparrow}, θ−\theta^{-}, and θ↓\theta^{\downarrow} variants of sub-blocks, respectively, enabling flexible computation of feature extraction in the high- and low-dimension space, which is crucial in building the adaptable binarized architecture. The number of input and output channels of the feature shortcut can be aligned with the corresponding binarized convolutional layer to preserve representations related to the prediction information. The transformation allows flexible changes of feature channels through parameter-free operations, such as channel splitting, averaging, and concatenation, to create shortcuts with minimal computation overhead.
+
+Each EBB consists of three well-designed sub-blocks: the head, the middle, and the tail. The head is responsible for receiving low-dimensional input, extracting features at the initial lower input dimension, or increasing the feature dimension preliminarily. The middle sub-block aims to extract features in a high-dimensional space and further expand the output channels, playing a crucial role in extracting rich representational information. The tail sub-block compresses the feature dimensions to prevent the continuous rise in feature dimensions from causing computational overhead and compresses the representational information. The EBB can be represented as follows:
+
+ϕ⁡(𝒙):\displaystyle\phi(\boldsymbol{x}): 𝒐=θ↓​(θ↑​(𝒙′)+γ2C​f​(𝒙))+γ1C​f​(𝒙′),\displaystyle\boldsymbol{o}=\theta^{\downarrow}(\theta^{\uparrow}(\boldsymbol{x}^{\prime})+\gamma^{\text{C}}_{2}f(\boldsymbol{x}))+\gamma^{\text{C}}_{1}f(\boldsymbol{x}^{\prime}),
+
+(11)
+
+𝒙′=θ−(𝒙)[c𝒙=c𝒐]+θ↑(𝒙)[c𝒙≠c𝒐],\displaystyle\boldsymbol{x}^{\prime}=\theta^{-}(\boldsymbol{x})[c_{\boldsymbol{x}}=c_{\boldsymbol{o}}]+\theta^{\uparrow}\left(\boldsymbol{x}\right)\left[c_{\boldsymbol{x}}\neq c_{\boldsymbol{o}}\right],
+
+where γC\gamma^{\textit{C}} denotes the scaling factor for cross-layer-wise shortcuts and [⋅][\cdot] represents the Iverson bracket [41]. In the EBB, we introduce cross-layer shortcuts crossing the sub-blocks. This mitigates the impact of multiple division and averaging processes on the original representation in layer-wise shortcuts and reduces the effect of nominal error accumulation caused by multiple layers of binarization. When applying EBB, we also construct the block-wise shortcuts as follows:
+
+EBB: ψ(𝒙;γL,γC,γB):𝒐=ϕ(𝒙)+γBf(𝒙),\text{EBB: }\psi(\boldsymbol{x};\gamma^{\text{L}},\gamma^{\text{C}},\gamma^{\text{B}}):\boldsymbol{o}=\phi(\boldsymbol{x})+\gamma^{\text{B}}f(\boldsymbol{x}),
+
+(12)
+
+where γB\gamma^{\text{B}} denotes the scaling factor of block-wise shortcuts.
+
+Based on the proposed structure, we further construct its evolution strategy during training. Motivated by retaining prediction-relevant information, the EBB introduces layer-wise, cross-layer-wise, and block-wise shortcuts to avoid the effects of extreme binarization. However, dense information direct connections imply neglecting the role of computational units in information extraction and compression, which, in extreme cases, can even lead to the degradation of the backbone. Therefore, during training, we constrain the weights of the shortcuts’ associated scaling factors using the following regularization method:
+
+min⁡ℒEBB=∑i=1B𝜸iC+𝜸iB.\min\mathcal{L}_{\text{EBB}}=\sum\limits_{i=1}^{B}\boldsymbol{\gamma}_{i}^{\text{C}}+\boldsymbol{\gamma}_{i}^{\text{B}}.
+
+(13)
+
+At the beginning of training, we initialize the scaling factors associated with the per-layer shortcuts to 1 and the cross-layer and block-wise shortcuts to r×10−3r\times 10^{-3}, where rr is a random number between 0 and 1. This constraint aims to minimize the degradation of computational units caused by connections crossing multiple layers while flexibly optimizing the backbone’s information flow through learning. And the EBB structures ψ⁡(𝒙,γL∗,γC∗,γB∗)\psi(\boldsymbol{x};\gamma^{\text{L}^{*}},\gamma^{\text{C}^{*}},\gamma^{\text{B}^{*}}) with optimized γL∗\gamma^{\text{L}^{*}}, γC∗\gamma^{\text{C}^{*}}, and γB∗\gamma^{\text{B}^{*}} parameters are applied during inference.
+
+III-D BiVM: Sparse Heterogeneous Binarization
+
+III-D1 Computational Decoder Redundancy
+
+In Section III-B1, we observed that although binarizing the decoder does not severely affect accuracy as much as binarizing the encoder, the decoder generates a substantial computational overhead (more than 71.8% of the entire network) with a small number of parameter (less than 12.1%). Therefore, the computational burden of the decoder becomes the efficiency bottleneck for the binarized video matting network. This issue mainly stems from the computational demands of processing high-resolution features in the decoder. For example, consider the output block of the decoder, which uses two 3×\times3 convolutions to process features at the original scale. Since grouped convolutions, which are detrimental to binarization, are not used here, the accuracy degradation due to decoder binarization is less significant than in the encoder. However, the computational load of this single block in the decoder (the last of five decoder blocks) is equivalent to 103% of the entire encoder in the binarized baseline.
+
+It is worth noting that not all spatial computations are equally important. In video matting, most frames contain large, continuous foreground and background regions that can often be identified at lower resolutions. This indicates that the involved computations are sparse, with great room for compression. Moreover, this sparsity is feature-related, making it difficult to alleviate through structurally reducing or compressing computational units in the network. The current decoder architecture repeats these computations at multiple scales, leading to enormous computational overhead, especially for high-resolution feature maps. This inefficiency poses a challenge for constructing an effective decoder, even for the most extreme 1-bit binarization.
+
+Therefore, there is a need to fundamentally redesign computational units to develop an efficient decoder that reduces redundant computations while maintaining accurate matting results. This redesign should consider binarization and aim to simplify the computational process without compromising output quality.
+
+III-D2 Sparse Heterogeneous Binarization for Efficient Decoder
+
+To address the computational redundancy of the decoder, especially when processing high-resolution features, we propose the Sparse Heterogeneous Binarization (SHB) method in BiVM (Figure 4). This method aims to mitigate the dense computation over continuous regions of features in the decoder by improving the information heterogeneity of the binarized features through sparsification.
+
+Inspired by the sparse segmentation of trimap and the classification of spatial regions, our hypothesis suggests optimizing the computation allocation in the matting decoder. Computations should not be uniformly distributed across the entire image’s foreground/background areas but rather focused on the unknown alpha matting regions. To approximate these unknown regions and maximize computational savings during inference, we use the smallest scale features to generate an incoherent region binary mask [43] 𝒎inc\boldsymbol{m}_{\text{inc}}, sparsifying and heterogenizing the features involved in computation through information-guided processes. The specific computation method for 𝒎inc\boldsymbol{m}_{\text{inc}} is as follows:
+
+𝒎incτ=bool⁡(|𝒇N16−𝒮↑​(𝒮↓​(𝒇N16))|−τ),\boldsymbol{m}_{\text{inc}}^{\tau}=\operatorname{bool}\left(\left|\boldsymbol{f}_{\frac{N}{16}}-\mathcal{S}_{\uparrow}\left(\mathcal{S}_{\downarrow}\left(\boldsymbol{f}_{\frac{N}{16}}\right)\right)\right|-\tau\right),
+
+(14)
+
+bool⁡(𝒙)={1,if​𝒙≥0,0,otherwise.\operatorname{bool}(\boldsymbol{x})=\begin{cases}1,&\mathrm{if}\ \boldsymbol{x}\geq 0,\\ 0,&\mathrm{otherwise.}\end{cases}
+
+(15)
+
+This computation aims to utilize the low-resolution features 𝒇N16\boldsymbol{f}_{\frac{N}{16}} obtained from the first decoder block to create a mask 𝒎inc∈{0,1}N16×N16\boldsymbol{m}_{\text{inc}}\in\{0,1\}^{\frac{N}{16}\times\frac{N}{16}}. In Eq. (14), NN represents the original input scale, bool⁡(⋅)\operatorname{bool}(\cdot) is the boolean function, and 𝒮↑​(⋅)\mathcal{S}_{\uparrow}(\cdot) and 𝒮↓​(⋅)\mathcal{S}_{\downarrow}(\cdot) are 2×\times up-sampling and down-sampling functions, respectively. Since the original and sampled features are floating-point numbers, a threshold τ\tau is introduced to divide the features before and after sampling and then use the boolean function to determine the mask value.
+
+To achieve a balance between representation information and computational burden, we obtained optimized τ∗\tau^{*} by
+
+maxτℋ(sign(M(𝒇N16;𝒎incτ)))=−∑b∈{−1,1}p(b)ln(p(b)),\max\limits_{\tau}\mathcal{H}\left(\operatorname{sign}\left(\operatorname{M}\left(\boldsymbol{f}_{\frac{N}{16}};\boldsymbol{m}_{\text{inc}}^{\tau}\right)\right)\right)=-\sum\limits_{b\in\{-1,1\}}p(b)\ln\left(p(b)\right),
+
+(16)
+
+where M⁡(𝒇N16;𝒎incτ)\operatorname{M}\left(\boldsymbol{f}_{\frac{N}{16}};\boldsymbol{m}_{\text{inc}}^{\tau}\right) denotes the masking operation guided by 𝒎incτ\boldsymbol{m}_{\text{inc}}^{\tau}, selecting the elements of 𝒇N16\boldsymbol{f}_{\frac{N}{16}} at positions where 𝒎incτ=1\boldsymbol{m}_{\text{inc}}^{\tau}=1, b∈{−1,+1}b\in\{-1,+1\} is a random variable obeying Bernoulli distribution sampled from sign⁡(M⁡(𝒇N16;𝒎incτ))\operatorname{sign}\left(\operatorname{M}\left(\boldsymbol{f}_{\frac{N}{16}};\boldsymbol{m}_{\text{inc}}^{\tau}\right)\right), and ℋ⁡(⋅)\mathcal{H}(\cdot) denotes the information entropy. This optimization aims to ensure the heterogeneity of features after binarization by maximizing information entropy while sparsifying the features. The obtained optimized threshold τ∗\tau^{*} determines the binary mask 𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}} used in the proposed SHB. The masked incoherent regions are primarily located at the boundaries of object instances or high-frequency areas (the blue grid of sparse features in Figure 4). The points within these incoherent regions are considered uncertain in alpha estimation, and the information within them is highly heterogeneous, thus containing very little redundancy. Computation can then ignore or simplify the remaining regions outside these incoherent areas. Since the features in this process constitute the lowest resolution among the four sets input to the decoder, the computation can be efficient with few burdens.
+
+Subsequently, we utilize the identified mask 𝒎inc\boldsymbol{m}_{\text{inc}} to convert convolutions in high-resolution blocks into sparse-assisted binarized convolutions, ensuring efficient computation. Our devised masked sparse convolution differs from [43, 44] in that it doesn’t perform pointwise attention for the entire incoherent regions, resulting in a design more conducive to binarization [72] and computation efficiency. Specifically, we modify the 3×\times3 convolution in the up-sample block of the decoder to:
+
+SHB: 𝒐=SH−bconv3(𝒙;bilineark(𝒎incτ∗))+bconv1(𝒙),\text{SHB: }\boldsymbol{o}=\operatorname{SH-bconv}_{3}(\boldsymbol{x};\operatorname{bilinear}^{k}(\boldsymbol{m}_{\text{inc}}^{\tau^{*}}))+\operatorname{bconv}_{1}(\boldsymbol{x}),
+
+(17)
+
+where SH−bconv3⁡(⋅,𝒎incτ∗)\operatorname{SH-bconv}_{3}(\cdot;\boldsymbol{m}_{\text{inc}}^{\tau^{*}}) denotes the binarized 3×\times3 convolution assisted by a sparse mask 𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}}, where both the weight and sparse activation undergo binarization. Additionally, bilineark\operatorname{bilinear}^{k} represents a bilinear interpolation up-sampling operation, where the low-resolution sparse mask 𝒎inc\boldsymbol{m}_{\text{inc}} is up-sampled by a factor of kk, where k∈{2,4,8,16}k\in\{2,4,8,16\}. For the binarized convolution SH−bconv3\operatorname{SH-bconv}_{3}, we implement sparse computation following [85, 43], skipping regions with 𝒎inc​(x,y)=0\boldsymbol{m}_{\text{inc}}(x,y)=0 during inference. Importantly, this approach preserves this operation’s non-grouped 3×\times3 convolution nature, ensuring its practical binarization-friendliness. Furthermore, in Eq. (17), in addition to the sparse-assisted binarized 3×\times3 convolution, we incorporate a 1×\times1 binarized convolution layer to process feature extraction across the entire feature set. The output is fused with SH−bconv\operatorname{SH-bconv} to guide finer predictions for continuous regions.
+
+Our SHB first predicts a sparse binary mask based on low-resolution features, assisting binarization in higher-resolution features of the decoder. As demonstrated in the experimental section (Tab. I), SHB significantly decreases the computational FLOPs of the binarized video matting network by significant 52.6% while maintaining video matting accuracy.
+
+III-E BiVM: Localized Binarization-aware Mimicking
+
+III-E1 Binarization-Aware Training Pipeline
+
+We introduce the training pipeline for our BiVM network, incorporating additional training steps and iterations to ensure the comprehensive convergence of the binarized video matting network. This stands in contrast to the training of the full-precision RVM counterpart [53]. Our BiVM pipeline consists of two phases: pre-training and matting training.
+
+We conducted 200 training epochs on the binarized EBB backbone during the pre-training phase using the ImageNet classification dataset. This aimed to acquire a well-pre-trained backbone, facilitating smoother convergence in the subsequent matting training phase. Direct binarization of fully pre-trained models like MobileNetV3 can lead to near crashes. Hence, we apply the complete pre-training phase to all compared binarized video matting networks.
+
+Then, the training phase for matting is sensitive to binarization and is constructed in accordance with [53], organized into 4 stages. Stage 1 entails undergoing 20 epochs of training on the low-resolution VM dataset without DGF, using T=15T=15 frames for rapid updates. The learning rate for the EBB backbone is fixed at 1e-4, while the others are set to 2e-4. Furthermore, the input resolution h,wh,w is randomly selected from 256-512px to enhance resilience. In stage 2, the network undergoes training with T=50T=50, featuring a halved learning rate and an additional 2 epochs to facilitate the acquisition of long-term dependencies. During stage 3, the DGF module is introduced, and a single epoch is dedicated to training on both low-resolution lengthy and high-resolution short sequences from the VM dataset. The low-resolution pass employs T=40T=40, with hh and ww remaining the same as in stage 1 without DGF. Meanwhile, the high-resolution pass utilizes DGF with a downsampling factor s=0.25s=0.25, T^=6\hat{T}=6, and h^,w^∼(1024,2048)\hat{h},\hat{w}\sim(1024,2048). The learning rate for DGF is 2e-4, and for the rest, it is 1e-5. In stage 4, the network undergoes a 5-epoch training on D646 and AIM, with an increased learning rate for the decoder to 5e-5.
+
+As for the loss function during training of the binarized video matting network, we follow the settings in [53, 70]. For the per-training phase, the loss function can be presented as:
+
+ℒpre-training=ℒCE+λEBB​ℒEBB,\mathcal{L}_{\text{pre-training}}=\mathcal{L}_{\text{CE}}+\lambda_{\text{EBB}}\mathcal{L}_{\text{EBB}},
+
+(18)
+
+where ℒCE\mathcal{L}_{\text{CE}} denotes the cross-entropy loss [20], ℒEBB\mathcal{L}_{\text{EBB}} is as in Eq. (13), and λEBB\lambda_{\text{EBB}} represents a hyperparameter and is set as 1e-4 by default in our BiVM. For the video matting training phase, the total matting loss ℒM\mathcal{L}^{M} on all t∈[1,T]t\in[1,T] frames is
+
+ℒM=ℒℓ​1α+ℒlap α+5​ℒt cα+ℒℓ​1F+5​ℒt cF,\mathcal{L}^{\text{M}}=\mathcal{L}_{\ell 1}^{\alpha}+\mathcal{L}_{\text{lap }}^{\alpha}+5\mathcal{L}_{\text{t c}}^{\alpha}+\mathcal{L}_{\ell 1}^{F}+5\mathcal{L}_{\text{t c}}^{F},
+
+(19)
+
+where ℒl​1α\mathcal{L}_{l1}^{\alpha} and ℒlap α\mathcal{L}_{\text{lap }}^{\alpha} respectively denote ℓ\ell1 and pyramid Laplacian losses to learn alpha αt\alpha_{t} with respect to the ground-truth αt∗\alpha_{t}^{*} [27, 35], temporal coherence loss ℒt​cα\mathcal{L}_{tc}^{\alpha} [83], ℒℓ​1F\mathcal{L}_{\ell 1}^{F} and ℒt​cF\mathcal{L}_{tc}^{F} respectively denote the ℓ\ell1 and temporal coherence losses on pixels to learn foreground FtF_{t} with respect to the ground-truth Ft∗F_{t}^{*}, αt∗>0\alpha_{t}^{*}>0 following [51]. For semantic segmentation, we use the binary cross entropy loss to learn the segmentation probability StS_{\text{t}} for the ground-truth binary label St∗S_{\text{t}}^{*} [53].
+
+III-E2 Localized Binarization-aware Mimicking for Stable Convergence
+
+Despite the benefits of a carefully designed neural architecture, the binarized video matting network struggles to converge as stably as its full-precision counterpart in a standard training pipeline due to the representation and gradient errors caused by the binarization function. An intuitive improvement is to introduce additional supervision to enhance optimization. Given that the full-precision counterpart has the same architecture and a stronger representational capacity, its features can be considered an ideal reference for the binarized network. Therefore, we introduce a Localized Binarization-aware Mimicking (LBM) technique into the standard optimization pipeline (Figure 4). By mimicking the critical parts of the full-precision counterpart’s highly relevant features to predict information, LBM improves the representations of the binarized video matting network and enables it to converge stably.
+
+Specifically, we use the binary mask obtained in Eq. (16) to focus distillation on locations on the information-dense incoherent regions so that the corresponding features of these regions are aligned with the full-precision counterpart for accurate prediction. The loss function can be expressed as
+
+ℒLBM=∑𝒇∈ℱ‖𝒎incτ∗​(𝒇2‖𝒇2‖2−𝒇FP2‖𝒇FP2‖2)‖2,\mathcal{L}_{\text{LBM}}=\sum\limits_{\boldsymbol{f}\in\mathcal{F}}\left\|\boldsymbol{m}_{\text{inc}}^{\tau^{*}}\left(\frac{\boldsymbol{f}^{2}}{\left\|\boldsymbol{f}^{2}\right\|_{2}}-\frac{\boldsymbol{f}^{2}_{\text{FP}}}{\left\|\boldsymbol{f}^{2}_{\text{FP}}\right\|_{2}}\right)\right\|_{2},
+
+(20)
+
+where ℱ={𝒇12,𝒇14,𝒇18,𝒇116}\mathcal{F}=\left\{\boldsymbol{f}_{\frac{1}{2}},\boldsymbol{f}_{\frac{1}{4}},\boldsymbol{f}_{\frac{1}{8}},\boldsymbol{f}_{\frac{1}{16}}\right\} denotes the set of different scale of features, ℱ\mathcal{F} denote the feature sets from the encoder, and ∥⋅∥2\|\cdot\|_{2} denotes the ℓ\ell2 normalization. The total losses of matting training are
+
+ℒmatting=ℒM+λLBM​ℒLBM,\mathcal{L}_{\text{matting}}=\mathcal{L}^{\text{M}}+\lambda_{\text{LBM}}\mathcal{L}_{\text{LBM}},
+
+(21)
+
+where ℒM\mathcal{L}^{\text{M}} is as in Eq. (19) and λLBM\lambda_{\text{LBM}} is set as 1e-4 by default.
+
+The proposed LBM technique is performed in the first stage of the matting training process to make the initial learning process of the binarized video matting network, which focuses on critical features and converges stably.
+
+Model Encoder Decoder Optim. #Bit #FLOPs(G) #Param(MB) Latency(ms) MAD MSE Grad Conn dtSSD
+
+RVM Vanilla(MBV3) Vanilla Vanilla 32 4.57 14.5 921.42 6.08 1.47 0.88 0.41 1.36
+
+Vanilla Vanilla Vanilla 1 0.55 0.64 60.65 28.49 18.16 6.80 3.74 3.64
+
+Vanilla Vanilla LBM 1 0.55 0.64 60.65 24.65 15.79 4.68 3.16 2.56
+
+EBB Vanilla Vanilla 32 7.11 15.9 958.86 5.91 1.09 0.94 0.38 1.39
+
+EBB Vanilla Vanilla 1 0.57 0.67 67.92 13.46 6.91 3.18 1.52 2.74
+
+Vanilla SHB Vanilla 32 2.58 14.6 707.68 9.69 4.38 2.05 0.96 1.69
+
+Vanilla SHB Vanilla 1 0.27 0.67 43.54 191.89 187.07 15.15 27.80 3.67
+
+BiVM EBB SHB LBM 32 5.02 16.3 745.11 7.43 2.48 1.45 0.62 1.57
+
+EBB SHB LBM 1 0.32 0.67 63.81 11.82 5.75 2.91 1.28 2.63
+
+TABLE I: Ablation result of BiVM on VM [51] dataset.
+
+Alpha
+
+FG
+
+Dataset Method #Bit #FLOPs(G) #Param(MB) Latency(ms) MAD MSE Grad Conn dtSSD MSE
+
+VM DeepLabV3 [14] 32 136.06 223.66 - 14.47 9.67 8.55 1.69 5.18 -
+
+512×\times288 BGMv2 [51] 32 8.46 19.4 - 25.19 19.63 2.28 3.26 2.74 -
+
+MODNet [46] 32 8.80 25.0 - 9.41 4.30 1.89 0.81 2.23 -
+
+RVM [53] 32 4.57 14.5 921.42 6.08 1.47 0.88 0.41 1.36 -
+
+RVM-BNN† [39] 1 0.50 0.57 80.70 189.13 184.33 15.01 27.39 3.65 -
+
+RVM-DoReFa [104] 1 0.52 0.64 97.66 51.64 34.50 8.85 7.14 4.09 -
+
+RVM-ReCU† [97] 1 0.52 0.64 99.03 189.13 184.33 15.01 27.39 3.65 -
+
+RVM-ReAct [58] 1 0.55 0.64 99.35 28.49 18.16 6.80 3.74 3.64 -
+
+BiMatting [70] 1 0.37 0.67 65.76 12.82 6.65 2.97 1.42 2.69 -
+
+BiVM (ours) 1 0.32 0.67 63.81 11.82 5.75 2.91 1.28 2.63 -
+
+D646 DeepLabV3 [14] 32 241.89 223.66 - 24.50 20.1 20.30 6.41 4.51 -
+
+512×\times512 BGMv2 [51] 32 16.48 19.4 - 43.62 38.84 5.41 11.32 3.08 2.60
+
+MODNet [46] 32 15.64 25.0 - 10.62 5.71 3.35 2.45 1.57 6.31
+
+RVM [53] 32 8.12 14.5 1313.55 7.28 3.01 2.81 1.83 1.01 2.93
+
+RVM-BNN† [39] 1 0.88 0.57 149.81 281.20 276.85 25.26 73.59 1.08 6.95
+
+RVM-DoReFa [104] 1 0.92 0.64 160.24 133.63 116.69 17.09 35.08 2.58 6.97
+
+RVM-ReCU† [97] 1 0.92 0.64 159.35 281.20 276.85 25.26 73.59 1.08 6.95
+
+RVM-ReAct [58] 1 0.97 0.64 169.75 56.41 43.10 14.05 14.85 2.56 6.85
+
+BiMatting [70] 1 0.66 0.67 112.29 32.74 24.48 9.34 8.62 2.21 5.86
+
+BiVM (ours) 1 0.57 0.67 102.98 31.12 23.68 8.32 8.13 2.15 5.26
+
+AIM DeepLabV3 [14] 32 241.89 223.66 - 29.64 23.78 20.17 7.71 4.32 -
+
+512×\times512 BGMv2 [51] 32 16.48 19.4 - 44.61 39.08 5.54 11.60 2.69 3.31
+
+MODNet [46] 32 15.64 25.0 - 21.66 14.27 5.37 5.23 1.76 9.51
+
+RVM [53] 32 8.12 14.5 1313.55 14.84 8.93 4.35 3.83 1.01 5.01
+
+RVM-BNN† [39] 1 0.88 0.57 149.81 327.02 321.15 23.80 85.55 0.75 7.84
+
+RVM-DoReFa [104] 1 0.92 0.64 160.24 129.29 107.79 17.31 34.18 2.62 7.85
+
+RVM-ReCU† [97] 1 0.92 0.64 159.35 327.02 321.15 23.80 85.55 0.75 7.84
+
+RVM-ReAct [58] 1 0.97 0.64 169.75 59.90 44.08 14.32 15.90 2.37 8.00
+
+BiMatting [70] 1 0.66 0.67 112.29 35.17 26.53 9.42 9.24 1.82 7.00
+
+BiVM (ours) 1 0.57 0.67 102.98 31.29 22.38 9.62 8.24 2.06 6.55
+
+TABLE II: Low-resolution comparison on VM, D646, and AIM datasets. Bold indicates the best performance among 1-bit networks, and † indicates the results are crashed. The 32-bit networks follow the released models or results directly [53, 52].
+
+Dataset Method #Bit #FLOPs(G) #Param(MB) Latency(ms) SAD MSE Grad dtSSD
+
+VM BGMv2 [51] 32 9.86 19.4 - 49.83 44.71 74.71 4.09
+
+1920×\times1080 MODNet + FGF [46] 32 7.78 25.0 - 11.13 5.54 15.30 3.08
+
+RVM [53] 32 4.15 14.5 2497.79 6.57 1.93 10.55 1.90
+
+RVM-ReAct [58] 1 0.53 0.64 713.02 31.60 20.29 34.28 4.08
+
+BiMatting [70] 1 0.38 0.67 556.24 18.16 11.15 21.90 3.25
+
+BiVM (ours) 1 0.33 0.67 481.31 14.54 8.19 21.66 3.17
+
+D646 BGMv2 [51] 32 9.86 19.4 - 57.40 52.00 149.20 2.56
+
+1920×\times1080 MODNet + FGF [46] 32 7.78 25.0 - 11.27 6.13 30.78 2.19
+
+RVM [53] 32 4.15 14.5 2497.79 8.67 4.28 30.06 1.64
+
+RVM-ReAct [58] 1 0.53 0.64 713.02 57.38 42.14 71.24 3.03
+
+BiMatting [70] 1 0.38 0.67 556.24 52.85 44.08 61.60 3.12
+
+BiVM (ours) 1 0.33 0.67 481.31 37.47 29.89 59.29 3.09
+
+AIM BGMv2 [51] 32 15.19 19.4 - 45.76 38.75 124.06 2.02
+
+2048×\times2048 MODNet + FGF [46] 32 17.70 25.0 - 17.29 10.10 35.52 2.60
+
+RVM [53] 32 8.37 14.5 4813.71 14.89 9.01 34.97 1.71
+
+RVM-ReAct [58] 1 1.07 0.64 1798.14 57.38 42.14 71.24 3.03
+
+BiMatting [70] 1 0.77 0.67 978.94 48.27 38.37 61.72 2.80
+
+BiVM (ours) 1 0.67 0.67 913.20 47.79 38.89 60.37 2.80
+
+TABLE III: High-resolution comparison on VM, D646, and AIM datasets.
+
+IV Experiments
+
+We comprehensively evaluated the proposed BiVM across various benchmarks to present the performance. 1) We construct thorough ablation studies on the VM [51] dataset for the techniques in our proposed BiVM algorithm, i.e., to show their effectiveness on accuracy and efficiency. 2) We compare the proposed BiVM with 1-bit video matting networks employing advanced binarization algorithms [39, 104, 58, 97] on VM [51], D646 [65], and AIM [95] datasets, showing BiVM can achieve the state-of-the-art (SOTA) accuracy results under binarization across different datasets. We excluded the use of Image Backgrounds used in RVM [53] during training since it is inaccessible, and thus used only Video Backgrounds. Notably, BiVM can even outperform certain existing full-precision video matting networks with up to hundreds of times parameters and FLOPs reductions. Remarkably, BiVM significantly diminishes computational FLOPs and model size by 14.3×14.3\times and 21.6×21.6\times, respectively, showcasing its efficiency. For the evaluation metrics, we apply Mean Absolute Difference (MAD), Mean Squared Error (MSE), spatial Gradient (Grad), and Connectivity (Conn) for evaluating α\alpha to measure quality, and the temporal coherence is evaluated using the dtSSD metric. We measure pixels where α>0\alpha>0 via MSE for FF [53]. 3) We evaluate BiVM on real ARM CPU hardware, including mobile and edge devices, revealing the efficiency in deployment scenarios. The latency metrics in Tables I, II, and III are based on the HUAWEI P40 Pro with a Kirin 990 processor, while Table IV further includes efficiency evaluation metrics based on the OnePlus 7T with a Snapdragon 855+ processor. 4) We also present diverse visualization comparisons to demonstrate the effects of the proposed BiVM in practical applications. We maintain a batch size of 4 throughout our experiments, distributed across 4 NVIDIA A800 GPUs for all training stages of BiVM.
+
+Fig. 5: Frame matting comparison among 1-bit RVM-ReActNet, 1-bit BiMatting, 1-bit BiVM (ours), and 32-bit RVM models.
+
+IV-A Quantitative Results
+
+IV-A1 Ablation Study
+
+In Table I, we ablate the techniques of BiVM on VM datasets in accuracy and efficiency. We first compare all binarized video matting networks. For the binarized baseline, the accuracy degradation is evident across all metrics related to VM data recall. And despite a 22.7×\times parameter compression achieved by the baseline on efficiency, the binarized network only manages an 8.3×\times computational savings in efficiency. Then, we apply techniques in our BiVM to the binarized video matting network. Substituting the encoder solely with our EBB noticeably restores the accuracy of the binarized video matting network, confirming the encoder as the primary limitation of accuracy in the baseline. LBM can also improve the accuracy of the binarized video matting network across various metrics as an optimization technique. Even though the efficiency of the SHB is significantly improved when applied separately in the decoder, the accuracy of the binarized video matting network is still dangerously close to collapse. In contrast, a substantial accuracy improvement is achieved when the other two techniques are applied. The significant boost in accuracy performance in BiVM when combining all three enhancements emphasizes that the decoder should focus on fewer but essential representations to elevate accuracy by delivering high-quality features.
+
+Then, we compared the full-precision and binarized networks across different architectures under the same optimization pipeline. We found that, despite their differing architectures, all full-precision models exhibited a similar accuracy level, but their binarized counterparts showed significant variation. Among them, the binarized model using SHB alone suffered the largest drops in accuracy after binarization, up to 182.20 MAD. By contrast, applying only EBB reduces the accuracy degradation from binarization to just 7.55. This confirms the motivation we presented in Section III-B1: the encoder of the original RVM is the main accuracy bottleneck in binarization. With the same LBM optimization, combining EBB and SHB further reduces binarization degradation to only 4.39 MAD (BiVM 11.82 vs. full-precision 7.43), pushing the accuracy limits of binarized video matting networks.
+
+Fig. 6: Femporal coherence comparison among 1-bit RVM-ReActNet, 1-bit BiMatting, 1-bit BiVM (ours), and 32-bit RVM models.
+
+IV-A2 Main Comparison
+
+We use test data from the VM, D646, and AIM benchmarks to establish a comprehensive and fair comparison, integrating video backgrounds and image backgrounds following the configurations outlined in [53, 54]. Each testing clip contains 100 frames, wherein motion augmentation is applied to image samples. Our evaluation compares our proposed BiVM network against the video matting networks binarized by existing binarization algorithms. The binarization algorithms includes classical BNN [64] and DoReFa [104], as well as state-of-the-art (SOTA) ReActNet [58] and ReCU [97], with the latter two regarded as exemplary practices for generic binarization [72]. Results from some full-precision video matting methods are included for reference, such as RVM [53] with MobileNetV3 [36] backbone, DeepLabV3 [14], BGMv2 [51] with MobileNetV2 [76] backbone, and MODNet [46] (+Fast Guided Filter (FGF) [53]). For the fair comparison, we subject all binarized networks to the identical training pipeline as BiVM, as elaborated in Section III-E1. Regarding the full-precision video matting networks, we adhere to the results documented in prior studies [53] unless otherwise specified.
+
+Table II exhibits the comparison results of different binarized video matting networks on low-resolution input. The results signify that directly applying BNN and ReCU to the full-precision RVM yields a crash in accuracy for the binarized versions. This unexpected outcome is noteworthy, especially considering the latter method is classified among the leading binarization methods, underscoring the intricate nature of binarizing established video matting networks. In contrast, our BiVM model consistently outperforms all prevailing binarization models across diverse datasets. For example, compared with the network binarized by the ReActNet method, BiVM surpasses 16.67 on the MAD and 12.41 on the MSE metrics for alpha prediction. Note that the proposed BiVM also outperforms previous BiMatting [70] in accuracy with greatly reduced FLOPs, showing the significant advantages of architecture and optimization designs. A detailed analysis is provided in Section IV-B with extensive visualizations. Moreover, BiVM surpasses even some 32-bit full-precision models when constrained to a mere 1-bit limit bit width. For example, BiVM outshines BGMv2 on VM, D646, and AIM datasets, and the latter even has hundreds of times the parameters and FLOPs compared with the binarized BiVM. It also outperforms DeepLabV3 on the VM dataset. These findings underscore the substantial potential of binarization in enhancing the efficiency of video matting networks. Table III compares our BiVM approach and other methodologies using high-resolution datasets. Our method consistently outperforms existing binarized video matting networks and even 32-bit BGMv2 across various datasets and metrics, affirming the robustness of improvements achieved by BiVM under diverse resolutions.
+
+Furthermore, BiVM exhibits notable efficiency alongside accurate prediction, showcasing its considerable potential in video matting. As illustrated in Table II and Table III, when compared to its full-precision counterpart, BiVM realizes a reduction in computational FLOPs by 14.3×\times and a decrease in parameters by 21.6×\times, resulting in an inference latency low to just 7.8% of the former on real-world hardware with 512×\times512 input size (32-bit RVM 1313.55 ms vs. 1-bit BiVM 102.98 ms). Note that BiVM also achieves an impressive 425×\times FLOPs saving against the full-precision DeepLabV3 model while achieving better accuracy performance. These advancements position BiVM as a highly prospective solution for deployment in edge computing, demonstrating the potential of the practical application in resource-constrained hardware.
+
+IV-B Visualization Results
+
+Fig. 7: Alpha detail comparison.
+
+Figure 5 and Figure 6 showcase qualitative comparisons of natural videos. Figure 5 contrasts RVM-ReActNet, BiMatting (the current state-of-the-art binarized video matting network), and the full-precision RVM with our BiVM model. The latter can be considered as the 32-bit counterpart of BiVM. In general, the resource consumption of BiVM is significantly reduced while maintaining performance close to the full-precision counterpart. Specifically, Figure 5 presents experiments on videos from diverse frames, revealing the robustness of BiVM against semantic errors. Moreover, BiVM excels in matting edge regions compared to the other two models. Figure 6 focuses on temporal coherence. Our BiVM consistently outperforms in producing superior results, whereas RVM-ReActNet and BiMatting cause errors in several areas. Figure 7 presents an alpha prediction comparison among various methods. Our method surpasses the SOTA binarized video matting network by accurately predicting intricate details, such as individual hair strands.
+
+Model #Bit Device (CPU) Latency(ms)
+
+Full-Precision 32 OnePlus 7T 2232.79
+
+BiVM (ours) 1 (Snapdragon 855+) 162.45
+
+Full-Precision 32 HUAWEI P40Pro 1313.55
+
+BiVM (ours) 1 (Kirin 990) 102.98
+
+TABLE IV: Deployment evaluation with 512×\times512 input size.
+
+IV-C Deployment Results
+
+To further confirm the effectiveness of BiVM in real-world deployment scenarios, we conducted evaluations on various mobile phones equipped with ARM CPUs, including HUAWEI P40 Pro with Kirin 990 and OnePlus 7T with Snapdragon 855+, measuring the actual processing speed in practice. We adopted the Larq [29] deployment library supporting binarized operators to ensure compatibility with BiVM. In Table IV, we compare BiVM and its full-precision counterpart, showing BiVM achieves 13.2×\times faster inference.
+
+IV-D Potential Limitation
+
+Though BiVM achieves significant improvements in accuracy and efficiency over existing binarized methods, it still exhibits a slight performance gap compared to its full-precision counterpart, the 32-bit RVM, particularly in capturing highly intricate local details such as fine hair strands and translucent edges. The reason could be that the highly lightweight architecture may cause the model to occasionally overlook subtle foreground-background transitions in complex scenes, leading to minor artifacts in regions with high-frequency textures. This highlights opportunities for further enhancing the balance between extreme binarization and accurate spatial-temporal representation.
+
+V Conclusion
+
+Real-time video matting on edge devices faces significant computational challenges, while current compact binarized video matting networks still suffer from accuracy and efficiency issues. To address these, we introduce BiVM, a resource-efficient binarized neural network for video matting. BiVM features elastic shortcuts and evolvable topologies in its encoder, improving representation quality for accurate predictions. It also sparsifies the binarized decoder by masking redundant computations, enhancing inference efficiency. Additionally, a localized binarization-aware mimicking framework is implemented to utilize matting-related representation from full-precision counterparts. Extensive experiments demonstrate that BiVM outperforms state-of-the-art binarized video matting models, achieving visual quality comparable to full-precision models while significantly reducing computation and storage needs. Real-world tests on ARM CPU mobile devices further highlight the potential of BiVM in resource-constrained scenarios.
+
+Acknowledgments
+
+This work was supported by the National Natural Science Foundation of China (Nos. 62476018), the Swiss National Science Foundation (SNSF) project 200021E_219943 Neuromorphic Attention Models for Event Data (NAMED), and the Beijing Municipal Science and Technology Project (No. Z231100010323002).
+
+References
+
+[1]
+
+Eirikur Agustsson and Lucas Theis.
+
+Universally quantized neural compression.
+
+Advances in neural information processing systems, 33:12367–12376, 2020.
+
+[2]
+
+Yagiz Aksoy, Tunc Ozan Aydin, and Marc Pollefeys.
+
+Designing effective inter-pixel information flow for natural image matting.
+
+In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition, pages 29–37, 2017.
+
+[3]
+
+Haoli Bai, Wei Zhang, Lu Hou, Lifeng Shang, Jin Jin, Xin Jiang, Qun Liu, Michael Lyu, and Irwin King.
+
+Binarybert: Pushing the limit of bert quantization.
+
+In Annual Meeting of the Association for Computational Linguistics, pages 4334–4348, 2021.
+
+[4]
+
+Xue Bai and Guillermo Sapiro.
+
+A geodesic framework for fast interactive image and video segmentation and matting.
+
+In 2007 IEEE 11th International Conference on Computer Vision, pages 1–8. IEEE, 2007.
+
+[5]
+
+Yu Bai, Yu-Xiang Wang, and Edo Liberty.
+
+Proxquant: Quantized neural networks via proximal operators.
+
+In International Conference on Learning Representations, 2018.
+
+[6]
+
+Ron Banner, Yury Nahshan, Elad Hoffer, and Daniel Soudry.
+
+Aciq: Analytical clipping for integer quantization of neural networks.
+
+2018.
+
+[7]
+
+Yoshua Bengio, Nicholas Léonard, and Aaron Courville.
+
+Estimating or propagating gradients through stochastic neurons for conditional computation.
+
+arXiv preprint arXiv:1308.3432, 2013.
+
+[8]
+
+Joseph Bethge, Christian Bartz, Haojin Yang, Ying Chen, and Christoph Meinel.
+
+Meliusnet: Can binary neural networks achieve mobilenet-level accuracy?
+
+arXiv preprint arXiv:2001.05936, 2020.
+
+[9]
+
+Adrian Bulat and Georgios Tzimiropoulos.
+
+Hierarchical binary cnns for landmark localization with limited resources.
+
+IEEE transactions on pattern analysis and machine intelligence, 42(2):343–356, 2018.
+
+[10]
+
+Adrian Bulat and Georgios Tzimiropoulos.
+
+Xnor-net++: Improved binary neural networks.
+
+CoRR, abs/1909.13863, 2019.
+
+[11]
+
+Yuanhao Cai, Yuxin Zheng, Jing Lin, Xin Yuan, Yulun Zhang, and Haoqian Wang.
+
+Binarized spectral compressive imaging.
+
+Advances in Neural Information Processing Systems, 36, 2024.
+
+[12]
+
+Zhaowei Cai, Xiaodong He, Jian Sun, and Nuno Vasconcelos.
+
+Deep learning with low precision by half-wave gaussian quantization.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 5918–5926, 2017.
+
+[13]
+
+Liang-Chieh Chen, George Papandreou, Iasonas Kokkinos, Kevin Murphy, and Alan L Yuille.
+
+Deeplab: Semantic image segmentation with deep convolutional nets, atrous convolution, and fully connected crfs.
+
+IEEE transactions on pattern analysis and machine intelligence, 40(4):834–848, 2017.
+
+[14]
+
+Liang-Chieh Chen, George Papandreou, Florian Schroff, and Hartwig Adam.
+
+Rethinking atrous convolution for semantic image segmentation.
+
+arXiv preprint arXiv:1706.05587, 2017.
+
+[15]
+
+Quan Chen, Tiezheng Ge, Yanyu Xu, Zhiqiang Zhang, Xinxin Yang, and Kun Gai.
+
+Semantic human matting.
+
+In Proceedings of the 26th ACM international conference on Multimedia, pages 618–626, 2018.
+
+[16]
+
+Qifeng Chen, Dingzeyu Li, and Chi-Keung Tang.
+
+Knn matting.
+
+IEEE transactions on pattern analysis and machine intelligence, 35(9):2175–2188, 2013.
+
+[17]
+
+Yoni Choukroun, Eli Kravchik, Fan Yang, and Pavel Kisilev.
+
+Low-bit quantization of neural networks for efficient inference.
+
+In 2019 IEEE/CVF International Conference on Computer Vision Workshop (ICCVW), pages 3009–3018. IEEE, 2019.
+
+[18]
+
+Yung-Yu Chuang, Brian Curless, David H Salesin, and Richard Szeliski.
+
+A bayesian approach to digital matting.
+
+In Proceedings of the 2001 IEEE Computer Society Conference on Computer Vision and Pattern Recognition. CVPR 2001, volume 2, pages II–II. IEEE, 2001.
+
+[19]
+
+Matthieu Courbariaux, Yoshua Bengio, and Jean-Pierre David.
+
+Binaryconnect: Training deep neural networks with binary weights during propagations.
+
+Advances in neural information processing systems, 28, 2015.
+
+[20]
+
+Pieter-Tjerk De Boer, Dirk P Kroese, Shie Mannor, and Reuven Y Rubinstein.
+
+A tutorial on the cross-entropy method.
+
+Annals of operations research, 134:19–67, 2005.
+
+[21]
+
+Ruizhou Ding, Ting-Wu Chin, Zeye Liu, and Diana Marculescu.
+
+Regularizing activation distribution for training binarized deep networks.
+
+In CVPR, June 2019.
+
+[22]
+
+Zhen Dong, Zhewei Yao, Amir Gholami, Michael W Mahoney, and Kurt Keutzer.
+
+Hawq: Hessian aware quantization of neural networks with mixed-precision.
+
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 293–302, 2019.
+
+[23]
+
+Dayou Du, Yijia Zhang, Shijie Cao, Jiaqi Guo, Ting Cao, Xiaowen Chu, and Ningyi Xu.
+
+Bitdistiller: Unleashing the potential of sub-4-bit llms via self-distillation.
+
+arXiv preprint arXiv:2402.10631, 2024.
+
+[24]
+
+Angela Fan, Pierre Stock, Benjamin Graham, Edouard Grave, Rémi Gribonval, Herve Jegou, and Armand Joulin.
+
+Training with quantization noise for extreme model compression.
+
+arXiv preprint arXiv:2004.07320, 2020.
+
+[25]
+
+Jialue Fan, Xiaohui Shen, and Ying Wu.
+
+Scribble tracker: a matting-based approach for robust tracking.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 34(8):1633–1644, 2011.
+
+[26]
+
+Xiaoxue Feng, Xiaohui Liang, and Zili Zhang.
+
+A cluster sampling method for image matting via sparse coding.
+
+In Computer Vision–ECCV 2016: 14th European Conference, Amsterdam, The Netherlands, October 11-14, 2016, Proceedings, Part II 14, pages 204–219. Springer, 2016.
+
+[27]
+
+Marco Forte and François Pitié.
+
+ff, bb, alpha matting.
+
+arXiv preprint arXiv:2003.07711, 2020.
+
+[28]
+
+Eduardo SL Gastal and Manuel M Oliveira.
+
+Shared sampling for real-time alpha matting.
+
+In Computer Graphics Forum, volume 29, pages 575–584. Wiley Online Library, 2010.
+
+[29]
+
+Lukas Geiger and Plumerai Team.
+
+Larq: An open-source library for training binarized neural networks.
+
+Journal of Open Source Software, 5(45):1746, 2020.
+
+[30]
+
+Amir Gholami, Sehoon Kim, Zhen Dong, Zhewei Yao, Michael W Mahoney, and Kurt Keutzer.
+
+A survey of quantization methods for efficient neural network inference.
+
+In Low-Power Computer Vision, pages 291–326. Chapman and Hall/CRC, 2022.
+
+[31]
+
+Leo Grady, Thomas Schiwietz, Shmuel Aharon, and Rüdiger Westermann.
+
+Random walks for interactive alpha-matting.
+
+In Proceedings of VIIP, volume 2005, pages 423–429. Citeseer, 2005.
+
+[32]
+
+Zeqi Gu, Wenqi Xian, Noah Snavely, and Abe Davis.
+
+Factormatte: Redefining video matting for re-composition tasks.
+
+arXiv preprint arXiv:2211.02145, 2022.
+
+[33]
+
+Kaiming He, Christoph Rhemann, Carsten Rother, Xiaoou Tang, and Jian Sun.
+
+A global sampling method for alpha matting.
+
+In CVPR 2011, pages 2049–2056. Ieee, 2011.
+
+[34]
+
+Miran Heo, Sukjun Hwang, Seoung Wug Oh, Joon-Young Lee, and Seon Joo Kim.
+
+Vita: Video instance segmentation via object token association.
+
+Advances in Neural Information Processing Systems, 35:23109–23120, 2022.
+
+[35]
+
+Qiqi Hou and Feng Liu.
+
+Context-aware image matting for simultaneous foreground and alpha estimation.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 4130–4139, 2019.
+
+[36]
+
+Andrew Howard, Mark Sandler, Grace Chu, Liang-Chieh Chen, Bo Chen, Mingxing Tan, Weijun Wang, Yukun Zhu, Ruoming Pang, Vijay Vasudevan, et al.
+
+Searching for mobilenetv3.
+
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 1314–1324, 2019.
+
+[37]
+
+Wei Huang, Yangdong Liu, Haotong Qin, Ying Li, Shiming Zhang, Xianglong Liu, Michele Magno, and Xiaojuan Qi.
+
+Billm: Pushing the limit of post-training quantization for llms.
+
+arXiv preprint arXiv:2402.04291, 2024.
+
+[38]
+
+Wei Huang, Xingyu Zheng, Xudong Ma, Haotong Qin, Chengtao Lv, Hong Chen, Jie Luo, Xiaojuan Qi, Xianglong Liu, and Michele Magno.
+
+An empirical study of llama3 quantization: From llms to mllms, 2024.
+
+URL https://arxiv. org/abs/2404.14047.
+
+[39]
+
+Itay Hubara, Matthieu Courbariaux, Daniel Soudry, Ran El-Yaniv, and Yoshua Bengio.
+
+Binarized neural networks.
+
+Advances in neural information processing systems, 29, 2016.
+
+[40]
+
+Itay Hubara, Yury Nahshan, Yair Hanani, Ron Banner, and Daniel Soudry.
+
+Accurate post training quantization with small calibration sets.
+
+In International Conference on Machine Learning, pages 4466–4475. PMLR, 2021.
+
+[41]
+
+Kenneth E Iverson.
+
+A programming language.
+
+In Proceedings of the May 1-3, 1962, spring joint computer conference, pages 345–351, 1962.
+
+[42]
+
+Levent Karacan, Aykut Erdem, and Erkut Erdem.
+
+Image matting with kl-divergence based sparse sampling.
+
+In Proceedings of the IEEE international conference on computer vision, pages 424–432, 2015.
+
+[43]
+
+Lei Ke, Martin Danelljan, Xia Li, Yu-Wing Tai, Chi-Keung Tang, and Fisher Yu.
+
+Mask transfiner for high-quality instance segmentation.
+
+In CVPR, 2022.
+
+[44]
+
+Lei Ke, Henghui Ding, Martin Danelljan, Yu-Wing Tai, Chi-Keung Tang, and Fisher Yu.
+
+Video mask transfiner for high-quality video instance segmentation.
+
+In ECCV, 2022.
+
+[45]
+
+Zhanghan Ke, Kaican Li, Yurou Zhou, Qiuhua Wu, Xiangyu Mao, Qiong Yan, and Rynson WH Lau.
+
+Is a green screen really necessary for real-time portrait matting?
+
+arXiv preprint arXiv:2011.11961, 2020.
+
+[46]
+
+Zhanghan Ke, Jiayu Sun, Kaican Li, Qiong Yan, and Rynson WH Lau.
+
+Modnet: Real-time trimap-free portrait matting via objective decomposition.
+
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 36, pages 1140–1147, 2022.
+
+[47]
+
+Anat Levin, Dani Lischinski, and Yair Weiss.
+
+A closed-form solution to natural image matting.
+
+IEEE transactions on pattern analysis and machine intelligence, 30(2):228–242, 2007.
+
+[48]
+
+Jiachen Li, Vidit Goel, Marianna Ohanyan, Shant Navasardyan, Yunchao Wei, and Humphrey Shi.
+
+Vmformer: End-to-end video matting with transformer.
+
+arXiv preprint arXiv:2208.12801, 2022.
+
+[49]
+
+Jiachen Li, Marianna Ohanyan, Vidit Goel, Shant Navasardyan, Yunchao Wei, and Humphrey Shi.
+
+Videomatt: A simple baseline for accessible real-time video matting.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 2177–2186, 2023.
+
+[50]
+
+Mingbao Lin, Rongrong Ji, Zihan Xu, Baochang Zhang, Fei Chao, Chia-Wen Lin, and Ling Shao.
+
+Siman: Sign-to-magnitude network binarization.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 45(5):6277–6288, 2022.
+
+[51]
+
+Shanchuan Lin, Andrey Ryabtsev, Soumyadip Sengupta, Brian L Curless, Steven M Seitz, and Ira Kemelmacher-Shlizerman.
+
+Real-time high-resolution background matting.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 8762–8771, 2021.
+
+[52]
+
+Shanchuan Lin, Andrey Ryabtsev, Soumyadip Sengupta, Brian L Curless, Steven M Seitz, and Ira Kemelmacher-Shlizerman.
+
+Backgroundmattingv2, 05 2023.
+
+[53]
+
+Shanchuan Lin, Linjie Yang, Imran Saleemi, and Soumyadip Sengupta.
+
+Robust high-resolution video matting with temporal guidance.
+
+In WACV, 2022.
+
+[54]
+
+Shanchuan Lin, Linjie Yang, Imran Saleemi, and Soumyadip Sengupta.
+
+Robustvideomatting, 05 2023.
+
+[55]
+
+Zhouhan Lin, Matthieu Courbariaux, Roland Memisevic, and Yoshua Bengio.
+
+Neural networks with few multiplications.
+
+arXiv preprint arXiv:1510.03009, 2015.
+
+[56]
+
+Jinlin Liu, Yuan Yao, Wendi Hou, Miaomiao Cui, Xuansong Xie, Changshui Zhang, and Xian-sheng Hua.
+
+Boosting semantic human matting with coarse annotations.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 8563–8572, 2020.
+
+[57]
+
+Zechun Liu, Barlas Oguz, Aasish Pappu, Lin Xiao, Scott Yih, Meng Li, Raghuraman Krishnamoorthi, and Yashar Mehdad.
+
+Bit: Robustly binarized multi-distilled transformer.
+
+Advances in neural information processing systems, 35:14303–14316, 2022.
+
+[58]
+
+Zechun Liu, Zhiqiang Shen, Marios Savvides, and Kwang-Ting Cheng.
+
+Reactnet: Towards precise binary neural network with generalized activation functions.
+
+In ECCV, 2020.
+
+[59]
+
+Zechun Liu, Baoyuan Wu, Wenhan Luo, Xin Yang, Wei Liu, and Kwang-Ting Cheng.
+
+Bi-real net: Enhancing the performance of 1-bit cnns with improved representational capability and advanced training algorithm.
+
+In ECCV, 2018.
+
+[60]
+
+Brais Martinez, Jing Yang, Adrian Bulat, and Georgios Tzimiropoulos.
+
+Training binary neural networks with real-to-binary convolutions.
+
+In International Conference on Learning Representations, 2020.
+
+[61]
+
+Brais Martinez, Jing Yang, Adrian Bulat, and Georgios Tzimiropoulos.
+
+Training binary neural networks with real-to-binary convolutions.
+
+In ICLR, 2020.
+
+[62]
+
+Markus Nagel, Rana Ali Amjad, Mart Van Baalen, Christos Louizos, and Tijmen Blankevoort.
+
+Up or down? adaptive rounding for post-training quantization.
+
+In International Conference on Machine Learning, pages 7197–7206. PMLR, 2020.
+
+[63]
+
+Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory Chanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, et al.
+
+Pytorch: An imperative style, high-performance deep learning library.
+
+Advances in neural information processing systems, 32, 2019.
+
+[64]
+
+Hai Phan, Zechun Liu, Dang Huynh, Marios Savvides, Kwang-Ting Cheng, and Zhiqiang Shen.
+
+Binarizing mobilenet via evolution-based searching.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13420–13429, 2020.
+
+[65]
+
+Yu Qiao, Yuhao Liu, Xin Yang, Dongsheng Zhou, Mingliang Xu, Qiang Zhang, and Xiaopeng Wei.
+
+Attention-guided hierarchical structure aggregation for image matting.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13676–13685, 2020.
+
+[66]
+
+Haotong Qin, Yifu Ding, Mingyuan Zhang, Qinghua Yan, Aishan Liu, Qingqing Dang, Ziwei Liu, and Xianglong Liu.
+
+Bibert: Accurate fully binarized bert.
+
+arXiv preprint arXiv:2203.06390, 2022.
+
+[67]
+
+Haotong Qin, Yifu Ding, Xiangguo Zhang, Jiakai Wang, Xianglong Liu, and Jiwen Lu.
+
+Diverse sample generation: Pushing the limit of generative data-free quantization.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 45(10):11689–11706, 2023.
+
+[68]
+
+Haotong Qin, Ruihao Gong, Xianglong Liu, Xiao Bai, Jingkuan Song, and Nicu Sebe.
+
+Binary neural networks: A survey.
+
+Pattern Recognition, 2020.
+
+[69]
+
+Haotong Qin, Ruihao Gong, Xianglong Liu, Mingzhu Shen, Ziran Wei, Fengwei Yu, and Jingkuan Song.
+
+Forward and backward information retention for accurate binary neural networks.
+
+In CVPR, 2020.
+
+[70]
+
+Haotong Qin, Lei Ke, Xudong Ma, Martin Danelljan, Yu-Wing Tai, Chi-Keung Tang, Xianglong Liu, and Fisher Yu.
+
+Bimatting: Efficient video matting via binarization.
+
+Advances in Neural Information Processing Systems, 36, 2024.
+
+[71]
+
+Haotong Qin, Xudong Ma, Xingyu Zheng, Xiaoyang Li, Yang Zhang, Shouda Liu, Jie Luo, Xianglong Liu, and Michele Magno.
+
+Accurate lora-finetuning quantization of llms via information retention.
+
+arXiv preprint arXiv:2402.05445, 2024.
+
+[72]
+
+Haotong Qin, Mingyuan Zhang, Yifu Ding, Aoyu Li, Ziwei Liu, Fisher Yu, and Xianglong Liu.
+
+Bibench: Benchmarking and analyzing network binarization.
+
+In ICML, 2023.
+
+[73]
+
+Haotong Qin, Xiangguo Zhang, Ruihao Gong, Yifu Ding, Yi Xu, and Xianglong Liu.
+
+Distribution-sensitive information retention for accurate binary neural network.
+
+International Journal of Computer Vision, 131(1):26–47, 2023.
+
+[74]
+
+Mohammad Rastegari, Vicente Ordonez, Joseph Redmon, and Ali Farhadi.
+
+Xnor-net: Imagenet classification using binary convolutional neural networks.
+
+In ECCV, 2016.
+
+[75]
+
+Frank Rosenblatt.
+
+Principles of neurodynamics. perceptrons and the theory of brain mechanisms.
+
+Technical report, Cornell Aeronautical Lab Inc Buffalo NY, 1961.
+
+[76]
+
+Mark Sandler, Andrew G. Howard, Menglong Zhu, Andrey Zhmoginov, and Liang-Chieh Chen.
+
+Mobilenetv2: Inverted residuals and linear bottlenecks.
+
+In CVPR, 2018.
+
+[77]
+
+Soumyadip Sengupta, Vivek Jayaram, Brian Curless, Steven M Seitz, and Ira Kemelmacher-Shlizerman.
+
+Background matting: The world is your green screen.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 2291–2300, 2020.
+
+[78]
+
+Yuzhang Shang, Dan Xu, Bin Duan, Ziliang Zong, Liqiang Nie, and Yan Yan.
+
+Lipschitz continuity retained binary neural network.
+
+In ECCV, 2022.
+
+[79]
+
+Yuzhang Shang, Dan Xu, Ziliang Zong, Liqiang Nie, and Yan Yan.
+
+Network binarization via contrastive learning.
+
+In ECCV, 2022.
+
+[80]
+
+Ravid Shwartz-Ziv.
+
+Information flow in deep neural networks.
+
+arXiv preprint arXiv:2202.06749, 2022.
+
+[81]
+
+Ravid Shwartz-Ziv and Naftali Tishby.
+
+Opening the black box of deep neural networks via information.
+
+arXiv preprint arXiv:1703.00810, 2017.
+
+[82]
+
+Noam Slonim.
+
+The information bottleneck: Theory and applications.
+
+PhD thesis, Citeseer, 2002.
+
+[83]
+
+Yanan Sun, Guanzhi Wang, Qiao Gu, Chi-Keung Tang, and Yu-Wing Tai.
+
+Deep video matting via spatio-temporal alignment and aggregation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 6975–6984, 2021.
+
+[84]
+
+Shyam Anil Tailor, Javier Fernandez-Marques, and Nicholas Donald Lane.
+
+Degree-quant: Quantization-aware training for graph neural networks.
+
+In International Conference on Learning Representations, 2020.
+
+[85]
+
+Keyu Tian, Yi Jiang, Qishuai Diao, Chen Lin, Liwei Wang, and Zehuan Yuan.
+
+Designing bert for convolutional networks: Sparse and hierarchical masked modeling.
+
+arXiv preprint arXiv:2301.03580, 2023.
+
+[86]
+
+Junfu Wang, Yuanfang Guo, Liang Yang, and Yunhong Wang.
+
+Binary graph convolutional network with capacity exploration.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 2023.
+
+[87]
+
+Qi Wang, Nianhui Guo, Zhitong Xiong, Zeping Yin, and Xuelong Li.
+
+Gradient matters: Designing binarized neural networks via enhanced information-flow.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 44(11):7551–7562, 2021.
+
+[88]
+
+Zhixiang Wang, Baiang Li, Jian Wang, Yu-Lun Liu, Jinwei Gu, Yung-Yu Chuang, and Shin’Ichi Satoh.
+
+Matting by generation.
+
+In ACM SIGGRAPH 2024 Conference Papers, pages 1–11, 2024.
+
+[89]
+
+Ziwei Wang, Jiwen Lu, Chenxin Tao, Jie Zhou, and Qi Tian.
+
+Learning channel-wise interactions for binary convolutional neural networks.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 568–577, 2019.
+
+[90]
+
+Ziwei Wang, Jiwen Lu, Ziyi Wu, and Jie Zhou.
+
+Learning efficient binarized object detectors with information compression.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 44(6):3082–3095, 2021.
+
+[91]
+
+Ziwei Wang, Ziyi Wu, Jiwen Lu, and Jie Zhou.
+
+Bidet: An efficient binarized object detector.
+
+In CVPR, 2020.
+
+[92]
+
+Tianyi Wei, Dongdong Chen, Wenbo Zhou, Jing Liao, Hanqing Zhao, Weiming Zhang, Gang Hua, and Nenghai Yu.
+
+Deep image matting with sparse user interactions.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 2023.
+
+[93]
+
+Huikai Wu, Shuai Zheng, Junge Zhang, and Kaiqi Huang.
+
+Fast end-to-end trainable guided filter.
+
+In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition, pages 1838–1847, 2018.
+
+[94]
+
+Junfeng Wu, Yi Jiang, Song Bai, Wenqing Zhang, and Xiang Bai.
+
+Seqformer: Sequential transformer for video instance segmentation.
+
+In European Conference on Computer Vision, pages 553–569. Springer, 2022.
+
+[95]
+
+Ning Xu, Brian Price, Scott Cohen, and Thomas Huang.
+
+Deep image matting.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 2970–2979, 2017.
+
+[96]
+
+Sheng Xu, Yanjing Li, Junhe Zhao, Baochang Zhang, and Guodong Guo.
+
+Poem: 1-bit point-wise operations based on expectation-maximization for efficient point cloud processing.
+
+arXiv preprint arXiv:2111.13386, 2021.
+
+[97]
+
+Zihan Xu, Mingbao Lin, Jianzhuang Liu, Jie Chen, Ling Shao, Yue Gao, Yonghong Tian, and Rongrong Ji.
+
+Recu: Reviving the dead weights in binary neural networks.
+
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 5198–5208, 2021.
+
+[98]
+
+Peiqing Yang, Shangchen Zhou, Jixin Zhao, Qingyi Tao, and Chen Change Loy.
+
+MatAnyone: Stable video matting with consistent memory propagation.
+
+In CVPR, 2025.
+
+[99]
+
+Penghang Yin, Jiancheng Lyu, Shuai Zhang, Stanley Osher, Yingyong Qi, and Jack Xin.
+
+Understanding straight-through estimator in training activation quantized neural nets.
+
+In International Conference on Learning Representations, 2019.
+
+[100]
+
+Qihang Yu, Jianming Zhang, He Zhang, Yilin Wang, Zhe Lin, Ning Xu, Yutong Bai, and Alan Yuille.
+
+Mask guided matting via progressive refinement network.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 1154–1163, 2021.
+
+[101]
+
+Xiangguo Zhang, Haotong Qin, Yifu Ding, Ruihao Gong, Qinghua Yan, Renshuai Tao, Yuhang Li, Fengwei Yu, and Xianglong Liu.
+
+Diversifying sample generation for accurate data-free quantization.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 15658–15667, 2021.
+
+[102]
+
+Yunke Zhang, Chi Wang, Miaomiao Cui, Peiran Ren, Xuansong Xie, Xian-Sheng Hua, Hujun Bao, Qixing Huang, and Weiwei Xu.
+
+Attention-guided temporally coherent video object matting.
+
+In Proceedings of the 29th ACM International Conference on Multimedia, pages 5128–5137, 2021.
+
+[103]
+
+Ritchie Zhao, Yuwei Hu, Jordan Dotzel, Chris De Sa, and Zhiru Zhang.
+
+Improving neural network quantization without retraining using outlier channel splitting.
+
+In International conference on machine learning, pages 7543–7552. PMLR, 2019.
+
+[104]
+
+Shuchang Zhou, Yuxin Wu, Zekun Ni, Xinyu Zhou, He Wen, and Yuheng Zou.
+
+Dorefa-net: Training low bitwidth convolutional neural networks with low bitwidth gradients.
+
+CoRR, abs/1606.06160, 2016.
+
+[105]
+
+Bohan Zhuang, Chunhua Shen, Mingkui Tan, Lingqiao Liu, and Ian D Reid.
+
+Towards effective low-bitwidth convolutional neural networks.
+
+CVPR, 2018.
+
+[106]
+
+Dongqing Zou, Xiaowu Chen, Guangying Cao, and Xiaogang Wang.
+
+Unsupervised video matting via sparse and low-rank representation.
+
+IEEE transactions on pattern analysis and machine intelligence, 42(6):1501–1514, 2019.
+
+Haotong Qin is a Postdoctoral Researcher at the Center for Project-Based Learning (PBL) D-ITET at ETH Zürich. He received his B.S. and Ph.D. degrees at Beihang University. His research interests include model compression and deployment toward efficient deep learning in real-world scenarios. He has published over 50 papers in top-tier journals and conferences, such as IEEE TPAMI, IEEE TNNLS, IJCV, ICML, NeurIPS, ICLR, and CVPR. He serves as Guest Editor for Neural Networks, etc., Area Chair in NeurIPS, ACM MM, AISTATS, etc., and Reviewer for IEEE TPAMI, IEEE TIP, IEEE TNNLS, IJCV, NeurIPS, ICML, ICLR, etc.
+
+Xianglong Liu (Senior Member, IEEE) is currently a Professor, serves as the vice dean of the School of Computer Science and Engineering at Beihang University, and is also the deputy director of the State Key Laboratory of Complex and Critical Software Environment. He is the recipient of the China National Excellent Youth Science Fund. He has published over 100 papers in top conferences/journals in artificial intelligence and information security, such as NeurIPS, ICLR, CVPR, ICCV, CSS, and IJCV. He serves as Associate Editor and Guest for several SCI journals like Pattern Recognition and IET Image Processing and as Promotion Editor for journals like Frontiers of Computer Science and Acta Aeronautica et Astronautica Sinica. He serves as Area Chair in top conferences such as AAAI and ACM MM and has frequently organized workshops and competitions in conferences like CVPR, IJCAI, and AAAI.
+
+Xudong Ma received the B.E. degree in Network Engineering from the University of Electronic Science and Technology of China. He is currently working toward a PhD degree in the State Key Laboratory of Complex and Critical Software Environment at Beihang University under the supervision of Prof. Jie Luo. His research interests include model compression, knowledge graphs, and language models. He has published papers in NeurIPS, ICML, IJCAI, and IEEE TNNLS.
+
+Lei Ke is a Postdoctoral Research Associate at the Machine Learning Department of Carnegie Mellon University. Previously, he was a postdoc researcher at Computer Vision Lab of ETH Zurich in 2023. He received his Ph.D. degree in the Department of Computer Science and Engineering at the Hong Kong University of Science and Technology. He also visited the Computer Vision Laboratory of ETH Zürich for 2 years during his PhD study. His research goal is to enable machines to achieve 4D and multi-modality scene understanding from videos/images and further perform robot actions. His leading research projects have accumulated over 7K stars on GitHub.
+
+Yulun Zhang received a B.E. degree from the School of Electronic Engineering, Xidian University, China, in 2013, an M.E. degree from the Department of Automation, Tsinghua University, China, in 2017, and a Ph.D. degree from the Department of ECE, Northeastern University, USA, in 2021. He is an associate professor at Shanghai Jiao Tong University, Shanghai, China. He was a postdoctoral researcher at Computer Vision Lab, ETH Zürich, Switzerland. His research interests include image/video restoration and synthesis, biomedical image analysis, model compression, multimodal computing, large language model, and computational imaging. He is/was an Area Chair for CVPR, ICCV, ECCV, NeurIPS, ICML, ICLR, IJCAI, ACM MM, and a Senior Program Committee (SPC) member for IJCAI and AAAI.
+
+Jie Luo is now an Associate Professor in State Key Laboratory of Complex and Critical Software Environment, School of Computer Science and Engineering, Beihang University. He received a B.S. degree from the School of Mathematical Sciences, Peking University in 2003. And he received a Ph.D. degree from Beihang University in 2012, under the supervision of Prof. Wei Li and visited the University of Washington as a joint PhD student. His research interests include logic foundation for computer science, knowledge engineering, and crowd intelligence. He has published over 40 papers in top conferences and journals in artificial intelligence and information security, such as NeurIPS, ICML, CVPR, IJCAI, BiBM, KSEM, and PR.
+
+Michele Magno (Senior Member, IEEE) is currently a Privatdozent with the Department of Information Technology and Electrical Engineering (D-ITET), ETH Zürich, where he has been leading the D-ITET Center for project-based learning since 2020. He is also a senior member of IEEE. He received master’s and Ph.D. degrees in electronic engineering from the University of Bologna, Italy, in 2004 and 2010, respectively. Since 2013, he has been with ETH Zürich, Switzerland, and has become a Visiting Lecturer or a Professor at the University of Nice Sophia, France; Enssat Lannion, France; the University of Bologna, Italy; and Mid University Sweden, Sweden; where is a Full Visiting Professor with the Department of Electrical Engineering. He has authored more than 300 papers in international journals and conferences. Some of his publications were awarded Best Paper awards at several IEEE conferences.
+
+Appendix A Overview
+
+We provide additional information in this appendix. Section B presents detailed proofs of the theorems discussed in the main text. Section C comprehensively explains our neural architecture of BiVM. Finally, in Section D, we include further results for in-depth comparison and visual examples of our composited matting data samples.
+
+Appendix B Main Proofs
+
+B-A Proof of Theorem 1
+
+Theorem B.1.
+
+Let XX be a normally distributed random variable. Consider the two functions T^=f⁡(sign⁡(X))\hat{T}=f(\operatorname{sign}(X)) and T=f⁡(X)T=f(X), where sign⁡(⋅)\operatorname{sign}(\cdot) denotes the sign function and f⁡(x)=a​x+b⁡(a≠0)f(x)=ax+b\ (a\neq 0), then we have I⁡(X,T^)≪I⁡(X,T)I(X;\hat{T})\ll I(X;T).
+
+Proof.
+
+First, consider I⁡(X,T)I(X;T): T=a​X+bT=aX+b is a linear transformation of XX with a≠0a\neq 0. Therefore:
+
+I⁡(X,T)=H⁡(X)−H⁡(X|T)=H⁡(X)I(X;T)=H(X)-H(X|T)=H(X)
+
+where H⁡(⋅)H(\cdot) denotes information entropy. For X∼𝒩⁡(μ,σ2)X\sim\mathcal{N}(\mu,\sigma^{2}):
+
+H(X)=limΔ→0H(XΔ)=−∫p(x)logp(x)dx−limΔ→0logΔ,\displaystyle H(X)=\lim\limits_{\Delta\rightarrow 0}H(X_{\Delta})=-\int p(x)\log p(x)dx-\lim\limits_{\Delta\rightarrow 0}\log\Delta,
+
+(22)
+
+where p⁡(x)=12​π​σ2​exp⁡(−(x−μ)22​σ2)p(x)=\frac{1}{\sqrt{2\pi\sigma^{2}}}\exp\left(-\frac{(x-\mu)^{2}}{2\sigma^{2}}\right), XΔX_{\Delta} is a discretized version of XX with bin width Δ\Delta, and Δ\Delta is the discretization interval (or bin width) for approximating the entropy of a continuous random variable by a discrete one. Following Eq. (22), we thus have
+
+H⁡(X)=∞.H(X)=\infty.
+
+(23)
+
+Now, consider I⁡(X,T^)I(X;\hat{T}):
+
+T^=(a​X+b)⋅sign​(X),\hat{T}=(aX+b)\cdot\text{sign}(X),
+
+We can decompose XX into its sign and absolute value:
+
+X=|X|⋅sign​(X).X=|X|\cdot\text{sign}(X).
+
+Using the data processing inequality and the chain rule of mutual information:
+
+I⁡(X,T^)⩽\displaystyle I(X;\hat{T})\leqslant I​(|X|,sign​(X),T^)\displaystyle I(|X|,\text{sign}(X);\hat{T})
+
+(24)
+
+=\displaystyle= I⁡(|X|,T^)+I⁡(sign​(X);T^||X|).\displaystyle I(|X|;\hat{T})+I(\text{sign}(X);\hat{T}||X|).
+
+Note that sign​(X)\text{sign}(X) is a function of XX, so:
+
+I⁡(sign​(X);T^||X|)⩽H⁡(sign​(X))⩽log⁡(2).I(\text{sign}(X);\hat{T}||X|)\leqslant H(\text{sign}(X))\leqslant\log(2).
+
+(25)
+
+For I⁡(|X|,T^)I(|X|;\hat{T}), observe that given |X||X|, T^\hat{T} provides at most 1 bit of additional information (the sign of XX). Thus:
+
+I⁡(|X|,T^)⩽H⁡(|X|)−[H⁡(|X|)−log⁡(2)]=log⁡(2).I(|X|;\hat{T})\leqslant H(|X|)-[H(|X|)-\log(2)]=\log(2).
+
+(26)
+
+Combining steps Eq. (24), Eq. (25), and Eq. (26):
+
+I⁡(X,T^)⩽2​log⁡(2).I(X;\hat{T})\leqslant 2\log(2).
+
+(27)
+
+Therefore, we have I⁡(X,T^)≪I⁡(X,T)I(X;\hat{T})\ll I(X;T) considering Eq. (23) and Eq. (27). Note that the XX is usually represented as 32-bit in practice. In this case, since p⁡(x)​log⁡p​(x)⩽0p(x)\log p(x)\leqslant 0 and log⁡1232≪0\log\frac{1}{2^{32}}\ll 0, I⁡(X,T^)≪I⁡(X,T)I(X;\hat{T})\ll I(X;T) still hold. ∎
+
+B-B Proof of Theorem 2
+
+Theorem B.2.
+
+Let XX be an input variable and {fk:k∈ℤ∩[1,N]}\{f_{k}:k\in\mathbb{Z}\cap[1,N]\} be a set of functions. Define the representation TnT_{n} as: Tn=∏k=1nfk​(X)T_{n}=\prod_{k=1}^{n}f_{k}(X) Then, for any i,j∈ℤ∩[1,N]i,j\in\mathbb{Z}\cap[1,N] with i<ji<j, we have: I⁡(X,Ti)⩾I⁡(X,Tj)I(X;T_{i})\geqslant I(X;T_{j}).
+
+Proof.
+
+First, note that for i<ji<j, we can express TjT_{j} as
+
+Tj=∏k=i+1jfk​(Ti)=∏k=i+1jfk​(∏q=1ifq​(X)).T_{j}=\prod_{k=i+1}^{j}f_{k}(T_{i})=\prod_{k=i+1}^{j}f_{k}\left(\prod_{q=1}^{i}f_{q}(X)\right).
+
+Then we can form a Markov chain X→Ti→TjX\rightarrow T_{i}\rightarrow T_{j}. This is because TjT_{j} is a function of TiT_{i} and YY, where YY is a function of XX. Given TiT_{i}, TjT_{j} depends on XX only through YY.
+
+By the chain rule of mutual information, we can write
+
+I⁡(X,Ti,Tj)=I⁡(X,Ti)+I⁡(X;Tj|Ti),I(X;T_{i},T_{j})=I(X;T_{i})+I(X;T_{j}|T_{i}),
+
+(28)
+
+And we can also write
+
+I⁡(X,Ti,Tj)=I⁡(X,Tj)+I⁡(X;Ti|Tj).I(X;T_{i},T_{j})=I(X;T_{j})+I(X;T_{i}|T_{j}).
+
+(29)
+
+Since X→Ti→TjX\rightarrow T_{i}\rightarrow T_{j} forms a Markov chain, we have
+
+I⁡(X;Tj|Ti)=0I(X;T_{j}|T_{i})=0
+
+(30)
+
+(given TiT_{i}, TjT_{j} provides no additional information about XX). Thus, we have
+
+I⁡(X,Ti,Tj)=I⁡(X,Ti).I(X;T_{i},T_{j})=I(X;T_{i}).
+
+(31)
+
+Since mutual information is always non-negative, we have
+
+I⁡(X;Ti|Tj)⩾0.I(X;T_{i}|T_{j})\geqslant 0.
+
+(32)
+
+Considering Eq. (29), Eq. (31), and Eq. (32):
+
+I⁡(X,Ti)=I⁡(X,Ti,Tj)⩾I⁡(X,Tj)I(X;T_{i})=I(X;T_{i},T_{j})\geqslant I(X;T_{j})
+
+Thus, we get
+
+I⁡(X,Ti)⩾I⁡(X,Tj).I(X;T_{i})\geqslant I(X;T_{j}).
+
+Therefore, we have proved that for any i,j∈ℤ∩[0,N]i,j\in\mathbb{Z}\cap[0,N] with i<ji<j, I⁡(X,Ti)⩾I⁡(X,Tj)I(X;T_{i})\geqslant I(X;T_{j}). ∎
+
+Appendix C Details of Network Architecture
+
+Module Conv32bit
+
+EBB_1 ψ\psi
+
+EBB_2 ψ\psi
+
+Sub-Module
+
+Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↓\theta^{\downarrow} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↓\theta^{\downarrow}
+
+In/Out Channel (3, 16) (16, 32) (32, 64) (64, 32) (32, 64) (64, 128) (128, 64)
+
+Extracted Feature 12\frac{1}{2}
+
+14\frac{1}{4}
+
+Module
+
+EBB_3 ψ\psi
+
+EBB_4 ψ\psi
+
+Sub-Module
+
+Sub-EBB θ−\theta^{-} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↓\theta^{\downarrow} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↓\theta^{\downarrow}
+
+In/Out Channel
+
+(64, 64) (64, 128) (128, 64) (64, 128) (128, 256) (256, 128)
+
+Extracted Feature
+
+18\frac{1}{8}
+
+Module
+
+EBB_5 ψ\psi
+
+ASPP
+
+Sub-Module
+
+Sub-EBB θ−\theta^{-} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↓\theta^{\downarrow} Sub-EBB θ↑\theta^{\uparrow} Sub-EBB θ↑\theta^{\uparrow}
+
+In/Out Channel
+
+(128, 128) (128, 256) (256, 128) (128, 256) (256, 1024) (1024, 128)
+
+Extracted Feature
+
+116\frac{1}{16}
+
+TABLE V: The encoder structure in our BiVM is detailed here, where "Extracted Feature" refers to utilizing features derived by this sub-block within the encoder. Sub-EBB and EBB are labeled according to the notations provided in Eq. (9) and Eq. (12) of our paper, representing the sub-block and the whole block, respectively.
+
+Module BottleNeck SHB_1 (Upsampling) SHB_2 (Upsampling) SHB_3 (Upsampling) SHB_4 (Output)
+
+Feature Scale 116\frac{1}{16} 18\frac{1}{8} 14\frac{1}{4} 12\frac{1}{2} 11\frac{1}{1}
+
+Input Mask
+
+𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}} 𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}} 𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}} 𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}}
+
+Produced Mask 𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}}
+
+TABLE VI: The decoder structure in our BiVM is detailed here. SHBs are labeled according to our paper’s notations in Eq. (17). The sparse mask 𝒎incτ∗\boldsymbol{m}_{\text{inc}}^{\tau^{*}} is employed to guide the decoder’s computations, particularly focusing on the “difficult" regions.
+
+Fig. 8: Example testing samples.
+
+As Table V shows, the binarized encoder constructed by our EBB processes individual frames to generate feature maps across multiple spatial scales, ranging from 12\frac{1}{2} down to 116\frac{1}{16}. Within each EBB, the feature channel count either remains unchanged or doubles in the first sub-block double again in the second sub-block and is then halved in the third sub-block. This configuration allows each EBB to extract features in a higher-dimensional channel space than the input. The dense computational structure ensures that binarized convolutions effectively capture high-quality features. In contrast to the full-precision MobileNetV3 backbones that operate at a 132\frac{1}{32} scale, we altered the final block by employing convolutions with a dilation rate of 2 and a stride of 1, following the principles outlined in [53]. The resulting feature map at the 116\frac{1}{16} scale is then passed to the LR-ASPP module, which reduces it to 128 channels.
+
+For the decoder in Table VI, as described in our paper, the SHB is utilized in every block except the first to enhance computational efficiency. The binary mask used by the SHB is derived from the initial non-sparse binarized block, which operates at the smallest feature scale, thus generating the mask with minimal computational overhead. This design choice significantly boosts the decoder’s efficiency.
+
+In addition, the Deep Guided Filter (DGF) incorporates a limited number of binarized 1×11\times 1 convolutions. For detailed specifications, please refer to [93, 53]. The entire network is implemented and trained using PyTorch [63].
+
+Appendix D Additional Visualizations
+
+Fig. 9: Composite training samples. The last column is the pixels’ temporal standard deviation.
+
+Fig. 10: More visual results. Compared to 1-bit video matting networks using existing binarization methods, our BiVM surpasses them and achieves near full-precision performance. Note that the results of RVM-BNN indicate the model fully crashes.
+
+D-A Composited Datasets
+
+As guided by [53], we constructed composite training and testing samples. Examples of composited training samples from the matting datasets are displayed in Figure 9. These clips exhibit natural movements when composited with videos and artificial movements generated through motion augmentation. For the testing samples in Figure 8, motion augmentation was applied exclusively to the foreground and background elements of the images. This augmentation was limited to affine transformations. Additionally, the intensity of the augmentation was intentionally reduced compared to the training phase, ensuring that the testing samples maintained a high level of realism.
+
+D-B Visual Results
+
+Additional visual results are presented in Figure 10, where the superiority of our BiVM over other binarization methods becomes even more apparent. Specifically, our method excels in preserving intricate edge details and achieving more accurate matting in local regions, which are critical for high-quality image processing tasks. The comparisons highlight how BiVM maintains sharpness and clarity in challenging areas, such as fine edges and complex textures, where other methods may falter. These improvements underscore the effectiveness of our approach in producing visually superior results across a range of scenarios.
+
+We also present a supplementary video to assess the temporal consistency for our proposed BiVM thoroughly. The supplemental video we provide contains four different scenarios, comparing the input (original), our BiVM (1-bit), RVM (32-bit), RVM-BNN (1-bit), RVM-ReActNet (1-bit), and BiMatting (1-bit, the previous best model, also the conference version method). We find that our BiVM exhibits outstanding temporal consistency and frame-wise matting performance. BiVM not only consistently outperforms existing 1-bit binarized models, including the previously best BiMatting model, but its visual quality even approaches the full-precision (32-bit) RVM. For example, at the 9th second of the video (Figure 11), none of the binarized models handle the region enclosed by the body and arm very well; even the BiMatting begins to produce imprecise segmentation in the late part of that second. By contrast, our 1-bit BiVM visually demonstrates excellent temporal coherence and segmentation accuracy similar to the original 32-bit RVM. In summary, the visual results in the video further highlight the advantages of our proposed BiVM.
+
+Fig. 11: Frames in the 9th second of the supplemental video.

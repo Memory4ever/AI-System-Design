@@ -1,0 +1,383 @@
+A Dynamic Allocation Scheme for Adaptive Shared-Memory Mapping on Kilo-core RV Clusters for Attention-Based Model Deployment
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I Introduction
+II Dynamic Allocation Scheme
+II-A Programmable Address-Remapping
+II-B Dynamic Data Allocator
+III DAS Integration in Large-Scale Shared-L1 Clusters
+III-A The TeraPool Parallel Multiprocessor
+III-B DAS Integration
+IV DAS Optimized Transformer operators
+IV-A GEMV and GEMM Implementation
+IV-A1 GEMV
+IV-A2 GEMM
+IV-B Self-Attention
+IV-C ViT Encoder Layer
+V Results
+V-A Transformer operators benchmarks
+V-B End-to-end ViT Encoder Benchmark
+VI Conclusions
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2508.01180v1 [cs.AR] 02 Aug 2025
+A Dynamic Allocation Scheme for Adaptive Shared-Memory Mapping on Kilo-core RV Clusters for Attention-Based Model Deployment
+Bowen Wang
+Affiliation:
+ETH Zürich
+Zürich, Switzerland
+bowwang@iis.ee.ethz.ch
+Affiliation:
+Marco Bertuletti
+Affiliation:
+ETH Zürich
+Zürich, Switzerland
+mbertuletti@iis.ee.ethz.ch
+Affiliation:
+Yichao Zhang
+Affiliation:
+ETH Zürich
+Zürich, Switzerland
+yiczhang@iis.ee.ethz.ch
+Affiliation:
+Victor J.B. Jung
+Affiliation:
+ETH Zürich
+Zürich, Switzerland
+jungvi@iis.ee.ethz.ch
+Affiliation:
+Luca Benini
+Affiliation: ETH Zürich
+Zürich, Switzerland
+Università di Bologna
+Bologna, Italy
+lbenini@iis.ee.ethz.ch
+Abstract
+Attention-based models demand flexible hardware to manage diverse kernels with varying arithmetic intensities and memory access patterns. Large clusters with shared L1 memory, a common architectural pattern, struggle to fully utilize their processing elements (PEs) when scaled up due to reduced throughput in the hierarchical PE-to-L1 intra-cluster interconnect. This paper presents Dynamic Allocation Scheme (DAS), a runtime programmable address remapping hardware unit coupled with a unified memory allocator, designed to minimize data access contention of PEs onto the multi-banked L1. We evaluated DAS on an aggressively scaled-up 1024-PE RISC-V cluster with Non-Uniform Memory Access (NUMA) PE-to-L1 interconnect to demonstrate its potential for improving data locality in large parallel machine learning workloads. For a Vision Transformer (ViT)-L/16 model, each encoder layer executes in 5.67 ms5.67\text{\,}\mathrm{ms}, achieving a 1.94×\times speedup over the fixed word-level interleaved baseline with 0.81 PE utilization. Implemented in 12nm FinFET technology, DAS incurs <0.1 %0.1\text{\,}\mathrm{\%} area overhead.
+Index Terms: RISC-V, Manycore, Transformers
+I Introduction
+The rapid growth of Artificial Intelligence (AI) workloads accelerates the development of processing platforms with increasing numbers of processing elements (PEs) tightly integrated with on-chip memory. As depicted in Fig.1, these platforms—whether implemented on single-chip designs[1], chiplets[2], or wafer-scale engines [3]—group PEs in tiles, with high-throughput interconnects to a hierarchical memory system. A tile forms a tightly coupled many-core cluster, characterized by low-latency access of PEs to local, in-tile memory (hereafter referred to as L1 memory).
+In the last few years, Transformer-based models for different applications expanded in size[4], with rapidly growing larger attention blocks and longer sequence lengths: in language processing [5], computer vision [6], and time-series analysis[7], reaching hundred billions of parameters. From the hardware side, this complexity scaling is harnessed by scaling out (i.e., increasing the number of tiles) and scaling up (i.e., increasing the PE count and memory capacity of the tile).
+In this work, we focus on the scale-up dimension, ensuring that larger clusters remain efficient, achieving high PE utilization. This goal presents significant challenges, especially in the context of transformer inference, where computational patterns vary widely[8], often involving an alternation between General Matrix Multiplication (GEMM) and General Matrix-Vector Multiplication (GEMV), with additional stages such as Add-and-Norm layers handling residual connections and layer normalization.
+State-of-the-art hardware platforms adopt distinct strategies to achieve efficient execution for their compute tiles on heterogeneous workloads. NVIDIA’s Graphics Processing Unit (GPU) tiles, namely the Streaming Multiprocessor (SM) [9], leverage a fine-grained Single-Instruction Multiple-Thread (SIMT) programming model to concurrently manage 2048 threads for latency tolerance. Cerebras’s WSE-2 [3] and Groq’s Tensor Streaming Processor (TSP) [10] use coarse-grained PEs that implement specialized matrix and vector instructions in conjunction with decoupled data movement instructions to hide memory latencies.
+In both approaches, scaling up the shared-L1 cluster within a tile offers clear benefits: better amortization of main memory latency and an improved tile compute vs. boundary bandwidth ratio for operations like matrix multiplication. Ideally, within a tile, every PE would access each L1 memory bank directly via an all-to-all flat crossbar interconnect. However, [11] demonstrated that achieving physical design feasibility over hundreds of PEs requires hierarchical implementations of the in-tile PE-memory interconnect. As depicted in Fig.1, PEs and memory banks within a tile are clustered, and connected through high-bandwidth local interconnections for accessing physically neighboring banks. In contrast, accessing physically remote L1 banks requires moving data across higher-latency sections of hierarchical intra-tile interconnect with reduced bandwidth. This limitation arises from the restricted number of access ports at hierarchy boundaries, which are designed to bound the complexity of intra-cluster interconnection routing. This necessary compromise induces Non-Uniform Memory Access (NUMA) effects on L1, leading to stalls and underutilized PEs; mitigating these effects is essential to preserving efficiency in scaled-up tiles.
+Fig. 1: Many-core cluster architecture. Tiles are connected to a hierarchical memory system via high-throughput interconnects. Within each tile, PEs share an L1 memory through a low-latency, high-bandwidth hierarchical in-tile interconnect.
+This paper addresses the PE utilization bottleneck caused by L1 memory NUMA latencies in large PE clusters through address runtime remapping. We propose Dynamic Allocation Scheme (DAS), a flexible, adaptable, runtime-configurable address mapping technique. DAS remaps contiguous address spaces to physically adjacent memory banks based on the workload’s memory access patterns, placing the data physically close to PEs. This mechanism is tightly integrated with a software dynamic data allocator: a runtime-managed linked list tracks free space within the L1 memory and allocates data according to specified DAS configurations. DAS enhances data locality and ensures high PE utilization, providing both processing efficiency and architectural flexibility.
+We implement and validate DAS on the open-source TeraPool cluster[12], the largest shared-L1 multiprocessor tile reported in the literature. Compared to the baseline TeraPool, which uses a fixed, unmodifiable L1 address mapping, our DAS approach achieves speedups of up to 3.68×\times, 2.77×\times, and 2.20×\times on key kernels in transformer training and inference (GEMV, GEMM, and Self-Attention), with high PE utilization (0.76, 0.86, and 0.80, respectively). We further demonstrate the effectiveness of our DAS design on real-world model deployment, benchmarking on the Vision Transformer (ViT)-L/16 model. Each encoder layer executes in 5.67 ms5.67\text{\,}\mathrm{ms}, with 0.81 PE utilization and a 1.94×\times speedup compared to the fixed word-level interleaved baseline. The key contributions of this paper are:
+•
+We propose the Dynamic Allocation Scheme (DAS), a runtime-configurable address mapping scheme for scaled-up clusters of programmable PEs with multi-banked shared-L1 data memory. An address remapping mechanism is introduced to remap contiguous L1 memory addresses to a subset of physically neighboring memory banks, improving data locality by creating a finer memory partition granularity. We extend the L1 heap with a dynamic memory region, where data allocation with DAS is enabled.
+•
+We demonstrate DAS integration within an ultra-large-scale shared-L1 cluster, featuring 1 an address mapper that implements the remapping logic for PEs and the Direct Memory Access (DMA) engine, 2 a unified dynamic allocator that manages the dynamic heap region, supporting multiple concurrent mapping schemes, and 3 a runtime library with an Application Programming Interface (API) for seamless integration and usage.
+•
+We evaluate DAS’s performance using key transformer kernels and Vision Transformer (ViT) models, compared to implementations in the unmodifiable address mapping baseline. Additionally, we assess its impact on PE utilization and throughput by comparing the results with the NVIDIA A100 GPU.
+Implemented with GlobalFoundries’ 12 nm12\text{\,}\mathrm{nm} FinFET technology, our DAS design incurs <0.1 %0.1\text{\,}\mathrm{\%} logic area overhead in TeraPool, without introducing critical timing paths compared to TeraPool baseline.
+Our design is fully open-source11
+1
+https://github.com/pulp-platform/mempool.
+II Dynamic Allocation Scheme
+This section introduces DAS, our runtime-configurable address mapping scheme for scaled-up multi-banked shared-L1 parallel multiprocessors. The solution consists of two parts: a programmable address mapper and a dynamic data allocator.
+II-A Programmable Address-Remapping
+Address remapping techniques are commonly employed in systems featuring fixed-function accelerators[13, 14] that are tightly coupled to a shared L1 memory. These techniques rearrange the data layout to achieve full bandwidth utilization by relying on a fixed memory access pattern determined by the accelerator’s function. Consequently, address mapping is configured statically at system initialization. Similarly, Processing-in-Memory (PIM) accelerators[15, 16] employ bit-shuffle techniques on bank, channel, and column DRAM addresses to reduce storage overhead and improve memory transaction efficiency.
+On the contrary, Many-core clusters of programmable PEs can execute a wide range of computations with diverse memory access patterns. Yet, they often struggle to achieve full PE utilization due to the NUMA effect implied by scale-up. Clearly, a fixed address mapping in L1 is suboptimal. DAS offers the flexibility to adapt the address mapping at runtime based on observed memory access patterns, thereby optimizing memory bandwidth utilization for each specific application.
+The L1 of a cluster with shared, multi-banked memory is a continuous address space. A sequentially interleaved address mapping scheme is commonly employed as a baseline to minimize bank conflicts. In this scheme, consecutive memory addresses are distributed across the same row in different banks first, before moving to the next row within each bank, and cyclically reaching all the banks in the L1 memory.
+Fig.2 describes the interleaved mapping scheme in a cluster with 4 bytes per word 2b2^{b} memory banks, 2r2^{r} rows per bank: 2-bits for the byte offset, bb bits identify one of the 2b2^{b} banks, the remaining rr bits serve as the row offset within each bank.
+Ideally, every memory bank would be accessible via a dedicated link from every PE. This implies an all-to-all crossbar interconnect between PEs and L1 banks, which is not physically implementable beyond a few tens of endpoints, typically between 16 and 32[11]. In a physically implementable large-scale shared-L1 cluster[12], PEs access physically neighboring memory banks via high-bandwidth, low-latency local interconnections. Conversely, accessing remote L1 banks within the cluster relies on interconnections with higher latency and reduced bandwidth, a limitation caused by the constrained number of PE-to-L1 interconnects. This induces NUMA effects when accessing L1 memory banks. When applying the interleaved address scheme, more than 99% of contiguous memory requests target remote L1 banks with higher latency. Ideally, data structures shared among PEs should be distributed throughout the cluster to balance access. Consecutive requests from the same PE to its privately accessed data structure should be confined to the same group of physically adjacent banks to leverage uniform low-latency local interconnections and reduce data access overhead.
+To achieve this, we propose an address-remapping mechanism in L1. The byte offset remains consistent. The next pp bits designate a partition of 2p2^{p} banks, ensuring that sequential memory addresses are folded across banks within each partition before proceeding to the next row. An additional ss-bit specifies that 2s2^{s} rows are affected by this remapping logic. This enables DAS-regions with different address mappings across the L1 address space. Finally, the remaining v=b+s−pv=b+s-p bits index the newly formed partitions across the cluster. In summary, this scheme modifies the interleaved mapping by shifting ss bits from the bank offset to the beginning of the row index, creating a finer memory partition granularity for improved data locality.
+The address-remapping can be implemented as a small combinational logic block connected to the Load-Store Unit (LSU) of PEs. In this fashion, the physical addresses after the address mapper are static, while the memory addressing scheme as seen by the PEs can be programmed at runtime.
+Fig. 2: Address-remapping logic for the shared, multi-bank L1 memory. The width of section pp represents the DAS-partition granularity and the width of section ss denotes the size of the partition region.
+Fig. 3: Unified dynamic allocator manages the dynamic heap using a linked list to track free address space and maintains the CSR to configure the address-remapping logic at runtime.
+II-B Dynamic Data Allocator
+We restrict the DAS address-remapping features to a reserved dynamic heap region of L1. Within this region, the data allocation is managed by a unified dynamic data allocator, which can keep track of heap DAS-regions with multiple concurrent remapping specifications.
+Fig.3 illustrates the dynamic data allocator: a runtime-managed software linked list, where each node represents the size and starting address of available address space within the dynamic heap. The nodes are linked in a unidirectional chain, ordered by the starting addresses of their corresponding address space.
+At system initialization, the allocator’s free block pointer is set to the starting address of the dynamic heap region. Upon receiving an allocation request, the allocator traverses the linked list of available address spaces to locate a block large enough to accommodate the requested data.
+Once such a block is found, the allocator updates the list and records the block’s size, starting address, and the programmer-specified DAS-region remapping scheme. The starting address of the allocated block is then returned to the program for subsequent data transfer and computation, while the associated DAS-region information configures the address-remapping logic.
+Once the data stored in a DAS region is no longer required for computation, the corresponding memory block is deallocated by reinserting it into the free-block list and merging it with adjacent free blocks when applicable. The associated DAS-region configurations are cleared to allow future allocations.
+The multi-region approach aligns memory addresses to the operands’ individual access patterns, optimizing data locality within L1 to minimize undesirable NUMA effects.
+III DAS Integration in Large-Scale Shared-L1 Clusters
+DAS is a versatile design suitable for clusters of programmable PEs with a shared multi-banked memory of any size. However, banking conflicts in memory accesses to data structures in the same banks grow linearly with the number of PEs. Moreover, in big clusters, the hierarchical implementation of PE-to-L1 interconnects introduces NUMA effects, further impeding computational efficiency.
+Therefore, our evaluation of DAS focuses on scaled-up shared-L1 many-core clusters. We first assess how DAS enhances memory locality and improves performance in systems that push the Single-Program Multiple-Data (SPMD) programming model to its limits, which exacerbates the banking conflicts and NUMA-related memory access stalls. Additionally, we find in the large shared-L1 of these systems a rich design space to explore optimal DAS allocation patterns and implement in-L1 data processing pipelines.
+We demonstrate the integration of the proposed DAS design within TeraPool, an open-source 1024-PE shared-L1 parallel multiprocessor. As the largest implementation of the shared-L1 parallel multiprocessor in literature, TeraPool presents a challenging deployment scenario for DAS. This section outlines the key architectural modifications required for DAS integration, with the detailed architecture illustrated in Fig.4.
+Fig. 4: Terapool architecture with DAS integration. Each Tile contains 8 PEs connected with 32 memory banks with a fully connected crossbar. Data access on remote memory banks is routed with a hierarchical interconnection marked in green. A modular DMA engine is responsible for data movement from and to L1 memory.
+III-A The TeraPool Parallel Multiprocessor
+TeraPool is a manycore cluster with 1024 compact RV32IMA PEs sharing 4 MiB of 4096-banked L1 Scratchpad Memory (SPM). 88 PEs and 3232 memory banks are grouped into Tiles. 88 Tiles form a SubGroup, and 44 SubGroups make a Group. The TeraPool Cluster is arranged in a 2×22\times 2 grid of Groups. Memory within a Tile is accessed in 1 cycle via a fully-connected crossbar. Access to L1 memory in other Tiles relies on a hierarchical interconnection. Tiles within a Subgroup communicate via an 8×88\times 8 crossbar; they access Tiles in other SubGroups of the same Group via an additional three 8×88\times 8 crossbars. Tiles of a Group access the memory in Tiles of other Groups via three 32×3232\times 32 crossbars. Interconnect hierarchy implies that the access latency is non-uniform: 3 cycles for local SubGroup access, 5 cycles for local Group access, and 7 cycles for remote Groups without contentions in the shared interconnects.
+TeraPool has word-level interleaved addresses across all memory banks. 2222 bits are used to index the 4 MiB L1 SPM address space. The lowest 2 bits are the byte offset, 55 bits index 3232 memory banks in each Tile, 77 bits index 128128 Tiles, and the remaining bits define the row offset within the bank.
+In TeraPool, the programmer handles explicit DMA transfers between the higher-level L2 memory and the L1-SPM. To support block transfers to the distributed L1, an AXI interconnect and a modular DMA engine, iDMA[17], consisting of 3 parts, is designed. Any PE can program a single register-based frontend via AXI, determining source-target addresses and transfer size. A iDMA midend control panel orchestrates the transfer. It has two modules: the splitter and the distributor. The splitter receives a single input DMA request from the frontend registers at a time, and segments it into sequential requests at the address boundary that spans one line of L1 SPM. The distributors assign these segmented requests to a backend per SubGroup, ensuring alignment with the SubGroup memory region. The backends act as data movers and issue memory requests to the system level L2, via AXI, receiving data and distributing it to the Tile SPM banks.
+III-B DAS Integration
+The hardware implementation of DAS is based on an address mapper module integrated immediately after the PE data request interface. This maps all data accesses within the dynamic heap regions according to the specified DAS configuration of each region. The address mapper module is also instantiated in the DMA-midend splitter to reshape data transfer requests based on memory partition boundaries.
+The address mapper is runtime configurable via Control/State Registers (CSRs). The configuration, managed by the dynamic data allocator, includes the partition granularity (pp), the size of the DAS-region (ss), and the start address of each allocated region, written via the AXI bus.
+The unified allocator, described in Sec.II-B manages the dynamic heap.
+An API for DAS is integrated into the TeraPool C-runtime and is organized into three primary steps: 1 System Initialization: The dynamic allocator is initialized using the starting point of the dynamic heap region as specified in the linker script.
+2 Data Allocation: At each new malloc request, the allocator reserves memory regions with specified size and writes the DAS configuration in the CSR. It returns the start address of the allocated space for subsequent data transfers.
+3 Data Transfer: The DMA-frontend is configured with transfer size, the source address in L2, and the destination address returned by the allocator. Data is then transferred.
+IV DAS Optimized Transformer operators
+Attention-based models rely on a set of fundamental computational kernels, namely GEMV, GEMM, and Self-Attention (SA). In this section, we demonstrate how the proposed DAS optimizes data allocation for these kernels by tailoring memory partitions to their individual access patterns. We further illustrate the adaptability of DAS by applying it to the transformer encoder layer and evaluating its impact on end-to-end ViT models. Since the ViT architecture incorporates the same core operations as other mainstream attention-based models, our results suggest that the benefits of DAS can be generalized across a wide range of transformer architectures.
+The maximum kernel size without output tiling is chosen to fully utilize the cluster’s 4MiB L1 memory, as this configuration presents the most challenge for mitigating NUMA effects. For larger kernels, the double buffering strategy is employed. Fig. 5 illustrates the memory layout difference between our DAS implementation and the fixed addressing scheme baseline.
+IV-A GEMV and GEMM Implementation
+Fig. 5: Mapping of GEMV, GEMM, and Self-Attention with Fully-Interleaved Scheme (upper) and DAS (lower).
+IV-A1 GEMV
+In c=A×bc=A\times b, where A∈ℝM×NA\in\mathbb{R}^{M\times N}, b∈ℝNb\in\mathbb{R}^{N}, and c∈ℝMc\in\mathbb{R}^{M}, outputs are divided between NP​EN_{PE} parallel PEs. Each PE computes M/NP​EM/N_{PE} outputs at contiguous addresses. In the inner loop of our two-loop implementation, blocks of 4 AA-rows are fetched by PEs to produce 4 elements in cc.
+Since output elements are exclusively accessed by individual PEs, DAS maps the addresses corresponding to M/NP​EM/N_{PE} output elements for each PE within a Tile to that Tile’s memory banks, then extends this scheme across the cluster. Exclusively accessed M/NP​EM/N_{PE} rows of the input matrix for each PE in a Tile map to Tile banks. The input vector is accessed by all PEs. Therefore, DAS maps bb fully interleaved to balance access.
+When M<4​NP​EM<4N_{PE}, independent GEMV problems are assigned to smaller groups of cores, with the described scheme, repeated over the cluster memory. Our evaluation handles computations as large as a single 32×1638432\times 16384 GEMV computation or 16 64×51264\times 512 parallel GEMVs without output tiling.
+IV-A2 GEMM
+C=A×BC=A\times B, where A∈ℝM×NA\in\mathbb{R}^{M\times N}, B∈ℝN×PB\in\mathbb{R}^{N\times P}, and C∈ℝM×PC\in\mathbb{R}^{M\times P}. In the innermost of our 3-loops implementation, a 4×44\times 4 elements window of CC is computed. Blocks of 4 A-rows are fetched by PEs of different Tiles, producing blocks of 4 rows in C. The DAS maps the addresses of each 4 A and C-rows to banks of different Tiles. NP​E/T​i​l​eN_{PE/Tile} cores in a Tile each fetch from P/(4×NP​E/T​i​l​e)P/(4\times N_{PE/Tile}) columns of B to produce as many 4×44\times 4 C-windows. The B-columns are fetched by PEs in all Tiles. Therefore, B is mapped in an interleaved word scheme across the cluster banks.
+When M/4M/4 is smaller than the Tile number, independent GEMMs are assigned to smaller PE-groups. In this case, BB addresses are mapped locally to the PE-group. Our evaluation scales to handle computations as large as a single 256×1024×256256\times 1024\times 256 parallel GEMM or 32 independent 64×64×6464\times 64\times 64 GEMMs without output tiling.
+IV-B Self-Attention
+Fig. 6 illustrates the overall architecture of an encoder block and provides a detailed breakdown of the Multi-Head Self-Attention (MHSA). Given an input sequence I∈ℝS×EI\in\mathbb{R}^{S\times E}, we apply three distinct linear transformations to II for each attention head and generate the query Q∈ℝH×S×PQ\in\mathbb{R}^{H\times S\times P}, key K∈ℝH×S×PK\in\mathbb{R}^{H\times S\times P}, and value V∈ℝH×S×PV\in\mathbb{R}^{H\times S\times P} matrices (with sequence length SS, number of attention heads HH, embedding dimension EE, and head dimension PP = E/HE/H). Each transformation uses a unique set of weights to project II into a head-specific subspace.
+For each head i∈(1,H)i\in(1,H), the attention output OiO_{i} is computed in three steps:
+Ai′=Qi​KiTd,Ai=s​o​f​t​m​a​x​(Ai′),Oi=Ai×ViA_{i}^{\prime}=\frac{Q_{i}K_{i}^{T}}{\sqrt{d}},\quad A_{i}=softmax(A_{i}^{\prime}),\quad O_{i}=A_{i}\times V_{i}
+(1)
+1.
+Score computation. The attention scores Ai′A_{i}^{\prime} are computed by taking the dot product of the query and key matrices, and then scaling by the factor d\sqrt{d}.
+2.
+Weight normalization. The raw scores are converted into normalized attention weights AiA_{i} by applying the row-wise softmax function.
+3.
+Weighted sum. The final attention output OiO_{i} is obtained by performing a weighted sum of the value matrix using the normalized attention weights AiA_{i}.
+We implement self-attention using Flash-Attention 2 (FA2) [18]. In the following discussion, we focus on a single attention head and omit the subscript ii for clarity.
+The FA2 parallelization scheme is clarified on the top right of Fig. 5: the output matrix OO is divided across Tiles along the sequence-length dimension SS, enabling concurrent processing of NT​i​l​eN_{Tile} segments. The query matrix QQ is divided in NT​i​l​eN_{Tile} corresponding sub-matrices. Each Tile accesses exclusively a query sub-matrix Qj∈ℝSNT​i​l​e×PQ_{j}\in\mathbb{R}^{\frac{S}{N_{Tile}}\times P}, j∈[0,NT​i​l​e)j\in[0,N_{Tile}), to compute a unique output sub-matrix Oj∈ℝSNT​i​l​e×PO_{j}\in\mathbb{R}^{\frac{S}{N_{Tile}}\times P}. DAS maps these sub-matrices to memory banks within each Tile and extends this scheme across the entire cluster, as in Fig. 5. The corresponding API calls are in the pseudo-code of Fig. 6: we reset the allocator to a fully-interleaved configuration, we then allocate QQ and OO to memory regions with the same DAS configuration (specified by a single parameter). By folding OO and QQ along the sequence-length dimension, DAS leverages the inherent parallelism of attention mechanisms, providing PEs high-bandwidth access to elements in the output and query matrices through local interconnects.
+To produce OjO_{j}, the FA2 tiling strategy is to decompose the large attention score matrix Aj∈ℝSNT​i​l​e×SA_{j}\in\mathbb{R}^{\frac{S}{N_{Tile}}\times S} into NI​t​e​rN_{Iter} smaller sub-matrices along the sequence-length dimension, denoted as Aj,k′∈ℝSNT​i​l​e×SNI​t​e​rA^{\prime}_{j,k}\in\mathbb{R}^{\frac{S}{N_{Tile}}\times\frac{S}{N_{Iter}}}, k∈[0,NI​t​e​r)k\in[0,N_{Iter}). The key and value matrices are similarly divided into sub-matrices Kk,Vk∈ℝSNI​t​e​r×PK_{k},V_{k}\in\mathbb{R}^{\frac{S}{N_{Iter}}\times P}. Within each Tile, the PEs execute a GEMM on the sub-matrix QjQ_{j} and the corresponding key sub-matrix KkTK^{T}_{k}, as in Fig. 5. This operation yields a partial attention score matrix Aj,k′A^{\prime}_{j,k}. A row-wise softmax is then applied, and the resulting normalized weights Aj,kA_{j,k} are multiplied with VkV_{k} to generate a partial output Oj,kO_{j,k} and a per-token scaling factor. In subsequent iterations, the PEs shift to process the next sub-matrices from KK and VV, continuously rescaling and accumulating the final output in OjO_{j}.
+The allocation of AA, KK, and VV is shown in the pseudocode of Fig. 6.
+During each iteration, the partial attention score matrix Aj,k′A^{\prime}_{j,k} and its normalized version Aj,kA_{j,k} are exclusively accessed by each Tile. We map them to memory banks within each Tile, with the same DAS configuration used for QQ and OO.
+In contrast, sub-matrices KkK_{k} and VkV_{k} are shared by all Tiles working on the same attention head. Consequently, DAS maps these sub-matrices using an interleaved word scheme across the cluster’s memory banks to avoid data duplication and balance memory access. This approach enables the memory-bound softmax operation to fully leverage the high-bandwidth, low-latency local interconnects.
+Given the large memory footprint of FA2, we devise a transfer strategy to reuse memory locations for KK and VV matrices. The QQ elements are transferred to L1 and remain static for the entire outer loop. For each iteration during the computation of OkO_{k}, once the elements of a sub-matrix in KkK_{k} are used to produce all the output sub-matrices in Ak′A^{\prime}_{k}, they are no longer accessed. Simultaneously, the softmax computation is performed, effectively hiding the transfer of the VkV_{k} sub-matrix into the memory locations previously occupied by KkK_{k}.
+When S/4S/4 is smaller than the number of Tiles, independent attention heads are assigned to smaller PE-groups. In this scenario, the addresses for KiK_{i} and ViV_{i} are folded locally within each PE-group. Our evaluation scales to process an attention head with 1024 tokens without requiring additional output tiling. For our benchmarks, we evaluate sequence lengths of 1024 tokens by computing the Attention matrix AiA_{i} using a tiling strategy with tiles of size 128×128128\times 128, and we consider head dimensions of 32, 64, and 128.
+Fig. 6: Topology of Transformer Encoder block. Self-Attention is highlighted in the MHSA block. The pseudocode on the left shows memory allocationa and transfers for the Self-Attention computation.
+IV-C ViT Encoder Layer
+ViT processes 2D image inputs by partitioning the image x∈ℝW×Hx\in\mathbb{R}^{W\times H} into a sequence of flattened 2D patches xp∈ℝS×T2\textbf{$x_{p}$}\in\mathbb{R}^{S\times T^{2}}. In this formulation, WW and HH represent the image’s width and height, respectively. Each patch is of size T×TT\times T, and the total number of patches is S=H​W/T2S=HW/T^{2}. This number corresponds to the effective input sequence length for the ViT model. Following patch embedding, the ViT model is constructed as a stack of encoder layers. Each encoder layer is composed of three primary sub-layers: the Normalization layer, the MHSA layer, and the Feed-Forward (FF) layer, which operate sequentially on the tokenized representations.
+The Normalization layer applies token-wise normalization to the input sequence. In our parallel implementation, each PE normalizes one token. When the sequence length is smaller than NP​EN_{PE} in the cluster, independent Normalization layers are assigned to smaller groups of PEs. To minimize bank-access contentions, DAS maps addresses of NP​E/T​i​l​eN_{PE/Tile} token vectors to banks in the Tile, and extends the scheme to the cluster.
+The MHSA layer has three stages: Query-Key-Value Generation (QKV Gen), SA, and Output Projection (OP). The QKV Gen stage consists of three GEMM operations to compute query, key, and value matrices. Each GEMM processes a (S+1)×T2×P(S+1)\times T^{2}\times P sized matrix, where SS is the sequence length, T is the patch dimension, and P is the head dimension. The parallel implementation of these operations is described in Section IV-A. The input token embeddings remain resident in L1 memory, while the weight matrices and the generated Q, K, and V matrices are transferred between L1 and L2 using the double-buffering strategy to minimize PE stalls.
+The SA stage computes the attention scores, implemented as described in Sec.IV-B, and processes NP​E/PN_{PE}/P attention heads simultaneously. In OP stage, a single GEMM operation of size (S+1)×P×T2(S+1)\times P\times T^{2} projects the attended values back to the original embedding dimension, as described in Sec.IV-A.
+FF Layer consists of two projections: an upscale projection implemented as a GEMM of size (S+1)×T2×4​T2(S+1)\times T^{2}\times 4T^{2} and a downscale projection of size (S+1)×4​T2×T2(S+1)\times 4T^{2}\times T^{2}. Both projections utilize output tiling and double-buffered data transfer to maximize throughput. Additionally, we approximate the GeLU activation function using the t​a​n​htanh-based formulation to enhance computational efficiency. DAS regions are reconfigured in tandem with data allocation prior to data transactions at each stage.
+V Results
+We synthesized and performed PnR for our DAS design integration in TeraPool using Synopsys Fusion Compiler 2022.03 in GlobalFoundries’ 12LPPLUS FinFET technology. Designed to operate at 920 MHz under nominal conditions (TT/0.80​V0.80V/25∘​C{25}^{\circ}C), the DAS-enhanced TeraPool occupies 68.9,mm268.9,\text{mm}^{2} with a 0.1 %0.1\text{\,}\mathrm{\%} logic area overhead and no frequency degradation compared to the TeraPool baseline. Benchmark results were simulated in QuestaSim version 2022.3.
+TABLE I: Summary of kernel performance
+Mapping
+Scheme
+Workload
+Dimension
+#Parallel
+Workload
+Utilization
+(IPC)
+Throughput2
+(GFLOPs)
+Speedup
+GEMV (2.5Byte/FLOP)
+64×51264\times 512
+16
+0.25
+174.36
+-
+32×409632\times 4096
+1
+0.22
+160.33
+-
+Fix-addressed
+Baseline
+1
+32×1638432\times 16384
+1
+0.19
+136.45
+-
+64×51264\times 512
+16
+0.76
+540.74
+3.10x
+32×409632\times 4096
+1
+0.72
+520.49
+3.25x
+This work1
+32×1638432\times 16384
+1
+0.72
+502.34
+3.68x
+GEMM (1Byte/FLOP)
+64×64×6464\times 64\times 64
+32
+0.31
+356.57
+-
+256×256×256256\times 256\times 256
+1
+0.30
+357.50
+-
+256×1024×256256\times 1024\times 256
+1
+0.34
+412.09
+-
+Fix-addressed
+Baseline
+1
+1024×256×2561024\times 256\times 256
+1
+0.47
+564.32
+-
+64×64×6464\times 64\times 64
+32
+0.85
+989.17
+2.77x
+256×256×256256\times 256\times 256
+1
+0.83
+983.37
+2.59x
+256×1024×256256\times 1024\times 256
+1
+0.86
+1023.70
+2.48x
+This work1
+1024×256×2561024\times 256\times 256
+1
+0.74
+883.91
+1.57x
+1
+The implemented kernels do not include hardware-specific optimizations.
+2
+Throughput is measured under nominal condition (tt_freq = 920 MHz920\text{\,}\mathrm{M}\mathrm{H}\mathrm{z}).
+V-A Transformer operators benchmarks
+Fig. 7: Fraction of instructions and stalls over the total cycles for the key kernels.
+Table I summarizes the performance improvements achieved by DAS on key kernels. It reports metrics, including Instruction per Cycle (IPC), throughput, and speedup with respect to the fix-addressed mapping baseline across various kernel dimensions and parallel deployments. These results demonstrate that DAS consistently improves computational efficiency across a wide range of arithmetic intensities.
+Fig.7 presents the average IPC of the parallel implementation of GEMV and GEMM kernels. We represent a breakdown of idle time due to synchronization (WFI stalls) or architectural stalls: instruction (INS) stalls, load-and-store unit (LSU) stalls, and external pipelined units (RAW) stalls, which originates when the register file of PE must wait for the result of long-latency arithmetic instructions.
+The primary advantage of DAS lies in its ability to sustain high PE utilization by significantly reducing LSU stalls, achieved through enhanced data locality. As summarized in Table I, our DAS implementation achieves up to 3.68×\times and 2.77×\times speedups over the TeraPool baseline on the GEMV and GEMM kernels, respectively. Higher speedups are observed in kernels with lower arithmetic intensity (i.e., GEMV), where a large portion of execution cycles is spent on data access. In these cases, data mapping facilitated by DAS mitigates the NUMA effects bottleneck, delivering substantial performance improvements.
+Figure 8 presents the cycle breakdown of the Self-Attention kernel with a range of hidden dimensions. Cycles used for data movement include those for data allocation, transactions, and the configuration overhead of DAS in the enhanced TeraPool. Compared with the fixed-addressed baseline, the DAS-enabled approach requires an equivalent number of cycles for allocation and data transactions while incurring negligible configuration overhead. It reveals a significant reduction in LSU stalls thanks to DAS-enabled data placement. We highlight that our DAS implementation exhibits lower synchronization overhead compared to the fix-addressed baseline, achieved by reducing the scattering of PEs during synchronization, as fewer stalls occur during kernel execution. Additionally, asynchronous data movement supported by DMA allows memory partition-aware data transfers to be hidden during independent computation phases, further reducing idle cycles and maintaining high throughput. Our DAS implementation exhibits increasing speedups as the hidden dimension grows, reaching up to 2.2x in the largest configuration.
+V-B End-to-end ViT Encoder Benchmark
+Fig. 8: Execution cycle breakdown for the Self-Attention kernel. INS and RAW stalls are combined and labeled as ”Other Stall”.
+Fig. 9: Execution cycle breakdown (upper) and execution time breakdown (lower) for the ViT-large model.
+We implemented the encoder layer of a ViT-L/16 model and evaluated its performance on a layer-by-layer basis. The model processes a 224×224224\times 224 input image by dividing it into 16×1616\times 16 patches, yielding 196196 tokens plus an additional class token. Each token is represented as a 256256-dimensional vector. Fig.9 presents the fraction of instructions and stalls over the total cycles for each layer. DAS consistently facilitates high PE utilization across all layers, with utilization rates reaching 0.80, 0.81, 0.79, 0.83, and 0.79, respectively. Thanks to this high PE utilization, each encoder layer is processed within 5.21 million cycles, corresponding to 5.67 milliseconds and 176 images/s throughput at a 920 MHz operating frequency. This performance, achieved on the 12nm FinFET technology node implementation, represents a 1.94x speedup over the baseline TeraPool.
+TABLE II: ViT-B/16 Encoder Layer Benchmark Comparison
+Platform
+A100
+TeraPool
+This work
+MACs
+4.25M
+4.25M
+4.25M
+#Cycles
+1.45M
+18.42M
+9.46M
+#PEs
+6912 1
+1024
+1024
+PE Utilization
+(IPC)
+N.A.
+0.397
+0.809
+Throughput
+(MACs/Cycle)
+2923.7
+230.4
+448.5
+Norm. Throughput
+(MACs/Cycle/PE)
+0.423
+0.225
+0.438
+1
+Benchmark runs under FP32 CUDA cores on NVIDIA A100 GPU.
+We further implemented the ViT-B/16 encoder layer and summarized the performance comparison in Tab. II among the baseline TeraPool, our DAS implementation, and the NVIDIA A100. The benchmark follows the configuration in [19], using a 384×384384\times 384 input image with 16×1616\times 16 patches. Each encoder layer features an embedding dimension of 768768 and a head dimension of 6464. Performance is measured in terms of throughput (MACs/cycle) and normalized to the number of processing elements (MACs/cycle/PE).
+To ensure a fair comparison, our evaluation is restricted to FP32 operations. As detailed in [19], the A100 GPU is configured to perform FP32 computations using its CUDA cores, with each CUDA core capable of executing one FP32 operation per cycle, matching the performance of a PE in TeraPool. This parity allows us to compare the two systems on the same basis without the influence of specialized hardware accelerators.
+The results in Table II indicate that owing to its higher operating frequency and larger number of processing elements, the A100 GPU delivers higher overall throughput. PEs in TeraPool are equally capable of executing FP32 operations; however, the NUMA-induced reduced bandwidth for remote L1 memory bank access limits their utilization. In contrast, DAS enables dynamic address mapping and data allocation that respects each operand’s memory access pattern. Exploiting the high-bandwidth local interconnect effectively improves PE utilization without requiring specialized kernel optimization. DAS doubles the throughput compared with the fix-addressed baseline, and achieves a normalized throughput of 0.438 MACs/cycle/PE, surpassing the A100’s 0.423 MACs/cycle/PE. This finding suggests that enabling dynamic address mapping in large-scale shared-L1 clusters can significantly boost PE utilization and computational efficiency by tailoring data layouts to the operands’ memory access patterns. Furthermore, it preserves the inherent flexibility and programmability of the manycore cluster.
+VI Conclusions
+This paper introduces the Dynamic Allocation Scheme (DAS), a runtime-configurable address mapping technique that enhances PE utilization in large-scale, multi-banked, shared-L1 multiprocessors. By tailoring data layouts to the operands’ memory access patterns, DAS achieves a 1.57–3.68×\times speedup over the fix-addressed baseline on transformer inference benchmarks, with <0.1 %0.1\text{\,}\mathrm{\%} increase in logic area.
+Acknowledgment
+This work is funded in part by the COREnext project supported by the EU Horizon Europe research and innovation program under grant agreement No. 101 092 598101\,092\,598.
+References
+[1]
+S. Xu and C. Ramakrishnan, “Inside Maia 100,” in IEEE Hot Chips 36th Symp. (HCS). Stanford, CA, USA: IEEE, Aug. 2024, pp. 1–17.
+[2]
+K. Boothby, P. Bunyk, J. Raymond, and A. Roy, “Next-generation topology of D-Wave quantum processors,” arXiv preprint arXiv:2003.00133, 2020.
+[3]
+S. Lie, “Inside the Cerebras wafer-scale cluster,” IEEE Micro, vol. 44, no. 3, pp. 49–57, May 2024.
+[4]
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei, “Scaling laws for neural language models,” arXiv preprint arXiv:2001.08361, 2020.
+[5]
+H. Touvron, L. Martin, K. Stone, P. Albert, A. Almahairi, Y. Babaei, N. Bashlykov, S. Batra, P. Bhargava, S. Bhosale et al., “Llama 2: Open foundation and fine-tuned chat models,” arXiv preprint arXiv:2307.09288, 2023.
+[6]
+A. Dosovitskiy, “An image is worth 16x16 words: Transformers for image recognition at scale,” arXiv preprint arXiv:2010.11929, 2020.
+[7]
+G. Zerveas, S. Jayaraman, D. Patel, A. Bhamidipaty, and C. Eickhoff, “A transformer-based framework for multivariate time series representation learning,” in Proc. of the 27th Conf. on Knowledge Discovery & Data Mining. Virtual Event: ACM, Aug. 2021, pp. 2114–2124.
+[8]
+Z. Yuan, Y. Shang, Y. Zhou, Z. Dong, Z. Zhou, C. Xue, B. Wu, Z. Li, Q. Gu, Y. J. Lee et al., “LLM inference unveiled: Survey and roofline model insights,” arXiv preprint arXiv:2402.16363, 2024.
+[9]
+NVIDIA Corp., “NVIDIA H100 tensor core GPU architecture,” Tech. Rep., 2023, [Online]. Available: https://resources.nvidia.com/en-us-tensor-core.
+[10]
+D. Abts, J. Ross, J. Sparling, M. Wong-VanHaren, and B. Kurtz, “Think Fast: A Tensor Streaming Processor (TSP) for accelerating deep learning workloads,” in IEEE/ACM 47th Annu. Int. Symp. on Computer Architecture (ISCA). Virtual Event: IEEE, May 2020, pp. 145–158.
+[11]
+S. Riedel, M. Cavalcante, R. Andri, and L. Benini, “MemPool: A scalable manycore architecture with a low-latency shared L1 memory,” IEEE Trans. on Comput., vol. 72, no. 12, pp. 3561–3575, Dec. 2023.
+[12]
+Y. Zhang, S. Riedel, M. Bertuletti, A. Vanelli-Coralli, and L. Benini, “TeraPool-SDR: An 1.89TOPS 1024 RV-cores 4MiB shared-L1 cluster for next-generation open-source software-defined radios,” in Proc. Great Lakes Symp. VLSI. Clearwater FL USA: ACM, Jun. 2024, pp. 86–91.
+[13]
+L. Bertaccini, L. Benini, and F. Conti, “To buffer, or not to buffer? A case study on FFT accelerators for ultra-low-power multicore clusters,” in IEEE 32nd Int. Conf. on Application-specific Systems, Architectures and Processors (ASAP). NJ, USA: IEEE, Jul. 2021, pp. 1–8.
+[14]
+X. Yi, R. Antonio, J. Dumoulin, J. Sun, J. Van Delm, G. Paim, and M. Verhelst, “OpenGeMM: A High-Utilization GeMM Accelerator Generator with Lightweight RISC-V Control and Tight Memory Coupling,” arXiv preprint arXiv:2411.09543, 2024.
+[15]
+D. Lee, B. Hyun, T. Kim, and M. Rhu, “PIM-MMU: A memory management unit for accelerating data transfers in commercial PIM systems,” in IEEE/ACM 57th Int. Symp. on Microarchitecture (MICRO). Austin, TX, USA: IEEE, Nov. 2024, pp. 627–642.
+[16]
+J. Zhang, M. Swift, and J. Li, “Software-defined address mapping: A case on 3D memory,” in Proc. of the 27th Int. Conf. on Architectural Support for Programming Languages and Operating Systems. New York, NY, USA: ACM, Feb. 2022, pp. 70–83.
+[17]
+T. Benz, M. Rogenmoser, P. Scheffler, S. Riedel, A. Ottaviano, A. Kurth, T. Hoefler, and L. Benini, “A high-performance, energy-efficient modular DMA engine architecture,” IEEE Trans. Comput., vol. 73, no. 1, p. 263–277, Nov. 2023.
+[18]
+T. Dao, “Flashattention-2: Faster attention with better parallelism and work partitioning,” arXiv preprint arXiv:2307.08691, 2023.
+[19]
+NVIDIA Corp., “FasterTransformer ViT Guide,” GitHub Repo., 2024, [Online]. Available: https://github.com/NVIDIA/FasterTransformer.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

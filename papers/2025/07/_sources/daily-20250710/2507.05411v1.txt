@@ -1,0 +1,894 @@
+AXLearn: Modular Large Model Training on Heterogeneous Infrastructure
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Motivation
+2.1 Modularity
+2.2 Support for Heterogeneous Hardware
+3 Overview
+4 AXLearn Composer
+4.1 Modular Configuration
+4.2 Generating JAX Programs
+4.3 Maintaining States across Module Boundaries.
+5 AXLearn Runtime
+6 Unifying Training and Inference
+7 Evaluation
+7.1 Modularity of Configurations
+7.2 Performance on Heterogeneous Hardware
+7.3 Experience of using AXLearn in production
+8 Related Work
+9 Conclusion
+References
+A Mesh Rules
+B LoC Analysis
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.05411v1 [cs.LG] 07 Jul 2025
+AXLearn: Modular Large Model Training on Heterogeneous Infrastructure
+Mark Lee∗
+Tom Gunter† Chang Lan† John Peebles† Hanzhi Zhou† Kelvin Zou†
+Sneha Bangalore Chung-Cheng Chiu Nan Du Xianzhi Du Philipp Dufter Ruixuan Hou Haoshuo Huang Dongseong Hwang Xiang Kong Jinhao Lei Tao Lei Meng Li Li Li Jiarui Lu Zhiyun Lu Yiping Ma David Qiu Vivek Rathod Senyu Tong Zhucheng Tu Jianyu Wang Yongqiang Wang Zirui Wang Floris Weers Sam Wiseman Guoli Yin
+Bowen Zhang Xiyou Zhou Danyang Zhuo§ Cheng Leong Ruoming Pang‡
+Apple §Duke University
+© none
+Abstract.
+We design and implement AXLearn, a production deep learning system that facilitates scalable and high-performance training of large deep learning models. Compared to other state-of-art deep learning systems, AXLearn has a unique focus on modularity and support for heterogeneous hardware infrastructure. AXLearn’s internal interfaces between software components follow strict encapsulation, allowing different components to be assembled to facilitate rapid model development and experimentation on heterogeneous compute infrastructure.
+We introduce a novel method of quantifying modularity via Lines-of-Code (LoC)-complexity, which demonstrates how our system maintains constant complexity as we scale the components in the system, compared to linear or quadratic complexity in other systems. This allows integrating features such as Rotary Position Embeddings (RoPE) into AXLearn across hundred of modules with just 10 lines of code, compared to hundreds as required in other systems.
+At the same time, AXLearn maintains equivalent performance compared to state-of-the-art training systems. Finally, we share our experience in the development and operation of AXLearn.
+††
+∗ Mark Lee is the first author. † denotes the core authors. §Danyang Zhuo contributed to this work as a visiting scholar at Apple. ‡ Ruoming Pang is the corresponding author.
+1. Introduction
+Large-scale deep learning models are now integral to society—they power chatbots such as ChatGPT and Gemini (OpenAI, 2022; Google, 2025), enhance video conferencing (Zoom, 2025), and support modern coding tools (Cursor, 2025).
+Modern deep learning systems prioritize performance and scalability to accommodate large models. Numerous techniques have been explored to this end, including parallelization strategies (Narayanan et al., 2021; Zheng et al., 2022), memory optimizations (Rajbhandari et al., 2020; Zhao et al., 2023), and model-specific kernel optimizations (Dao et al., 2022; Dao, 2023).
+As one of the largest consumer electronics and online service companies, we have integrated many AI models into our products, catering to billions of users worldwide.
+We have two requirements for our deep learning systems besides training performance and scalability. First, we aim to empower our model engineers to experiment with diverse model architectures and training techniques. They should write only a minimal amount of code to configure complex model definitions and training methods. We call this modularity of the deep learning system.
+Second, as a large technology company, we cannot rely on a single hardware vendor—any hardware can run into supply issues and vary in pricing. Our design goal is be compatible with heterogeneous backends, such as GPU, TPU, and AWS Trainium. This allows us to train on major cloud providers (e.g., AWS, Google Cloud, Azure) as well as our on-premises servers.
+To facilitate modularity, the core design decision of AXLearn is to enforce strict encapsulation.
+While encapsulation is a well known principle in object oriented programming, we find that it’s often neglected in ML frameworks as almost all deep learning systems rely on subtyping (see §2).
+The prevalence of subtyping can be partially attributed to the lack of formal analysis on how to quantify the modularity and extensibility of a system, where conventional design principles or “rules of thumb" are non-exhaustive and hard to measure.
+To this end, we propose a framework for quantifying the complexity of a system by measuring LoC changes incurred by the addition of a new feature. Such a framework is necessary as the traditional mechanistic way of counting LoC can only capture complexity under a frozen snapshot, when extensibility is really about how a system evolves over time.
+We argue that under this framework, it can be demonstrated that subyting significantly hurts extensibility, and that applying encapsulation strictly can overcome these limitations.
+We also show that the framework is consistent with more traditional ways of counting LoC via the case study of integrating Rotary Positional Embeddings (RoPE) (Su et al., 2024) and Mixture of Experts (MoE) (Shazeer et al., 2017) into AXLearn as compared to other state-of-the-art deep learning systems.
+To our knowledge, AXLearn is the only training framework that adheres strictly to encapsulation—any module is replaceable, including the input pipeline, checkpointer, trainer loop—allowing complex features to be implemented without increasing the complexity of the overall system.
+To enable execution on heterogeneous infrastructure, we build AXLearn on top of XLA (xla, 2025) and GSPMD (Xu et al., 2021).
+Our native integration with XLA allows parallelism strategies to be automatically generated, but still allows hand-crafting kernel code for specific accelerators. For instance, on each hardware backend, we replace the attention layer with a custom kernel like FlashAttention (Dao et al., 2022; Dao, 2023).
+We believe this design strikes an ideal balance: by leveraging the XLA ecosystem, we can seamlessly support multiple hardware accelerators without sacrificing high performance. Due to its modular design, AXLearn also enables succinct user configurations to customize the parallelization, rematerialization, and quantization strategies, further simplifying the scaling experience.
+System
+Underlying Framework
+Model Agnostic
+3D Parallelism
+Modular
+GPU
+TPU
+Trainium
+Megatron-LM (Narayanan et al., 2021)
+PyTorch
+✓\checkmark
+✓\checkmark
+DeepSpeed (Rajbhandari et al., 2020)
+PyTorch
+✓\checkmark
+✓\checkmark
+✓\checkmark
+PyTorch FSDP (Zhao et al., 2023)
+PyTorch
+✓\checkmark
+✓\checkmark
+PyTorch XLA FSDP (PyTorch, 2025)
+PyTorch
+✓\checkmark
+✓\checkmark
+✓\checkmark
+TorchTitan (Liang et al., 2024)
+PyTorch
+✓\checkmark
+✓\checkmark
+partial
+✓\checkmark
+Haiku (Haiku, 2025)
+JAX
+✓\checkmark
+✓\checkmark
+partial
+✓\checkmark
+✓\checkmark
+Flax (Heek et al., 2023)
+JAX
+✓\checkmark
+✓\checkmark
+partial
+✓\checkmark
+✓\checkmark
+Pax (PAX team, 2022)
+JAX
+✓\checkmark
+✓\checkmark
+partial
+✓\checkmark
+✓\checkmark
+MaxText (MaxText team, 2025)
+JAX
+✓\checkmark
+partial
+✓\checkmark
+✓\checkmark
+AXLearn (Ours)
+JAX
+✓\checkmark
+✓\checkmark
+✓\checkmark
+✓\checkmark
+✓\checkmark
+✓\checkmark
+Table 1. Comparing AXLearn with state-of-the-art deep learning systems. We define “partial" as systems that decouple parallelism from model implementation via device abstractions (e.g., XLA), but in practice do not apply strict encapsulation.
+Table 1provides a list of deep learning systems designed for large models.
+Besides modularity and support for heterogeneous hardware, the table indicates whether each system is model-agnostic or supports broader parallelism strategies—such as 3D parallelism (Narayanan et al., 2021)—to enable efficient training across diverse model architectures.
+We summarize several important observations. Some systems only support specific architectures:
+for example, Maxtext (MaxText team, 2025) provides LLM implementations but does not extend easily to custom architectures as its design encourages fork-and-modify rather than reusing building blocks.
+Other systems are designed for specific backends: for instance, Megatron-LM (Narayanan et al., 2021) has carefully designed optimizations for transformers on GPU, but these optimizations do not directly apply to other accelerators.
+Finally, while some systems decouple parallelism from layer implementations, none follow strict encapsulation and are not truly extensible (§7). Our company uses a diverse set of model architectures across a range of cloud backends, so we cannot directly use these systems.
+Over the past few years, we’ve deployed AXLearn to train thousands of models involving hundreds of engineers.
+The rapid adoption of AXLearn largely owes to its modularity and unique ability to scale on various public clouds, including Google Cloud TPU, AWS GPU or Trainium2.
+We share how our experience evolved our design choices over several years. AXLearn is open-sourced under Apache 2.0 at https://github.com/apple/axlearn.
+2. Motivation
+In the section, we quantify modularity and extensibility, and discuss why systems that do not follow strict encapsulation suffer from compounding complexity. Second, we motivate the need for heterogeneous hardware backends and why using existing compilers (e.g., XLA (xla, 2025)) is not sufficient.
+2.1. Modularity
+Figure 1. Specifying MoE transformer in AXLearn. Red components are reused from the the specification of standard transformer. In AXLearn, a user script that defines MoE only needs to specify the green parts of the neural network.
+In many deep learning systems, neural network layers are implemented by subtyping: a layer inherits from some base layer, instantiates child layers as instance attributes, and implements a forward method that handles the layer’s logic.
+To motivate the discussion, consider the changes required to replace a feed-forward network (FFN) of a Transformer architecture with a Mixture-of-Experts (MoE) layer under the subtyping paradigm. Taking the example from the DeepSpeed documentation (DeepSpeed, 2025a), one applies such a change by replacing the instance attribute for the original FFN:
+⬇
+- self.fc3 = nn.Linear(84, 10)
++ self.fc3 = nn.Linear(84, 84)
++ self.fc3 = deepspeed.moe.layer.MoE(…)
++ self.fc4 = nn.Linear(84, 10)
+At a glance, this seems like a simple 4 LoC change. However, consider how it’s applied in practice: one would subtype self.fc3’s parent layer to apply such a change. This effectively reduces the problem of replacing the FFN with MoE, to the problem of replacing the parent layer with the new subtyped layer. By induction, it’s easy to see how such a change can compound to changes to multiple modules across the subtype hierarchy.
+Indeed, this happens in practice: between DeepSpeed’s QwenV2 and QwenV2 MoE implementations (DeepSpeed, 2025b)
+over 200 LoC are required to apply the MoE layer, not accounting for the MoE layer itself—a far cry from the 4 LoC that we may have hoped.
+Conceptually, MoE is a small change—ideally, one should be able to “swap” the FFN directly with an MoE equivalent, without incurring the side-effects of propagating changes up to ancestors like the Transformer layer.
+In AXLearn, this can be achieved by exploiting the compositional nature of neural networks: by implementing the FFN and MoE layers with compatible input/output interfaces, and encapsulating all MoE specific details within its layer implementation, we realize this ideal scenario of treating MoE as a “drop-in” replacement.
+Section §4 shows how a 10-line code snippet can apply MoE to any model in AXLearn, as depicted in Figure 1.
+Note that by naively comparing the LoC between implementations, the benefits of composition cannot be fully observed.
+Specifically, the 190 LoC difference between the two implementations does not account for higher-order effects: if we consider that a production codebase may instead contain tens to hundreds of variants of the same model, the 200 LoC change quickly becomes thousands.
+In other words, LoC only provides a snapshot of the current complexity of the system, but tells us nothing about how extensible the system is, including how the LoC would change if we introduced a different MoE implementation.
+We instead propose to measure the extensibility of a system in terms of the asymptotic LoC changes required by some re-parameterization of its API.
+When we refer to the parameterization of an API, we refer to possible configurations under an existing implementation signature—e.g., the possible arguments to each function or class, or the possible attributes of each object. When we refer to the re-parameterization of the API, we essentially pose the question of how the LoC changes when we reconfigure the system to support a different implementation signature—such as adding new functionality like the MoE layer.
+We denote such a metric LoC-complexity(x): given some new functionality xx, we measure the LoC changes that are necessary to re-parameterize the system to integrate xx, as the number of components in the system scales asymptotically. This is motivated by the idea that an implementation that exhibits asymptotic growth in LoC is generally more complex than one that stays constant.
+This framework can be used to explain why composition should be favored over subtyping. The LoC-complexity(MoE) for DeepSpeed is lower-bounded by O⁡(N)O(N), where NN denotes the number of modules in the system (§7): we require (1) at least one LoC change for each attention variant to subtype a forward implementation that replaces FFN with the MoE equivalent; (2) at least one LoC change in each ancestor module of an attention layer to incorporate the new subtyped layer.
+In contrast, the LoC-complexity(MoE) in AXLearn is O⁡(1)O(1): the code snippet in §4 can be used to integrate MoE without changing any model.
+In practice, we can validate the LoC-complexity with concrete LoC counts. Indeed, in AXLearn we use the same 10-line snippet to configure MoE in over 1,000 different experiments22
+2
+An experiment refers to a training job configuration, such as the model architecture and hyper-parameters.. On the other hand, if we were to adopt DeepSpeed’s strategy of integrating MoE to our internal codebase, we would incur over 4,000 LoC just to modify different model variants to support their MoE counterparts.
+LoC-complexity allows us to reason about the complexity of an implementation without resorting to counting, which is code-version dependent and often subjective
+(e.g., one could argue that certain changes, like the shared experts in DeepSpeed’s QwenV2 MoE, are not actually essential to the code changes and therefore should not contribute to the LoC count).
+Utilizing an asymptotic analysis obviates the need for debating counting methodologies entirely, and we hope that future work can continue to build on this metric.
+2.2. Support for Heterogeneous Hardware
+As one of the largest technology companies, we cannot feasibly rely on a single hardware platform for all of our machine learning workloads.
+Aside from supply constraints, our company is positioned to benefit from not committing to any single platform: Megatron-LM has a vested interest in optimizing for Nvidia GPUs, while Haiku, Flax, Pax, and MaxText are mostly optimized for Google TPUs.
+Instead, we take the alternate approach of developing a cloud-agnostic system that can adapt seamlessly to multiple platforms, which allows our engineers to take advantage of the most cost-effective solution for their training workload. For example, while AWS Trainium2 did not exist when we first began development, AXLearn is one of the first deep learning system that supports Trainium2 at scale.
+While JAX/XLA is a key component to support heterogeneous hardware, it is not sufficient. XLA often provides reasonable out-of-the-box performance, but additional steps are needed to achieve the best performance—including providing “hints” to the XLA compiler at various points in the layer graph, using hand-tuned kernels for less mature compilation targets like GPU or Trainium2, or customizing the rematerialization strategy for each workload.
+In addition, JAX/XLA is not a layer or orchestration library. To run training at scale in multiple public clouds, it is necessary to build cloud-agnostic and resilient orchestration systems that would otherwise not be necessary in a homogeneous, internally managed cluster.
+For example, such systems must recover from opaque hardware failures, detect SDCs (silent data corruption), automate hang recovery (which may be due to internal failures in the cloud provider), and more.
+These built-in resiliency mechanisms allows us to quickly deploy to new cloud providers, including nascent ones like Trainium2 (and previously Google Cloud Platform), which may be less robust early in their lifecycle.
+This motivates the need for a modular, cloud-agnostic library built on top of JAX/XLA.
+3. Overview
+Our design goal is to allow model engineers to rapidly experiment with various model architecture and training methods across heterogeneous hardware backends.
+AXLearn’s developer interface is a hierarchical configuration of modules. A module can be viewed abstractly as a node in an object tree. In training, the root module is typically the trainer itself, with child modules such as the model, learner, and input, each of which may have its own children. A module’s definition follows a consistent structure, including a config object that encapsulates all configurable parameters of the module.
+Our view is that for ML researchers, writing configs and composing modules is much easier than implementing subtyped modules from existing ones, a view that is shared by TorchTitan (Liang et al., 2024). The pure composition approach allows replacing individual components and makes it easy to reuse components between teams or 3rd party libraries.
+Similar to TorchTitan, our model definition is independent of any specific parallelization strategy or trainer loop.
+However, from the developer experience point of view, AXLearn has several key differences in how modules are parameterized.
+First, AXLearn encourages hierarchical config composition over config flattening. In the example shown in Figure 1 and §4, a user script can build on top of a standard transformer architecture by defining only the green components, and selectively replacing FFN modules with MoE equivalents without needing to inspect the details of the base transformer architecture. In contrast, TorchTitan adopts a monolithic approach where config files “flatten” all possible configurations, including model, optimizer, checkpointer, and trainer configs. As we demonstrate in §7, flattening has significant ramifications in the extensibility of TorchTitan.
+Second, AXLearn uses an entirely Python-based interface, which has the benefit of allowing configs to be expressed with Python constructs like functions, loops, and recursion; as well as the advantage of being able to be directly unit-tested.
+Figure 2. AXLearn’s system diagram. The blue components belong to AXLearn.
+Figure 2shows AXLearn’s system diagram and workflow. There are two key components in AXLearn: (1) AXLearn composer and (2) AXLearn runtime.
+A user typically uses the layer library in AXLearn and potentially third-party layers to define a training configuration. Given such a script, the AXLearn composer first materializes a full JAX program, which includes selecting the appropriate mesh shape for the desired accelerator instance, applying sharding annotations for certain layers, performing auto-tuning of XLA compilation options for the target hardware, selecting appropriate attention kernels for the backend, and applying appropriate rematerialization strategies based on tagged points in the module hierarchy.
+These annotations are crucial for training to run efficiently.
+The JAX program and compiler options are then passed to the XLA compiler to generate the accelerator program (including e.g. CUDA kernels),
+which is then orchestrated via the AXLearn runtime on distributed hardware (e.g., Kubernetes) using accelerator-specific runtime (e.g., CUDA runtime). AXLearn runtime monitors the execution of the accelerator program and provides additional capabilities like efficient checkpointing, monitoring, and fault tolerance.
+4. AXLearn Composer
+We first describe the hierarchical and modular configuration front-end in AXLearn. We then describe how configurations are transformed into JAX programs.
+4.1. Modular Configuration
+Many libraries use languages such as YAML to represent configurations, which do not easily support reuse across configurations and often leads to maintenance overhead as a project grows. Other libraries (e.g. T5X (Roberts et al., 2022)) use domain specific languages (DSL) like gin (Holtmann-Rice et al., 2020) to define configurations. This often introduces differences in writing and testing code, and DSLs are usually limited in functionality such as support for loops or functions. Therefore, we choose a Python-based approach to configuration.
+Hierarchical Configuration TorchTitan, DeepSpeed, Flax, and most other libraries utilize “flat” config layouts that provide a bird’s-eye view of all configurations. However, a flat layout can become unwieldy as the number of layers grows, or when switching implementations of layers (in which case, one must flatten multiple combinations of configurations). In AXLearn, users instead specify training configurations via composition, which logically forms a tree.
+As an example, a Transformer layer’s configuration consists of multiple child layer configurations:
+⬇
+class TransformerLayer(Module):
+class Config(Module.Config):
+self_attention: AttentionLayer.Config
+feed_forward: FeedForwardLayer.Config
+…
+Child configurations are encapsulated and can be specified independently of the parent: TransformerLayer’s config does not directly specify the hyperparameters of its child layers, allowing users to switch between different implementations of child layers.
+For instance, one can decide to replace feed_forward with MoE without changing the config of TransformerLayer.
+Further, since layers can be reused between models, the configs are often initially partially specified. As a concrete example, we can build a partial configuration for TransformerLayer with SwiGLU (Shazeer, 2020) activations:
+⬇
+# Build a TransformerLayer config.
+cfg = TransformerLayer.default_config()
+# Configure the FeedForwardLayer.
+cfg.feed_forward.hidden_dim =
+scaled_hidden_dim(scale=8/3)
+cfg.feed_forward.activation = ("linear", "nn.silu")
+Note that we have not configured an input dimension on feed_forward; instead, hidden_dim is configured to be a function of the (as of yet unspecified) input dimension. This allows the parent TransformerLayer to set input_dim when the layer is instantiated:
+⬇
+class TransformerLayer(Module):
+def __init__(self, cfg):
+# feed_forward uses the same input_dim.
+cfg.feed_forward.set(input_dim=cfg.input_dim)
+self._add_child("feed_forward", cfg.feed_forward)
+By partially defining configs and then propagating from parent to child, configurations often only need to be specified once, commonly at the layers near the root of the tree.
+So long as the parent and child agree on a configuration interface (often just input and output dimensions), arbitrarily complex configs can be constructed while keeping layers modular.
+Config traversal
+Because configs are hierarchical and encapsulated, one can apply arbitrary modifications by traversing the config tree.
+The illustrate, the following snippet recursively replaces any target config with new_cfg:
+⬇
+def replace_config(cfg, tgt, new_cfg):
+def enter_fn(child):
+for key, value in child.items():
+if isinstance(value, tgt.Config):
+new_cfg.set(**value.items())
+child.set(key, new_cfg)
+cfg.visit(enter_fn=enter_fn)
+This can be used to apply MoE in the following manner:
+⬇
+# Replace any FFN with MoE.
+replace_config(
+trainer_cfg,
+target=FeedForwardLayer,
+new_cfg=MoELayer.default_config().set(…),
+)
+Indeed, this roughly 10-line code snippet is used to apply MoE to over 1,000 experiment configs, without any additional changes to other modules.
+Interoperating with 3rd party modules. One of the key benefits of a compositional system is interoperability with modules from other deep learning systems. The configuration system exposes two APIs for 3rd party modules:
+•
+config_for_function: An API that takes an arbitrary function and constructs a config object from the function signature.
+•
+config_for_class: An API that takes an arbitrary class and constructs a config object from the __init__ signature.
+We have used these two APIs to adopt modules from T5X, Hugging Face, and Flax, and optax.
+Note that while it’s possible to use 3rd party modules for quick experimentation, such modules often do not natively specify XLA sharding annotations, which means the efficiency of program may be at the mercy of the XLA compiler.
+Therefore, users often opt to use AXLearn’s own layers, which provide annotations by default and expose configurations for customizing them.
+4.2. Generating JAX Programs
+AXLearn is built on top of JAX (Bradbury et al., 2018), which enables automatic differentiation for NumPy programs and leverages XLA to produce efficient hardware-accelerated programs.
+Nevertheless, in some cases users still need to manually provide “hints" to the XLA compiler or implement custom kernels to achieve the best performance. In other JAX libraries like Flax and Haiku, these tasks are often left to the user, which can lead to additional work to transition a model from a proof of concept that passes unit tests to one suitable for large-scale training.
+AXLearn instead aims to make parallelism as simple as possible, so that researchers can focus on model iteration.
+Config-based parallelism
+AXLearn natively integrates parallelism support in every relevant layer for all common parallelism strategies, including fully-sharded data parallelism (Rajbhandari et al., 2020), pipeline parallelism (Huang et al., 2019), expert-parallelism (Du et al., 2024), sequence parallelism (Li et al., 2023), and tensor model parallelism (Narayanan et al., 2021).
+This means that users do not need to implement parallelism directly, but instead specify their desired parallelism strategy via configuration. This contrasts with Flax or PyTorch where sharding is not a native concept in the layer library, and thus code changes may be necessary depending on parallelism strategy. For instance, to configure a mix of FSDP and tensor parallelism in AXLearn, users simply configure a mesh topology and sharding via named axes:
+⬇
+cfg = Trainer.default_config()
+cfg.mesh_shape = (4, 2)
+cfg.mesh_axis_names = ("fsdp", "model")
+For an 8-device setup, this configures training for 4-way “fsdp” parallelism, and 2-way “model” parallelism. For basic cases, this is often enough—AXLearn’s default layer implementations are already mesh-aware, and XLA will complete any intermediate shardings as needed to minimize overall device memory usage and communication overhead. In this particular instance, by specifying “fsdp” as one of the named axes, certain layers will partition weights over the leading batch dimension, and XLA will naturally employ a strategy involving overlapped all-gather of weights and computation of layer outputs or gradients.
+Users also have granular control over how specific parameters in specific layers are partitioned.
+For instance, a user can employ a mix of FSDP and tensor parallelism for a Linear layer in this fashion:
+⬇
+cfg = Linear.default_config()
+cfg.param_partition_spec = ("fsdp", "model")
+Specified in such a way, the linear layer will partition weights over the named axes ("fsdp", "model") and biases over the single axis "model". In more advanced cases, such as when writing custom layer implementations, JAX APIs like with_sharding_constraint() can be utilized to further constrain the sharding of intermediate tensors or activations. Note that AXLearn’s Linear layer implementation automatically infers the bias sharding from the sharding of the model weights, which minimizes communication costs.
+More generally, arbitrary config modifications to different modules in the hierarchy can be expressed as “configuration modifiers”,
+so that sharding, hyperparameters, and architecture can be tuned in the same manner.
+Memory optimizations
+AXLearn has several built-in mechanisms for optimizing high-bandwidth-memory (HBM) usage which are necessary for large-scale training.
+First, AXLearn layers natively support configuring rematerialization (a.k.a., activation checkpointing or remat). Depending on the hardware, the remat strategy must be tuned to selectively save or recompute certain activations in the backward pass. In AXLearn, common remat points (such as the attention QKV projections and output) are “tagged” with names, such that users can selectively target remat points to decide which activations to save in accelerator memory, offload to CPU memory (if supported by hardware), or recompute. Users can also employ programmatic remat strategies, such as only saving the output of linear layers.
+Second, AXLearn implements optimizer state offloading to CPU memory. This is essential for training models with more than hundreds of billions of parameters on certain platforms like TPU v5e where HBM is limited, and where sharding beyond a certain point can be inefficient.
+Hardware-dependent optimizations
+Different hardware platforms exhibit different characteristics, including interconnect topology, FLOPS, and HBM per chip.
+For example, Nvidia H100s use hierarchical network topologies with fast intra-node NVLink between 8 GPUs but slow inter-node network. On the other hand, TPU v5e’s have fast inter-chip interconnect (ICI) for up to 256 chips within a slice, but slower data-center network (DCN) across slices. Additionally, each hardware platform supports different kinds of low precision training.
+For example, TPUs support INT8 quantized training, while H100s support both INT8 and FP8.
+In order to support efficient heterogeneous training, it is necessary to apply target-dependent parallelism strategies.
+AXLearn introduces the concept of “mesh rules" to address this problem.
+A mesh rule describes a mapping from accelerator types to config modifiers, which allows users to express complex per-target optimizations with succinct and self-contained configs. AXLearn uses these rules to automatically apply the appropriate modifiers based on the target platform.
+Appendix A shows a roughly 10 line code snippet that configures training to use FSDP within TPU v5e slices and data-parallel across slices, offloading activations from dot products to host memory and enabling INT8 training.
+On the other hand, when running on H100s, we instead switch to 8-way tensor parallelism within node and FSDP across nodes, saving query, key, value, and output (QKVO) projections to HBM, as well as enabling FP8 training with delayed scaling. No other code changes are required for efficient training between these two fundamentally different platforms, owing to the compositional nature of the library.
+While the XLA compiler can fuse most operations to produce optimized target-specific code, in some cases we can achieve better performance with custom kernels. Again owing to the modular nature of AXLearn layers, enabling custom kernels only requires simple configuration changes. For instance, AXLearn provides a FlashAttention (Dao et al., 2022; Dao, 2023) layer, which can be used as a drop-in replacement for the default attention layer. Like above, this can be expressed as a config modifier in a mesh rule.
+Behind the scenes, the FlashAttention layer transparently dispatches kernels based on the backend: on GPU, cuDNN (Chetlur et al., 2014) is used when possible, falling back to a custom Pallas (pallas, 2025) kernel for cases like block-sparse attention where cuDNN is not supported; on AWS Trainium, the Nki kernel from AWS Neuron Toolkit (AWS, 2025) is used; and on TPU, the SplashAttention Pallas kernel in JAX (Bradbury et al., 2018) is used.
+We note that efficient heterogeneous training is largely possible because of several core design choices in AXLearn. First, AXLearn layers are already sharding and remat aware. This allows complex strategies to be expressed with configuration rather than code. Second, all components are implemented as strictly encapsulated modules. This allows expressing optimizations like quantization as a replacement of DotGeneral layers (XLA, 2025) with their quantization-aware equivalents. Third, configurations are entirely Python-based. This allows utilizing constructs like recursion to traverse and modify configs, which would otherwise not be possible with a DSL.
+AOT compilation
+While mesh rules largely address the problem of specifying which optimizations to apply, in practice a large portion of iteration time can be attributed to actually measuring performance on accelerators.
+A core advantage of a compilation-based approach is that many of the errors that would otherwise be encountered in a full scale distributed run can be checked entirely locally, from the convenience of a single host environment. AXLearn provides native support for JAX Ahead-of-Time (AOT) compilation, which allows users to analyze the memory and FLOPS utilization of a training program without executing a single line of the program, including catching errors like OOMs that would otherwise result in wasted resources.
+Because the same codepath is used for AOT and actual training, users can be confident that a program that AOT-compiles will run at a larger scale.
+This saves considerable time and resource costs when scaling development to large teams.
+Figure 3. Invocation Context. Module invocations push contexts to the stack, which retrieve child states, split PRNG keys, and create child output collections. Upon returning, contexts are popped, collecting outputs into the parent collection. The context stack can be programmatically traversed to retrieve shared state, allowing features like tied weights to preserve encapsulation.
+4.3. Maintaining States across Module Boundaries.
+In order to be transformed by JAX primitives such as jit and grad, JAX programs must be purely functional, which means that they must be stateless.
+However, neural network training is inherently stateful: it is often necessary to store model parameters, maintain pseudo-random number generators (PRNGs), collect training summaries, and aggregate outputs.
+The canonical way to maintain state in a functional system is for the caller to pass in “side inputs” (such as layer parameters) along with the main inputs for the method. The outputs include not only the method results, but also “side outputs” such as summaries and state updates.
+Rather than requiring the user to maintain these side inputs and outputs, AXLearn introduces an abstraction called the InvocationContext, depicted in Figure 3.
+When a parent module invokes a child module, an InvocationContext for the child module and state is automatically pushed to the stack, which transparently “splits” the PRNG key and creates a new data store for any training summaries or outputs saved by the child module.
+When a child module returns, the context is popped off the stack, which transparently collects child summaries and outputs into the parent data store.
+Analogously to the traditional call stack, user code does not need to be aware of the InvocationContext.
+This allows users to implement modules in a familiar imperative fashion while retaining the functional properties demanded by JAX.
+A subtle design decision is that InvocationContexts contain references to modules, but not vice-versa.
+This allows contexts to be accessed outside of the module hierarchy, including from arbitrary function calls that may not have references to a module, allowing deep integration with 3rd party libraries that are not natively aware of the AXLearn state system (e.g., optax optimizers (Optax Authors, 2025)); as well as compatibility with codepaths with unique execution behavior, such as JAX’s custom_vjp backward pass.
+The design of InvocationContext is a key factor allowing complex architectures to be well-encapsulated.
+In other libraries, users may be required to perform nested instance attribute access in order to access shared state between layers. However, this requires that module implementations to be intricately aware of other modules being used and where they are in the hierarchy.
+In AXLearn, the system layer can instead transparently traverse the InvocationContext hierarchy to retrieve shared states, which allows module implementations to remain completely unaware of other modules in the system.
+5. AXLearn Runtime
+AXLearn’s runtime orchestrates distributed execution on public clouds and on-premise clusters, providing essential features like monitoring, checkpointing, and fault tolerance.
+Monitoring and profiling.
+AXLearn’s runtime provides observability at several layers. At the hardware layer, AXLearn natively integrates with JAX’s profiler to provide insights into inefficiencies introduced by input pipelines, sharding strategies, compiler behavior, or other aspects of the program. Users can remotely “attach” to in-flight programs so that profiles can be collected in an on-demand fashion.
+For large scale distributed training, it is often insufficient to profile at the per-host level, as issues can arise from inter-host networking, firmware bugs, disk failures, or other broad failures. AXLearn supports a generic measurement interface that can be used to record arbitrary events such as the start of training or the start of a step. These events can be used to measure end-to-end inefficiencies such as those introduced by hardware provisioning or checkpointing recovery, which can be captured via metrics like overall job goodput.
+Checkpointing. AXLearn’s default checkpointing capabilities are similar to that of orbax (Orbax Authors, 2022), but supports multiple cloud storage backends, including AWS S3 and Google Cloud Storage (GCS), as well as provides additional memory optimizations for large-scale checkpointing.
+Specifically, the checkpointer supports data-sharded serialization, where checkpoint state is further partitioned over data-parallel workers rather than naively assigning each replicated shard to its 0th replica for serialization; as well as concurrency-bounded serialization, which enforces a limit on the maximum number of in-flight shards being copied into host memory. We find these optimizations to be critical for large-scale training where having too many shards in-flight can cause certain third party storage backends to exhaust the host memory.
+Checkpoints are saved asynchronously during training to avoid bottlenecks on slow networks, blocking only in rare cases where the checkpointer is waiting on a prior serialization to complete. A gargage collector runs in the background to remove old checkpoints according to a user-configurable policy to reduce storage costs.
+In situations where the default checkpointer is insufficient, checkpointing is entirely customizable—users can configure storage-layer implementations, or even replace the entire checkpointing system.
+Failure detection.
+Failures are inevitable for large-scale training spanning thousands of chips.
+A core problem is therefore identifying when and where a failure happens.
+To facilitate detection, AXLearn provides several components. First, AXLearn runtime has a configurable “watchdog” that monitors the step time and hardware utilization of a host. Upon observing low hardware utilization or abnormal step times, the watchdog can be configured to force a restart of the host, alert an on-call for manual intervention, or dump stack traces for debugging. We find this to be essential as a large fleet is expected to encounter hardware failures several times a day, which can surface in surprising, opaque ways.
+AXLearn also has built-in support for XLA silent data corruption (SDC) checks, which is configurable to run at certain intervals. The SDC detector performs a number of consistency checks, such as repeating a single communication multiple times to check for interconnect problems, and alternating kernel execution on devices with multiple cores to check result consistency.
+Failure recovery.
+Even a few minutes of downtime at large scales is incredibly costly.
+Efficient recovery is therefore critical to ensure high hardware utilization and goodput.
+Large-scale training usually involves multiple data-parallel replicas with replicated weights.
+In these cases, the default async checkpointer can be swapped with orbax multi-tier checkpointing, where checkpoints are distributed across node-local storage such as memory or hard disk, and are only synced to remote storage periodically.
+This allows checkpointing to happen at significantly shorter intervals as saves are no longer bounded by the bandwidth to remote storage, reducing progress lost after restart.
+Upon a failure of a data-parallel replica, the checkpoint can be restored directly from a healthy replica and broadcasted through the fast interconnect to all other healthy or newly provisioned replicas.
+This allows for considerably faster recovery time as compared to having all replicas restore checkpoints directly from remote storage.
+Applying a similar strategy, persistent compilation caches can be configured to eliminate any startup compilation time, as compilation artifacts can be entirely reused across restarts of the same model.
+Finally, AXLearn builds on native Kubernetes features to support slice-level hot-swap. In this case, the AXLearn scheduler over-provisions spare replicas within the same cluster, allowing failed nodes in an ongoing training job to be rapidly substituted with healthy nodes. In the meantime, the over-provisioned hardware can still run low-priority jobs to reduce resource waste, or be sent for inspection and repair.
+Combining the above strategies allows us to reduce the restart time of a 32,768 chip job from hours to less than ten minutes.
+System
+LoC-Complexity(RoPE)
+LoC-Complexity(MoE)
+LoC Estimate (RoPE)
+LoC Estimate (MoE)
+Megatron-LM (Narayanan et al., 2021)
+O⁡(N​M)O(NM)
+O⁡(N)O(N)
+400
+20
+DeepSpeed (Rajbhandari et al., 2020)
+O⁡(N​M)O(NM)
+O⁡(N​M)O(NM)
+320
+4000
+TorchTitan (Liang et al., 2024)
+O⁡(N​M)O(NM)
+O⁡(N​M)O(NM)
+240
+400
+Flax (Heek et al., 2023)
+O⁡(N​M)O(NM)
+N/A
+600
+N/A
+Praxis (PAX team, 2022)
+O⁡(N​M)O(NM)
+O⁡(M)O(M)
+300
+5
+MaxText (MaxText team, 2025)
+O⁡(N​M)O(NM)
+O⁡(N​M)O(NM)
+200
+300
+AXLearn
+O⁡(1)O(1)
+O⁡(1)O(1)
+0
+0
+Table 2. LoC analysis of deep learning systems. NN denotes number of modules in a system, and MM denotes number of variants of a feature. LoC Estimates represent changes necessary within each system’s API interfaces to integrate a single variant of RoPE or MoE under a standard production setting. Note that in AXLearn, 0 LoC changes to existing interfaces are necessary.
+6. Unifying Training and Inference
+One surprising discovery during the process of building AXLearn is that we can get an efficient inference engine by reusing a substantial subset of AXLearn components.
+Though inference performance is not our design goal, AXLearn achieves significantly higher performance than a state-of-the-art inference engine, vLLM (Kwon et al., 2023), on TPUs. (See §7 for details.)
+AXLearn’s design allows modules to easily be adapted to optimize for decoding. For example, because the attention layer’s KV cache is an encapsulated component, an attention layer can incorporate inference-friendly cache layouts without changing the attention layer.
+This allows incorporating new inference techniques like continuous batching (Yu et al., 2022), disaggregated prefill and decode (Zhong et al., 2024), and paged KV cache (Kwon et al., 2023) without re-implementing models and layers. While we currently support TPU, we believe with additional effort we can support unified training and inference on other backends.
+Model
+Hardware
+System
+Iteration Time (s)
+MFU
+Throughput (tokens/s)
+Llama2-7B
+32 ×\times H100-8
+PyTorch FSDP
+2.6
+29.9%
+1.6M
+Megatron-LM*
+1.4
+53.4%
+3.0M
+MaxText
+1.4
+54.7%
+3.0M
+AXLearn
+1.4
+54.2%
+3.0M
+tpu-v5p-512
+PyTorch XLA FSDP
+3.5
+46.7%
+1.2M
+MaxText
+2.7
+61.6%
+1.6M
+AXLearn
+2.5
+66.2%
+1.7M
+64 ×\times Trainium2-16
+AXLearn
+1.2
+24.2%
+3.5M
+Llama2-70B
+64 ×\times H100-8
+PyTorch FSDP
+10.6
+34.7%
+396K
+Megatron-LM*
+7.3
+50.7%
+578K
+MaxText
+9.4
+39.1%
+446K
+AXLearn
+9.2
+40.0%
+456K
+tpu-v5p-1024
+PyTorch XLA FSDP
+OOM
+MaxText
+12.3
+64.4%
+341K
+AXLearn
+11.6
+68.0%
+360K
+64 ×\times Trainium2-16
+AXLearn
+11.2
+25.0%
+374K
+Table 3. Comparing AXLearn with state-of-art systems on training performance. *Megatron-LM’s results are from NVIDIA. All tests use the same batch size (1024) except that Megatron-LM on Llama2-7B uses batch size of 4K.
+7. Evaluation
+In this section, we analyze the extensibility of AXLearn and other systems, evaluate performance across heterogeneous hardware, and describe our experience of deploying AXLearn.
+7.1. Modularity of Configurations
+We analyze modularity using LoC-Complexity, motivated at length in §2. Specifically, we analyze the asymptotic LoC changes required to re-parameterize each system to support RoPE and MoE.
+When measuring extensibility, we focus on LoC changes incurred in existing modules in the system as opposed to the new functionality itself. This allows for a comparable analysis, and in practice, the same feature across systems tends to incur similar LoC up to some constant.
+RoPE and MoE are useful examples as they are commonly used in modern architectures (e.g., Llama3 (Grattafiori et al., 2024), DeepSeek-V3 (Liu et al., 2024)), which allows us to point to concrete changes that have already been made by each system. This gives a more objective estimate as compared to hypothesizing changes.
+Table 2shows the summary of LoC-Complexities across systems. We omit PyTorch FSDP, which is not an LLM library; Haiku, which has no implementation of RoPE or MoE; and Pax, is replaced with its layer library Praxis.
+For a concrete evaluation, we also provide LoC estimates based on the changes required in a production codebase. While many of the listed systems provide a few sample implementations, a production codebase can be orders of magnitude larger.
+As a large technology company, we cannot disclose specific details of the scale of our internal model architectures and hyper-parameters.
+Therefore, we propose estimates under a realistic setting of a codebase with 20 model variants (e.g., variants of a GPT model) and 10 variants of attention (i.e., kernels, kv cache strategies, etc.). Here we provide the summary of our LoC analysis. See Appendix B for more details.
+Notation Let NN be the number of modules in a system, and MM be the number of variants of the feature to be added. For example, MoE has variants of routing or gating mechanisms.
+AXLearn (ours)
+In AXLearn, RoPE and MoE are strictly encapsulated. §4 provides a 10-line code snippet to integrate both features into any experiment config. Internally we use such a code snippet to configure over 1,000 experiments to use RoPE, MoE, or both. As we scale the number of modules or RoPE or MoE variants, we require no changes to any existing interfaces, achieving constant LoC-Complexity.
+Megatron-LM
+Megatron-LM makes a notable attempt to apply composition via transformer “submodules”.
+However, it does not apply composition strictly, as the constructor of each model “flattens” RoPE-specific configs.
+For each of MM new RoPE variants, one must modify O⁡(N)O(N) constructor signatures.
+Thus, LoC-complexity(RoPE) scales with O⁡(N​M)O(NM).
+Like AXLearn, Megatron-LM defines a MoE layer in place of the standard MLP. However, each MLP introduces MoE-specific fields in its signature, so that any module composing a linear submodule incurs at least one LoC change for MoE-specific arguments. This scales with O⁡(N)O(N).
+We use Megatron-LM’s implementations to estimate the LoC changes in the production settings. Our conservative estimate is that approximately 300 LoC is needed to re-parameterize the system for RoPE, and 20 LoC for MoE.
+DeepSpeed
+In DeepSpeed, every model subtype defines an “embedding type” property to configure whether RoPE should be used.
+Further, each attention layer is made aware of the embedding type.
+The cross product of attention and embedding types means LoC-Complexity(RoPE) scales quadratically with O⁡(N​M)O(NM).
+In the MoE case, DeepSpeed subtypes each model from a custom MoE base class; this requires re-implementing most methods, which incurs 100s of LoC.
+We estimate 400 LoC for RoPE and 4,000 LoC for MoE.
+TorchTitan
+TorchTitan introduces RoPE-specific configs to each model config.
+Each attention layer uses these configs to choose the child RoPE layer. This interaction between attention and RoPE results in O⁡(N​M)O(NM) LoC-Complexity.
+Layers also conditionally instantiate MoE or FeedForward layers based on the model config. Because TorchTitan transformer layers are model specific, this results in O⁡(N​M)O(NM) as we must modify a transformer layer for each MoE variant, resulting in 240 LoC for RoPE and 400 LoC for MoE.
+Flax
+Flax’s Gemma config similarly “flattens” RoPE parameters, while the transformer module propagates them down to the attention layer where RoPE is implemented.
+LoC-Complexity(RoPE) is O⁡(N​M)O(NM) as for each variant, one must update the RoPE parameters in the top-level config and then propagate those configs down an arbitrary number of modules to the attention layer.
+Unfortunately, Flax has no public example of MoE so we exclude it from our analysis.
+Praxis
+Like AXLearn, Praxis uses a “template” composition approach, which allows LoC-Complexity(MoE) to be O⁡(M)O(M):
+each MoE variant incurs a small 5 LoC change. However, Praxis doesn’t apply strict encapsulation; it flattens RoPE configs into each attention layer. Since RoPE variants may have different configs, LoC-Complexity(RoPE) is O⁡(N​M)O(NM); each may require modifications to each attention layer.
+MaxText
+MaxText’s Attention conditions on configs (like attention type) to choose the RoPE module. The interactions between attention and RoPE variants scales with O⁡(N​M)O(NM). Similarly, MaxText’s MoE implementation details are flattened into each model’s decoder.
+MaxText’s trainer also includes MoE-specific logic: each loss function uses MoE configs to apply auxiliary losses. Every variant incurs O⁡(N)O(N) changes over loss functions, and O⁡(N​M)O(NM) overall.
+This results in roughly 300 LoC.
+7.2. Performance on Heterogeneous Hardware
+We compare AXLearn training performance with PyTorch FSDP (Zhao et al., 2023), Megatron-LM (Narayanan et al., 2021), and MaxText (MaxText team, 2025), which achieve state-of-the-art performance on GPU and TPU. We evaluate two models, Llama2 7B and 70B, on three different hardware backends: (1) 256/512 H100 GPUs (32/64 AWS P5d instances, each with 8 H100 GPUs); (2) TPU-v5p-512/1024 (64/128 GCP Cloud TPU hosts, each with 4 chips); and (3) 1024 Trainium2 (64 AWS trn2 instances, each with 16 Trainium2 chips). All runs use a global batch size of 1024.
+Note that since Pytorch FSDP does not run on TPU, we use Pytorch XLA FSDP as its closest replacement (PyTorch, 2025). Megatron-LM is a GPU-only system, so we only report results on GPU. None of the baselines support Trainium, so we only report results for AXLearn.
+Table 3summarizes the performance results. For Llama2 70B, AXLearn outperforms PyTorch FSDP and MaxText on H100 GPUs.
+We believe PyTorch FSDP especially lags in MFU for several reasons. First, Pytorch FSDP has less fine-grained control over activation checkpointing. Without intrusive modifications to its implementation, checkpoints occur at the decoder block level, meaning that activations within a decoder layer must be either fully recomputed or fully saved. On the other hand, AXLearn can save only the most expensive operations (e.g. the output of linear layers), allowing more of these operations to be saved in HBM, thus reducing the recomputation time. Second, torch.compile does not work well with FSDP, while AXLearn’s first class compilation support allows memory bound operations such as RMSNorm and RoPE to be fused without any hand-written kernels.
+We hypothesize that Megatron-LM’s strong performance on H100s over AXLearn can be attributed to several factors. First, JAX/XLA on GPU is relatively nascent, where running at the 70B scale was not viable just over a year ago. This suggests that while XLA on GPU lags behind, we believe it is not a fundamental limitation and that future efforts can close the gap. Additionally, Megatron-LM’s numbers are obtained from Nvidia’s own DGX H100 clusters, while in our experience the achievable bandwidth on public cloud can often lag behind advertised numbers.
+On TPUs, AXLearn achieves state-of-the-art performance, where MaxText lags slightly behind, likely due to choices on rematerialization.
+On the other hand, PyTorch XLA FSDP fails to run entirely with out-of-memory errors.
+To demonstrate AXLearn’s scalability, we perform a weak-scaling study of two production models. Model A is a 70B model with 4,096 context length, and Model B is a 150B model with 8,192 context length. Fixing the per-device batch size, for Model A, scaling from 256 to 4,096 chips reduces MFU from 63.0% to 52.4%; and for Model B, scaling from 8,192 to 32,768 chips reduces MFU from 40.6% to 37.6%. These numbers demonstrate that AXLearn achieves very close to linear scaling, shown in Figure 4. We note that MFU for the 150B model is lower due to the need to limit the global batch size at 32,768 chip scale for good training convergence. All scaling experiments for the 150B model has 1/16 per chip sequence length compared to 70B experiments.
+(a) Model A (70B)
+(b) Model B (150B)
+Figure 4. AXLearn’s training performance and MFU when scaling the number of TPUs.
+Model
+System
+TTFT (ms)
+TPOT (ms)
+7B
+vLLM
+538.6
+22.42
+AXLearn
+40.1
+9.1
+70B
+vLLM
+80213.6
+189.8
+AXLearn
+150.5
+28.1
+Table 4. Comparing AXLearn with vLLM on inference latency for Llama 2 models on Time-To-Fist-Token (TTFT) and Time-Per-Output-Token (TPOT) on TPUs.
+AXLearn also achieves state-of-the-art inference performance on TPUs. We compare the inference performance of Llama2 7B and 70B-parameter models between AXLearn and vLLM. We use the ShareGPT dataset for the prompts and measure latency and throughput in the batched inference settings. For latency, we measure the time to the first token (TTFT) and the time per output token (TPOT). For throughput, we measure the output tokens per second. For the 7B model, the benchmark is performed on a Google Cloud TPU v5p-8 VM instance, with maximum input length of 1024 and maximum output length of 256. For the 70B model, the benchmark is on a Google Cloud TPU v6e-8 VM instance33
+3
+vLLM does not support the 70B model on v5p-8 VM by the time of benchmark., with maximum input length of 1,800 and maximum output length of 256. Table 4 and Figure 5 show the inference performance comparison. AXLearn is significantly faster than vLLM in terms of latency and throughput, achieving 500x and 6x speedup in TTFT and TPOT over vLLM, respectively. In terms of throughput, AXLearn is 2.8x faster for 7B model inference and 1.6x faster for 70B model inference. We suspect this is due to vLLM’s implementation issues on TPU, as TPU support for vLLM is still experimental.
+Figure 5. Comparing AXLearn with vLLM on inference throughput on TPUs.
+7.3. Experience of using AXLearn in production
+JXTrain began development in late 2021 using PyTorch with a small team of engineers. At the time, signs of the Transformer architecture becoming a de facto choice were evident (e.g., BERT (Devlin et al., 2019), T5 (Raffel et al., 2020), GPT3 (Brown et al., 2020)). Architectural convergence meant that most layers in many new models can be reused if implemented modularly. However, due to limited support for automatic parallelization, layer implementations ultimately could not be fully modularized—in many cases, different parallelization strategies meant that logic had to be rewritten, with inevitable interactions across modules.
+GSPMD (Xu et al., 2021) (published late 2021) meant that communication can instead be injected by a compiler. We chose to deeply integrate with XLA as a bet on the compiler-first approach. First, layers can be modularized as sharding propagation across the graph can be automatically and transparently handled. Second, we believed eventual adoption would push hardware providers to optimize compilers on their platforms, which means performance improvements can be achieved without a single LoC. As it turns out, while JAX/XLA did not initially support GPUs, today it achieves competitive performance across AWS and GCP; and is now natively supported by platforms like Trainium2. Where compilers fall short, we surmise custom kernels can close the gap (pallas, 2025).
+Adopting JAX/XLA meant several paradigm shifts.
+First, it shifts from imperative to functional programming, which posed a challenge as familiar patterns like mutable state were prohibited. Instead, one manually specified parameters as inputs to each module, and bubbled up outputs through the call stack. This hurt modularity as it required implementations to be intricately aware of state structure, and hurt usability as users lost the comfort of the PyTorch imperative style. This motivated the design of InvocationContext, which allowed state to be decoupled, outputs to be collected across the module hierarchy, and layer implementations to be implemented in familiar PyTorch fashion.
+Second, it shifts focus to the cloud. JAX/XLA initially only supported Google Cloud TPU, which meant that a number of internal components could not be directly used.
+As GCP was in a nascent state with limited TPU capacity, we knew we could not rely on it entirely, and hoped to leverage our internal compute infrastructure. To that end, we designed the system to allow all components of training to be configurable. For example, we initially leveraged Flax’s GCS-compatible checkpointer to bootstrap the layer library, which we later replaced to support internal storage backends. This migration was completely seamless with no changes to user code, which was only possible due to the modular design.
+As we scaled development, we faced additional barriers.
+First, resource contention was a crucial problem due to limited TPU capacity within GCP. Aside from leveraging other backends, we realized that a significant portion of resources were consumed by jobs with low resource utilization or no progress due to preventable errors. However, XLA compilation inherently operates on device abstractions—many errors (e.g., OOMs due to suboptimal sharding) can be theoretically caught from a local machine. We therefore capitalized on JAX’s compiler-first approach by deeply integrating AOT-compilation, which allowed users to debug training entirely on CPU. This was key to allowing development to scale even with limited capacity.
+Second, we learned the hard way that ML testing practices are often insufficient. While it’s common to unit test layers, ML experiments heavily depend on correctness of configs. We extensively adopted Python-based configs so that configs can be unit-tested along with layer implementations, but this was not enough. With a large codebase, changes to one experiment can inadvertently affect others, which are difficult to catch with unit or integration testing (e.g., subtle changes in training dynamics).
+To address this issue, AXLearn introduces the notion of “golden configuration” tests: key training configs are serialized into human readable format and committed along with code changes. This allows changes to produce consistent and reviewable diffs, to trigger relevant code-owner reviews, avoid code-contribution-level conflicts, and provide a traceable commit history of experiments.
+We’ve since extended this idea to other “golden” tests, including golden checkpoint, initialization, or regularizer tests.
+Lastly, public cloud infrastructure can fail in opaque ways. In contrast to an internally managed cluster, we learned that we must account for opaque failures often out of our control, including hardware failures, ICI failures, SDCs, kernel panics, file system throttling, and more. While we have built many layers of resiliency, debugging and mitigating many of these failures required close collaboration with partners at Google, Amazon, and Nvidia.
+Today, AXLearn has grown from a handful of developers training models at million parameter scales, to hundreds of developers training models at billion-to-trillion parameter scales. It actively supports over 10,000 experiments under development at a given time, running across tens of different heterogeneous hardware clusters. Some of the models trained with AXLearn now power features used by over a billion users, including intelligent assistants, multimodal understanding and generation, and code intelligence.
+8. Related Work
+Training systems for large models.
+High-performance large model training is an active research area. FSDP (Zhao et al., 2023) and DeepSpeed (Rajbhandari et al., 2020) use sharding to reduce GPU memory usage.
+Megatron-LM (Narayanan et al., 2021) combines data parallelism, tensor-model parallelism, and pipeline parallelism to train LLMs efficiently on GPUs.
+MegaScale (Jiang et al., 2024) further scales LLM training to more than 10,000 GPUs and deals with straggler and failures in GPU clusters.
+AXLearn’s focus is complementary to these systems, with the goal of enabling engineers to use these techniques with minimal effort.
+Software modularity.
+Maintaining a modular structure is a standard software engineering practice in any complex computer system, facilitating maintenance and integration of new features (Bershad et al., 1995; Kohler et al., 2000). Modularity is especially important for a fast-moving machine learning system:
+in our company, we iterate on new model architectures, hyper-parameters, and training methods every day.
+To facilitate this development, configurations must be separated from system details like parallelism or rematerialization in the simplest way possible, so that researchers can focus on model iteration.
+Configuration systems for distributed workloads.
+One of our contributions is the ability to configure distributed deep learning execution in a modular and automated manner. Configuration for distributed systems is a topic beyond deep learning. Meta’s configuration system (Tang et al., 2015) can enable easy A/B testing, similar to how to we conduct A/B testing on model accuracy and training performance by comparing AXLearn’s configurations. However, our main design goal for the configuration system is to enable modules to be re-parametrized and composed to easily integrate with new features (e.g., RoPE, MoE).
+9. Conclusion
+We have developed AXLearn, a modular deep learning system for scalable training of large models on heterogeneous hardware. We present a new method to measure modularity using LoC-complexity, showing our system maintains constant complexity as the number of modules scales.
+Further, AXLearn has comparable performance compared to other state-of-the-art training systems. Finally, we shared our development and operation experiences with AXLearn.
+References
+xla (2025)
+2025.
+XLA: Optimizing Compiler for Machine Learning.
+https://openxla.org/xla/tf2xla
+AWS (2025)
+AWS. 2025.
+Neuron Documentation.
+https://awsdocs-neuron.readthedocs-hosted.com/en/v2.21.0.beta/general/nki/api/generated/nki.kernels.flash_fwd.html
+Bershad et al. (1995)
+B. N. Bershad, S. Savage, P. Pardyak, E. G. Sirer, M. E. Fiuczynski, D. Becker, C. Chambers, and S. Eggers. 1995.
+Extensibility safety and performance in the SPIN operating system. In Proceedings of the Fifteenth ACM Symposium on Operating Systems Principles (Copper Mountain, Colorado, USA) (SOSP ’95). Association for Computing Machinery, New York, NY, USA, 267–283.
+https://doi.org/10.1145/224056.224077
+Bradbury et al. (2018)
+James Bradbury, Roy Frostig, Peter Hawkins, Matthew James Johnson, Chris Leary, Dougal Maclaurin, George Necula, Adam Paszke, Jake VanderPlas, Skye Wanderman-Milne, and Qiao Zhang. 2018.
+JAX: composable transformations of Python+NumPy programs.
+http://github.com/jax-ml/jax
+Brown et al. (2020)
+Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child, Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter, Christopher Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever,
+and Dario Amodei. 2020.
+Language Models are Few-Shot Learners.
+arXiv:2005.14165 [cs.CL]
+https://arxiv.org/abs/2005.14165
+Chetlur et al. (2014)
+Sharan Chetlur, Cliff Woolley, Philippe Vandermersch, Jonathan Cohen, John Tran, Bryan Catanzaro, and Evan Shelhamer. 2014.
+cuDNN: Efficient Primitives for Deep Learning.
+arXiv:1410.0759 [cs.NE]
+https://arxiv.org/abs/1410.0759
+Cursor (2025)
+Cursor. 2025.
+The AI Code Editor.
+https://www.cursor.com/
+Dao (2023)
+Tri Dao. 2023.
+FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning.
+arXiv:2307.08691 [cs.LG]
+https://arxiv.org/abs/2307.08691
+Dao et al. (2022)
+Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, and Christopher Ré. 2022.
+FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness.
+arXiv:2205.14135 [cs.LG]
+https://arxiv.org/abs/2205.14135
+DeepSpeed (2025a)
+DeepSpeed. 2025a.
+Mixture of Experts - DeepSpeed.
+https://www.deepspeed.ai/tutorials/mixture-of-experts/#moe-layer-api
+DeepSpeed (2025b)
+DeepSpeed. 2025b.
+Model Implementations.
+https://github.com/deepspeedai/DeepSpeed/tree/a21e5b9db68adf25e9fc797d0e67fdb5879f6069/deepspeed/inference/v2/model_implementations
+Devlin et al. (2019)
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.
+BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. In North American Chapter of the Association for Computational Linguistics.
+https://api.semanticscholar.org/CorpusID:52967399
+Du et al. (2024)
+Xianzhi Du, Tom Gunter, Xiang Kong, Mark Lee, Zirui Wang, Aonan Zhang, Nan Du, and Ruoming Pang. 2024.
+Revisiting MoE and Dense Speed-Accuracy Comparisons for LLM Training.
+arXiv:2405.15052 [cs.LG]
+https://arxiv.org/abs/2405.15052
+Google (2025)
+Google. 2025.
+Gemini: Our most intelligent AI models, built for the agentic era.
+https://deepmind.google/technologies/gemini/
+Grattafiori et al. (2024)
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, et al. 2024.
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783 (2024).
+Haiku (2025)
+Haiku. 2025.
+Haiku: Sonnet for JAX.
+https://github.com/google-deepmind/dm-haiku
+Heek et al. (2023)
+Jonathan Heek, Anselm Levskaya, Avital Oliver, Marvin Ritter, Bertrand Rondepierre, Andreas Steiner, and Marc van Zee. 2023.
+Flax: A neural network library and ecosystem for JAX.
+http://github.com/google/flax
+Holtmann-Rice et al. (2020)
+Dan Holtmann-Rice, Sergio Guadarrama, and Nathan Silberman. 2020.
+Gin-Config: A lightweight configuration library for Python.
+https://github.com/google/gin-config
+Huang et al. (2019)
+Yanping Huang, Youlong Cheng, Ankur Bapna, Orhan Firat, Mia Xu Chen, Dehao Chen, HyoukJoong Lee, Jiquan Ngiam, Quoc V. Le, Yonghui Wu, and Zhifeng Chen. 2019.
+Gpipe: Efficient training of giant neural networks using pipeline parallelism.
+Advances in neural information processing systems 32 (2019).
+Jiang et al. (2024)
+Ziheng Jiang, Haibin Lin, Yinmin Zhong, Qi Huang, Yangrui Chen, Zhi Zhang, Yanghua Peng, Xiang Li, Cong Xie, Shibiao Nong, Yulu Jia, Sun He, Hongmin Chen, Zhihao Bai, Qi Hou, Shipeng Yan, Ding Zhou, Yiyao Sheng, Zhuo Jiang, Haohan Xu, Haoran Wei, Zhang Zhang, Pengfei Nie, Leqi Zou, Sida Zhao, Liang Xiang, Zherui Liu, Zhe Li, Xiaoying Jia, Jianxi Ye, Xin Jin, and Xin Liu. 2024.
+MegaScale: Scaling Large Language Model Training to More Than 10,000 GPUs. In 21st USENIX Symposium on Networked Systems Design and Implementation (NSDI 24). USENIX Association, Santa Clara, CA, 745–760.
+https://www.usenix.org/conference/nsdi24/presentation/jiang-ziheng
+Kohler et al. (2000)
+Eddie Kohler, Robert Morris, Benjie Chen, John Jannotti, and M. Frans Kaashoek. 2000.
+The click modular router.
+ACM Trans. Comput. Syst. 18, 3 (Aug. 2000), 263–297.
+https://doi.org/10.1145/354871.354874
+Kwon et al. (2023)
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph Gonzalez, Hao Zhang, and Ion Stoica. 2023.
+Efficient Memory Management for Large Language Model Serving with PagedAttention. In Proceedings of the 29th Symposium on Operating Systems Principles (Koblenz, Germany) (SOSP ’23). Association for Computing Machinery, New York, NY, USA, 611–626.
+https://doi.org/10.1145/3600006.3613165
+Li et al. (2023)
+Shenggui Li, Fuzhao Xue, Chaitanya Baranwal, Yongbin Li, and Yang You. 2023.
+Sequence Parallelism: Long Sequence Training from System Perspective.. In ACL. Association for Computational Linguistics, 2391–2404.
+Liang et al. (2024)
+Wanchao Liang, Tianyu Liu, Less Wright, Will Constable, Andrew Gu, Chien-Chin Huang, Iris Zhang, Wei Feng, Howard Huang, Junjie Wang, Sanket Purandare, Gokul Nadathur, and Stratos Idreos. 2024.
+TorchTitan: One-stop PyTorch native solution for production ready LLM pre-training.
+arXiv:2410.06511 [cs.CL]
+https://arxiv.org/abs/2410.06511
+Liu et al. (2024)
+Aixin Liu, Bei Feng, Bing Xue, Bingxuan Wang, Bochao Wu, Chengda Lu, Chenggang Zhao, Chengqi Deng, Chenyu Zhang, Chong Ruan, et al. 2024.
+Deepseek-v3 technical report.
+arXiv preprint arXiv:2412.19437 (2024).
+MaxText team (2025)
+MaxText team. 2025.
+MaxText.
+https://github.com/AI-Hypercomputer/maxtext
+Narayanan et al. (2021)
+Deepak Narayanan, Mohammad Shoeybi, Jared Casper, Patrick LeGresley, Mostofa Patwary, Vijay Korthikanti, Dmitri Vainbrand, Prethvi Kashinkunti, Julie Bernauer, Bryan Catanzaro, Amar Phanishayee, and Matei Zaharia. 2021.
+Efficient large-scale language model training on GPU clusters using megatron-LM. In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis (St. Louis, Missouri) (SC ’21). Association for Computing Machinery, New York, NY, USA, Article 58, 15 pages.
+https://doi.org/10.1145/3458817.3476209
+OpenAI (2022)
+OpenAI. 2022.
+Introducing ChatGPT.
+https://openai.com/index/chatgpt/
+Optax Authors (2025)
+Optax Authors. 2025.
+.
+https://github.com/google-deepmind/optax
+Orbax Authors (2022)
+Orbax Authors. 2022.
+.
+https://github.com/google/orbax
+pallas (2025)
+pallas. 2025.
+Pallas: a JAX kernel language.
+https://docs.jax.dev/en/latest/pallas/index.html
+PAX team (2022)
+PAX team. 2022.
+Framework to configure and run machine learning experiments on top of Jax.
+http://github.com/google/paxml
+PyTorch (2025)
+PyTorch. 2025.
+Fully Sharded Data Parallel in PyTorch XLA.
+https://pytorch.org/xla/master/perf/fsdp.html
+Raffel et al. (2020)
+Colin Raffel, Noam Shazeer, Adam Roberts, Katherine Lee, Sharan Narang, Michael Matena, Yanqi Zhou, Wei Li, and Peter J. Liu. 2020.
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+J. Mach. Learn. Res. 21, 1, Article 140 (Jan. 2020), 67 pages.
+Rajbhandari et al. (2020)
+Samyam Rajbhandari, Jeff Rasley, Olatunji Ruwase, and Yuxiong He. 2020.
+ZeRO: memory optimizations toward training trillion parameter models. In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis (Atlanta, Georgia) (SC ’20). IEEE Press, Article 20, 16 pages.
+Roberts et al. (2022)
+Adam Roberts, Hyung Won Chung, Anselm Levskaya, Gaurav Mishra, James Bradbury, Daniel Andor, Sharan Narang, Brian Lester, Colin Gaffney, Afroz Mohiuddin, Curtis Hawthorne, Aitor Lewkowycz, Alex Salcianu, Marc van Zee, Jacob Austin, Sebastian Goodman, Livio Baldini Soares, Haitang Hu, Sasha Tsvyashchenko, Aakanksha Chowdhery, Jasmijn Bastings, Jannis Bulian, Xavier Garcia, Jianmo Ni, Andrew Chen, Kathleen Kenealy, Jonathan H. Clark, Stephan Lee, Dan Garrette,
+James Lee-Thorp, Colin Raffel, Noam Shazeer, Marvin Ritter, Maarten Bosma, Alexandre Passos, Jeremy Maitin-Shepard, Noah Fiedel, Mark Omernick, Brennan Saeta, Ryan Sepassi, Alexander Spiridonov, Joshua Newlan, and Andrea Gesmundo. 2022.
+Scaling Up Models and Data with t5x and seqio.
+arXiv:2203.17189 [cs.LG]
+https://arxiv.org/abs/2203.17189
+Shazeer (2020)
+Noam Shazeer. 2020.
+GLU Variants Improve Transformer.
+arXiv:2002.05202 [cs.LG]
+https://arxiv.org/abs/2002.05202
+Shazeer et al. (2017)
+Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc V. Le, Geoffrey E. Hinton, and Jeff Dean. 2017.
+Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer.. In ICLR (Poster).
+http://dblp.uni-trier.de/db/conf/iclr/iclr2017.html#ShazeerMMDLHD17
+Su et al. (2024)
+Jianlin Su, Murtadha Ahmed, Yu Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu. 2024.
+RoFormer: Enhanced transformer with Rotary Position Embedding.
+Neurocomput. 568, C (Feb. 2024), 12 pages.
+https://doi.org/10.1016/j.neucom.2023.127063
+Tang et al. (2015)
+Chunqiang Tang, Thawan Kooburat, Pradeep Venkatachalam, Akshay Chander, Zhe Wen, Aravind Narayanan, Patrick Dowell, and Robert Karl. 2015.
+Holistic configuration management at Facebook. In Proceedings of the 25th Symposium on Operating Systems Principles (Monterey, California) (SOSP ’15). Association for Computing Machinery, New York, NY, USA, 328–343.
+https://doi.org/10.1145/2815400.2815401
+XLA (2025)
+XLA. 2025.
+Operation Semantics - OpenXLA Project.
+https://openxla.org/xla/operation_semantics
+Xu et al. (2021)
+Yuanzhong Xu, HyoukJoong Lee, Dehao Chen, Blake Hechtman, Yanping Huang, Rahul Joshi, Maxim Krikun, Dmitry Lepikhin, Andy Ly, Marcello Maggioni, Ruoming Pang, Noam Shazeer, Shibo Wang, Tao Wang, Yonghui Wu, and Zhifeng Chen. 2021.
+GSPMD: General and Scalable Parallelization for ML Computation Graphs.
+arXiv:2105.04663 [cs.DC]
+https://arxiv.org/abs/2105.04663
+Yu et al. (2022)
+Gyeong-In Yu, Joo Seong Jeong, Geon-Woo Kim, Soojeong Kim, and Byung-Gon Chun. 2022.
+Orca: A Distributed Serving System for Transformer-Based Generative Models. In 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22). USENIX Association, Carlsbad, CA, 521–538.
+https://www.usenix.org/conference/osdi22/presentation/yu
+Zhao et al. (2023)
+Yanli Zhao, Andrew Gu, Rohan Varma, Liang Luo, Chien-Chin Huang, Min Xu, Less Wright, Hamid Shojanazeri, Myle Ott, Sam Shleifer, Alban Desmaison, Can Balioglu, Pritam Damania, Bernard Nguyen, Geeta Chauhan, Yuchen Hao, Ajit Mathews, and Shen Li. 2023.
+PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel.
+Proc. VLDB Endow. 16, 12 (Aug. 2023), 3848–3860.
+https://doi.org/10.14778/3611540.3611569
+Zheng et al. (2022)
+Lianmin Zheng, Zhuohan Li, Hao Zhang, Yonghao Zhuang, Zhifeng Chen, Yanping Huang, Yida Wang, Yuanzhong Xu, Danyang Zhuo, Eric P. Xing, Joseph E. Gonzalez, and Ion Stoica. 2022.
+Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning. In 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22). USENIX Association, Carlsbad, CA, 559–578.
+Zhong et al. (2024)
+Yinmin Zhong, Shengyu Liu, Junda Chen, Jianbo Hu, Yibo Zhu, Xuanzhe Liu, Xin Jin, and Hao Zhang. 2024.
+DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving. In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24). USENIX Association, Santa Clara, CA, 193–210.
+https://www.usenix.org/conference/osdi24/presentation/zhong-yinmin
+Zoom (2025)
+Zoom. 2025.
+Work happy with Zoom AI Companion.
+https://www.zoom.com/en/products/ai-assistant/
+Appendix A Mesh Rules
+In AXLearn, users can specify per-target platform configuration changes using “mesh rules”. These rules are mappings from instance type regular expressions to config modifiers discussed in §4.
+In the example below, when launching training on TPU v5e, we configure training to use FSDP within-slices and data-parallel across slices, offloading activations from dot products to host memory and enabling INT8 training.
+On the other hand, when launching training on H100s, we instead switch to 8-way tensor parallelism within node and FSDP across nodes, saving query, key, value, and output (QKVO) projections to HBM, as well as enabling FP8 training with delayed scaling.
+These configs are all that are necessary to apply per-target optimizations, allowing users to scale training on heterogeneous platforms with ease.
+⬇
+[("tpu-v5e-256-*",
+[MeshShapeModifier.default_config().set(
+mesh_shape=mesh(data=-1, fsdp=256)),
+RematSpecModifier.default_config().set(
+remat_policies={
+"model.decoder.transformer.layer":
+RematSpec(policy=offload_dots)}),
+INT8ConfigModifier.default_config()]),
+("gpu-H100-*",
+[MeshShapeModifier.default_config().set(
+mesh_shape=mesh(fsdp=-1, model=8)),
+RematSpecModifier.default_config().set(
+remat_policies={
+"model.decoder.transformer.layer":
+RematSpec(policy=save_qkvoflash)}),
+FP8ConfigModifier.default_config().set(
+fp8_amax_history_length=128)])]
+Appendix B LoC Analysis
+We provide additional details and rationale of how we derived the LoC estimates in Table 2.
+Megatron-LM
+Megatron-LM’s Transformer implementation composes TransformerBlockSubmodules.
+However, the RoPE-specific parameters are flattened in the init signature of each model implementation, e.g. rotary_percent, rotary_base, rotary_scaling, and position_embedding_type in GPTModel.
+Additionally, these parameters are propagated to submodules like TransformerBlock, Transformer Layer, or Attention.
+This means to integrate a RoPE variant, one potentially incurs LoC changes to each module in each model implementation, as at minimum the RoPE parameters must be propagated down an arbitrary number of modules to the Attention layer.
+Additionally, each model’s init implementation includes branching logic to instantiate the RoPE embedding layer variant depending on the desired position_embedding_type. For example, RotaryEmbedding should be instantiated if the embedding type is “rope”, while MultimodalRotaryEmbedding should be instantiated when embedding type is “mrope”.
+Therefore, if we additionally consider RoPE variants, the LoC-complexity scales quadratically to O⁡(N​M)O(NM), as in the worst case each module must account for each variant in its init signature if it receives an embedding type.
+To integrate MoE, Megatron-LM is able to leverage composition via TransformerBlockSubmodules to specify a MoE layer in place of the standard MLP. However, once again the encapsulation is not applied strictly. Each MLP layer implementation introduces an is_expert field in its init signature, which is propagated to the linear submodules. Any module that uses a linear submodule therefore needs to incur at least one LoC change, which scales with O⁡(N)O(N). Indeed, Megatron-LM itself has a number of modules that are impacted, including ColumnParallelLinear, RowParallelLinear, Attention, CrossAttention, and more.
+If we assume the production setting of 20 model variants, with each conservatively incurring at least 20 LoC changes to integrate RoPE44
+4
+Based on the changes required in GPTModel., we incur at least 400 LoC.
+For MoE, if we assume 10 MLP variants55
+5
+Based on Megatron-LM’s own Linear variants., each incurring at least 1 LoC change to integrate support for is_expert, we incur at minimum 10 LoC change.
+In addition, if we assume at least 10 modules in the system using a linear submodule (corresponding to each linear variant), each requiring 1 LoC change to build_module, we incur additional 10 LoC.
+DeepSpeed
+DeepSpeed applies the “config flattening" methodology discussed in §4. RoPE configs like rotary_dim and rope_theta are grouped under a monolithic config class, like DeepSpeedInferenceConfig.
+Every model implementation reads the config and overrides the method positional_embedding_type to indicate whether RoPE should be enabled for the model by returning a specific value of the embedding type.
+With this design, we can already observe that LoC-Complexity(RoPE) must be at least O⁡(N)O(N), as each model implementation incurs LoC changes to override the necessary methods to enable RoPE66
+6
+E.g., positional_embedding_type and positional_embedding_config.
+In addition, the base model implementation propagates this embedding type (and additional RoPE configs) to child layers like the self attention layer. As a consequence, every attention layer implementation, such as DSDenseBlockedAttention, must first update its init signature to handle the input embedding type. It must also update its forward implementation to apply RoPE based on the embedding type.
+In a similar way as Megatron-LM, LoC-complexity(RoPE) scales quadratically with O⁡(N​M)O(NM), because we must propagate embedding type and RoPE parameters down an arbitrary number of modules to the attention layer, and because each attention module in the worst case receives and must be prepared to handle all possible values of embedding type.
+If we assume conservatively 20 models with at least 6 LoC per model77
+7
+To override two properties., we incur 120 LoC; in addition, with 10 attention variants each requiring approximately 20 LoC88
+8
+Based on changes in DSDenseBlockedAttention. we incur another 200 LoC.
+If the MoE case, DeepSpeed requires subclassing each model from a custom subclass DSMoETransformerModelBase, which requires in some cases a re-implementation of most methods. For 20 model variants, each can incur 100s of LoC—in the case of DeepSpeed’s QwenV2MoE, more than 200 LoC—which conservatively incurs 4,000 LoC changes.
+TorchTitan
+TorchTitan adopts a similar design as DeepSpeed by using a monolithic BaseModelArgs subclass that flattens all configs for each model. In the case of RoPE, each such config subclass introduces RoPE specific configurations like rope_theta and rope_scaling. Similar to prior analysis, such a design already incurs at least O⁡(N)O(N) LoC-Complexity as each model adopting RoPE must accordingly modify its config class signature.
+In addition, each model has its own Attention implementation. For example, the deepseek_v3 Attention implementation conditions on the value of RoPE configs (e.g. rope_scaling) to decide which child RoPE layer to instantiate. In the worst case, each RoPE variant may incur the same conditional logic for each model implementation that intends to support it. This causes the LoC-Complexity to degrade to O⁡(N​M)O(NM) if we consider RoPE variants.
+With 20 model variants, each incurs 2 LoC on average to update its corresponding ModelArgs class to incorporate RoPE configs, as well as 10 LoC for each attention implementation. In total, this incurs 240 LoC, although we note that this varies greatly between TorchTitan model implementations99
+9
+Based on DeepSeekV3 and Llama4 implementations..
+In the MoE case, TorchTitan conditionally instantiates either a MoE child layer or a standard FeedForward layer, based on the config field moe_enabled. Because TorchTitan implements customized layers for each model (e.g., TransformerBlock for Llama, DecoderLayer for DeepSeekV3), this results in O⁡(N​M)O(NM) complexity as we must modify the corresponding transformer layer for each model for each MoE variant.
+Like with RoPE, we incur at least 10 LoC for each ModelArgs (due to more complex configuration of MoE), as well as 10 LoC for each attention layer implementation1010
+10
+Based on TransformerBlock and DecoderLayer.. Over 20 model variants, this results in 400 LoC changes.
+Flax
+Flax implements the Gemma model via mostly self-contained Transformer modules which are not shared with other implementations. To integrate RoPE, the Gemma TransformerConfig is modified to add the RoPE parameters; the Gemma Transformer module is modified to propagate the RoPE parameters from the config to its Block submodules; each Block submodule is modified so that its init signature can accommodate additional RoPE parameters; and each Attention module must take these RoPE parameters to finally implement the RoPE logic.
+It is easy to see that the LoC-Complexity(RoPE) in this case is O⁡(N​M)O(NM), as for each RoPE variant, one would need to correspondingly update RoPE parameters in the top-level TransformerConfig, and then propagate those configs down an arbitrary number of modules to the Attention layer implementation.
+For a single variant, the Gemma model incurs at least 30 LoC across TransformerConfig, Transformer, Block, and Attention parameterization modifications, not including the actual RoPE implementations. For 20 model variants, this results in at least 600 LoC changes.
+Praxis
+Praxis is the layer library of Pax. It internally uses fiddle, a config system similar to the one in AXLearn, which allows it to express certain re-parameterizations using composition.
+For example, Praxis uses a “template” approach to configure the MoE layer in each transformer layer stack. This “template” is configured along with several MoE configs (like num_experts) in the StackedTransformerLayer definition, which in theory allows the integration of MoE to scale with O⁡(M)O(M), or the number of MoE variants.
+Because some MoE configs are still flattened, although not to the extent of causing quadratic interactions, each MoE variant incurs 5 LoC change1111
+11
+Based on the number of flattened configs..
+However, using a composable config system doesn’t guarantee strict encapsulation.
+In particular, Praxis flattens a number of RoPE-specific configs (e.g., use_rotary_position_emb) into each attention layer implementation, which means that it incurs at least O⁡(N)O(N) LoC-Complexity for a single RoPE variant. As it turns out, Praxis attention layers compose the actual RoPE implementation itself via defining a RoPE layer “template” rotary_position_emb_tpl. However, because each RoPE variant may have different configuration interfaces, the flattening ultimately means that LoC-Complexity under RoPE variants is O⁡(N​M)O(NM), as each RoPE variant may nevertheless require modifications to each attention layer.
+For 10 attention variants1212
+12
+Based on number of attention layers in Praxis, each incurring approximately 30 LoC1313
+13
+Based on DotProductAttention and MultiQueryDotProductAttention, this incurs at least 300 LoC.
+MaxText
+MaxText builds on top of Flax modules, and follows a similar layer design and analysis.
+MaxText’s Attention conditions on configs (like attention_type and rope_type) to choose the RoPE module. This has undesirable interactions between the attention and RoPE variants; in the worst case, Attention must account for the cross-product of attention and RoPE variants. We can already observe this with MaxText’s MLA implementation; while MLA implemented as a subtype, its RoPE logic must also be handled in its parent Attention.
+For each RoPE variant and model, we can expect at least 10 LoC1414
+14
+Based on Attention implementation for “llama3.1”, “yarn”, etc., which results in 200 LoC across 20 variants.
+In a similar way, MaxText’s MoE implementation details are flattened into each model’s decoder.
+Each model implements its own DecoderLayer, while a monolithic Decoder selects a decoder layer implementation based on the name of the model in the config. With 10 LoC per decoder1515
+15
+Based on changes in Decoder., this results in 200 LoC for 20 model variants.
+MaxText’s trainer also includes MoE-specific logic: each loss function uses MoE configs to apply auxiliary losses.
+With 5 LoC for each loss function1616
+16
+Based on loss_fn and dpo_loss_fn., across 20 model variants this results in additional 100 LoC.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

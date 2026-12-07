@@ -1,0 +1,485 @@
+Characterizing Compute-Communication Overlap in GPU-Accelerated Distributed Deep Learning: Performance and Power Implications
+
+Seonho Lee†
+
+Jihwan Oh†‡
+
+Junkyum Kim†
+
+Seokjin Go†
+
+Jongse Park‡
+
+Divya Mahajan†
+
+Affiliation: †Georgia Institute of Technology ‡KAIST
+
+Affiliation: seonho.lee@gatech.edu, jihwan.oh1@gatech.edu, jun-kyum.kim@gatech.edu, seokjin.go@gatech.edu,
+
+Affiliation: jspark@casys.kaist.ac.kr, divya.mahajan@gatech.edu
+
+Abstract
+
+This paper provides an in-depth characterization of GPU-accelerated systems, to understand the interplay between overlapping computation and communication which is commonly employed in distributed training settings. Due to the large size of models, distributing them across multiple devices is required. Overlapping strategies, which enable concurrent computation and communication, are critical for mitigating communication bottlenecks and maximizing GPU utilization. However, the current consensus is that we should always and aggressively overlap compute and communication to mitigate the overhead of distribution [1, 2, 3]. By systematically evaluating state-of-the-art GPUs, including NVIDIA’s H100 and A100, and AMD’s MI250 and MI210, this study investigates the impact of hardware features such as numeric precision, specialized cores, and power capping on distributed training workloads.
+
+Comprehensive experiments and studies showcase the effects of overlapping strategies on performance and power consumption across varying scenarios. We observe that overlapping computation and communication can result in an average computational slowdown of 18.9%, with a maximum of 40.0% slowdown. This slowdown is in comparison to the scenario when no communication was happening with the compute. We consider this an ideal execution scenario, where the communication in parallel has not impact on the compute time. However, performing computation and communication sequentially is, on average, 10.2% slower than overlapped execution, with a maximum slowdown of 26.6%. We perform these experiments across state-of-the-art GPT and LLaMA models, across 4 A100s, H100s, MI250, and MI210. We further observe, while specialized datapath and optimized numeric precision mitigate certain slowdowns, overlapping execution can lead to resource contention and also increase power consumption under specific configurations. The analysis also uncovers trade-offs introduced by power and frequency capping, emphasizing the importance of balanced strategies to optimize energy efficiency and training throughput.
+
+I Introduction
+
+Deep learning has revolutionized fields such as natural language processing, computer vision, and scientific computing, driven by increasingly large models like GPT and LLaMA [4, 5, 6, 7]. These models, often exceeding billions of parameters, require immense computational power, often provided by GPU-accelerated systems. To support the execution of large models, we require distributed execution to cater to their growing memory requirements. In distributed training, GPUs collaboratively compute and exchange information to synchronize model parameters and send/receive model activations and gradients [8]. As model sizes and the number of devices hosting the model grows, the cost of communication increases proportionally, leading to idle GPU time caused by data dependencies during communication [1, 9]. Thus, latest distributed training frameworks and optimizers such as ZeRO and Pipedream attempt to mitigate these inefficiencies by overlapping communication with computation [3, 2, 10]. Other works in recommender models also enable such optimizations [11, 12]. Communication tasks without direct data dependencies on subsequent computations are overlapped, effectively hiding communication latency and reducing idle GPU time.
+
+Figure 1 illustrates this trend. As model size or batch size increases, the proportion of computation overlapped with communication also increases, attempting to hide the communication overhead. However, as overlap grows, it introduces complexities that affect both performance and power efficiency, warranting a closer examination of these interactions. Despite these advancements, prior works often overlook the interplay between overlapping computation and communication. These frameworks frequently assume constant computation and communication latencies, neglecting their dynamic interaction. Our work demonstrates that overlapping significantly influences both performance and power consumption in ML training. This observation is particularly critical as scaling model training introduces aggressive optimizations, such as those proposed recently [13], which heavily rely on such overlapping techniques.
+
+(a) Fully-Sharded Data Parallelism
+
+(b) Pipeline Parallelism
+
+Fig. 1: Amount of overlapping computation and communication across varying model sizes and batch sizes. (a) H100x8 system with Fully-Sharded Data Parallelism; (b) A100 ×\times 4 system with Pipeline Parallelism and GPT3 2.7B.
+
+(a) GPU architecture highlighting key components [14, 15].
+
+(b) Overview of server interconnects used for distributed training.
+
+Fig. 2: GPU server architecture, illustrating (a) the internal GPU design and (b) the interconnect setup in H100 DGX Box [16].
+
+Motivated by these challenges, this study provides a comprehensive characterization of GPU-accelerated distributed training setups. We evaluate state-of-the-art hardware, including NVIDIA’s H100 and A100 GPUs and AMD’s MI250 and MI210 GPUs [17, 18, 19, 20], to uncover critical interactions between hardware features—such as power and frequency limits, numeric precision, and specialized cores—and distributed training configurations like data parallelism, pipeline parallelism, batch sizes, and model architectures. Our methodology measures the performance and power impacts of overlapping computation and communication on compute performance in distributed setups, evaluating hardware features like power/frequency capping, specialized datapaths, and different numeric precisions. The insights presented in this paper aim to advance the performance and power efficiency of GPU-accelerated distributed deep learning systems, enabling faster and more scalable training of large-scale models. These findings serve as a foundation for future research on addressing the challenges of scaling deep learning workloads in an era of ever-growing AI demands.
+
+Our experiments on GPT and LLaMA models using A100s, H100s, MI250s, and MI210s show that overlapping computation and communication leads to an average compute slowdown of 18.9%, with a maximum of 40.0%, compared to an ideal execution scenario where compute and communication have no effect on each other. Sequential execution, in contrast, is on average 10.2% slower than overlapped execution, with a maximum slowdown of 26.6%. This highlights a gap between the ideal execution time and the overlapped execution time. While overlapped execution outperforms sequential execution in terms of performance, it experiences resource contention leading to slowdown compared to the ideal execution time where compute and communication do not interfere with each other. Additionally, while overlapping strategies effectively hide communication overhead, they can significantly increase power consumption under specific configurations. Under strict power caps, overlapping execution experiences severe slowdowns, with execution time increasing by up to 107%, indicating that power constraints amplify resource contention effects. These findings showcase the importance of balancing performance and resources such as energy efficiency to optimize distributed training systems effectively.
+
+II Background
+
+II-A GPU Architecture
+
+Modern deep learning training heavily relies on the Graphics Processing Unit (GPU) for its advancement, which offers the parallel computational power necessary for handling large-scale data operations. Modern GPUs from various vendors, including Nvidia and AMD [17, 18, 21, 22, 23, 19, 20, 24, 14, 15], have evolved to support the demanding workloads of deep learning. These GPUs feature high computational throughput, extensive memory bandwidth, and specialized units designed to accelerate matrix operations and other AI workloads [25, 26]. Advances such as increased core counts, higher memory capacities, and enhanced interconnect technologies have been instrumental in enabling scalable distributed training setups across multiple devices and nodes.
+
+Fig. 3: Illustration of distributed training techniques: (a) Fully Sharded Data Parallelism (FSDP) and (b) Pipeline Parallelism. The periods of overlapping computation and communication are highlighted.
+
+GPU servers, such as the NVIDIA DGX H100 system [27] shown in Figure 2b, are designed to integrate multiple GPUs within a single node for high-performance workloads. These servers feature high-bandwidth interconnects like NVLink and NVSwitch, enabling low-latency communication between GPUs [28, 29]. The design of the GPU architecture focuses on minimizing bottlenecks in memory access and inter-GPU communication to maximize throughput and efficiency during training. Similarly, AMD Instinct servers utilize Infinity Fabric to connect GPUs, achieving high-bandwidth communication and scalability across larger clusters [30, 31]. The combination of these interconnect technologies and optimized server designs ensures efficient resource utilization in distributed deep learning frameworks. In this work, we consider systems similar to the aforementioned ones, where GPUs are interconnected using high-bandwidth links and switches. Specifically, we include DGX H100 and A100 systems interconnected with NVLink and NVSwitch, as well as MI250 and MI210 systems interconnected with Infinity Fabric.
+
+II-B Deep Learning Frameworks and Distributed Training
+
+Frameworks such as DeepSpeed and Horovod facilitate distributed training, providing tools for distributing data, managing parameters, and synchronizing gradients across multiple devices [1, 32]. In training, tasks are partitioned across multiple GPUs in a distributed fashion, often involving two types of parallelism: data parallelism and model parallelism [33, 34]. Data parallelism involves splitting the input data across GPUs, while model parallelism divides the model across devices. These approaches require efficient data movement and communication to minimize delays during training.
+
+As such, distributed training frameworks rely on efficient parallelism strategies to handle the growing complexity of large-scale models. Distributing either model or data across devices incurs communication, and synchronization methods, such as allreduce using specialized libraries such as NCCL for NVIDIA GPUs and RCCL for AMD GPUs, are commonly used to synchronize gradients or combine activations to ensure efficient scaling of workloads across GPUs [35, 36]. Two widely used paradigms in distributed training, Fully Sharded Data-Level Parallelism (FSDP) and Pipeline Parallelism, adopt techniques to maximize hardware utilization while addressing challenges related to overlapping communication and computation. Additionally, asynchronous communication features embedded in modern GPU libraries allow for overlapping computation and communication, helping reduce idle times and maximize resource utilization [8, 37, 38].
+
+Fully Sharded Data-Level Parallelism. Data-level parallelism distributes the training data across GPUs, with each GPU computing gradients for a subset of the data. Fully Sharded Data-Level Parallelism (FSDP), implemented in optimizers like ZeRO [3, 1], extends this by partitioning model states, including parameters, gradients, and optimizer states, across GPUs, as shown in Figure 3(a). This partitioning significantly reduces redundant memory usage, allowing larger models to fit into the memory constraints of existing hardware. By enabling distributed training of models that would otherwise exceed hardware capacity, FSDP achieves improved scalability and efficiency. One of the key features of FSDP is its ability to overlap computation and communication during the backward pass. For instance, as gradients for a layer are computed, they are asynchronously communicated to the other GPUs. This overlap reduces idle times and ensures that GPUs are fully utilized throughout the training process. However, as model sizes grow, the communication overhead in synchronizing gradients increases, introducing a bottleneck. Techniques such as gradient accumulation and all-to-all reduction optimizations are employed to mitigate these issues, maintaining the efficiency of FSDP [34, 39].
+
+Pipeline Parallelism. Pipeline parallelism partitions a model into distinct stages, distributing these stages across GPUs as shown in Figure 3(b). During training, mini-batches flow through the pipeline, enabling different GPUs to concurrently process different batches. Frameworks like PipeDream [2, 40] and GPipe [41] have demonstrated that efficient pipeline scheduling can overlap forward and backward computations, maximizing throughput. A crucial component of pipeline parallelism is its reliance on effective workload balancing. Uneven stage workloads can lead to GPU idling, reducing overall efficiency. Advanced scheduling algorithms aim to minimize idle times by redistributing workloads and introducing interleaved execution patterns. For example, PipeDream introduces flush mechanisms to reduce pipeline stalls, while newer approaches integrate communication overlap with computation at a finer granularity to further enhance throughput [2, 10]. Additionally, overlapping the communication of activations and gradients with computation has been shown to reduce overhead, especially in models with deep pipelines [41].
+
+III Compute and Communication Overlap in Distributed Training
+
+Overlapping communication and compute is critical for both FSDP and pipeline parallelism. By integrating overlapping techniques into these parallelism strategies, distributed training frameworks can fully leverage the capabilities of modern hardware, addressing scalability and performance challenges posed by large-scale models. Techniques to achieve this include asynchronous gradient communication in FSDP and concurrent forward and backward passes in pipeline parallelism. However, the effectiveness of these overlaps is highly dependent on the communication infrastructure and model characteristics. As model size grows, the communication latency increases, often negating the benefits of overlap. Strategies such as optimizing all-to-all and reduce-scatter operations have emerged as practical solutions to reduce communication delays. For instance, frameworks like NCCL leverage advanced hardware interconnects, such as NVLink and InfiniBand, to accelerate communication across GPUs [35, 36].
+
+Figure 3 highlights grey regions representing periods where computation overlaps with communication. In FSDP (Figure 3(a)), model parameters, gradients, and optimizer states are asynchronously communicated to other GPUs during the forward and backward passes, allowing subsequent computations to proceed without delays. Similarly, pipeline parallelism (Figure 3(b)) overlaps the communication of activations and gradients with computations across different stages, effectively maximizing hardware utilization and minimizing idle times.
+
+However, as discussed in the following section, overlapping tasks significantly increase simultaneous resource usage, leading to higher peak power consumption and greater contention for shared resources like memory bandwidth. This contention causes computation slowdowns, reducing the benefits of overlap in certain configurations.
+
+IV Methodology
+
+TABLE I: List of GPUs evaluated
+
+Vendor GPU Year Peak FLOPS Peak FLOPS Memory Size
+
+(FP32) (FP16) (GB)
+
+NVIDIA A100 2020 19.5 312 40
+
+H100 2022 66.9 1979 80
+
+AMD MI210 2021 22.6 181.0 64
+
+MI250 2021 45.3 362.1 128
+
+TABLE II: Workloads evaluated, detailing model complexity through parameter size and architectural configurations.
+
+Model Parameters Layers Attention Heads Hidden Dimensions
+
+GPT-3 XL 1.3B 24 32 2048
+
+GPT-3 2.7B 2.7B 32 32 2560
+
+GPT-3 6.7B 6.7B 32 32 4096
+
+GPT-3 13B 13B 40 40 5120
+
+LLaMA 2 13B 13B 40 40 5120
+
+IV-A Evaluated Hardware
+
+This study examines state-of-the-art hardware accelerators including Nvidia H100 and A100, and AMD MI250 and MI210, as outlined in Table I. Nvidia GPUs are interconnected using NVLink, with a bandwidth of 900GB/s for H100 and 600GB/s for A100, facilitated by NVSwitch to guarantee peak bandwidth on peer-to-peer connections. AMD GPUs are interconnected using Infinity Fabric with a bandwidth of 300GB/s, which ensures high-bandwidth, low-latency communication for distributed training. These interconnect technologies were critical for the analysis of computation and communication overlap in distributed training. In this paper, we focus on single-node training, where GPUs are located within the same node without internode connections, to isolate and evaluate hardware-specific performance characteristics.
+
+IV-B Software Framework
+
+The experiments use PyTorch as the primary training framework, integrated with distributed frameworks such as Megatron-LM for pipeline parallelism and DeepSpeed for FSDP [34, 1]. These tools provide optimized implementations for both NVIDIA and AMD hardware, enabling effective resource utilization while minimizing communication bottlenecks. Communication-computation overlap is supported by these frameworks, leveraging the latest versions of PyTorch and hardware-specific libraries to reduce idle GPU time. For NVIDIA GPUs, PyTorch 2.4 compiled with CUDA 12.4 and the NCCL library for collective communications was used, and for AMD GPUs, PyTorch 2.4 compiled with ROCm 6.2 and the RCCL library was used. Differences in communication-computation overlap support were observed between NVIDIA and AMD frameworks, which were attributed to architectural distinctions and further analyzed in the experiments.
+
+IV-C Workloads
+
+The workloads included training GPT-3 and LLaMA models, with parameter sizes from 1.3B to 13B. These models were chosen due to their computational demands and relevance to real-world AI applications, providing a representative spectrum of large-scale deep learning tasks. The workloads tested a variety of configurations, as detailed in Table II, to evaluate the performance and power dynamics of distributed training setups under realistic conditions.
+
+IV-D Metrics
+
+Performance metrics included compute kernel time, communication kernel time, and the slowdown of compute kernel time due to overlapping execution. The slowdown is calculated as the relative difference between overlapping and when compute was happening in isolation, defined as:
+
+C​o​m​p​u​t​e​S​l​o​w​d​o​w​n=C​o​m​p​u​t​eO​v​e​r​l​a​p​p​i​n​g−C​o​m​p​u​t​eS​e​q​u​e​n​t​i​a​lC​o​m​p​u​t​eS​e​q​u​e​n​t​i​a​l,Compute\ Slowdown\\ =\frac{Compute_{Overlapping}-Compute_{Sequential}}{Compute_{Sequential}},
+
+(1)
+
+where C​o​m​p​u​t​eO​v​e​r​l​a​p​p​i​n​gCompute_{Overlapping} represents sum of compute kernel times during overlapping execution, and C​o​m​p​u​t​eS​e​q​u​e​n​t​i​a​lCompute_{Sequential} is the sum of compute kernel times when only compute was executed in isolation. Additionally, the ratio of overlapped computation was calculated as:
+
+O​v​e​r​l​a​p​p​e​d​C​o​m​p​u​t​a​t​i​o​n=C​o​m​p​u​t​e​T​i​m​eO​v​e​r​l​a​p​p​e​d​w​i​t​h​C​o​m​mC​o​m​p​u​t​e​T​i​m​eO​v​e​r​l​a​p,Overlapped\ Computation\\ =\frac{ComputeTime_{Overlapped\ with\ Comm}}{ComputeTime_{Overlap}},
+
+(2)
+
+For end-to-end training performance evaluation, we use three metrics, E​2​ES​e​q​u​e​n​t​i​a​lE2E_{Sequential}, E​2​EO​v​e​r​l​a​p​p​i​n​gE2E_{Overlapping}, and E​2​EI​d​e​a​lE2E_{Ideal}. These represent the latency of a single training iteration for sequential , overlapping, and ideal execution, respectively. They are measured (E2EO​v​e​r​l​a​p​p​i​n​g,{}_{Overlapping},ComputeOverlapping, ComputeSequential) and subsequently computed (E2EIdeal) as:
+
+SlowdownC​o​m​p​u​t​e=ComputeO​v​e​r​l​a​p​p​i​n​g−ComputeS​e​q​u​e​n​t​i​a​l\text{Slowdown}_{Compute}=\text{Compute}_{Overlapping}-\text{Compute}_{Sequential}
+
+(3)
+
+E​2​EI​d​e​a​l=E​2​EO​v​e​r​l​a​p​p​i​n​g−SlowdownC​o​m​p​u​t​eE2E_{Ideal}=E2E_{Overlapping}-\text{Slowdown}_{Compute}
+
+(4)
+
+E​2​ES​e​q​u​e​n​t​i​a​l=E​2​EI​d​e​a​l+Overlapped CommunicationE2E_{Sequential}=E2E_{Ideal}+\text{Overlapped Communication}
+
+(5)
+
+E​2​EI​d​e​a​lE2E_{Ideal} is a hypothetical time, in which we do not observe the slowdown due to any resource contention, but compute and communication can happen concurrently. The ideal execution time, E​2​EI​d​e​a​lE2E_{Ideal}, is computed by subtracting the slowdown in compute time from the overlapping execution time, as shown in Equation 4. Sequential execution time, E​2​ES​e​q​u​e​n​t​i​a​lE2E_{Sequential}, is measured when all execution including compute and communication happen one after the other. It essentially also includes the hidden communication kernel time during overlap to the ideal execution time, as defined in Equation 5. We use PyTorch profiler and torch.cuda.event API to measure the training iteration time and execution time of computation and communication kernels. We also measure average and peak power consumption. NVML was used on NVIDIA GPUs to measure average power consumption over 100ms intervals, while AMD-SMI was utilize on AMD GPUs with a 20ms sampling interval. NVIDIA-SMI was used for setting power caps during ablation studies. All metrics were averaged over 25 runs to ensure consistency and reliability.
+
+IV-E Experiment Design
+
+The experiments systematically analyzed the effects of overlapping computation and communication across various configurations. We first measure the computation slowdown, overlapping ratio, end-to-end training iteration time, and power consumption for FP16 training to identify trends across hyper-parameters such as batch size, model size, and parallelism strategy. These initial observations, discussed in the following section, provides insights into the interplay between performance and energy efficiency.
+
+Based on these observations, we conduct controlled experiments to characterize the factors contributing to slowdowns and power consumption. These experiments vary key training configurations, including power caps, numeric precision, and datapath types, to isolate their effects on overlapping execution. They enable a detailed analysis of resource contention and trade-offs in distributed training scenarios.
+
+Fig. 4: Computation slowdowns across GPUs for various models.
+
+Fig. 5: End-to-end training iteration latency across GPUs for various models.
+
+V Evaluation
+
+This section presents a comprehensive evaluation of overlapping compute and communication across GPUs during distributed training. Further, we analyze if power is the constrained resource that slows down compute when executed in tandem with communication. Various configurations and training strategies are examined, with a focus on understanding performance and power characteristics of distributed training in context of overlapping compute and communication.
+
+V-A Performance Slowdown Analysis
+
+Impact of various distribution strategies. Figure 4 illustrates the computation slowdown observed across different GPUs, model sizes, batch sizes, and two parallelization schemes: FSDP and pipeline parallelism. FSDP partitions model parameters, gradients, and optimizer states across multiple GPUs, necessitating frequent communication to synchronize the partitioned states. Pipeline parallelism, on the other hand, partitions the model into chunks across GPUs, requiring communication to send and receive intermediate activations.
+
+FSDP observes high overlap ratios, as high as 42%, but this comes at the cost of performance slowdowns. This is because FSDP employs complex communication collectives such as all-gather and reduce scatter, where the latter even requires a compute reduction operation. For example, the MI210 GPU recorded an average slowdown of 11.3%, with peak values reaching 23%. In comparison, the NVIDIA H100 exhibited a broader range of slowdowns from 2.3% to 7.25%, peaking at 19.2%. These slowdowns were predominantly due to resource contention between overlapping computation and communication tasks, which was exacerbated in scenarios involving high overlap ratios.
+
+The NVIDIA A100 showed lower overall slowdowns, with a maximum of 4.3%. This behavior can be attributed to the A100’s smaller memory capacity of 40 GB, which limited its ability to handle larger models. For example, the A100 was constrained to models up to GPT-3 2.7B, with smaller overlap ratios and less contention, resulting in reduced slowdowns.
+
+Pipeline parallelism exhibited different trends compared to FSDP. While slowdowns increased with higher overlap ratios, they consistently remained lower than those observed in FSDP. For instance, on the A100 GPU, from no slowdown for GPT-3 XL with a batch size of 8 to a slowdown of 5.4% for GPT-3 2.7B with a batch size of 64. This reduced contention stems from pipeline parallelism’s less intensive communication patterns, such as send and receive, which mitigate resource contention and result in lower slowdowns under significant overlap scenarios.
+
+Takeaway 1: Distribution strategies that rely on complex communication collectives require greater overlap to hide communication latency but, in turn, exhibit higher slowdowns.
+
+Impact of batch and model size. The relationship between batch size, model size, and performance slowdowns varied significantly across different distribution strategies. In FSDP, larger batch sizes resulted in reduced slowdowns due to the diminished overlapping computation region. This occurred because scaling computation with larger batches outpaced the corresponding scaling of communication. Conversely, pipeline parallelism displayed the opposite trend: larger batch sizes increased slowdowns as the overlapping computation region expanded proportionally. This divergence underscores the necessity for workload-specific optimization strategies tailored to each training paradigm. Model size also played a critical role in determining performance slowdowns. Smaller models, such as GPT-3 XL, experienced slowdowns of up to 5% on the H100 using FSDP, while larger models, such as GPT-3 13B and LLaMA 13B, faced slowdowns nearing 40%.
+
+Takeaway 2: Larger memory footprint and increasing model complexity can have compounding effects on resource contention and performance degradation due to overlap.
+
+Impact of compute and communication overlap on end to end execution. Although overlapping computation and communication introduces slowdowns in computation kernels, it provides an effective way to hide the communication overhead introduced by distributed training, thereby improving overall training performance. However, the improved training latency still falls short of the ideal scenario, where no resource contention and thus no slowdown is expected. Figure 5 compares the execution times of three scenarios: ideal execution without any slowdown, overlapping execution, and sequential execution. Our observations show that overlapping execution consistently outperforms sequential execution across GPUs and models. However, it still falls short of ideal execution due to computation kernel slowdowns. For instance, on the MI250 GPU with GPT-3 13B and a batch size of 8, where a 40% slowdown in computation kernels was observed, the overlapping execution exhibited a 45% higher execution time compared to the ideal execution time.
+
+Takeaway 3: Overlapping computation effectively hides communication overhead and enhances training throughput, but slowdowns in computation kernels limit its full potential.
+
+Fig. 6: Power consumption across GPUs for various models.
+
+Fig. 7: Power trace of MI250 during LLaMA2 13B training. Power is normalized to the TDP, and time is normalized to the single iteration (forward and backward pass). The periods of overlapping computation and communication are highlighted.
+
+Fig. 8: Power consumption analysis and performance variations with different overlap configurations. A 1GB all-reduce operation is executed concurrently with matrix multiplication of size NxN.
+
+V-B Power Consumption Analysis
+
+Power is one of the constrained resource on a GPU, with TDP increasing with every new generation due to higher capabilities and complex architectures. In this section, we analyze the power consumption of the GPU in this overlapped compute and communication scenario. As illustrated in Figure 6, provides additional insights into the energy implications of overlapping computation and communication. The H100 GPU consumed an average of 38% of its TDP during smaller workloads but peaked at 140% for larger models. These increasing power peaks coincided with greater slowdowns, emphasizing the close relationship between energy consumption and performance bottlenecks. Notably, overlapping scenarios exhibited up to 25% higher peak power consumption compared to non-overlapping cases.
+
+Takeaway 4: Overlapping computation and communication increases peak power consumption, intensifying resource contention and exacerbating performance slowdowns.
+
+Fig. 9: Impact of power capping on performance and slowdowns. Evaluated on A100 x 4 systems.
+
+(a) Computational Slowdown
+
+(b) Power
+
+Fig. 10: The effect of numeric precision (FP32 and FP16) on slowdowns and power consumption across different workloads.
+
+Time series analysis of power usage. The time trace presented in Figure 7 highlights power spikes during LLaMA2 13B model training on 4 x MI250 systems. We analyze this for AMD systems as ROCM SMI offers a finer granularity power measurement of as low as 1 ms, whereas Nvidia SMI only offers granularity of 100 ms. These spikes correspond to periods of overlapping computation and communication, as indicated by the gray regions. Around time 0.3, we observe highest power spikes due to overlapping compute and communication. This observation supports the findings in Figure 6, where overlapping execution increases power consumption.
+
+This observation aligns with findings from the power capping study shown in Figure 9. Here, experiments conducted on a 4 x A100 system with varying power limits revealed that decreasing power caps exacerbated slowdowns, indicating power resource contention as a factor. For example, under a stringent 100W power cap, overlapping execution resulted in slowdowns of up to 100%, emphasizing the power contention between computation and communication.
+
+Takeaway 5: Power constraints contribute to resource contention, leading to slowdowns in overlapping execution.
+
+Power analysis on microbenchmarks. This experiment, illustrated in Figure 8, examined the effects of overlapping computation and communication on a microbenchmark comprises matrix multiplication overlapping with all-reduce collective. Matrix multiplication is executed concurrently with a 1 GB all-reduce operation, and performance degradation is compared to non-overlapping scenarios without concurrent communication. The results showed that overlapping execution increased both average and peak power consumption, intensifying resource contention and causing greater slowdowns. GPUs often operated near or beyond their TDP limits under these conditions. These findings indicate that the increased power consumption during overlapping execution is closely linked to resource contention. Potential mitigation strategies include optimizing workload scheduling and improving the management of overlapping execution.
+
+Takeaway 6: Overlapping computation and communication increases power consumption and intensifies resource contention, leading to slowdowns, particularly when GPUs operate near or beyond their TDP limits.
+
+V-C Impact of Numeric Precision and Specialized Cores
+
+Numeric precision. Numeric precision experiments, shown in Figure 10, demonstrated the impact of using lower-precision formats such as FP16. For smaller models like GPT-3 XL, FP16 effectively reduced peak power usage from 1.2x TDP to 0.5x TDP on the H100. However, for larger models and batch sizes, FP16 led to higher overlap ratios, increasing peak power consumption and slowing down performance. This is due to the higher efficiency of the FP16 datapath, which utilizes the hardware more intensively compared to FP32, leading to increased power consumption and, eventually, higher slowdowns.
+
+(a) Computational Slowdown
+
+(b) Power
+
+Fig. 11: Impact of Tensor Core utilization on performance and power consumption for various workloads.
+
+Tensor cores. Specialized datapaths, such as Tensor Cores designed for matrix multiplication with lower bitwidth, were analyzed to understand their effects on overlapping computation-communication interactions, as shown in Figure 11. Tensor cores are specifically designed to efficiently execute certain kernels such as GEMMs and convolutions [42, 43, 44]. The comparison involved using FP32 on general compute paths versus Tensor Core execution by converting FP32 to TF32. Using Tensor Core demonstrated similar patterns to FP16 precision, achieving reduced average and peak power consumption for smaller models and workloads. For instance, Tensor Core usage for GPT-3 XL reduced peak power consumption from 1.2×\times TDP to 1×\times TDP. However, as model size and batch size increased, resource contention became more pronounced, leading to higher overlap ratios and subsequent slowdowns. For example, GPT-3 6.7B with a batch size of 16 exhibited an increase in slowdowns from 4.3% to 7.3%, alongside a rise in peak power consumption from 0.95×\times TDP to 1.42×\times TDP. This behavior indicates that while Tensor Cores enhance computational efficiency, they also exacerbate the impact of overlapping tasks on power consumption and resource contention, particularly under high-demand scenarios.
+
+Takeaway 7: While lower precision and specialized datapaths enhance efficiency, they also intensify resource contention for larger workloads.
+
+VI Related Work
+
+Optimizing Distributed Training. As models continue to grow in size, distributing them has become essential. Recent distribution strategies address communication overhead by employing aggressive and opportunistic computation-communication overlap. Recent works [3, 1, 45, 2, 46, 13, 47, 48] on optimizing distributed training overlap communication collectives such as all-reduce, all-gather, reduce-scatter, and send/receive patterns with compute. DeepSpeed’s Zero Op [3], PyTorch FSDP [45], and PipeDream [2] employ overlapping strategies during FSDP and pipeline parallelism training. Domino [13] introduces tensor slicing and partitioning techniques to create independent computation and communication chunks for overlapping. Lancet [46], Tutel [47], and Lina [48] optimize mixture-of-experts models by focusing on all-to-all communication required for exchanging expert activations across devices.
+
+These methods partition expert activation operators and overlap tasks to reduce bottlenecks, often assuming that maximizing overlap is inherently beneficial. While overlapping computation and communication can help mitigate the communication overheads of distribution, these approaches typically overlook resource contention and power analysis, leaving the broader implications of overlap unexplored.
+
+Mixed Precision and Specialized Hardware. Mixed precision training, supported by accelerators [49, 50, 42, 51, 52] has been included in GPUs with NVIDIA Tensor Cores and AMD Matrix Cores, has become integral to enhancing computational efficiency without compromising model accuracy. Reduced precision formats like FP16 and BF16 [53, 54] accelerate training while reducing power consumption. However, these techniques require methods such as loss scaling to maintain numerical stability. Emerging formats like TF32 further balance accuracy and computational efficiency, expanding mixed precision applicability in training scenarios for large-scale AI models.
+
+Power Efficiency in GPUs. Power efficiency is a critical concern in distributed machine learning training as workloads scale across devices. Several works [55, 56, 57, 58] address this challenge through dynamic power allocation. SplitWise [55] employs adaptive power allocation tailored to the different phases of generative LLM inference, while POLCA [56] uses power capping strategies to balance performance and energy consumption. Other approaches [59, 60] focus on optimizing system or hardware parameters to reduce energy costs. Zeus [59] minimizes the energy consumption of machine learning training by optimizing batch size, while EvnPipe [60] enhances energy efficiency in pipeline parallelism by codesigning clock frequency reduction with operator scheduling tailored for pipeline execution. However, none of these works analyze the slowdown or power implications caused by compute-communication overlap.
+
+VII Conclusion
+
+This work provides a detailed characterization of GPU-accelerated systems for distributed deep learning, focusing on the performance slowdowns caused by compute-communication overlap. To better understand resource contention on GPU devices, this study further examines power consumption when computation and communication occur simultaneously. Evaluations on NVIDIA and AMD GPUs showed that while overlapping strategies mitigate some of the communication overheads due to distribution, their benefits are constrained by resource contention, causing higher power consumption and performance slowdowns, especially with larger models and batch sizes. Ablation studies show that lower precision formats and specialized datapaths such as tensor cores improve efficiency for smaller models but intensify resource contention in larger workloads. Power and frequency capping effectively reduce energy consumption but incur performance trade-offs under strict limits. These findings highlight the need for distributed training frameworks to carefully balance overlapping strategies and resource contention to achieve both performance and power efficiency.
+
+VIII Acknowledgements
+
+This research was supported through computational resources provided by Partnership for an Advanced Computing Environment (PACE) at Georgia Tech, Google Cloud, and AMD AI & HPC Cluster. This work is partially supported by Gifts from Google and AMD. We thank Srilatha Manne, Zicheng Liu, and Nathaniel Morris for their valuable feedback and in-depth technical discussions. The paper would not be possible without their input and support. The views and conclusions contained herein are those of the authors. They should not be interpreted as representing the official policies or endorsements, either expressed or implied, of Georgia Tech or AMD.
+
+References
+
+[1]
+
+J. Rasley, S. Rajbhandari, O. Ruwase, and Y. He, “Deepspeed: System optimizations enable training deep learning models with over 100 billion parameters,” in Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery & Data Mining, 2020.
+
+[2]
+
+D. Narayanan, A. Harlap, A. Phanishayee, V. Seshadri, N. R. Devanur, G. R. Ganger, P. B. Gibbons, and M. Zaharia, “PipeDream: generalized pipeline parallelism for DNN training,” in ACM Symposium on Operating System Principles (SOSP), 2019.
+
+[3]
+
+S. Rajbhandari, J. Rasley, O. Ruwase, and Y. He, “Zero: Memory optimizations toward training trillion parameter models,” 2020. [Online]. Available: https://arxiv.org/abs/1910.02054
+
+[4]
+
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, and I. Sutskever, “Language models are unsupervised multitask learners,” 2019.
+
+[5]
+
+T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, S. Agarwal, A. Herbert-Voss, G. Krueger, T. Henighan, R. Child, A. Ramesh, D. M. Ziegler, J. Wu, C. Winter, C. Hesse, M. Chen, E. Sigler, M. Litwin, S. Gray, B. Chess, J. Clark, C. Berner, S. McCandlish, A. Radford, I. Sutskever, and D. Amodei, “Language models are few-shot learners,” 2020.
+
+[6]
+
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M.-A. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar et al., “Llama: Open and efficient foundation language models,” 2023. [Online]. Available: https://arxiv.org/abs/2302.13971
+
+[7]
+
+A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Yang, A. Fan et al., “The llama 3 herd of models,” 2024. [Online]. Available: https://arxiv.org/abs/2407.21783
+
+[8]
+
+S. Li, Y. Zhao, R. Varma, O. Salpekar, P. Noordhuis, T. Li, A. Paszke, J. Smith, B. Vaughan, P. Damania, and S. Chintala, “Pytorch distributed: Experiences on accelerating data parallel training,” 2020. [Online]. Available: https://arxiv.org/abs/2006.15704
+
+[9]
+
+R. Y. Aminabadi, S. Rajbhandari, A. A. Awan, C. Li, D. Li, E. Zheng, O. Ruwase, S. Smith, M. Zhang, J. Rasley, and Y. He, “Deepspeed- inference: Enabling efficient inference of transformer models at unprecedented scale,” in SC22: International Conference for High Performance Computing, Networking, Storage and Analysis, 2022.
+
+[10]
+
+D. Narayanan, A. Phanishayee, K. Shi, X. Chen, and M. Zaharia, “Memory-Efficient Pipeline-Parallel DNN Training,” in International Conference on Machine Learning (ICML), 2021.
+
+[11]
+
+M. Adnan, Y. E. Maboud, D. Mahajan, and P. J. Nair, “Accelerating recommendation system training by leveraging popular choices,” Proc. VLDB Endow., vol. 15, no. 1, p. 127–140, sep 2021. [Online]. Available: https://doi.org/10.14778/3485450.3485462
+
+[12]
+
+——, “Heterogeneous acceleration pipeline for recommendation system training,” ser. ISCA ’24. IEEE Press, 2024. [Online]. Available: https://doi.org/10.1109/ISCA59077.2024.00081
+
+[13]
+
+G. Wang, C. Zhang, Z. Shen, A. Li, and O. Ruwase, “Domino: Eliminating communication in llm training via generic tensor slicing and overlapping,” 2024. [Online]. Available: https://arxiv.org/abs/2409.15241
+
+[14]
+
+NVIDIA, “NVIDIA Data Center GPUs,” https://www.nvidia.com/en-us/data-center/data-center-gpus/, 2024.
+
+[15]
+
+AMD, “AMD Instinct Accelerators,” https://www.amd.com/en/products/accelerators/instinct.html, 2024.
+
+[16]
+
+Nvidia, “Nvidia dgx platform,” https://www.nvidia.com/en-us/data-center/dgx-platform/, 2024.
+
+[17]
+
+NVIDIA, “NVIDIA H100 Tensor Core GPU,” 2023. [Online]. Available: https://resources.nvidia.com/en-us-tensor-core/nvidia-tensor-core-gpu-datasheet
+
+[18]
+
+——, “NVIDIA A100 TENSOR CORE GPU,” 2021. [Online]. Available: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/a100/pdf/nvidia-a100-datasheet-us-nvidia-1758950-r4-web.pdf
+
+[19]
+
+AMD, “AMD Instinct™ MI250 Accelerators,” 2024. [Online]. Available: https://www.amd.com/en/products/accelerators/instinct/mi200/mi250.html
+
+[20]
+
+——, “AMD Instinct™ MI210 Accelerators,” 2024. [Online]. Available: https://www.amd.com/en/products/accelerators/instinct/mi200/mi210.html
+
+[21]
+
+NVIDIA, “NVIDIA L4 GPU Accelerator,” 2023. [Online]. Available: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/l4/PB-11316-001_v01.pdf
+
+[22]
+
+——, “NVIDIA T4 TENSOR CORE GPU,” 2019. [Online]. Available: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-datasheet-951643.pdf
+
+[23]
+
+AMD, “AMD Instinct™ MI250X Accelerators,” 2024. [Online]. Available: https://www.amd.com/en/products/accelerators/instinct/mi200/mi250x.html
+
+[24]
+
+——, “AMD Instinct™ MI100 Accelerators,” 2020. [Online]. Available: https://www.amd.com/en/products/accelerators/instinct/mi100.html
+
+[25]
+
+NVIDIA, “NVIDIA H100 Tensor Core GPU Architecture,” https://resources.nvidia.com/en-us-tensor-core, 2023.
+
+[26]
+
+AMD, “Amd cdna 2 architecture,” https://www.amd.com/content/dam/amd/en/documents/instinct-business-docs/white-papers/amd-cdna2-white-paper.pdf, 2022.
+
+[27]
+
+NVIDIA, “NVIDIA DGX H100,” https://resources.nvidia.com/en-us-dgx-systems/ai-enterprise-dgx, 2023.
+
+[28]
+
+——, “Nvswitch,” https://www.nvidia.com/en-us/data-center/nvlink/, 2024.
+
+[29]
+
+A. Li, S. L. Song, J. Chen, J. Li, X. Liu, N. R. Tallent, and K. J. Barker, “Evaluating modern gpu interconnect: Pcie, nvlink, nv-sli, nvswitch and gpudirect,” IEEE Transactions on Parallel and Distributed Systems, vol. 31, no. 1, p. 94–110, Jan. 2020. [Online]. Available: http://dx.doi.org/10.1109/TPDS.2019.2928289
+
+[30]
+
+AMD, “AMD Instinct HPC Solutions,” https://www.amd.com/en/graphics/servers-instinct-mi-powered-servers, 2024.
+
+[31]
+
+G. Schieffer, R. Shi, S. Markidis, A. Herten, J. Faj, and I. Peng, “Understanding data movement in amd multi-gpu systems with infinity fabric,” 2024. [Online]. Available: https://arxiv.org/abs/2410.00801
+
+[32]
+
+A. Sergeev and M. D. Balso, “Horovod: fast and easy distributed deep learning in tensorflow,” 2018. [Online]. Available: https://arxiv.org/abs/1802.05799
+
+[33]
+
+A. Krizhevsky, I. Sutskever, and G. E. Hinton, “ImageNet Classification with Deep Convolutional Neural Networks,” Commun. ACM, vol. 60, no. 6, p. 84–90, May 2017.
+
+[34]
+
+M. Shoeybi, M. Patwary, R. Puri, P. LeGresley, J. Casper, and B. Catanzaro, “Megatron-lm: Training multi-billion parameter language models using model parallelism,” 2020. [Online]. Available: https://arxiv.org/abs/1909.08053
+
+[35]
+
+NVIDIA, “Nvlink,” https://developer.nvidia.com/nccl, 2024.
+
+[36]
+
+AMD, “Rocm communication collectives library (rccl),” https://rocmdocs.amd.com/projects/rccl/en/latest/#, 2024.
+
+[37]
+
+NVIDIA, “NVIDIA cuDNN,” https://developer.nvidia.com/cudnn, 2024.
+
+[38]
+
+——, “CUTLASS: Fast Linear Algebra in CUDA C++,” https://developer.nvidia.com/blog/cutlass-linear-algebra-cuda/, 2017.
+
+[39]
+
+R. Child, S. Gray, A. Radford, and I. Sutskever, “Generating long sequences with sparse transformers,” 2019. [Online]. Available: https://arxiv.org/abs/1904.10509
+
+[40]
+
+D. Narayanan, A. Phanishayee, K. Shi, X. Chen, and M. Zaharia, “Memory-efficient pipeline-parallel DNN training,” in International Conference on Machine Learning. PMLR, 2021, pp. 7937–7947.
+
+[41]
+
+Y. Huang, Y. Cheng, A. Bapna, O. Firat, D. Chen, M. X. Chen, H. Lee, J. Ngiam, Q. V. Le, Y. Wu, and Z. Chen, “GPipe: Efficient Training of Giant Neural Networks using Pipeline Parallelism,” in International Conference on Neural Information Processing Systems (NeuRIPS), 2019.
+
+[42]
+
+H. Sharma, J. Park, D. Mahajan, E. Amaro, J. K. Kim, C. Shao, A. Mishra, and H. Esmaeilzadeh, “From High-Level Deep Neural Models to FPGAs,” in International Symposium on Microarchitecture (MICRO), 2016.
+
+[43]
+
+Y.-H. Chen, T.-J. Yang, J. Emer, and V. Sze, “Eyeriss v2: A Flexible Accelerator for Emerging Deep Neural Networks on Mobile Devices,” IEEE Journal on Emerging and Selected Topics in Circuits and Systems, vol. 9, no. 2, 2019.
+
+[44]
+
+N. P. Jouppi, G. Kurian, S. Li, P. Ma, R. Nagarajan, L. Nai, N. Patil, S. Subramanian, A. Swing, B. Towles, C. Young, X. Zhou, Z. Zhou, and D. Patterson, “Tpu v4: An optically reconfigurable supercomputer for machine learning with hardware support for embeddings,” 2023.
+
+[45]
+
+Y. Zhao, A. Gu, R. Varma, L. Luo, C.-C. Huang, M. Xu, L. Wright, H. Shojanazeri, M. Ott, S. Shleifer, A. Desmaison, C. Balioglu, P. Damania, B. Nguyen, G. Chauhan, Y. Hao, A. Mathews, and S. Li, “Pytorch fsdp: Experiences on scaling fully sharded data parallel,” 2023. [Online]. Available: https://arxiv.org/abs/2304.11277
+
+[46]
+
+C. Jiang, Y. Tian, Z. Jia, S. Zheng, C. Wu, and Y. Wang, “Lancet: Accelerating mixture-of-experts training via whole graph computation-communication overlapping,” in Machine Learning and Systems (MLSys), P. Gibbons, G. Pekhimenko, and C. D. Sa, Eds., 2024.
+
+[47]
+
+C. Hwang, W. Cui, Y. Xiong, Z. Yang, Z. Liu, H. Hu, Z. Wang, R. Salas, J. Jose, P. Ram, J. Chau, P. Cheng, F. Yang, M. Yang, and Y. Xiong, “Tutel: Adaptive mixture-of-experts at scale,” in Machine Learning and Systems (MLSys), 2023.
+
+[48]
+
+J. Li, Y. Jiang, Y. Zhu, C. Wang, and H. Xu, “Accelerating distributed MoE training and inference with lina,” in Annual Technical Conference (USENIX ATC), 2023.
+
+[49]
+
+H. Kwon, A. Samajdar, and T. Krishna, “MAERI: Enabling Flexible Dataflow Mapping over DNN Accelerators via Reconfigurable Interconnects,” SIGPLAN Not., vol. 53, no. 2, p. 461–475, Mar. 2018.
+
+[50]
+
+D. Mahajan, J. Park, E. Amaro, H. Sharma, A. Yazdanbakhsh, J. Kim, and Hadi Esmaeilzadeh, “Tabla: A unified template-based framework for accelerating statistical machine learning,” in International Symposium on High-Performance Computer Architecture (HPCA), 2016.
+
+[51]
+
+J. Park, H. Sharma, D. Mahajan, J. K. Kim, P. Olds, and Hadi Esmaeilzadeh, “Scale-out acceleration for machine learnng,” in International Symposium on Microarchitecture (MICRO), Oct. 2017.
+
+[52]
+
+D. Mahajan, J. K. Kim, J. Sacks, A. Ardalan, A. Kumar, and H. Esmaeilzadeh, “In-RDBMS Hardware Acceleration of Advanced Analytics,” 2018.
+
+[53]
+
+P. Micikevicius, S. Narang, J. Alben, G. Diamos, E. Elsen, D. Garcia, B. Ginsburg, M. Houston, O. Kuchaiev, G. Venkatesh, and H. Wu, “Mixed precision training,” in International Conference on Machine Learning (ICML), 2018.
+
+[54]
+
+NVIDIA, “Automatic Mixed Precision for Deep Learning,” https://developer.nvidia.com/automatic-mixed-precision, 2024.
+
+[55]
+
+P. Patel, E. Choukse, C. Zhang, A. Shah, Íñigo Goiri, S. Maleki, and R. Bianchini, “Splitwise: Efficient generative llm inference using phase splitting,” 2024. [Online]. Available: https://arxiv.org/abs/2311.18677
+
+[56]
+
+P. Patel, E. Choukse, C. Zhang, I. Goiri, B. Warrier, N. Mahalingam, and R. Bianchini, “Polca: Power oversubscription in llm cloud providers,” ArXiv, vol. abs/2308.12908, August 2023. [Online]. Available: https://www.microsoft.com/en-us/research/publication/polca-power-oversubscription-in-llm-cloud-providers/
+
+[57]
+
+A. G. Kumbhare, R. Azimi, I. Manousakis, A. Bonde, F. Frujeri, N. Mahalingam, P. A. Misra, S. A. Javadi, B. Schroeder, M. Fontoura, and R. Bianchini, “Prediction-Based power oversubscription in cloud platforms,” in Annual Technical Conference (USENIX ATC), 2021.
+
+[58]
+
+D. Lo, L. Cheng, R. Govindaraju, L. A. Barroso, and C. Kozyrakis, “Towards energy proportionality for large-scale latency-critical workloads,” in International Symposium on Computer Architecture (ISCA), 2014.
+
+[59]
+
+J. You, J.-W. Chung, and M. Chowdhury, “Zeus: Understanding and optimizing GPU energy consumption of DNN training,” in Annual Technical Conference (USENIX ATC), 2023.
+
+[60]
+
+S. Choi, I. Koo, J. Ahn, M. Jeon, and Y. Kwon, “EnvPipe: Performance-preserving DNN training framework for saving energy,” in Annual Technical Conference (USENIX ATC), 2023.

@@ -1,0 +1,615 @@
+Flow-Anchored Consistency Models
+
+Yansong Peng , Kai Zhu, Yu Liu, Pingyu Wu, Hebei Li, Xiaoyan Sun, Feng Wu
+
+††thanks: Work done during their internships at Tongyi Lab.††thanks: Corresponding author Affiliation: University of Science and Technology of China
+
+Affiliation: Tongyi Lab
+
+Email: pengyansong@mail.ustc.edu.cn
+
+Abstract
+
+Continuous-time Consistency Models (CMs) promise efficient few-step generation but face significant challenges with training instability. We argue this instability stems from a fundamental conflict: by training a network to learn only a shortcut across a probability flow, the model loses its grasp on the instantaneous velocity field that defines the flow. Our solution is to explicitly anchor the model in the underlying flow during training. We introduce the Flow-Anchored Consistency Model (FACM), a simple but effective training strategy that uses a Flow Matching (FM) task as an anchor for the primary CM shortcut objective. This Flow-Anchoring approach requires no architectural modifications and is broadly compatible with standard model architectures. By distilling a pre-trained LightningDiT model, our method achieves a state-of-the-art FID of 1.32 with two steps (NFE=2) and 1.76 with just one step (NFE=1) on ImageNet 256×\times256, significantly outperforming previous methods. This provides a general and effective recipe for building high-performance, few-step generative models. Our code and pretrained models: https://github.com/ali-vilab/FACM.
+
+Figure 1: Generated 1-step and 2-step samples on ImageNet 256×\times256 by our FACM.
+
+1 Introduction
+
+As generative models scale to unprecedented sizes and applications demand real-time synthesis, the need for efficient, few-step samplers has become paramount. Consistency Models (CMs) (Song et al., 2023) have emerged as a promising paradigm for few-step generation. Early successful works were largely based on discrete-time formulations (Song et al., 2023; Song & Dhariwal, 2023; Geng et al., 2024), which are inherently prone to discretization errors. While their continuous-time counterparts can circumvent these errors, they have been historically hindered by severe training instability. Recent approaches, notably sCM (Lu & Song, 2024), have made significant strides in stabilizing continuous-time training through a combination of regularization techniques and architectural modifications. Concurrently, another line of research has aimed to stabilize training by reformulating the shortcut objective itself. For instance, IMM (Zhou et al., 2025) introduces additional self-consistency constraints between multiple timesteps, while MeanFlow (Geng et al., 2025) models the “average velocity” to arbitrary endpoints, implicitly learning about the underlying flow. Although these methods achieve stable few-step sampling, they do not explicitly decouple the task of modeling the instantaneous velocity field from the task of predicting the shortcut. We contend that this entanglement leads to sub-optimal performance, as the model must learn both the foundational flow and the shortcut simultaneously through a single, overly-coupled objective.
+
+This paper addresses the root cause of instability in the continuous CM objective from a different perspective. We posit that the standard continuous CM objective, while powerful for learning a direct “shortcut” across a probability flow, is inherently unstable when trained in isolation. This is because it implicitly assumes the model has a robust understanding of the underlying flow, yet training exclusively on the shortcut objective can cause the model’s representation of this flow to degrade, leading to training collapse. Our key insight is that stability can be achieved by explicitly anchoring the model in the very flow it is shortcutting. The most direct way to achieve this Flow-Anchoring is to re-introduce the explicit training of the instantaneous velocity field that defines the flow. We propose that an objective based on Flow Matching (FM) (Lipman et al., 2022) can act as a crucial anchor, enabling the primary shortcut objective to be trained effectively. Based on this principle, we introduce the Flow-Anchored Consistency Model (FACM), which employs a simple yet effective training strategy combining two distinct objectives:
+
+•
+
+Flow-Anchoring Objective that learns the flow’s velocity field to provide stability.
+
+•
+
+Shortcut Objective that learns the efficient 1-step consistency mapping.
+
+Our method is an architecturally-agnostic training strategy. We propose two effective implementations for this mixed-objective design, including an innovative Expanded Time Interval strategy that achieves optimal results without any architectural modifications. It supports both stable training from scratch and distillation from a pre-trained FM model, with the distillation pathway achieving superior performance at a significantly lower total training cost. Our approach sets new state-of-the-art FID scores of 1.76 (NFE=1) and 1.32 (NFE=2) on the class-conditional ImageNet 256×\times256 benchmark, providing a general recipe for building high-performance, few-step generative models.
+
+2 Preliminaries
+
+Generative modeling aims to learn a probability flow ODE, d​𝒙t/d​t=𝒗θ​(𝒙t,t)\mathrm{d}\bm{x}_{t}/\mathrm{d}t=\bm{v}_{\theta}(\bm{x}_{t},t), that transforms a prior distribution p0p_{0} (e.g., 𝒩⁡(0,I)\mathcal{N}(0,I)) to a data distribution p1p_{1}.
+
+2.1 Flow Matching
+
+Flow Matching (FM) (Liu et al., 2022; Albergo & Vanden-Eijnden, 2022; Lipman et al., 2022) learns the vector field 𝒗θ\bm{v}_{\theta} by regressing the network’s output against a conditional velocity field. This is achieved by defining a probability path between a noise sample 𝒙0∼p0\bm{x}_{0}\sim p_{0} and a data sample 𝒙1∼p1\bm{x}_{1}\sim p_{1}. A simple and effective choice is OT-FM defined as 𝒙t=(1−t)​𝒙0+t​𝒙1\bm{x}_{t}=(1-t)\bm{x}_{0}+t\bm{x}_{1}, which has a constant conditional velocity of 𝒙1−𝒙0\bm{x}_{1}-\bm{x}_{0}. By training the model to predict this easily computable conditional velocity, it learns the marginal velocity field. This leads to the practical Flow Matching objective:
+
+ℒFM​(θ)=𝔼t,𝒙0,𝒙1​‖𝒗θ​(𝒙t,t)−(𝒙1−𝒙0)‖22.\mathcal{L}_{\text{FM}}(\theta)=\mathbb{E}_{t,\bm{x}_{0},\bm{x}_{1}}\left\|\bm{v}_{\theta}(\bm{x}_{t},t)-(\bm{x}_{1}-\bm{x}_{0})\right\|_{2}^{2}.
+
+(1)
+
+2.2 Consistency Models
+
+Consistency Models (CMs) (Song et al., 2023) are trained to map any point 𝒙t\bm{x}_{t} on a given ODE trajectory directly to the trajectory’s endpoint in a single step. This is enforced through a self-consistency property: for any two points 𝒙t\bm{x}_{t} and 𝒙t′\bm{x}_{t}^{\prime} on the same trajectory, their outputs must be identical, i.e., fθ​(𝒙t,t)=fθ​(𝒙t′,t′)f_{\theta}(\bm{x}_{t},t)=f_{\theta}(\bm{x}_{t}^{\prime},t^{\prime}). This implies that for an ideal model, fθ​(𝒙t,t)f_{\theta}(\bm{x}_{t},t) should equal the trajectory’s endpoint 𝒙1\bm{x}_{1} for all t∈[0,1]t\in[0,1], which imposes a boundary condition fθ​(𝒙1,1)=𝒙1f_{\theta}(\bm{x}_{1},1)=\bm{x}_{1}. CMs can be trained in both discrete and continuous time. Discrete-time CMs enforce consistency between two adjacent points with a finite distance, fθ​(𝒙t,t)≈fθ−​(𝒙t+Δ​t,t+Δ​t)f_{\theta}(\bm{x}_{t},t)\approx f_{\theta^{-}}(\bm{x}_{t+\Delta t},t+\Delta t), an approach that is inherently prone to discretization errors. Our work focuses on the continuous-time formulation. Here, the consistency property requires the total derivative of the shortcut function to be zero, d​fθ​(𝒙t,t)d​t=0\frac{\mathrm{d}f_{\theta}(\bm{x}_{t},t)}{\mathrm{d}t}=0. To satisfy the boundary condition, the function is parameterized as fθ​(𝒙t,t)=𝒙t+(1−t)​𝑭θ​(𝒙t,t)f_{\theta}(\bm{x}_{t},t)=\bm{x}_{t}+(1-t)\bm{F}_{\theta}(\bm{x}_{t},t), which implies that the network 𝑭θ\bm{F}_{\theta} must satisfy:
+
+𝑭θ​(𝒙t,t)=𝒗+(1−t)​d​𝑭θ​(𝒙t,t)d​t.\bm{F}_{\theta}(\bm{x}_{t},t)=\bm{v}+(1-t)\frac{\mathrm{d}\bm{F}_{\theta}(\bm{x}_{t},t)}{\mathrm{d}t}.
+
+(2)
+
+Here, 𝒗\bm{v} represents the conditional velocity 𝒙1−𝒙0\bm{x}_{1}-\bm{x}_{0} from the underlying flow. In the distillation paradigm, this velocity is provided by a pre-trained FM teacher, which can also incorporate classifier-free guidance (CFG) (Ho & Salimans, 2022). This objective, which relies on the Jacobian-vector product (JVP) to compute the derivative term, is known to be unstable to train (Lu & Song, 2024).
+
+3 Flow-Anchored Consistency Models (FACM)
+
+This section first analyzes the core instability of continuous-time Consistency Models (CMs), identifying the “missing anchor” as the root cause. We then present our solution, the Flow-Anchored Consistency Model (FACM), detailing its mixed-objective training strategy.
+
+3.1 Deconstructing CM Instability: The Missing Anchor
+
+Our analysis reframes the challenge of training continuous-time Consistency Models. We argue that the instability is not an inherent flaw of the shortcut objective itself, but a consequence of training on it in isolation, which causes the model to lose its anchor in the flow’s underlying velocity field.
+
+3.1.1 The Shortcut Target as an Average Velocity
+
+To understand the mechanics of the generative shortcut, we first re-examine the consistency model’s learning objective. The goal of a consistency function fθ​(𝒙t,t)f_{\theta}(\bm{x}_{t},t) is to map any point 𝒙t\bm{x}_{t} on an ODE trajectory to its endpoint 𝒙1\bm{x}_{1}. Using the OT-FM parameterization fθ​(𝒙t,t)=𝒙t+(1−t)​𝑭θ​(𝒙t,t)f_{\theta}(\bm{x}_{t},t)=\bm{x}_{t}+(1-t)\bm{F}_{\theta}(\bm{x}_{t},t), the ideal shortcut fθ​(𝒙t,t)=𝒙1f_{\theta}(\bm{x}_{t},t)=\bm{x}_{1} can only be achieved if the network 𝑭θ\bm{F}_{\theta} learns to predict a very specific quantity:
+
+𝒙t+(1−t)​𝑭θ​(𝒙t,t)=𝒙1⇒𝑭θ​(𝒙t,t)=𝒙1−𝒙t1−t.\bm{x}_{t}+(1-t)\bm{F}_{\theta}(\bm{x}_{t},t)=\bm{x}_{1}\ \ \ \Rightarrow\ \ \ \bm{F}_{\theta}(\bm{x}_{t},t)=\frac{\bm{x}_{1}-\bm{x}_{t}}{1-t}.
+
+(3)
+
+This term has a clear physical interpretation: it is the average velocity required to travel from point 𝒙t\bm{x}_{t} to the endpoint 𝒙1\bm{x}_{1} in the remaining time 1−t1-t. We denote this quantity as 𝒗¯​(𝒙t,t)\overline{\bm{v}}(\bm{x}_{t},t). Thus, the task of learning the 1-step shortcut is equivalent to training 𝑭θ\bm{F}_{\theta} to predict this average velocity.
+
+Now, we investigate the properties that this average velocity field must satisfy. From its definition in Eq. 3, we have (1−t)​𝒗¯​(𝒙t,t)=𝒙1−𝒙t(1-t)\overline{\bm{v}}(\bm{x}_{t},t)=\bm{x}_{1}-\bm{x}_{t}. Differentiating both sides with respect to tt using the product rule gives:
+
+dd​t​((1−t)⋅𝒗¯​(𝒙t,t))=−d​𝒙td​t⇒−𝒗¯​(𝒙t,t)+(1−t)​d​𝒗¯​(𝒙t,t)d​t=−𝒗⁡(𝒙t,t).\frac{d}{dt}\left((1-t)\cdot\overline{\bm{v}}(\bm{x}_{t},t)\right)=-\frac{\mathrm{d}\bm{x}_{t}}{\mathrm{d}t}\ \ \ \Rightarrow\ \ \ -\overline{\bm{v}}(\bm{x}_{t},t)+(1-t)\frac{\mathrm{d}\overline{\bm{v}}(\bm{x}_{t},t)}{\mathrm{d}t}=-\bm{v}(\bm{x}_{t},t).
+
+(4)
+
+Rearranging the terms, we arrive at a key differential identity that the true average velocity field must satisfy:
+
+𝒗¯​(𝒙t,t)=𝒗⁡(𝒙t,t)+(1−t)​d​𝒗¯​(𝒙t,t)d​t.\overline{\bm{v}}(\bm{x}_{t},t)=\bm{v}(\bm{x}_{t},t)+(1-t)\frac{\mathrm{d}\overline{\bm{v}}(\bm{x}_{t},t)}{\mathrm{d}t}.
+
+(5)
+
+This identity is formally identical to the continuous-time CM learning objective (repeated from Eq. 2 for clarity):
+
+𝑭θ​(𝒙t,t)=𝒗+(1−t)​d​𝑭θ​(𝒙t,t)d​t.\bm{F}_{\theta}(\bm{x}_{t},t)=\bm{v}+(1-t)\frac{\mathrm{d}\bm{F}_{\theta}(\bm{x}_{t},t)}{\mathrm{d}t}.
+
+(6)
+
+This confirms that the CM objective directly forces the network 𝑭θ\bm{F}_{\theta} to learn the properties of an average velocity field, thus enabling the 1-step generation shortcut.
+
+3.1.2 The Source of Instability: Losing the Flow Anchor
+
+While Eq. 6 correctly identifies the target, its practical implementation via the training objective T=𝒗+(1−t)​d​𝑭θ−​(𝒙t,t)d​tT=\bm{v}+(1-t)\frac{\mathrm{d}\bm{F}_{\theta^{-}}(\bm{x}_{t},t)}{\mathrm{d}t} is notoriously unstable. The core of this instability lies in the target’s self-referential nature. This dependency creates two fundamental, intertwined problems:
+
+Missing Instantaneous Velocity Field Supervision
+
+The target TT explicitly depends on the ground-truth instantaneous velocity 𝒗\bm{v}. The CM objective, however, only enforces a loss on the final prediction 𝑭θ\bm{F}_{\theta} (the average velocity). There is no explicit mechanism to ensure that the model’s learned dynamics remains faithful to the underlying instantaneous velocity field 𝒗\bm{v}. The model is being asked to learn the integral of a function (average velocity) without being explicitly taught the function itself (instantaneous velocity).
+
+Self-Referential Derivative Estimation
+
+This lack of direct supervision on 𝒗\bm{v} makes the derivative term, d​𝑭θ−d​t\frac{\mathrm{d}\bm{F}_{\theta^{-}}}{\mathrm{d}t}, highly unstable. The total derivative, expanded via the chain rule, is:
+
+d​𝑭θ−​(𝒙t,t)d​t=(∇𝒙t𝑭θ−)​𝒗+∂𝑭θ−∂t.\frac{\mathrm{d}\bm{F}_{\theta^{-}}(\bm{x}_{t},t)}{\mathrm{d}t}=(\nabla_{\bm{x}_{t}}\bm{F}_{\theta^{-}})\bm{v}+\frac{\partial\bm{F}_{\theta^{-}}}{\partial t}.
+
+(7)
+
+The network is required to estimate its own derivative. Even if the network is pre-trained (e.g., with Flow Matching) and initially provides a good approximation of the instantaneous velocity, the CM objective alone provides no continuous supervision to maintain this alignment. Without this anchor, the model’s output 𝑭θ\bm{F}_{\theta} can quickly drift, becoming meaningless or unstructured. In this state, the derivative term d​𝑭θ−d​t\frac{\mathrm{d}\bm{F}_{\theta^{-}}}{\mathrm{d}t} becomes noisy and erratic. Using this noisy derivative to construct the training target creates a vicious cycle that rapidly amplifies errors and leads to training collapse.
+
+These two issues are deeply intertwined, stemming from the same fundamental problem: the CM objective is ungrounded. It lacks a stable foundation in the very flow it is supposed to shortcut. The antidote is to re-introduce the explicit supervision of the instantaneous velocity field 𝒗\bm{v} via a Flow Matching objective. This provides a stable anchor for the model’s internal dynamics, ensuring that the model’s gradient field is well-behaved, which directly stabilizes the derivative term in the CM objective and allows the primary shortcut objective to be learned effectively. We term this principle Flow-Anchoring.
+
+3.2 The FACM Training Strategy
+
+Based on our analysis, we introduce the Flow-Anchored Consistency Model (FACM). Instead of requiring specialized architectures, FACM employs a simple and effective training strategy that mixes two complementary objectives: one for stability (the anchor) and one for efficiency (the accelerator).
+
+3.2.1 The FACM Objective: An Anchor and an Accelerator
+
+The FACM training approach harnesses the stability of Flow-Anchoring (the FM task) and the efficiency of direct shortcut learning (the CM task) within a single training loop. The overall training loss, ℒFACM\mathcal{L}_{\text{FACM}}, is a sum of two complementary objectives:
+
+ℒFACM=ℒFM+ℒCM\mathcal{L}_{\text{FACM}}=\mathcal{L}_{\text{FM}}+\mathcal{L}_{\text{CM}}
+
+(8)
+
+To enable the model to distinguish between the two tasks, each objective uses a distinct conditioning signal, cFMc_{\text{FM}} and cCMc_{\text{CM}}, which we detail in Section 3.2.2.
+
+Flow Matching (FM) Loss (The Anchor)
+
+This loss component anchors the model by regressing its output towards the instantaneous velocity 𝒗\bm{v}. The target 𝒗\bm{v} is constructed with a base velocity 𝒗base\bm{v}_{\text{base}} and an optional classifier-free guidance (CFG) term:
+
+𝒗=𝒗base+w⋅(𝒗cond−𝒗uncond),\bm{v}=\bm{v}_{\text{base}}+w\cdot(\bm{v}_{\text{cond}}-\bm{v}_{\text{uncond}}),
+
+(9)
+
+where ww is the guidance scale. The definitions of these components vary by training paradigm. For from-scratch training, the base is the conditional velocity, 𝒗base=𝒙1−𝒙0\bm{v}_{\text{base}}=\bm{x}_{1}-\bm{x}_{0}, and the guidance term is derived from the online model 𝑭θ\bm{F}_{\theta} itself. In distillation, the model is initialized with weights from a pre-trained FM model. A non-trainable copy of these weights, denoted as the “teacher” FδF_{\delta}, provides all velocity components for the target, with 𝒗base=𝒗uncond=Fδ​(𝒙t,∅)\bm{v}_{\text{base}}=\bm{v}_{\text{uncond}}=F_{\delta}(\bm{x}_{t},\emptyset), making the formula equivalent to standard CFG. Without CFG (w=1w=1), the target simply defaults to 𝒗cond\bm{v}_{\text{cond}}. The FM loss then combines an L2 term with a cosine similarity term Lcos​(𝒂,𝒃)=1−(𝒂⋅𝒃)/(‖𝒂‖2​‖𝒃‖2)L_{\text{cos}}(\bm{a},\bm{b})=1-(\bm{a}\cdot\bm{b})/(\|\bm{a}\|_{2}\|\bm{b}\|_{2}):
+
+ℒFM​(θ)=𝔼⁡[‖𝑭θ​(𝒙t,cFM)−𝒗‖22+Lcos​(𝑭θ​(𝒙t,cFM),𝒗)].\mathcal{L}_{\text{FM}}(\theta)=\mathbb{E}\left[\|\bm{F}_{\theta}(\bm{x}_{t},c_{\text{FM}})-\bm{v}\|_{2}^{2}+L_{\text{cos}}(\bm{F}_{\theta}(\bm{x}_{t},c_{\text{FM}}),\bm{v})\right].
+
+(10)
+
+Consistency Model (CM) Loss (The Accelerator)
+
+This component acts as an accelerator, training the model to learn the generative shortcut. We interpret the consistency condition (Eq. 6) as a fixed-point problem, 𝑭θ=T⁡(𝑭θ)\bm{F}_{\theta}=T(\bm{F}_{\theta}), where the operator is T⁡(𝑭)≜𝒗+(1−t)​d​𝑭d​tT(\bm{F})\triangleq\bm{v}+(1-t)\frac{\mathrm{d}\bm{F}}{\mathrm{d}t}. The training objective is designed to solve this problem stably and iteratively. First, we compute the consistency residual 𝒈\bm{g} of the stop-gradient model 𝑭θ−\bm{F}_{\theta^{-}} (𝑭θ−=sg​(𝑭θ)\bm{F}_{\theta^{-}}=\text{sg}(\bm{F}_{\theta})) :
+
+𝒈=𝑭θ−​(𝒙t,cCM)−T⁡(𝑭θ−)=𝑭θ−​(𝒙t,cCM)−(𝒗+(1−t)​d​𝑭θ−​(𝒙t,cCM)d​t).\bm{g}=\bm{F}_{\theta^{-}}(\bm{x}_{t},c_{\text{CM}})-T(\bm{F}_{\theta^{-}})=\bm{F}_{\theta^{-}}(\bm{x}_{t},c_{\text{CM}})-\left(\bm{v}+(1-t)\frac{\mathrm{d}\bm{F}_{\theta^{-}}(\bm{x}_{t},c_{\text{CM}})}{\mathrm{d}t}\right).
+
+(11)
+
+This residual 𝒈\bm{g} is then clamped to the range [−1,1][-1,1] to prevent extreme gradients. A perturbed target is then formed as:
+
+𝒗tar=𝑭θ−​(𝒙t,cCM)−α⁡(t)⋅𝒈.\bm{v}_{\text{tar}}=\bm{F}_{\theta^{-}}(\bm{x}_{t},c_{\text{CM}})-\alpha(t)\cdot\bm{g}.
+
+(12)
+
+Substituting the definition of 𝒈\bm{g} reveals the target’s structure as a relaxation step for the fixed-point iteration:
+
+𝒗tar=(1−α⁡(t))​𝑭θ−+α⁡(t)​T​(𝑭θ−).\bm{v}_{\text{tar}}=(1-\alpha(t))\bm{F}_{\theta^{-}}+\alpha(t)T(\bm{F}_{\theta^{-}}).
+
+(13)
+
+This formulation provides a stable, interpolated learning target between the current model’s output and the ideal consistency target. The final CM loss component uses a norm L2 loss, LnormL_{\text{norm}} (detailed in Appendix A.2), and is modulated by weighting functions α⁡(t)\alpha(t) and β⁡(t)\beta(t):
+
+ℒCM​(θ)=𝔼⁡[β⁡(t)⋅Lnorm​(𝑭θ​(𝒙t,cCM),𝒗tar)].\mathcal{L}_{\text{CM}}(\theta)=\mathbb{E}\left[\beta(t)\cdot L_{\text{norm}}(\bm{F}_{\theta}(\bm{x}_{t},c_{\text{CM}}),\bm{v}_{\text{tar}})\right].
+
+(14)
+
+The combination of the interpolated target 𝒗tar\bm{v}_{\text{tar}} from the CM loss and the stabilizing flow anchor from the FM loss enables effective training. It is important to note that our specific choices for weighting and loss functions are designed to accelerate convergence, not as prerequisites for stability, which is guaranteed by the Flow-Anchoring principle.
+
+Figure 2: Two implementation strategies for the mixed-objective function in FACM. (A) Expanded Time Interval (default): The time domain is conceptually doubled, showing the same ODE flow on two intervals. The CM task is performed on t∈[0,1]t\in[0,1]. To perform the FM task at a point tt on the flow, the model is conditioned on cFM=2−tc_{\text{FM}}=2-t, which maps the time to the alternate interval [1,2][1,2] to distinguish the two tasks. (B) Auxiliary Time Condition: An additional time condition rr is introduced to the model. When r=1r=1, the model learns the CM task (average velocity from tt to 1, orange); when r=tr=t, it learns the FM task (instantaneous velocity at t, blue).
+
+3.2.2 Implementation of the Mixed Objective
+
+A key design question is how to encode the distinct conditioning signals, cFMc_{\text{FM}} for the FM loss and cCMc_{\text{CM}} for the CM loss, that tell the model which velocity to predict. While this conditioning can include various information like class labels, for clarity in this section, we focus only on the time-based components. We explore two effective strategies for this (Figure 2):
+
+Expanded Time Interval
+
+We innovatively propose leveraging an expanded time domain to distinguish between the two tasks, a strategy that requires no architectural modifications. The primary CM task operates on the interval t∈[0,1]t\in[0,1], using the time directly as the condition: cCM=tc_{\text{CM}}=t. To perform the FM task at the same point 𝒙t\bm{x}_{t} (defined by tt), we signal this by mapping tt to the alternate interval [1,2][1,2]. This is done by setting the conditioning input to cFM=2−tc_{\text{FM}}=2-t, which makes the two conditions decoupled, symmetric, and easily distinguishable. This mapping also ensures continuity at the boundary t=1t=1, as the CM learning objective from Eq. 6 naturally converges to the FM objective’s target at the boundary:
+
+limt→1−(𝒗+(1−t)​d​𝑭θ​(𝒙t,t)d​t)=𝒗.\lim_{t\to 1^{-}}\left(\bm{v}+(1-t)\frac{\mathrm{d}\bm{F}_{\theta}(\bm{x}_{t},t)}{\mathrm{d}t}\right)=\bm{v}.
+
+(15)
+
+This ensures a smooth transition between the two learning regimes.
+
+Auxiliary Condition with a Second Timestamp r
+
+Alternatively, we can introduce a second time variable, rr, to the model, making its full conditioning a tuple of (t,r)(t,r). We then define cCM=(t,1)c_{\text{CM}}=(t,1) and cFM=(t,t)c_{\text{FM}}=(t,t). This means the model signature is effectively 𝑭θ​(𝒙t,t,r)\bm{F}_{\theta}(\bm{x}_{t},t,r). When r=1r=1, the model is trained on the CM task (predicting average velocity). When r=tr=t, the model is trained on the FM task (predicting instantaneous velocity). We can provide this auxiliary condition to the model through a zero-initialized time embedder, which does not alter its original structure or initial output.
+
+As shown in our ablations (Table 3), while both methods effectively stabilize training, the Expanded Time Interval strategy consistently yields the best performance. We attribute this to its use of highly distinct time domains ([0,1][0,1] vs. [1,2][1,2]), which provide clearer, more separable conditioning signals for the two tasks compared to the subtler differences in the Auxiliary Time Condition (e.g., (t,1)(t,1) vs. (t,t)(t,t)). The clarity of a signal appears to be more critical than the architectural change of adding a new input variable. Note that if the time schedule were 𝒙t=t​𝒙0+(1−t)​𝒙1\bm{x}_{t}=t\bm{x}_{0}+(1-t)\bm{x}_{1}, the conditions for the two strategies would be tt vs. −t-t and (t,0)(t,0) vs. (t,t)(t,t), respectively.
+
+Algorithm 1 FACM Training
+
+1: Online model 𝑭θ\bm{F}_{\theta}, pretrained teacher FδF_{\delta}, metrics d1,d2d_{1},d_{2}
+
+2: Sample 𝒙0,𝒙1,t\bm{x}_{0},\bm{x}_{1},t
+
+3: Define cCM,cFMc_{\text{CM}},c_{\text{FM}} based on tt (see Sec 3.2.2)
+
+4: 𝒙t←(1−t)​𝒙0+t​𝒙1\bm{x}_{t}\leftarrow(1-t)\bm{x}_{0}+t\bm{x}_{1}
+
+5: 𝒗←𝒙1−𝒙0\bm{v}\leftarrow\bm{x}_{1}-\bm{x}_{0} ⊳\triangleright For distillation, use Fδ​(𝒙t,cFM)F_{\delta}(\bm{x}_{t},c_{\text{FM}}) instead
+
+6: FFM←𝑭θ​(𝒙t,cFM)F_{\text{FM}}\leftarrow\bm{F}_{\theta}(\bm{x}_{t},c_{\text{FM}})
+
+7: FCM,∇t𝑭θ←JVP​(𝑭θ,(𝒙t,cCM),(𝒗,1))F_{\text{CM}},\nabla_{t}\bm{F}_{\theta}\leftarrow\texttt{JVP}(\bm{F}_{\theta},(\bm{x}_{t},c_{\text{CM}}),(\bm{v},1)) ⊳\triangleright Simultaneous forward pass and JVP
+
+8: 𝒗¯←𝒗+(1−t)⋅sg​(∇t𝑭θ)\overline{\bm{v}}\leftarrow\bm{v}+(1-t)\cdot\text{sg}(\nabla_{t}\bm{F}_{\theta})
+
+9: 𝒗tar←(1−α⁡(t))⋅sg​(FCM)+α⁡(t)⋅𝒗¯\bm{v}_{\text{tar}}\leftarrow(1-\alpha(t))\cdot\text{sg}(F_{\text{CM}})+\alpha(t)\cdot\overline{\bm{v}} ⊳\triangleright Compute relaxation target
+
+10: ℒTotal←d1​(FFM,𝒗)+d2​(FCM,𝒗tar)\mathcal{L}_{\text{Total}}\leftarrow d_{1}(F_{\text{FM}},\bm{v})+d_{2}(F_{\text{CM}},\bm{v}_{\text{tar}})
+
+3.2.3 FACM Training Algorithm
+
+With the objective functions and conditioning signals defined, we now present the complete FACM training strategy in Algorithm 1, which illustrates how the FM and CM losses are computed and combined in a single training step. The computation of the total derivative ∇t𝑭θ\nabla_{t}\bm{F}_{\theta} in the CM loss is performed using a Jacobian-vector product, denoted as JVP. The “tangents” are given by the tuple (𝒗,1)(\bm{v},1), where 𝒗\bm{v} is the tangent with respect to the input 𝒙t\bm{x}_{t}, and 11 is the tangent for the conditioning cCMc_{\text{CM}}. We provide a formal proof in Appendix A.1 for why the condition tangent is always 1.
+
+In summary, the principle of Flow-Anchoring offers a robust and fundamental solution. While other methods achieve stability, they do so implicitly and less effectively. For instance, the standard CM objective, when stabilized by methods like sCM (Lu & Song, 2024), can eventually converge to describe the velocity field, but this is an indirect consequence rather than a direct objective. Other approaches like MeanFlow (Geng et al., 2025) implicitly retain this capability by modeling the average velocity to arbitrary endpoints. However, this generalization creates an overly-coupled learning problem. Because learning the instantaneous velocity is just one special case within this broader objective, the two distinct tasks become entangled in a single loss, leading to optimization difficulties and sub-optimal performance. In contrast, FACM is a more direct and principled solution to ensure the model maintains a stable representation of the flow throughout training.
+
+4 Experiments
+
+4.1 Experimental Setup
+
+We empirically validate FACM on image generation benchmarks, including CIFAR-10 (Krizhevsky & Hinton, 2009) and ImageNet 256×\times256 (Deng et al., 2009). We evaluate models based on Fréchet Inception Distance (FID) (Heusel et al., 2017) and the Number of Function Evaluations (NFE). FACM can be trained from scratch or by distilling a pre-trained model. Our default experimental setup involves a two-stage process. We first pre-train a standard FM model, incorporating our mixed-objective conditioning as detailed in Appendix A.3 (a) to accelerate the subsequent distillation. We then distill this teacher using the FACM strategy. For few-step inference, we follow the standard multi-step sampling procedure for CMs as described in Song et al. (2023) and Appendix A.3 (b). Further details on our experimental settings are provided in Appendix A.3.
+
+4.2 Main Results
+
+4.2.1 Comparison with State-of-the-art
+
+As shown in Table 1, FACM achieves state-of-the-art results on both CIFAR-10 and ImageNet 256×\times256. Specifically, our method achieves FIDs of 1.76 (NFE=1) and 1.32 (NFE=2) on ImageNet 256×\times256 by training a LightningDiT model in latent-space, and 2.69 (NFE=1) and 1.87 (NFE=2) on CIFAR-10 by training a DDPM++ model (Ho et al., 2020) in pixel-space, significantly outperforming previous methods on both benchmarks. Remarkably, our few-step model even surpasses some multi-step baselines that require hundreds of function evaluations.
+
+Table 1: Few-step generation on CIFAR-10 and ImageNet 256×\times256. “×\times2” indicates that CFG doubles the NFE per step. Our method sets a new state-of-the-art on both datasets.
+
+Unconditional CIFAR-10
+
+Method NFE FID (↓\downarrow)
+
+Multi-NFE Baselines
+
+DPM-Solver++ (Lu et al., 2022) 10 2.91
+
+EDM (Karras et al., 2022) 35 2.01
+
+Few-NFE Methods (NFE=1)
+
+iCT (Song & Dhariwal, 2023) 1 2.83
+
+eCT (Geng et al., 2024) 1 3.60
+
+sCM (sCT) (Lu & Song, 2024) 1 2.85
+
+IMM (Zhou et al., 2025) 1 3.20
+
+MeanFlow (Geng et al., 2025) 1 2.92
+
+FACM (Ours) 1 2.69
+
+Few-NFE Methods (NFE=2)
+
+TRACT (Berthelot et al., 2023) 2 3.32
+
+CD (LPIPS) (Song et al., 2023) 2 2.93
+
+iCT-deep (Song & Dhariwal, 2023) 2 2.24
+
+ECT (Geng et al., 2024) 2 2.11
+
+sCM (sCT) (Lu & Song, 2024) 2 2.06
+
+IMM (Zhou et al., 2025) 2 1.98
+
+FACM (Ours) 2 1.87
+
+Class-Conditional ImageNet 256×\times256
+
+Method Params NFE FID (↓\downarrow)
+
+Multi-NFE Baselines
+
+SiT-XL/2 (Ma et al., 2024) 675M 250×\times2 2.06
+
+DiT-XL/2 (Peebles & Xie, 2023) 675M 250×\times2 2.27
+
+REPA (Yu et al., 2025) 675M 250×\times2 1.42
+
+LightningDiT (Yao et al., 2025) 675M 250×\times2 1.35
+
+Few-NFE Methods (NFE=1)
+
+iCT (Song & Dhariwal, 2023) 675M 1 34.24
+
+Shortcut (Frans et al., 2025) 675M 1 10.60
+
+MeanFlow (Geng et al., 2025) 676M 1 3.43
+
+FACM (Ours) 675M 1 1.76
+
+Few-NFE Methods (NFE=2)
+
+iCT (Song & Dhariwal, 2023) 675M 2 20.30
+
+IMM (Zhou et al., 2025) 675M 1×\times2 7.77
+
+MeanFlow (Geng et al., 2025) 676M 2 2.20
+
+FACM (Ours) 675M 2 1.32
+
+4.3 Ablation Study on the Training Strategy
+
+We conduct ablation studies to validate our claims regarding the training strategy. We test on the ImageNet 256×\times256 dataset by distilling a pre-trained LightningDiT model. The results provide strong evidence for our central claim: the presence of the FM objective is the critical stabilizing anchor.
+
+Table 2: FID scores (NFE=2) on ImageNet 256×\times256 for different few-step methods applied to various multi-step FM models. †\dagger indicates our reproduction.
+
+Method Baseline (NFE=250×\times2) sCM† MeanFlow† FACM (Ours)
+
+SiT-XL/2 2.06 2.83 2.27 2.07
+
+REPA 1.42 2.25 1.88 1.52
+
+DiT-XL/2 2.27 2.91 2.62 2.31
+
+LightningDiT 1.35 1.94 1.74 1.32
+
+Different Architectures. To demonstrate the architectural agnosticism of our approach, we apply FACM, sCM, and MeanFlow to a range of state-of-the-art architectures, including SiT-XL/2, REPA, DiT-XL/2, and LightningDiT. All methods are distilled from their respective multi-step FM models. As shown in Table 2, FACM consistently achieves the lowest FID scores across all tested backbones. This highlights that Flow-Anchoring is a fundamental principle for stabilizing consistency training that is not limited to a specific model design. Notably, methods like REPA and LightningDiT, which improve performance by applying distribution constraints to the VAE, retain these advantages in the few-step generation setting.
+
+Stabilization Strategy. To ensure a fair comparison between different stabilization methods for few-step generative models, we conduct a controlled experiment comparing sCM, MeanFlow, and our FACM. This setup isolates the effectiveness of each strategy by distilling from an identical, pre-trained LightningDiT teacher model where possible. As official code was unavailable, we reproduced the compared methods following their original descriptions (Detailed in Appendix A.3 (c).). Architectural modifications integral to these methods were handled as follows: for sCM, we pre-trained the student model with the required pixel normalization layer from the start; for MeanFlow, the necessary additional time embedder was zero-initialized and incorporated during the distillation phase. Our FACM requires no architectural changes.
+
+As shown in Table 3, while all methods achieve stable training, our FACM framework provides a more fundamental solution and superior results. The sCM distillation without pixel norm (cannot be added post-hoc via fine-tuning) collapses as predicted. While sCM incorporates various stabilization techniques, it only achieves a limited and fragile training stability; we found that reducing the tangent warmup steps or altering the time sampling schedule can lead to randomly occurring training collapse. MeanFlow achieves robust stability through its unified objective, but we diagnose that its conceptual unification of instantaneous and average velocity (u⁡(z,t,t)=v⁡(z,t)u(z,t,t)=v(z,t)) leads to an over-coupling of the two tasks, which hinders optimization and slows convergence. In contrast, FACM explicitly separates the two tasks, allowing it to more effectively leverage the velocity field provided by the pre-trained FM teacher as a flow anchor while stably learning the shortcut objective.
+
+Weighting Functions. We analyze the CM loss weighting functions (Table 4), which are crucial for navigating the trade-off between ensuring endpoint quality (high-SNR regions) and satisfying global consistency (low-SNR regions). We find that 1−tp1-t^{p} and cos⁡(t⋅π/2)\cos(t\cdot\pi/2) serve as effective general weighting solutions. In our experiments, p=0.5p=0.5 yielded the best results, appropriately focusing learning on the more informative low-SNR regime.
+
+Impact of Teacher Model Convergence. To further validate our Flow-Anchoring hypothesis, we compare how sCM and our FACM perform when distilled from teacher FM models at different stages of pre-training. Figure 3(b) shows a striking divergence. The performance of sCM degrades when using a highly-converged teacher, which implies a fragile training process that requires an empirical trade-off: one must find a moderately-converged teacher, as a better flow model does not guarantee a better shortcut model. This is because the more complex flow of a highly-converged teacher is harder to model implicitly through the shortcut objective alone. In contrast, FACM’s performance scales monotonically with the teacher’s quality. This is a critical finding: Flow-Anchoring removes this empirical guesswork, transforming the two-stage training from a delicate balancing act into a principled optimization where a better FM model directly yields a better CM model.
+
+Table 3: Ablation on stabilization strategies. All methods are distilled from the same LightningDiT teacher (architectural modifications are only made to the student model). †\dagger: Our reproduction.
+
+Method Params Pre-train epochs Distill epochs FID (NFE=1, ↓\downarrow) Stable
+
+sCM (w/o pixel norm.) 675M 800 - - ×\times
+
+sCM (w/ pixel norm.)† 676M 800 250 3.04 ✓\checkmark
+
+MeanFlow † 676M 800 250 2.75 ✓\checkmark
+
+FACM (Auxiliary Condition) 676M 800 250 1.93 ✓\checkmark
+
+FACM (Expanded Interval) 675M 800 250 1.76 ✓\checkmark
+
+MeanFlow (from scratch)† 676M 0 1120 2.65 ✓\checkmark
+
+FACM (from scratch) 675M 0 800 2.27 ✓\checkmark
+
+4.3.1 Discussion: From-Scratch Training vs. Distillation
+
+While our method can be trained from scratch and achieves a competitive result (See Table 3), we identify the two-stage distillation paradigm as the more principled and practically superior approach. Attempting to learn both the anchor and the shortcut simultaneously from scratch introduces a “chicken-and-egg” problem, as the model must learn a shortcut based on a trajectory it has not yet accurately modeled. This creates an unstable “moving target” for optimization and incurs higher computational costs. In contrast, distillation from a pre-trained FM teacher provides a fixed, high-quality velocity field, offering a much more stable and well-defined learning objective. MeanFlow (Geng et al., 2025) also encounters this problem in the from-scratch setting, achieving its optimal performance only by having its objective degenerate to a Flow Matching task for a large portion of samples (e.g., 75%), which further validates our core thesis that a robust foundation in the velocity field is a prerequisite for learning stable shortcuts.
+
+Table 4: Ablation on weighting functions for the CM loss component on ImageNet (NFE=2).
+
+Weighting α⁡(t)\alpha(t) β⁡(t)\beta(t) FID (↓\downarrow) Weighting α⁡(t)\alpha(t) β⁡(t)\beta(t) FID (↓\downarrow)
+
+1.01.0 1.01.0 1.45 1−t0.51-t^{0.5} 1−t0.51-t^{0.5} 1.37
+
+1.01.0 cos⁡(t⋅π/2)\cos(t\cdot\pi/2) 1.39 cos⁡(t⋅π/2)\cos(t\cdot\pi/2) cos⁡(t⋅π/2)\cos(t\cdot\pi/2) 1.40
+
+1−t0.51-t^{0.5} 1.01.0 1.42 1−t0.51-t^{0.5} cos⁡(t⋅π/2)\cos(t\cdot\pi/2) 1.32
+
+Figure 3: (a) Weighting functions used in the CM loss. (b) Performance of distilled models (NFE=2) vs. FM pre-training epochs. (c) Performance of distilled models vs. FACM distillation epochs.
+
+5 Limitations and Future Work
+
+Our primary limitation is the performance gap between 2-step and 1-step generation, indicating room to improve 1-step expressiveness. We also observe a trade-off in multi-step performance: according to Figure 3(c), after reaching the optimal 2-step result, further training continues to improve the 1-step FID, while slightly degrading the 2-step result. We hypothesize this is due to a slight deviation between the intermediate samples generated by our multi-step sampler and the true flow trajectory. Exploring sampling strategies that better align with the true flow is a promising direction for future work. Additionally, the distillation stage is computationally intensive. Each training step requires two forward passes of the teacher model for CFG, a standard forward pass of the student model, and a separate Jacobian-vector product (JVP) forward pass. This JVP computation constitutes a significant bottleneck as it is not readily accelerated by modern compilers like torch.compile. Finally, we plan to further validate our approach on larger-scale models and more complex conditional generation tasks, such as text-to-image synthesis.
+
+6 Conclusion
+
+We identify that the training instability of continuous-time Consistency Models stems from a “missing anchor” in the underlying velocity field. We introduce the Flow-Anchored Consistency Model (FACM), a simple, architecturally-agnostic training strategy that solves this problem by using a Flow Matching loss as an explicit anchor, and present two effective implementations for this mixed-objective design. Our method achieves new state-of-the-art FIDs on both ImageNet 256×\times256 (1.76 at NFE=1 and 1.32 at NFE=2) and CIFAR-10 (2.69 at NFE=1 and 1.87 at NFE=2). FACM provides a principled and effective recipe for building high-performance, few-step generative models.
+
+References
+
+Albergo & Vanden-Eijnden (2022)
+
+Michael S Albergo and Eric Vanden-Eijnden.
+
+Building normalizing flows with stochastic interpolants.
+
+arXiv preprint arXiv:2209.15571, 2022.
+
+Berthelot et al. (2023)
+
+David Berthelot, Arnaud Autef, Jierui Lin, Dian Ang Yap, Shuangfei Zhai, Siyuan Hu, Daniel Zheng, Walter Talbott, and Eric Gu.
+
+Tract: Denoising diffusion models with transitive closure time-distillation.
+
+arXiv preprint arXiv:2303.04248, 2023.
+
+Deng et al. (2009)
+
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei.
+
+Imagenet: A large-scale hierarchical image database.
+
+In 2009 IEEE Conference on Computer Vision and Pattern Recognition, pp. 248–255, 2009.
+
+Frans et al. (2025)
+
+Kevin Frans, Danijar Hafner, Sergey Levine, and Pieter Abbeel.
+
+One step diffusion via shortcut models.
+
+In International Conference on Learning Representations (ICLR), 2025.
+
+Geng et al. (2024)
+
+Zhengyang Geng, Ashwini Pokle, William Luo, Justin Lin, and J Zico Kolter.
+
+Consistency models made easy.
+
+arXiv preprint arXiv:2406.14548, 2024.
+
+Geng et al. (2025)
+
+Zhengyang Geng, Mingyang Deng, Xingjian Bai, J. Zico Kolter, and Kaiming He.
+
+Mean flows for one-step generative modeling, 2025.
+
+Heusel et al. (2017)
+
+Martin Heusel, Hubert Ramsauer, Thomas Unterthiner, Bernhard Nessler, and Sepp Hochreiter.
+
+Gans trained by a two time-scale update rule converge to a local nash equilibrium.
+
+Advances in neural information processing systems, 30, 2017.
+
+Ho & Salimans (2022)
+
+Jonathan Ho and Tim Salimans.
+
+Classifier-free diffusion guidance.
+
+arXiv preprint arXiv:2207.12598, 2022.
+
+Ho et al. (2020)
+
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+
+Denoising diffusion probabilistic models.
+
+Advances in neural information processing systems, 33:6840–6851, 2020.
+
+Karras et al. (2022)
+
+Tero Karras, Miika Aittala, Timo Aila, and Samuli Laine.
+
+Elucidating the design space of diffusion-based generative models.
+
+Advances in neural information processing systems, 35:26565–26577, 2022.
+
+Krizhevsky & Hinton (2009)
+
+A. Krizhevsky and G. Hinton.
+
+Learning multiple layers of features from tiny images.
+
+Master’s thesis, Department of Computer Science, University of Toronto, 2009.
+
+Lipman et al. (2022)
+
+Yaron Lipman, Ricky TQ Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le.
+
+Flow matching for generative modeling.
+
+arXiv preprint arXiv:2210.02747, 2022.
+
+Liu et al. (2022)
+
+Xingchao Liu, Chengyue Gong, and Qiang Liu.
+
+Flow straight and fast: Learning to generate and transfer data with rectified flow.
+
+arXiv preprint arXiv:2209.03003, 2022.
+
+Lu & Song (2024)
+
+Cheng Lu and Yang Song.
+
+Simplifying, stabilizing and scaling continuous-time consistency models.
+
+arXiv preprint arXiv:2410.11081, 2024.
+
+Lu et al. (2022)
+
+Cheng Lu, Yuhao Zhou, Fan Bao, Jianfei Chen, Chongxuan Li, and Jun Zhu.
+
+Dpm-solver++: Fast solver for guided sampling of diffusion probabilistic models.
+
+arXiv preprint arXiv:2211.01095, 2022.
+
+Ma et al. (2024)
+
+Nanye Ma, Mark Goldstein, Michael S Albergo, Nicholas M Boffi, Eric Vanden-Eijnden, and Saining Xie.
+
+Sit: Exploring flow and diffusion-based generative models with scalable interpolant transformers.
+
+arXiv preprint arXiv:2401.08740, 2024.
+
+Peebles & Xie (2023)
+
+William Peebles and Saining Xie.
+
+Scalable diffusion models with transformers.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pp. 4195–4205, 2023.
+
+Song & Dhariwal (2023)
+
+Yang Song and Prafulla Dhariwal.
+
+Improved techniques for training consistency models.
+
+arXiv preprint arXiv:2310.14189, 2023.
+
+Song et al. (2023)
+
+Yang Song, Prafulla Dhariwal, Mark Chen, and Ilya Sutskever.
+
+Consistency models.
+
+arXiv preprint arXiv:2303.01469, 2023.
+
+Yao et al. (2025)
+
+Jingfeng Yao, Bin Yang, and Xinggang Wang.
+
+Reconstruction vs. generation: Taming optimization dilemma in latent diffusion models.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2025.
+
+Yu et al. (2025)
+
+Sihyun Yu, Sangkyung Kwak, Huiwon Jang, Jongheon Jeong, Jonathan Huang, Jinwoo Shin, and Saining Xie.
+
+Representation alignment for generation: Training diffusion transformers is easier than you think.
+
+In International Conference on Learning Representations, 2025.
+
+Zhou et al. (2025)
+
+Linqi Zhou, Stefano Ermon, and Jiaming Song.
+
+Inductive moment matching, 2025.
+
+Appendix A Appendix
+
+A.1 On Total Derivatives
+
+In this paper, for a network 𝑭θ​(𝒙t,𝒞⁡(t))\bm{F}_{\theta}(\bm{x}_{t},\mathcal{C}(t)), its total derivative along the trajectory 𝒙t​(t)=(1−t)​𝒙0+t​𝒙1\bm{x}_{t}(t)=(1-t)\bm{x}_{0}+t\bm{x}_{1} with respect to tt is given by the chain rule:
+
+d​𝑭θ​(𝒙t,𝒞⁡(t))d​t=∂𝑭θ∂𝒙t​𝒗+∇𝒞𝑭θ⋅d​𝒞​(t)d​t.\frac{\mathrm{d}\bm{F}_{\theta}(\bm{x}_{t},\mathcal{C}(t))}{\mathrm{d}t}=\frac{\partial\bm{F}_{\theta}}{\partial\bm{x}_{t}}\bm{v}+\nabla_{\mathcal{C}}\bm{F}_{\theta}\cdot\frac{\mathrm{d}\mathcal{C}(t)}{\mathrm{d}t}.
+
+(16)
+
+The term d​𝑭θ​(𝒙t,cCM)d​t\frac{\mathrm{d}\bm{F}_{\theta}(\bm{x}_{t},c_{\text{CM}})}{\mathrm{d}t} is computed for the CM task. Depending on the implementation strategy (Sec. 3.2.2), the conditioning cCMc_{\text{CM}} can be tt or a tuple (t,1)(t,1). In both cases, its derivative with respect to tt is effectively 1 for the time-dependent component and 0 for any constant component. Therefore, the calculation simplifies to:
+
+d​𝑭θ​(𝒙t,cCM)d​t≈∂𝑭θ∂𝒙t​𝒗+∂𝑭θ∂t,\frac{\mathrm{d}\bm{F}_{\theta}(\bm{x}_{t},c_{\text{CM}})}{\mathrm{d}t}\approx\frac{\partial\bm{F}_{\theta}}{\partial\bm{x}_{t}}\bm{v}+\frac{\partial\bm{F}_{\theta}}{\partial t},
+
+(17)
+
+where ∂𝑭θ∂t\frac{\partial\bm{F}_{\theta}}{\partial t} denotes the partial derivative with respect to the explicit time argument(s) encoded in the conditioning. This term can be calculated via JVP using “tangents” (𝒗,1)(\bm{v},1)
+
+A.2 Norm L2 Loss
+
+The CM loss component uses a norm L2 loss to improve stability against outliers. For a model prediction 𝒑\bm{p} and a target 𝒚\bm{y}, let the per-sample squared error be e=‖𝒑−𝒚‖22e=\|\bm{p}-\bm{y}\|_{2}^{2}. The loss is then calculated as:
+
+Lnorm​(𝒑,𝒚)=ee+cL_{\text{norm}}(\bm{p},\bm{y})=\frac{e}{\sqrt{e+c}}
+
+(18)
+
+where cc is a small constant. This formulation is equivalent to the adaptive L2 loss proposed in MeanFlow (Geng et al., 2025) with p=0.5p=0.5, and behaves similarly to a Huber loss, being robust to large errors.
+
+A.3 Experimental Details
+
+(a) Pre-training Strategy. Our teacher models are standard Flow Matching models. While FACM distillation works perfectly with a standard, single-condition pre-trained teacher, we find that convergence can be accelerated by first familiarizing the teacher with our dual-task conditioning. This optional adaptation can be achieved either by pre-training from scratch with a mixed-conditioning objective (i.e., replacing the standard time conditioning with our FM-specific formats for 50% of samples) or by briefly fine-tuning a pre-trained FM model with this objective for a few epochs. Furthermore, to prevent sporadic NaN losses during pre-training, all our LightningDiT implementations incorporate Query-Key Normalization (QKNorm), following updates in the official repository.
+
+(b) Sampling Strategy. Our multi-step sampling (NFE ≥\geq 2) follows a standard iterative refinement process. For an NN-step generation, we use a simple schedule of NN equally spaced timesteps ti=(i−1)/Nt_{i}=(i-1)/N for i=1,…,Ni=1,\dots,N. The process starts with pure noise 𝒙0\bm{x}_{0}. At each step ii, we first compute a 1-step prediction 𝒙^1\hat{\bm{x}}_{1} using the model’s output 𝑭θ\bm{F}_{\theta}: 𝒙^1=𝒙ti+(1−ti)​𝑭θ​(𝒙ti,cCM)\hat{\bm{x}}_{1}=\bm{x}_{t_{i}}+(1-t_{i})\bm{F}_{\theta}(\bm{x}_{t_{i}},c_{\text{CM}}). If it is not the final step, we generate the input for the next step, 𝒙ti+1\bm{x}_{t_{i+1}}, by linearly interpolating between the predicted endpoint and a new noise sample, consistent with the OT-FM framework:
+
+𝒙ti+1=ti+1​𝒙^1+(1−ti+1)​zi,where ​zi∼𝒩⁡(0,I).\bm{x}_{t_{i+1}}=t_{i+1}\hat{\bm{x}}_{1}+(1-t_{i+1})z_{i},\quad\text{where }z_{i}\sim\mathcal{N}(0,I).
+
+(19)
+
+The final output is the prediction from the last timestep, tNt_{N}.
+
+(c) Reproduction Details. As the official code for MeanFlow (Geng et al., 2025) and sCM (Lu & Song, 2024) was not available, the results in our tables are from our own reproductions of their papers. Our MeanFlow implementation follows its two-time-variable conditioning and log-normal time sampling. Following their from-scratch regime, we set t=rt=r with a 75% probability for optimal performance. In the distillation paradigm, we found this setting struggled to converge and therefore did not use it. For sCM, we incorporated all necessary techniques described in their work, including pixel normalization, tangent warmup, tangent normalization, and adaptive weighting, to ensure stable training. We did not use the “TrigFlow” proposed in sCM, as we believe the specific flow construction is not key to building continuous consistency models. To ensure reproducibility, our open-source code will include our implementations of these baselines.
+
+(e) Time Sampling Schedule. Following sCM (Lu & Song, 2024), the time t∈[0,1]t\in[0,1] is sampled according to a schedule that concentrates samples near the data endpoint (t=1t=1). We first sample a value σ\sigma from a log-normal distribution, i.e., ln⁡(σ)∼𝒩⁡(Pmean,Pstd2)\ln(\sigma)\sim\mathcal{N}(P_{\text{mean}},P_{\text{std}}^{2}), and then compute tt as:
+
+t=1−2π​arctan⁡(σ).t=1-\frac{2}{\pi}\arctan(\sigma).
+
+(20)
+
+A.4 Hyperparameters
+
+Table 5: Key hyperparameters for our experiments.
+
+Hyperparameter Value Hyperparameter Value Cifar-10 Value
+
+Optimizer AdamW Batch Size 1024 128
+
+Learning Rate 1e-4 Time Sampling (Pmean,Pstd)(P_{\text{mean}},P_{\text{std}}) (-0.8, 1.6) (-1.0, 1.4)
+
+Weight Decay 0 CFG Scale (ww) 1.75 1.0
+
+EMA Length (σrel\sigma_{\text{rel}}) 0.2 Flow Schedual OT-FM Simple-EDM
+
+Norm L2 Loss cc 1e-3 Dropout 0 0.1
+
+CFG tlowt_{\text{low}} 0.125 AdamW Betas (β1,β2)(\beta_{1},\beta_{2}) (0.9, 0.999) (0.9, 0.995)
+
+Appendix B Additional Visualization

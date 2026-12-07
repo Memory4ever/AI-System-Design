@@ -1,0 +1,2103 @@
+Fast and Simplex: 2-Simplicial Attention in Triton
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related work
+Notation.
+3 Overview of neural scaling laws
+4 The 2 -simplicial Transformer
+5 Determinant based Trilinear Forms
+6 Model design
+7 Kernel Optimization
+8 Experiments & Results
+9 Discussion
+10 Conclusion
+11 Acknowledgments
+References
+A Rotation invariant trilinear forms
+A.1 Proof for Theorem
+B Triton Kernel: Forward pass for 2-simplicial Attention
+C Triton Kernel: Backward pass for 2-simplicial Attention
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.02754v1 [cs.LG] 03 Jul 2025
+Fast and Simplex: 2-Simplicial Attention in Triton
+Aurko Roy
+Affiliation: Meta
+Affiliation: Menlo Park, CA
+Email: roy.aurko@gmail.com
+Timothy Chou
+Affiliation: Meta
+Affiliation: Menlo Park, CA
+Email: timchou@meta.com
+Sai Surya Duvvuri
+††thanks: Work done during an internship at Meta
+Affiliation: Department of Computer Science
+Affiliation: University of Texas at Austin
+Email: saisurya@cs.utexas.edu
+Sijia Chen
+Affiliation: Meta
+Affiliation: Menlo Park, CA
+Email: sijiac@meta.com
+Jiecao Yu
+Affiliation: Meta
+Affiliation: Menlo Park, CA
+Email: jiecaoyu@meta.com
+Xiaodong Wang
+Affiliation: Meta
+Affiliation: Menlo Park, CA
+Email: xdwang@meta.com
+Manzil Zaheer
+Affiliation: Meta
+Affiliation: Menlo Park, CA
+Email: manzilzaheer@meta.com
+Rohan Anil
+††thanks: Work done while at Meta
+Affiliation: San Francisco, CA
+Email: rohan.anil@gmail.com
+Abstract
+Recent work has shown that training loss scales as a power law with both model size and the
+number of tokens, and that achieving compute-optimal models requires scaling model size and
+token count together. However, these scaling laws assume an infinite supply of data and
+apply primarily in compute-bound settings. As modern large language models increasingly rely
+on massive internet-scale datasets, the assumption that they are compute-bound is becoming
+less valid. This shift highlights the need for architectures that prioritize token
+efficiency.
+In this work, we investigate the use of the 2-simplicial Transformer, an architecture that
+generalizes standard dot-product attention to trilinear functions through an efficient
+Triton kernel implementation. We demonstrate that the 2-simplicial Transformer achieves
+better token efficiency than standard Transformers: for a fixed token budget, similarly
+sized models outperform their dot-product counterparts on tasks involving mathematics,
+coding, reasoning, and logic. We quantify these gains by demonstrating
+that 2 -simplicial attention changes the exponent
+in the scaling laws for knowledge and reasoning tasks compared to dot product attention.
+1 Introduction
+Large language models (LLMs) based on the Transformer architecture (Vaswani et al., 2017) have become foundational to many state-of-the-art artificial intelligence systems, including
+GPT-3 (Brown et al., 2020), GPT-4 (Achiam et al., 2023), Gemini (Team et al., 2023), and Llama (Touvron et al., 2023). The remarkable progress in scaling these models has been
+guided by neural scaling laws (Hestness et al., 2017; Kaplan et al., 2020; Hoffmann et al., 2022), which empirically establish a power-law relationship between training loss, the number of
+model parameters, and the volume of training data.
+A key insight from this body of work is that optimal model performance is achieved not simply by increasing model size, but by scaling both the number of parameters and the amount of
+training data in tandem. Notably, Hoffmann et al. (2022) demonstrate that compute-optimal models require a balanced scaling approach. Their findings show that the Chinchilla model, with
+70 billion parameters, outperforms the much larger Gopher model (280 billion parameters) by being trained on four times as much data. This result underscores the importance of data scaling
+alongside model scaling for achieving superior performance in large language models.
+As artificial intelligence (AI) continues to advance, a significant emerging challenge is the availability of sufficiently high-quality tokens.
+As we approach this critical juncture, it becomes imperative to explore novel methods and architectures that can scale more efficiently than traditional
+Transformers under a limited token budget. However, most architectural and optimizer improvements merely shift the error but do not meaningfully
+change the exponent of the power law (Everett, 2025). The work of Kaplan et al. (2020); Shen et al. (2024) showed that most architectural
+modifications do not change the exponent, while Hestness et al. (2017) show a similar result for optimizers. The only positive result has been on
+data due to the works of Sorscher et al. (2022); Bahri et al. (2024); Brandfonbrener et al. (2024) who show that changing the data
+distribution can affect the exponent in the scaling laws.
+In this context we revisit an old work Clift et al. (2019) which
+generalizes the dot product attention of
+Transformers to trilinear forms as the 2 -simplicial Transformer.
+We explore generalizations of RoPE (Su et al., 2024) to trilinear functions and
+present a rotation invariant trilinear form that we prove is as
+expressive as 2 -simplicial
+attention.
+We further show that the 2 -simplicial Transformer
+scales better than the Transformer under a
+limited token budget: for a fixed number of tokens, a similar sized
+2 -simplicial Transformer out-performs the Transformer on math, coding and
+reasoning tasks. Furthermore,
+our experiments also reveal that the 2 -simplicial Transformer
+has a more favorable scaling exponent corresponding to the number of parameters than the
+Transformer (Vaswani et al., 2017).
+This suggests that, unlike Chinchilla scaling (Hoffmann et al., 2022), it is
+possible to increase tokens at a slower rate than the parameters for the
+2 -simplicial Transformer. Our findings imply that, when operating under token constraints, the 2-simplicial Transformer can more effectively approach the irreducible
+entropy of natural language compared to dot product attention Transformers.
+2 Related work
+Several generalizations of attention have been proposed since the seminal
+work of Vaswani et al. (2017). A line of work that started immediately after
+was to reduce the quadratic complexity of attention with sequence length.
+In particular, the work of Parmar et al. (2018) proposed local attention in the
+context of image generation and several other works subsequently used it in conjunction
+with other methods for language modeling (Zaheer et al., 2020; Roy et al., 2021). Other
+work has proposed doing away with softmax attention altogether - e.g.,
+Katharopoulos et al. (2020) show that replacing the softmax with an
+exponential without normalization leads to linear time Transformers using the
+associativity of matrix multiplication. Other linear time attention work are
+state space models such as Mamba (Gu & Dao, 2023); however these linear time
+attention methods have received less widespread adoption due to their worse
+quality compared to Transformers in practice. According to Allen (2025), the key factor
+contributing to Mamba’s success in practical applications is the utilization of the
+\operatorname{conv1d} operator;
+see also So et al. (2021) and Roy et al. (2022) for similar proposals to the
+Transformer architecture.
+The other end of the spectrum is going from quadratic to higher order attention.
+The first work in this direction to the best of our knowledge
+was 2 -simplicial attention proposed by
+Clift et al. (2019) which showed
+that it is a good proxy for logical problems in the context of deep reinforcement
+learning. A similar generalization of Transformers was proposed in
+Bergen et al. (2021) which proposed the Edge Transformer where
+the authors proposed triangular attention.
+The AlphaFold (Jumper et al., 2021)
+paper also used an attention mechanism similar to the Edge Transformer which
+the authors called triangle self-attention induced by the 2D geometry
+of proteins. Higher order interactions were also explored in Wang et al. (2021)
+in the context of recommender systems.
+Recent work by Sanford et al. (2023)
+shows that the class of problems solved by an n -layer
+2 -simplicial Transformer is strictly larger than the
+class of problems solved by dot product
+attention Transformers. In particular, the authors define a class of problems
+referred to as Match3 and show that dot product attention requires
+exponentially many layers in the sequence length to solve this task.
+Follow up work by Kozachinskiy et al. (2025)
+propose a scalable approximation to 2 -simplicial attention and prove
+lowerbounds between Strassen attention and dot product attention on tasks
+that require more complex reasoning using VC dimension
+(Vapnik, 1968) arguments.
+Also related is work on looping Transformer layers (Dehghani et al., 2018)
+as in Universal Transformers; see also Yang et al. (2023); Saunshi et al. (2025)
+for a more recent treatment of the same idea. Both higher order attention and looping
+serve a similar purpose: compute a more expressive function per parameter. It has been
+established in these works that looped Transformers are better at logical reasoning
+tasks. A key challenge in scaling looped Transformers to larger models is their
+trainability. Specifically, looping k
+times increases the model depth by a factor of
+k , which can significantly exacerbate the difficulties associated with training
+deeper models. As a result, it remains unclear how well large looped Transformers can
+be trained, and further research is needed to address this concern.
+Notation.
+We use small and bold letters to denote vectors, capital letters to denote matrices and tensors and small letters to denote scalars. We denote \langle\mathbf{a},\mathbf{b}\rangle to denote dot product between two vectors \mathbf{a} and \mathbf{b} . Similarly, the trilinear dot product is denoted as follows: \langle\mathbf{a},\mathbf{b},\mathbf{c}\rangle=\sum_{i=1}^{d}\langle\mathbf{a}_{i},\mathbf{b}_{i},\mathbf{c}_{i}\rangle .
+We use @ to highlight a matrix multiplication, for e.g., (AB)@C , for matrices A , B , C . To denote array slicing, we use \mathbf{a}[l:l+m]=(a_{l},\ldots,a_{l+m-1}) with zero-based indexing. Some tensor operations are described using Einstein summation notation as used in the Numpy library (Harris et al., 2020). We use FLOPs to denote floating point operations. Column stacking of arrays are denoted by [\mathbf{a},\mathbf{b},\mathbf{c}] . We use \det to denote determinant of a square matrix.
+3 Overview of neural scaling laws
+In this section we provide a brief overview of neural scaling laws as introduced
+in Kaplan et al. (2020). We will adopt the approach outlined by Hoffmann et al. (2022),
+which proposes that the loss L(N,D) decays as a power law in the total number of model
+parameters N and the number of tokens D :
+L(N,D)=E+\frac{A}{N^{\alpha}}+\frac{B}{D^{\beta}}.
+(1)
+The first term E is often described as the irreducible loss which corresponds
+to the entropy of natural text. The second term captures the fact that a model with
+N parameters underperforms this ideal generative process. The third term corresponds
+to the fact that we train on only a finite sample of the data and do not train the model
+to convergence. Theoretically, as N\rightarrow\infty and D\rightarrow\infty a
+large language model should approach the irreducible loss E of the underlying text
+distribution.
+For a given compute budget C where FLOPs(N,D)=C ,
+one can express the optimal number of parameters as N_{opt}\propto C^{a} and
+the optimal dataset size as D_{opt}\propto C^{b} . The authors of Hoffmann et al. (2022)
+perform several experiments and fit parametric functions to the loss to estimate the exponents
+a and b : multiple different approaches confirm that roughly a\sim 0.49 while b\sim 0.5 .
+This leads to the central thesis of Hoffmann et al. (2022): one must
+scale the number of tokens proportionally to the model size.
+However, as discussed in Section 1, the quantity of sufficiently
+high-quality tokens is an emerging bottleneck in pre-training scaling, necessitating
+an exploration of alternative training algorithms and architectures. On the other hand
+recent studies have shown that most modeling and optimization techniques proposed in the literature merely
+shift the error (offset E ) and do not fundamentally change the exponent in the power law. We
+refer the readers to this excellent discussion in Everett (2025).
+4 The 2 -simplicial Transformer
+i j
+((a)) 1-simplex between two nodes i,j
+i j k
+((b)) 2-simplex between three nodes i,j,k
+Figure 1: Geometry of dot product attention and 2 -simplical attention.
+The 2 -simplicial Transformer was introduced in Clift et al. (2019) where the
+authors
+extended the dot product attention from bilinear to trilinear forms,
+or equivalently from the 1-simplex to the 2-simplex.
+Let us recall
+the attention mechanism in a standard Transformer (Vaswani et al., 2017). Given
+a sequence X\in\mathbb{R}^{n\times d} we have three projection matrices
+W_{Q},W_{K},W_{V}\in\mathbb{R}^{d\times d} which we refer to as the query, key and
+value projections respectively. These projection matrices are used to infer the
+query Q=XW_{Q} , key K=XW_{K} and value V=XW_{V} respectively. This is then used
+to construct the attention logits:
+A={QK^{\top}}/{\sqrt{d}}\in\mathbb{R}^{n\times n},
+(2)
+where each entry is a dot product
+A_{ij}=\langle{\bm{q}}_{i},\mathbf{k}_{j}\rangle/\sqrt{d} which are both entries in \mathbb{R}^{d}
+.
+The attention scores (logits) are then transformed
+into probability weights by using a row-wise softmax operation:
+S_{ij}={\exp{(A_{ij}})}/{\sum^{n}_{j=1}\exp{(A_{ij}})}.
+(3)
+The final output of the attention layer is then a linear combination of the values
+according to these attention scores:
+\tilde{{\bm{v}}}_{i}=\sum^{n}_{j=1}A_{ij}{\bm{v}}_{j}
+(4)
+The 2 -simplicial Transformer paper Clift et al. (2019) generalizes this to
+trilinear products where we have two additional key and value projection
+matrices W_{K^{\prime}} and W_{V^{\prime}} , which give us K^{\prime}=XW_{K^{\prime}} and V^{\prime}=XW_{V^{\prime}} .
+The attention logits for 2 -simplicial Transformer are then given by the trilinear product
+between Q , K and K^{\prime} , resulting in the following third-order tensor:
+A_{ijk}^{(\text{2s})}=\frac{\langle{\bm{q}}_{i},\mathbf{k}_{j},\mathbf{k}^{\prime}_{k}\rangle}{\sqrt{d}}=\frac{1}{\sqrt{d}}\sum^{d}_{l=1}Q_{il}K_{jl}K^{\prime}_{kl},
+(5)
+so that the attention tensor becomes:
+S_{ijk}^{(\text{2s})}={\exp(A_{ijk}^{(\text{2s})})}/{\sum_{j,k}\exp(A_{ijk}^{(\text{2s})})},
+(6)
+with the final output of the attention operation being defined as
+\tilde{{\bm{v}}}^{(\text{2s})}(i)=\sum^{n}_{j,k=1}S_{ijk}^{(\text{2s})}\left({\bm{v}}_{j}\circ{\bm{v}}_{k}^{\prime}\right),
+(7)
+where {\bm{v}}_{j}\circ{\bm{v}}^{\prime}_{k} represents the element wise Hadamard product between two vectors
+in \mathbb{R}^{d} . The pseudo-code for 2 -simplicial attention is depicted in
+Algorithm 1. Note that Equation 5
+does not incorporate any position encoding such as RoPE (Su et al., 2024); we
+discuss this in the next section.
+Algorithm 1 Pseudocode for the forward pass of 2-simplicial attention
+1:
+procedure 2-simplicial attention( Q , K , V , K^{\prime} , V^{\prime} )
+2:
+\logits\leftarrow\mathrm{einsum(``btnh,bsnh,brnh\rightarrow bntsr",Q,K,K^{\prime})}
+3:
+\operatorname{attention}\leftarrow\operatorname{softmax}(\logits+\operatorname{causal-mask},\operatorname{axis}=[-1,-2])
+4:
+\operatorname{output}\leftarrow\mathrm{einsum(``bntsr,bsnh,brnh\rightarrow btnh",\operatorname{attention},V,V^{\prime})}
+5:
+return \operatorname{output}
+6:
+end procedure
+5 Determinant based Trilinear Forms
+RoPE (Su et al., 2024) was proposed as a way to capture the positional
+information in a sequence for Transformer language models. RoPE applies a position
+dependent rotation to the queries {\bm{q}}_{i} and the key \mathbf{k}_{j} so that the dot product
+\langle{\bm{q}}_{i},\mathbf{k}_{j}\rangle is a function of the relative distance i-j . In particular,
+note that the dot product is
+invariant to orthogonal transformations R\in\mathbb{R}^{d\times d} :
+\displaystyle\langle{\bm{q}}_{i},\mathbf{k}_{j}\rangle=\langle R{\bm{q}}_{i},R\mathbf{k}_{j}\rangle.
+This is important for RoPE to work as for a query {\bm{q}}_{i} and key \mathbf{k}_{i} at the same
+position i , we expect its dot product to be unchanged by the application of
+position based rotations: \langle{\bm{q}}_{i},\mathbf{k}_{i}\rangle=\langle R{\bm{q}}_{i},R\mathbf{k}_{i}\rangle .
+Note that the trilinear form defined in Equation 5 is not invariant
+to rotation and the application of the same rotation to {\bm{q}}_{i} , \mathbf{k}_{i} and \mathbf{k}^{\prime}_{i}
+no longer preserves the inner product: \langle{\bm{q}}_{i},\mathbf{k}_{i},\mathbf{k}^{\prime}_{i}\rangle=\sum_{l=1}^{d}{\bm{q}}_{il}\mathbf{k}_{il}\mathbf{k}^{\prime}_{il}\neq\langle R{\bm{q}}_{i},R\mathbf{k}_{i},R\mathbf{k}_{i}^{\prime}\rangle . Therefore, to generalize RoPE to 2 -simplicial
+attention, it is important to explore alternative bilinear and trilinear forms
+that are rotation invariant.
+We note that the following functions are also invariant to rotations:
+\displaystyle\hat{f}_{2}(\mathbf{a},\mathbf{b})
+\displaystyle=\text{det}{\begin{pmatrix}a_{1}&a_{2}\\
+b_{1}&b_{2}\end{pmatrix}}=a_{1}b_{2}-a_{2}b_{1},
+\displaystyle\hat{f}_{3}(\mathbf{a},\mathbf{b},\mathbf{c})
+\displaystyle=\text{det}{\begin{pmatrix}a_{1}&a_{2}&a_{3}\\
+b_{1}&b_{2}&b_{3}\\
+c_{1}&c_{2}&c_{3}\end{pmatrix}},
+\displaystyle=a_{1}b_{2}c_{3}+a_{2}b_{3}c_{1}+a_{3}b_{1}c_{2}-a_{1}b_{3}c_{2}-a_{2}b_{1}c_{3}-a_{3}b_{2}c_{1}
+\displaystyle=\langle(a_{1},a_{2},a_{3}),(b_{2},b_{3},b_{1}),(c_{3},c_{1},c_{2})\rangle-\langle(a_{1},a_{2},a_{3}),(b_{3},b_{1},b_{2}),(c_{2},c_{3},c_{1})\rangle,
+(8)
+the rearrangement in the last equality is popularly called Sarrus rule (Strang, 2022). Here, \hat{f}_{2} is a bilinear form in \mathbf{a}=(a_{1},a_{2}) and \mathbf{b}=(b_{1},b_{2}) and \hat{f}_{3} is a trilinear form in \mathbf{a}=(a_{1},a_{2},a_{3}),\ \mathbf{b}=(b_{1},b_{2},b_{3}),\ \mathbf{c}=(c_{1},c_{2},c_{3}) . Geometrically, \lvert\hat{f}_{2}(\mathbf{a},\mathbf{b})\rvert measures the area of the parallelogram spanned by \mathbf{a} and \mathbf{b} , and similarly, \lvert\hat{f}_{2}(\mathbf{a},\mathbf{b},\mathbf{c})\rvert measures the volume of the parallelotope spanned by \mathbf{a},\ \mathbf{b} and \mathbf{c} . We use the signed determinant operation \hat{f}_{3} to compute A^{(\text{det})}\in\mathbb{R}^{n\times n\times n} . For any vector {\bm{q}} , let {\bm{q}}^{(l)}={\bm{q}}={\bm{q}}[3(l-1):3l] be its l th chunk of size 3. The logits are defined as:
+\displaystyle A_{ij_{1}j_{2}}^{(\text{det})}=\sum_{l=1}^{p}\det([{\bm{q}}_{i}^{(l)},\mathbf{k}_{j_{1}}^{(l)},{\mathbf{k}^{\prime}_{j_{2}}}^{(l)}]).
+(9)
+Since Equation 8 has 2 dot product terms due to Sarrus rule, it would modify
+Algorithm 1 to use 2 einsums instead of 1 in line 2.
+The final attention weights S are computed by applying a softmax function on the
+logits above, similar to Equation 6. The output for token i is then the weighted
+sum of value vectors as in Equation 7.
+Theorem 5.1.
+For any input size n and input range m=n^{O(1)} , there exists a transformer architecture with a single head of attention with logits computed as in (9), with attention head dimension d=7 , such that for all X\in[M]^{N} , the transformer’s output for element x_{i} is 1 if \exists j_{1},j_{2} s.t. x_{i}+x_{j_{1}}+x_{j_{2}}=0\pmod{M} , and 0 otherwise.
+We provide the proof in Appendix A. Since the sum-of-determinants
+trilinear function of Equation 9 involves 6 terms compared to the simpler
+trilinear form of Equation 5, in the following sections where we compute the
+backwards function for 2 -simplicial attention, we will use the simpler trilinear form of
+Equation 5 without loss of generality.
+6 Model design
+Since 2 -simplicial attention scales as \mathcal{O}(n^{3}) in the sequence length n ,
+it is impractical to apply it over the entire sequence. Instead, we parametrize it as \mathcal{O}(n\times w_{1}\times w_{2}) , where w_{1} and w_{2} define the dimensions of a sliding window over the sequence. Each query vector Q_{i} attends to a localized region of w_{1} K keys and w_{2} K^{\prime} keys, thereby reducing the computational burden. We systematically evaluate various configurations of w_{1} and w_{2} to identify optimal trade-offs between computational efficiency and model performance (see Table 1).
+For causal dot product attention, the complexity for a sequence of length n is given by:
+O(A)=\frac{1}{2}\cdot 2\cdot 2n^{2}=2n^{2},
+where n is the sequence length. This involves two matrix multiplications: one for Q@K , one for P@V , each requiring two floating-point operations per element. The causal mask allows us to skip \frac{1}{2} of these computations.
+In contrast, the complexity of 2 -simplical attention, parameterized
+by w_{1} and w_{2} , is expressed as:
+O(A^{(2s)})=3\cdot 2nw_{1}w_{2}=6nw_{1}w_{2}
+This increase in complexity arises from the trilinear einsum operation, which necessitates an additional multiplication compared to standard dot product attention.
+w_{1}\times w_{2}
+w_{1}
+w_{2}
+Latency (ms)
+32k
+1024
+32
+104.1 ms
+32k
+512
+64
+110.7 ms
+16k
+128
+128
+59.2 ms
+16k
+256
+64
+55.8 ms
+16k
+512
+32
+55.1 ms
+16k
+1024
+16
+55.1 ms
+8k
+256
+32
+28.3 ms
+Table 1: Latency for different combinations of w_{1} , w_{2}
+We choose a window size of (512, 32), balancing latency and quality. With this configuration, the computational complexity of
+2 -simplical attention is comparable to dot product attention at 48k context length.
+A naive sliding window 2 -simplicial attention implementation has each Q_{i} vector attending
+to w_{1}+w_{2}-1 different KK^{\prime} vectors, as illustrated in Figure 2. Thus, tiling queries Q
+like in flash attention leads to poor
+compute throughput. Inspired by Native Sparse
+Attention (Yuan et al., 2025), we adopt a model architecture leveraging a high Grouped Query Attention
+GQA (Ainslie et al., 2023) ratio of 64 . This approach enabled efficient tiling along query heads, ensuring dense computation and eliminating the need for costly element-wise masking.
+7 Kernel Optimization
+We introduce a series of kernel optimizatins tailored for 2-simplical attention, building off of Flash Attention (Dao et al., 2022) using online softmax. For the trilinear operations, we perform 2d tiling by merging one of the inputs via elementwise multiplication and executing matmul on the product as illustrated in Figure 2. This allows us to overlap both QK and VV^{\prime} on CUDA Core with (QK)@K^{\prime} and P@(VV^{\prime}) on Tensor Core. Implementing this in Triton, we achieve 520 TFLOPS, rivaling the fastest FAv3 Triton implementations. Further optimization could be achieved with a lower-level language like CUTLASS for finer grained tuning and optimizations. Despite this, we achieve competitive performance compared to CUTLASS FAv3 for large sequence lengths, as shown in Figure 3.
+Figure 2: Left: Visualization of sliding window 2-simplical attention. Each Q_{i} attends to a [w1,w2] shaped rectangle of K , K^{\prime} . Right: Tiling to reduce
+2-simplicial einsum QKK^{\prime} to elementwise mul QK^{\prime} on CUDA core and tiled matmul (QK^{\prime})@K on tensor core.
+Figure 3: FLOPs and Latencies of FAv3 vs 2-simplical attention
+For the backwards pass, we have
+dV_{jd}=\sum_{i,k}\left(A_{ijk}\cdot dO_{id}\cdot V^{\prime}_{kd}\right)
+(10)
+dV^{\prime}_{kd}=\sum_{i,j}\left(A_{ijk}\cdot dO_{id}\cdot V_{jd}\right)
+(11)
+dP_{ijk}=\sum_{d}\left(dO_{id}\cdot V_{jd}\cdot V^{\prime}_{kd}\right)
+(12)
+dS=dsoftmax_{jk}(dP)
+(13)
+dK_{jd}=\sum_{i,k}(Q_{id}\cdot dS_{ijk}\cdot K^{\prime}_{kd})
+(14)
+dK^{\prime}_{kd}=\sum_{i,k}(Q_{id}\cdot dS_{ijk}\cdot K_{jd})
+(15)
+dQ_{id}=\sum_{j,k}(dS_{ijk}\cdot K_{jd}\cdot K^{\prime}_{kd})
+(16)
+For the backwards pass, aggregations across three different dimension orderings introduces significant overhead from atomic operations. To mitigate this, we decompose the backward pass into two distinct kernels: one for computing dK and dV , and another for dK^{\prime} , dV^{\prime} , and dQ . Although this approach incurs additional overhead from recomputing O and dS , we find it is better than the extra overhead from atomics needed for a single fused kernel. We note this may be a limitation of Triton’s coarser grained pipeline control making it difficult to hide the overhead from atomics.
+For small w_{2} , we employ a two-stage approach to compute dQ jointly with dK^{\prime} , dV^{\prime} without atomics as detailed in Algorithm 2. We divide Q along the sequence dimension into
+[w_{2},dim]
+sized tiles. First we iterate over even tiles, storing dQ , dK , dK^{\prime} , and dV , dV^{\prime} .
+Then we iterate over odd tiles, storing dQ , and adding to dK , dK^{\prime} and dV , dV^{\prime} .
+Algorithm 2 Backward pass for 2-simplicial attention
+1:
+procedure 2-simplicial flash attention bwd( Q , K , V , K^{\prime} , V^{\prime} , w_{1} , w_{2} )
+2:
+for stage in [0, 1] do
+3:
+for q_start in range(stage * w_{2} , seq_len, w_{2} * 2) do
+4:
+\mathrm{q\_end}\leftarrow\mathrm{q\_start+w_{2}}
+5:
+for kv1_start in range(q_start - w_{1} , q_end) do
+6:
+\mathrm{q\_tile}\leftarrow\mathrm{Q[q\_start:q\_end]}
+7:
+…
+8:
+\mathrm{k2\_tile}\leftarrow\mathrm{K^{\prime}[kv1\_start:q\_end]}
+9:
+dQ += dQ(\mathrm{q\_tile},\mathrm{k2\_tile},...)
+10:
+dV^{\prime} + = dV^{\prime}(\mathrm{q\_tile},\mathrm{k2\_tile},...)
+11:
+dK^{\prime} + = dK^{\prime}(\mathrm{q\_tile},\mathrm{k2\_tile},...)
+12:
+end for
+13:
+if stage == 1 then
+14:
+dK^{\prime} += load dK^{\prime}
+15:
+dV^{\prime} += load dV^{\prime}
+16:
+end if
+17:
+store dQ , …, dK^{\prime}
+18:
+end for
+19:
+end for
+20:
+end procedure
+8 Experiments & Results
+We train a series of MoE models (Jordan & Jacobs, 1994; Shazeer et al., 2017)
+ranging from 1 billion active parameters and
+57 billion total parameters to 3.5 billion active parameters and 176 billion total parameters.
+We use interleaved sliding-window 2-simplicial attention, where every fourth layer is a 2-simplicial attention layer.
+The choice of this particular ordering is to distribute the load in attention
+computation when using
+pipeline parallelism (Huang et al., 2019; Narayanan et al., 2019), since
+2 -simplicial attention and global attention are the most compute intensive operations
+in a single pipeline stage and have comparable FLOPs.
+We use the AdamW optimizer (Loshchilov et al., 2017) with a peak
+learning rate of 4\text{\times}{10}^{-3} and weight decay of 0.0125 . We use a warmup of 4000 steps
+and use a cosine decay learning schedule decreasing the learning rate to 0.01\times
+of the peak learning rate.
+We report the negative log-likelihood on GSM8k (Cobbe et al., 2021),
+MMLU (Hendrycks et al., 2020),
+MMLU-pro (Wang et al., 2024) and MBPP (Austin et al., 2021), since these
+benchmarks most strongly test math, reasoning and coding skills in pre-training.
+Model
+Active Params
+Total Params
+GSM8k
+MMLU
+MMLU-pro
+MBPP
+Transformer
+1B
+57B
+0.3277
+0.6411
+0.8718
+0.2690
+2-simplicial
+1B
+57B
+0.3302
+0.6423
+0.8718
+0.2714
+\Delta(\%)
++0.79%
++0.19%
+-0.01%
++0.88%
+Transformer
+2B
+100B
+0.2987
+0.5932
+0.8193
+0.2435
+2-simplicial
+2B
+100B
+0.2942
+0.5862
+0.8135
+0.2411
+\Delta(\%)
+-1.51%
+-1.19%
+-0.71%
+-1%
+Transformer
+3.5B
+176B
+0.2781
+0.5543
+0.7858
+0.2203
+2-simplicial
+3.5B
+176B
+0.2718
+0.5484
+0.7689
+0.2193
+\Delta(\%)
+-2.27%
+-1.06%
+-2.15%
+-0.45%
+Table 2:
+Negative log-likelihood of Transformer (Vaswani et al., 2017) versus 2-simplicial attention.
+For MMLU (Hendrycks et al., 2020) and MMLU-pro (Wang et al., 2024) we measure the
+negative log-likelihood of the choice together with the entire answer. For
+GSM8k (Cobbe et al., 2021) we use 5 -shots for the results.
+We see that the decrease ( \Delta ) in negative log-likelihood scaling from a 1.0 billion
+(active) parameter model increases going to a 3.5 billion (active) parameter model. Furthermore,
+on models smaller than 2.0 billion (active) parameters, we see no gains from using
+2 -simplicial attention. From Table 2 we can
+estimate how the power law coefficients for the 2 -simplicial attention differ
+from dot product attention. Recall from Section 3 that the
+loss can be expressed as:
+L(N,D)=E+\frac{A}{N^{\alpha}}+\frac{B}{D^{\beta}}.
+(17)
+Since we train both the models on the same fixed number of tokens, we may ignore the third term
+and simply write the loss as:
+\displaystyle L(N)
+\displaystyle=E^{\prime}+\frac{A}{N^{\alpha}},
+(18)
+\displaystyle\log{L(N)}
+\displaystyle\approx\log{E^{\prime\prime}}+\log{A}-\alpha\log{N}
+(19)
+\displaystyle-\log{L(N)}
+\displaystyle=\alpha\log{N}+\beta,
+(20)
+where \beta=-\log{E^{\prime\prime}}-log{A} and E^{\prime\prime} is an approximation to E^{\prime} since E^{\prime} is small.
+Note that here we used \log({a+b})=\log({1+a/b})+\log(b) to separate out the two terms,
+with the 1+a/b term hidden in E^{\prime\prime} .
+Therefore we can estimate \alpha,\beta for both sets of models
+from the losses in Table 2 where we use for N the active parameters in each model.
+We estimate the slope \alpha and the intercept \beta for both the Transformer as well as the
+2 -simplicial Transformer in Table 3. We see that
+2 -simplicial attention has a steeper slope \alpha , i.e. a higher exponent in its scaling law
+compared to dot product attention Transformer (Vaswani et al., 2017).
+Model
+GSM8k
+MMLU
+MMLU-pro
+MBPP
+\alpha
+\beta
+\alpha
+\beta
+\alpha
+\beta
+\alpha
+\beta
+Transformer
+0.1420
+-1.8280
+0.1256
+-2.1606
+0.0901
+-1.7289
+0.1720
+-2.2569
+2-simplicial
+0.1683
+-2.3939
+0.1364
+-2.3960
+0.1083
+-2.1181
+0.1837
+-2.5201
+\Delta(\%)
+18.5%
+8.5%
+20.2%
+6.8%
+Table 3:
+Estimates of the power law coefficients \alpha and \beta for the Transformer (Vaswani et al., 2017) and
+2-simplicial attention.
+Model
+GSM8k
+MMLU
+MMLU-pro
+MBPP
+R^{2}
+residual
+R^{2}
+residual
+R^{2}
+residual
+R^{2}
+residual
+Transformer
+0.9998
+2.8\text{\times}{10}^{-06}
+0.9995
+4.7\text{\times}{10}^{-06}
+0.9972
+1.5\text{\times}{10}^{-05}
+0.9962
+7.5\text{\times}{10}^{-05}
+2-simplicial
+0.9974
+4.9\text{\times}{10}^{-05}
+0.9989
+1.3\text{\times}{10}^{-05}
+0.9999
+4.6\text{\times}{10}^{-08}
+0.9999
+1.5\text{\times}{10}^{-06}
+Table 4: R^{2} and residuals measuring goodness of fit for Table 3.
+9 Discussion
+While 2 -simplicial attention improves the exponent
+in the scaling laws, we should caveat that
+the technique maybe more useful when we are in the regime when
+token efficiency becomes more important.
+Our Triton kernel while efficient for prototyping is still
+far away from being used in production. More work in
+co-designing the implementation of 2 -simplicial attention
+tailored to the specific hardware accelerator
+is needed in the future.
+10 Conclusion
+We show that a similar sized 2 -simplicial attention (Clift et al., 2019)
+improves on dot product
+attention of Vaswani et al. (2017) by improving the negative log likelihood
+on reasoning, math and coding problems (see Table 2).
+We quantify this
+explicitly in Table 3 by demonstrating that 2 -simplicial attention
+changes the exponent corresponding to parameters in the scaling law of
+Equation 18: in
+particular it has a higher \alpha for reasoning and coding tasks compared to the
+Transformer (Vaswani et al., 2017) which leads to more favorable scaling under
+token constraints. Furthermore, the percentage increase in the scaling exponent \alpha
+is higher for less saturated and more challenging benchmarks such as MMLU-pro and GSM8k.
+We hope that scaling
+2 -simplicial Transformers could unlock significant improvements in downstream
+performance on reasoning-heavy tasks, helping to overcome the current limitations of pre-
+training scalability. Furthermore, we believe that developing a specialized and efficient implementation is key to fully unlocking the potential of this architecture.
+11 Acknowledgments
+The authors gratefully acknowledge the invaluable support and feedback from
+Chuanhao Zhuge, Tony Liu, Ying Zhang, Ajit Mathews, Afroz Mohiuddin, Vinay Rao and Dhruv
+Choudhary.
+References
+Achiam et al. (2023)
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774, 2023.
+Ainslie et al. (2023)
+Joshua Ainslie, James Lee-Thorp, Michiel De Jong, Yury Zemlyanskiy, Federico Lebrón, and Sumit Sanghai.
+Gqa: Training generalized multi-query transformer models from multi-head checkpoints.
+arXiv preprint arXiv:2305.13245, 2023.
+Austin et al. (2021)
+Jacob Austin, Augustus Odena, Maxwell Nye, Maarten Bosma, Henryk Michalewski, David Dohan, Ellen Jiang, Carrie Cai, Michael Terry, Quoc Le, et al.
+Program synthesis with large language models.
+arXiv preprint arXiv:2108.07732, 2021.
+Bahri et al. (2024)
+Yasaman Bahri, Ethan Dyer, Jared Kaplan, Jaehoon Lee, and Utkarsh Sharma.
+Explaining neural scaling laws.
+Proceedings of the National Academy of Sciences, 121(27):e2311878121, 2024.
+Bergen et al. (2021)
+Leon Bergen, Timothy O’Donnell, and Dzmitry Bahdanau.
+Systematic generalization with edge transformers.
+Advances in Neural Information Processing Systems, 34:1390–1402, 2021.
+Brandfonbrener et al. (2024)
+David Brandfonbrener, Nikhil Anand, Nikhil Vyas, Eran Malach, and Sham Kakade.
+Loss-to-loss prediction: Scaling laws for all datasets.
+arXiv preprint arXiv:2411.12925, 2024.
+Brown et al. (2020)
+Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, et al.
+Language models are few-shot learners.
+Advances in neural information processing systems, 33:1877–1901, 2020.
+Clift et al. (2019)
+James Clift, Dmitry Doryn, Daniel Murfet, and James Wallbridge.
+Logic and the 2 -simplicial transformer.
+arXiv preprint arXiv:1909.00668, 2019.
+Cobbe et al. (2021)
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, et al.
+Training verifiers to solve math word problems.
+arXiv preprint arXiv:2110.14168, 2021.
+Dao et al. (2022)
+Tri Dao, Dan Fu, Stefano Ermon, Atri Rudra, and Christopher Ré.
+Flashattention: Fast and memory-efficient exact attention with io-awareness.
+Advances in neural information processing systems, 35:16344–16359, 2022.
+Dehghani et al. (2018)
+Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and Łukasz Kaiser.
+Universal transformers.
+arXiv preprint arXiv:1807.03819, 2018.
+Everett (2025)
+Katie Everett.
+Observation on scaling laws, May 2025.
+URL https://x.com/_katieeverett/status/1925665335727808651.
+[Tweet].
+Gu & Dao (2023)
+Albert Gu and Tri Dao.
+Mamba: Linear-time sequence modeling with selective state spaces.
+arXiv preprint arXiv:2312.00752, 2023.
+Harris et al. (2020)
+Charles R Harris, K Jarrod Millman, Stéfan J Van Der Walt, Ralf Gommers, Pauli Virtanen, David Cournapeau, Eric Wieser, Julian Taylor, Sebastian Berg, Nathaniel J Smith, et al.
+Array programming with numpy.
+Nature, 585(7825):357–362, 2020.
+Hendrycks et al. (2020)
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song, and Jacob Steinhardt.
+Measuring massive multitask language understanding.
+arXiv preprint arXiv:2009.03300, 2020.
+Hestness et al. (2017)
+Joel Hestness, Sharan Narang, Newsha Ardalani, Gregory Diamos, Heewoo Jun, Hassan Kianinejad, Md Mostofa Ali Patwary, Yang Yang, and Yanqi Zhou.
+Deep learning scaling is predictable, empirically.
+arXiv preprint arXiv:1712.00409, 2017.
+Hoffmann et al. (2022)
+Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, Diego de Las Casas, Lisa Anne Hendricks, Johannes Welbl, Aidan Clark, et al.
+Training compute-optimal large language models.
+arXiv preprint arXiv:2203.15556, 2022.
+Huang et al. (2019)
+Yanping Huang, Youlong Cheng, Ankur Bapna, Orhan Firat, Dehao Chen, Mia Chen, HyoukJoong Lee, Jiquan Ngiam, Quoc V Le, Yonghui Wu, et al.
+Gpipe: Efficient training of giant neural networks using pipeline parallelism.
+Advances in neural information processing systems, 32, 2019.
+Jordan & Jacobs (1994)
+Michael I Jordan and Robert A Jacobs.
+Hierarchical mixtures of experts and the em algorithm.
+Neural computation, 6(2):181–214, 1994.
+Jumper et al. (2021)
+John Jumper, Richard Evans, Alexander Pritzel, Tim Green, Michael Figurnov, Olaf Ronneberger, Kathryn Tunyasuvunakool, Russ Bates, Augustin Žídek, Anna Potapenko, et al.
+Highly accurate protein structure prediction with alphafold.
+nature, 596(7873):583–589, 2021.
+Kaplan et al. (2020)
+Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec Radford, Jeffrey Wu, and Dario Amodei.
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361, 2020.
+Katharopoulos et al. (2020)
+Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pappas, and Francois Fleuret.
+Transformers are rnns: fast autoregressive transformers with linear attention.
+In Proceedings of the 37th International Conference on Machine Learning, ICML’20. JMLR.org, 2020.
+Kozachinskiy et al. (2025)
+Alexander Kozachinskiy, Felipe Urrutia, Hector Jimenez, Tomasz Steifer, Germán Pizarro, Matías Fuentes, Francisco Meza, Cristian B Calderon, and Cristóbal Rojas.
+Strassen attention: Unlocking compositional abilities in transformers based on a new lower bound method.
+arXiv preprint arXiv:2501.19215, 2025.
+Loshchilov et al. (2017)
+Ilya Loshchilov, Frank Hutter, et al.
+Fixing weight decay regularization in adam.
+arXiv preprint arXiv:1711.05101, 5:5, 2017.
+Narayanan et al. (2019)
+Deepak Narayanan, Aaron Harlap, Amar Phanishayee, Vivek Seshadri, Nikhil R. Devanur, Gregory R. Ganger, Phillip B. Gibbons, and Matei Zaharia.
+Pipedream: generalized pipeline parallelism for dnn training.
+In Proceedings of the 27th ACM Symposium on Operating Systems Principles, SOSP ’19, pp. 1–15, New York, NY, USA, 2019. Association for Computing Machinery.
+ISBN 9781450368735.
+doi: 10.1145/3341301.3359646.
+URL https://doi.org/10.1145/3341301.3359646.
+Parmar et al. (2018)
+Niki Parmar, Ashish Vaswani, Jakob Uszkoreit, Lukasz Kaiser, Noam Shazeer, Alexander Ku, and Dustin Tran.
+Image transformer.
+In International conference on machine learning, pp. 4055–4064. PMLR, 2018.
+Roy et al. (2021)
+Aurko Roy, Mohammad Saffar, Ashish Vaswani, and David Grangier.
+Efficient content-based sparse attention with routing transformers.
+Transactions of the Association for Computational Linguistics, 9:53–68, 2021.
+Roy et al. (2022)
+Aurko Roy, Rohan Anil, Guangda Lai, Benjamin Lee, Jeffrey Zhao, Shuyuan Zhang, Shibo Wang, Ye Zhang, Shen Wu, Rigel Swavely, et al.
+N-grammer: Augmenting transformers with latent n-grams.
+arXiv preprint arXiv:2207.06366, 2022.
+Sanford et al. (2023)
+Clayton Sanford, Daniel J Hsu, and Matus Telgarsky.
+Representational strengths and limitations of transformers.
+Advances in Neural Information Processing Systems, 36:36677–36707, 2023.
+Saunshi et al. (2025)
+Nikunj Saunshi, Nishanth Dikkala, Zhiyuan Li, Sanjiv Kumar, and Sashank J Reddi.
+Reasoning with latent thoughts: On the power of looped transformers.
+arXiv preprint arXiv:2502.17416, 2025.
+Shazeer et al. (2017)
+Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean.
+Outrageously large neural networks: The sparsely-gated mixture-of-experts layer.
+arXiv preprint arXiv:1701.06538, 2017.
+Shen et al. (2024)
+Xuyang Shen, Dong Li, Ruitao Leng, Zhen Qin, Weigao Sun, and Yiran Zhong.
+Scaling laws for linear complexity language models.
+arXiv preprint arXiv:2406.16690, 2024.
+So et al. (2021)
+David So, Wojciech Mańke, Hanxiao Liu, Zihang Dai, Noam Shazeer, and Quoc V Le.
+Searching for efficient transformers for language modeling.
+Advances in neural information processing systems, 34:6010–6022, 2021.
+Sorscher et al. (2022)
+Ben Sorscher, Robert Geirhos, Shashank Shekhar, Surya Ganguli, and Ari Morcos.
+Beyond neural scaling laws: beating power law scaling via data pruning.
+Advances in Neural Information Processing Systems, 35:19523–19536, 2022.
+Strang (2022)
+Gilbert Strang.
+Introduction to linear algebra.
+SIAM, 2022.
+Su et al. (2024)
+Jianlin Su, Murtadha Ahmed, Yu Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu.
+Roformer: Enhanced transformer with rotary position embedding.
+Neurocomputing, 568:127063, 2024.
+Team et al. (2023)
+Gemini Team, Rohan Anil, Sebastian Borgeaud, Jean-Baptiste Alayrac, Jiahui Yu, Radu Soricut, Johan Schalkwyk, Andrew M Dai, Anja Hauth, Katie Millican, et al.
+Gemini: a family of highly capable multimodal models.
+arXiv preprint arXiv:2312.11805, 2023.
+Touvron et al. (2023)
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, et al.
+Llama: Open and efficient foundation language models.
+arXiv preprint arXiv:2302.13971, 2023.
+Vapnik (1968)
+Vladimir Vapnik.
+On the uniform convergence of relative frequencies of events to their probabilities.
+In Doklady Akademii Nauk USSR, volume 181, pp. 781–787, 1968.
+Vaswani et al. (2017)
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin.
+Attention is all you need.
+Advances in neural information processing systems, 30, 2017.
+Wang et al. (2021)
+Ruoxi Wang, Rakesh Shivanna, Derek Cheng, Sagar Jain, Dong Lin, Lichan Hong, and Ed Chi.
+Dcn v2: Improved deep & cross network and practical lessons for web-scale learning to rank systems.
+In Proceedings of the web conference 2021, pp. 1785–1797, 2021.
+Wang et al. (2024)
+Yubo Wang, Xueguang Ma, Ge Zhang, Yuansheng Ni, Abhranil Chandra, Shiguang Guo, Weiming Ren, Aaran Arulraj, Xuan He, Ziyan Jiang, et al.
+Mmlu-pro: A more robust and challenging multi-task language understanding benchmark.
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track, 2024.
+Yang et al. (2023)
+Liu Yang, Kangwook Lee, Robert Nowak, and Dimitris Papailiopoulos.
+Looped transformers are better at learning learning algorithms.
+arXiv preprint arXiv:2311.12424, 2023.
+Yuan et al. (2025)
+Jingyang Yuan, Huazuo Gao, Damai Dai, Junyu Luo, Liang Zhao, Zhengyan Zhang, Zhenda Xie, YX Wei, Lean Wang, Zhiping Xiao, et al.
+Native sparse attention: Hardware-aligned and natively trainable sparse attention.
+arXiv preprint arXiv:2502.11089, 2025.
+Zaheer et al. (2020)
+Manzil Zaheer, Guru Guruganesh, Kumar Avinava Dubey, Joshua Ainslie, Chris Alberti, Santiago Ontanon, Philip Pham, Anirudh Ravula, Qifan Wang, Li Yang, et al.
+Big bird: Transformers for longer sequences.
+Advances in neural information processing systems, 33:17283–17297, 2020.
+Appendix A Rotation invariant trilinear forms
+A.1 Proof for Theorem 5.1
+We define the embedding functions for the Query and Key vectors such that their interaction within the Sum-of-Determinants attention mechanism computes the Match3 function. To handle cases where no match exists, we use a 7-dimensional embedding where the 7th dimension acts as a selector for a "blank pair" option, a technique adapted from Match2 construction in Sanford et al. (2023).
+The construction for regular token pairs is based on the mathematical identity:
+\displaystyle\cos(\theta_{1}+\theta_{2}+\theta_{3})=\det(M_{1})+\det(-M_{2}),
+(21)
+where the matrices M_{1},M_{2}\in\mathbb{R}^{3\times 3} are defined as:
+M_{1}=\begin{pmatrix}\cos(\theta_{1})&\sin(\theta_{1})&0\\
+\sin(\theta_{2})&\cos(\theta_{2})&0\\
+0&0&\cos(\theta_{3})\end{pmatrix},\quad-M_{2}=\begin{pmatrix}-\sin(\theta_{1})&\cos(\theta_{1})&0\\
+-\sin(\theta_{2})&-\cos(\theta_{2})&0\\
+0&0&-\sin(\theta_{3})\end{pmatrix}
+Let \theta_{k}=\frac{2\pi x_{k}}{M} . We define the 7-dimensional query vector {\bm{q}}_{i} and key vectors \mathbf{k}_{j_{1}},\mathbf{k}^{\prime}_{j_{2}} via an input MLP \phi and matrices Q,K,K^{\prime} . Let c be a large scaling constant.
+The 7-dimensional query vector q_{i}=Q\phi(x_{i}) is defined as:
+{\bm{q}}_{i}=(c\cos(\theta_{i}),c\sin(\theta_{i}),0,-c\sin(\theta_{i}),c\cos(\theta_{i}),0,c)
+The key vectors \mathbf{k}_{j_{1}}=K\phi(x_{j_{1}}) and \mathbf{k}^{\prime}_{j_{2}}=K^{\prime}\phi(x_{j_{2}}) for regular tokens are
+defined as:
+\mathbf{k}_{j_{1}}=(\sin(\theta_{j_{1}}),\cos(\theta_{j_{1}}),0,-\sin(\theta_{j_{1}}),-\cos(\theta_{j_{1}}),0,0)
+\mathbf{k}^{\prime}_{j_{2}}=(0,0,\cos(\theta_{j_{2}}),0,0,-\sin(\theta_{j_{2}}),0)
+The attention score is computed via a hybrid mechanism:
+1.
+For regular pairs (j_{1},j_{2}) , the score is the sum of determinants of two 3D chunks formed from the first 6 dimensions of the vectors. The 7th dimension of the keys is 0, so it is ignored in this term.
+\displaystyle A_{i,j_{1},j_{2}}
+\displaystyle=\det({\bm{q}}_{i}[:3],k_{j_{1}}[:3],\mathbf{k}_{j_{2}}^{\prime}[:3])+\det({\bm{q}}_{i}[3:6],k_{j_{1}}[3:6],\mathbf{k}_{j_{2}}^{\prime}[3:6])
+\displaystyle=c\cdot(\det(M_{1})+\det(-M_{2}))\quad(\text{from }(\ref{eq:costheta}))
+\displaystyle=c\cdot\cos\left(\frac{2\pi(x_{i}+x_{j_{1}}+x_{j_{2}})}{M}\right)\quad(\text{since }\theta_{i}=2\pi x_{k}/M),
+where {\bm{q}}_{i}[l:l+m]=\{({\bm{q}}_{i})_{l},\ldots,({\bm{q}}_{i})_{l+m-1}\} , denotes array slicing.
+2.
+For the blank pair, the score is computed using the 7th dimension. It is the dot product of the query vector {\bm{q}}_{i} and a fixed key vector \mathbf{k}_{\text{blank}}=(0,0,0,0,0,0,1) :
+A_{i,\text{blank}}={\bm{q}}_{i}\cdot\mathbf{k}_{\text{blank}}=c
+As a result, the attention score is maximized to a value of c if and only if x_{i}+x_{j_{1}}+x_{j_{2}}=0\pmod{M} . The blank pair also receives a score of c . For any non-matching triple, the score is strictly less than c .
+The value vectors are defined by matrices V and V^{\prime} .
+•
+For any regular token x_{j} , we set its value embeddings to be V\phi(x_{j})=1 and V^{\prime}\phi(x_{j})=1 . The resulting value for the pair (j_{1},j_{2}) in the final value matrix is their Kronecker product, which is 1.
+•
+For the blank pair, the corresponding value is 0.
+Let \beta_{i} be the number of pairs (j_{1},j_{2}) that form a match with x_{i} . The softmax function distributes the attention weight almost exclusively among the entries with a score of c .
+•
+If no match exists ( \beta_{i}=0 ), the blank pair receives all the attention, and the output is \approx 0 since its value is 0.
+•
+If at least one match exists ( \beta_{i}\geq 1 ), the attention is distributed among the \beta_{i} matching pairs and the 1 blank pair. The output of the attention layer will be approximately \frac{\beta_{i}\cdot(1)+1\cdot(0)}{\beta_{i}+1}=\frac{\beta_{i}}{\beta_{i}+1} .
+The final step is to design an output MLP \psi such that \psi(z)=1 if z\geq 1/2 and \psi(z)=0 otherwise, which is straightforward to implement.
+Appendix B Triton Kernel: Forward pass for 2-simplicial Attention
+⬇
+1
+@triton.autotune(
+2
+configs=[
+3
+Config(
+4
+{
+5
+"BLOCK_SIZE_Q": 64,
+6
+"BLOCK_SIZE_KV": 32,
+7
+"num_stages": 1,
+8
+},
+9
+num_warps=4,
+10
+)
+11
+],
+12
+key=["HEAD_DIM"],
+13
+)
+14
+@triton.jit
+15
+def two_simplicial_attn_fwd_kernel(
+16
+Q_ptr, # [b, s, k, h]
+17
+K1_ptr, # [b, s, k, h]
+18
+K2_ptr, # [b, s, k, h]
+19
+V1_ptr, # [b, s, k, h]
+20
+V2_ptr, # [b, s, k, h]
+21
+O_ptr, # [b, s, k, h]
+22
+M_ptr, # [b, k, s]
+23
+bs,
+24
+seq_len,
+25
+num_heads,
+26
+head_dim,
+27
+w1: tl.constexpr,
+28
+w2: tl.constexpr,
+29
+q_stride_b,
+30
+q_stride_s,
+31
+q_stride_k,
+32
+q_stride_h,
+33
+k1_stride_b,
+34
+k1_stride_s,
+35
+k1_stride_k,
+36
+k1_stride_h,
+37
+k2_stride_b,
+38
+k2_stride_s,
+39
+k2_stride_k,
+40
+k2_stride_h,
+41
+v1_stride_b,
+42
+v1_stride_s,
+43
+v1_stride_k,
+44
+v1_stride_h,
+45
+v2_stride_b,
+46
+v2_stride_s,
+47
+v2_stride_k,
+48
+v2_stride_h,
+49
+out_stride_b,
+50
+out_stride_s,
+51
+out_stride_k,
+52
+out_stride_h,
+53
+m_stride_b,
+54
+m_stride_k,
+55
+m_stride_s,
+56
+BLOCK_SIZE_Q: tl.constexpr,
+57
+BLOCK_SIZE_KV: tl.constexpr,
+58
+HEAD_DIM: tl.constexpr,
+59
+INPUT_PRECISION: tl.constexpr,
+60
+SM_SCALE: tl.constexpr,
+61
+K2_BIAS: tl.constexpr,
+62
+V2_BIAS: tl.constexpr,
+63
+num_stages: tl.constexpr,
+64
+):
+65
+data_dtype = tl.bfloat16
+66
+compute_dtype = tl.float32
+67
+gemm_dtype = tl.bfloat16
+68
+69
+q_start = tl.program_id(0) * BLOCK_SIZE_Q
+70
+q_end = q_start + BLOCK_SIZE_Q
+71
+bk = tl.program_id(1)
+72
+offs_b = bk // num_heads
+73
+offs_k = bk % num_heads
+74
+75
+qkv_offs_bk = offs_b * q_stride_b + offs_k * q_stride_k
+76
+77
+Q_ptr += qkv_offs_bk
+78
+K1_ptr += qkv_offs_bk
+79
+K2_ptr += qkv_offs_bk
+80
+V1_ptr += qkv_offs_bk
+81
+V2_ptr += qkv_offs_bk
+82
+O_ptr += qkv_offs_bk
+83
+M_ptr += offs_b * m_stride_b + offs_k * m_stride_k
+84
+85
+m_i = tl.zeros((BLOCK_SIZE_Q,), dtype=compute_dtype) - float("inf")
+86
+l_i = tl.zeros((BLOCK_SIZE_Q,), dtype=compute_dtype)
+87
+acc = tl.zeros((BLOCK_SIZE_Q, HEAD_DIM), dtype=compute_dtype)
+88
+89
+q_offs_s = q_start + tl.arange(0, BLOCK_SIZE_Q)
+90
+qkv_offs_h = tl.arange(0, HEAD_DIM)
+91
+q_mask_s = q_offs_s < seq_len
+92
+qkv_mask_h = qkv_offs_h < head_dim
+93
+q_offs = q_offs_s[:, None] * q_stride_s + qkv_offs_h[None, :] * q_stride_h
+94
+q_mask = q_mask_s[:, None] & (qkv_mask_h[None, :])
+95
+96
+q_tile = tl.load(Q_ptr + q_offs, mask=q_mask).to(
+97
+compute_dtype
+98
+) # [BLOCK_SIZE_Q, HEAD_DIM]
+99
+softmax_scale = tl.cast(SM_SCALE, gemm_dtype)
+100
+101
+for kv1_idx in tl.range(tl.maximum(0, q_start - w1), tl.minimum(seq_len, q_end)):
+102
+k1_offs = kv1_idx * k1_stride_s + qkv_offs_h * k1_stride_h
+103
+k1_tile = (tl.load(K1_ptr + k1_offs, mask=qkv_mask_h).to(compute_dtype))[
+104
+None, :
+105
+] # [1, HEAD_DIM]
+106
+qk1 = q_tile * k1_tile # [BLOCK_SIZE_Q, HEAD_DIM]
+107
+qk1 = qk1.to(gemm_dtype)
+108
+109
+v1_offs = kv1_idx * v1_stride_s + qkv_offs_h * v1_stride_h
+110
+v1_tile = (tl.load(V1_ptr + v1_offs, mask=qkv_mask_h).to(compute_dtype))[
+111
+None, :
+112
+] # [1, HEAD_DIM]
+113
+114
+for kv2_idx in tl.range(
+115
+tl.maximum(0, q_start - w2),
+116
+tl.minimum(seq_len, q_end),
+117
+BLOCK_SIZE_KV,
+118
+num_stages=num_stages,
+119
+):
+120
+kv2_offs_s = kv2_idx + tl.arange(0, BLOCK_SIZE_KV)
+121
+kv2_mask_s = kv2_offs_s < seq_len
+122
+k2t_mask = kv2_mask_s[None, :] & qkv_mask_h[:, None]
+123
+v2_mask = kv2_mask_s[:, None] & qkv_mask_h[None, :]
+124
+k2_offs = (
+125
+kv2_offs_s[None, :] * k2_stride_s + qkv_offs_h[:, None] * k2_stride_h
+126
+)
+127
+v2_offs = (
+128
+kv2_offs_s[:, None] * v2_stride_s + qkv_offs_h[None, :] * v2_stride_h
+129
+)
+130
+k2t_tile = tl.load(K2_ptr + k2_offs, mask=k2t_mask).to(
+131
+compute_dtype
+132
+) # [HEAD_DIM, BLOCK_SIZE_KV]
+133
+v2_tile = tl.load(V2_ptr + v2_offs, mask=v2_mask).to(
+134
+compute_dtype
+135
+) # [BLOCK_SIZE_KV, HEAD_DIM]
+136
+k2t_tile += K2_BIAS
+137
+v2_tile += V2_BIAS
+138
+k2t_tile = k2t_tile.to(gemm_dtype)
+139
+v2_tile = v2_tile.to(compute_dtype)
+140
+141
+qk = tl.dot(
+142
+qk1 * softmax_scale,
+143
+k2t_tile,
+144
+input_precision="tf32", # INPUT_PRECISION,
+145
+out_dtype=tl.float32,
+146
+) # [BLOCK_SIZE_Q, BLOCK_SIZE_KV]
+147
+148
+qk_mask = q_mask_s[:, None] & kv2_mask_s[None, :]
+149
+# Mask for q_idx - w1 < kv1_idx <= q_idx
+150
+# and q_idx - w2 < kv2_offs_s <= q_idx
+151
+kv1_local_mask = ((q_offs_s[:, None] - w1) < kv1_idx) & (
+152
+kv1_idx <= q_offs_s[:, None]
+153
+)
+154
+kv2_local_mask = ((q_offs_s[:, None] - w2) < kv2_offs_s[None, :]) & (
+155
+kv2_offs_s[None, :] <= q_offs_s[:, None]
+156
+)
+157
+qk_mask &= kv1_local_mask & kv2_local_mask
+158
+qk += tl.where(qk_mask, 0, -1.0e38)
+159
+160
+m_ij = tl.maximum(m_i, tl.max(qk, 1))
+161
+p = tl.math.exp(qk - m_ij[:, None])
+162
+l_ij = tl.sum(p, 1)
+163
+alpha = tl.math.exp(m_i - m_ij)
+164
+l_i = l_i * alpha + l_ij
+165
+acc = acc * alpha[:, None]
+166
+167
+v12_tile = v1_tile * v2_tile # [BLOCK_SIZE_KV, HEAD_DIM]
+168
+acc += tl.dot(
+169
+p.to(gemm_dtype),
+170
+v12_tile.to(gemm_dtype),
+171
+input_precision="ieee", # INPUT_PRECISION,
+172
+out_dtype=tl.float32,
+173
+)
+174
+175
+m_i = m_ij
+176
+acc = acc / l_i[:, None]
+177
+178
+acc = tl.where(q_mask, acc, 0.0)
+179
+acc = acc.to(data_dtype)
+180
+out_offs = q_offs_s[:, None] * out_stride_s + qkv_offs_h[None, :] * out_stride_h
+181
+tl.store(O_ptr + out_offs, acc, mask=q_mask)
+182
+183
+m = m_i + tl.log(l_i)
+184
+185
+m_offs = q_offs_s * m_stride_s
+186
+m_mask = q_offs_s < seq_len
+187
+tl.store(M_ptr + m_offs, m, mask=m_mask)
+Listing 1: Forward pass for 2-simplicial attention.
+Appendix C Triton Kernel: Backward pass for 2-simplicial Attention
+⬇
+1
+@triton.jit
+2
+def two_simplicial_attn_bwd_kv1_kernel(
+3
+Q_ptr, # [b, s, k, h]
+4
+K1_ptr, # [b, s, k, h]
+5
+K2_ptr, # [b, s, k, h]
+6
+V1_ptr, # [b, s, k, h]
+7
+V2_ptr, # [b, s, k, h]
+8
+dO_ptr, # [b, s, k, h]
+9
+M_ptr, # [b, k, s]
+10
+D_ptr, # [b, k, s]
+11
+dQ_ptr, # [b, s, k, h]
+12
+dK1_ptr, # [b, s, k, h]
+13
+dV1_ptr, # [b, s, k, h]
+14
+# Skip writing dk2, dv2 for now.
+15
+bs,
+16
+seq_len,
+17
+num_heads,
+18
+head_dim,
+19
+w1, # Q[i]: KV1(i-w1,i]
+20
+w2, # Q[i]: KV2(i-w2,i]
+21
+q_stride_b,
+22
+q_stride_s,
+23
+q_stride_k,
+24
+q_stride_h,
+25
+k1_stride_b,
+26
+k1_stride_s,
+27
+k1_stride_k,
+28
+k1_stride_h,
+29
+k2_stride_b,
+30
+k2_stride_s,
+31
+k2_stride_k,
+32
+k2_stride_h,
+33
+v1_stride_b,
+34
+v1_stride_s,
+35
+v1_stride_k,
+36
+v1_stride_h,
+37
+v2_stride_b,
+38
+v2_stride_s,
+39
+v2_stride_k,
+40
+v2_stride_h,
+41
+dO_stride_b,
+42
+dO_stride_s,
+43
+dO_stride_k,
+44
+dO_stride_h,
+45
+m_stride_b,
+46
+m_stride_k,
+47
+m_stride_s,
+48
+d_stride_b,
+49
+d_stride_k,
+50
+d_stride_s,
+51
+dq_stride_b,
+52
+dq_stride_s,
+53
+dq_stride_k,
+54
+dq_stride_h,
+55
+dk1_stride_b,
+56
+dk1_stride_s,
+57
+dk1_stride_k,
+58
+dk1_stride_h,
+59
+dv1_stride_b,
+60
+dv1_stride_s,
+61
+dv1_stride_k,
+62
+dv1_stride_h,
+63
+BLOCK_SIZE_Q: tl.constexpr,
+64
+BLOCK_SIZE_KV: tl.constexpr,
+65
+HEAD_DIM: tl.constexpr,
+66
+SM_SCALE: tl.constexpr,
+67
+K2_BIAS: tl.constexpr,
+68
+V2_BIAS: tl.constexpr,
+69
+COMPUTE_DQ: tl.constexpr,
+70
+num_stages: tl.constexpr,
+71
+is_flipped: tl.constexpr,
+72
+):
+73
+data_dtype = tl.bfloat16
+74
+compute_dtype = tl.float32
+75
+gemm_dtype = tl.bfloat16
+76
+77
+kv1_start = tl.program_id(0) * BLOCK_SIZE_KV
+78
+kv1_end = kv1_start + BLOCK_SIZE_KV
+79
+bk = tl.program_id(1)
+80
+offs_b = bk // num_heads
+81
+offs_k = bk % num_heads
+82
+83
+qkv_offs_bk = offs_b * q_stride_b + offs_k * q_stride_k
+84
+Q_ptr += qkv_offs_bk
+85
+K1_ptr += qkv_offs_bk
+86
+K2_ptr += qkv_offs_bk
+87
+V1_ptr += qkv_offs_bk
+88
+V2_ptr += qkv_offs_bk
+89
+90
+dO_ptr += offs_b * dO_stride_b + offs_k * dO_stride_k
+91
+M_ptr += offs_b * m_stride_b + offs_k * m_stride_k
+92
+D_ptr += offs_b * d_stride_b + offs_k * d_stride_k
+93
+dK1_ptr += offs_b * dk1_stride_b + offs_k * dk1_stride_k
+94
+dV1_ptr += offs_b * dv1_stride_b + offs_k * dv1_stride_k
+95
+if COMPUTE_DQ:
+96
+dQ_ptr += offs_b * dq_stride_b + offs_k * dq_stride_k
+97
+98
+softmax_scale = tl.cast(SM_SCALE, gemm_dtype)
+99
+qkv_offs_h = tl.arange(0, HEAD_DIM)
+100
+qkv_mask_h = qkv_offs_h < head_dim
+101
+102
+kv1_offs_s = kv1_start + tl.arange(0, BLOCK_SIZE_KV)
+103
+104
+k1_offs = kv1_offs_s[:, None] * k1_stride_s + qkv_offs_h[None, :] * k1_stride_h
+105
+kv1_mask_s = kv1_offs_s < seq_len
+106
+kv1_mask = kv1_mask_s[:, None] & qkv_mask_h[None, :]
+107
+k1_tile = tl.load(K1_ptr + k1_offs, mask=kv1_mask).to(
+108
+compute_dtype
+109
+) # [BLOCK_SIZE_KV, HEAD_DIM]
+110
+v1_offs = kv1_offs_s[:, None] * v1_stride_s + qkv_offs_h[None, :] * v1_stride_h
+111
+v1_tile = tl.load(V1_ptr + v1_offs, mask=kv1_mask).to(
+112
+compute_dtype
+113
+) # [BLOCK_SIZE_KV, HEAD_DIM]
+114
+if is_flipped:
+115
+k1_tile += K2_BIAS
+116
+v1_tile += V2_BIAS
+117
+dv1 = tl.zeros((BLOCK_SIZE_KV, HEAD_DIM), compute_dtype)
+118
+dk1 = tl.zeros((BLOCK_SIZE_KV, HEAD_DIM), compute_dtype)
+119
+# for kv2_idx in tl.range(0, seq_len):
+120
+# kv1 - w2 < kv2 <= kv1 + w1
+121
+for kv2_idx in tl.range(
+122
+tl.maximum(0, kv1_start - w2), tl.minimum(seq_len, kv1_end + w1)
+123
+):
+124
+k2_offs = kv2_idx * k2_stride_s + qkv_offs_h * k2_stride_h
+125
+k2_tile = (tl.load(K2_ptr + k2_offs, mask=qkv_mask_h).to(compute_dtype))[
+126
+None, :
+127
+] # [1, HEAD_DIM]
+128
+v2_offs = kv2_idx * v2_stride_s + qkv_offs_h * v2_stride_h
+129
+v2_tile = (tl.load(V2_ptr + v2_offs, mask=qkv_mask_h).to(compute_dtype))[
+130
+None, :
+131
+] # [1, HEAD_DIM]
+132
+if not is_flipped:
+133
+k2_tile += K2_BIAS
+134
+v2_tile += V2_BIAS
+135
+k1k2 = k1_tile * k2_tile # [BLOCK_SIZE_KV, HEAD_DIM]
+136
+v1v2 = v1_tile * v2_tile # [BLOCK_SIZE_KV, HEAD_DIM]
+137
+k1k2 = k1k2.to(gemm_dtype)
+138
+v1v2 = v1v2.to(gemm_dtype)
+139
+# kv1 <= q < kv1 + w1
+140
+# kv2 <= q < kv2 + w2
+141
+q_start = tl.maximum(kv1_start, kv2_idx)
+142
+q_end = tl.minimum(seq_len, tl.minimum(kv1_end + w1, kv2_idx + w2))
+143
+for q_idx in tl.range(q_start, q_end, BLOCK_SIZE_Q):
+144
+# Load qt, m, d, dO
+145
+q_offs_s = q_idx + tl.arange(0, BLOCK_SIZE_Q)
+146
+q_offs = q_offs_s[None, :] * q_stride_s + qkv_offs_h[:, None] * q_stride_h
+147
+q_mask_s = q_offs_s < seq_len
+148
+qt_mask = q_mask_s[None, :] & qkv_mask_h[:, None]
+149
+qt_tile = tl.load(Q_ptr + q_offs, mask=qt_mask).to(
+150
+gemm_dtype
+151
+) # [HEAD_DIM, BLOCK_SIZE_Q]
+152
+m_offs = q_offs_s * m_stride_s
+153
+m_tile = tl.load(M_ptr + m_offs, mask=q_mask_s).to(compute_dtype)[
+154
+None, :
+155
+] # [1, BLOCK_SIZE_Q]
+156
+d_offs = q_offs_s * d_stride_s
+157
+d_tile = tl.load(D_ptr + d_offs, mask=q_mask_s).to(compute_dtype)[
+158
+None, :
+159
+] # [1, BLOCK_SIZE_Q]
+160
+dO_offs = (
+161
+q_offs_s[:, None] * dO_stride_s + qkv_offs_h[None, :] * dO_stride_h
+162
+)
+163
+dO_tile = tl.load(
+164
+dO_ptr + dO_offs, mask=q_mask_s[:, None] & qkv_mask_h[None, :]
+165
+).to(compute_dtype) # [BLOCK_SIZE_Q, HEAD_DIM]
+166
+if COMPUTE_DQ:
+167
+dq = tl.zeros((BLOCK_SIZE_Q, HEAD_DIM), tl.float32)
+168
+# Compute dv1.
+169
+# [KV, D] @ [D, Q] => [KV, Q]
+170
+qkkT = tl.dot(
+171
+k1k2, qt_tile * softmax_scale, out_dtype=tl.float32
+172
+) # [BLOCK_SIZE_KV, BLOCK_SIZE_Q]
+173
+174
+# Mask qkkT to -inf.
+175
+kv1_local_mask = ((q_offs_s[None, :] - w1) < kv1_offs_s[:, None]) & (
+176
+kv1_offs_s[:, None] <= q_offs_s[None, :]
+177
+)
+178
+kv2_local_mask = ((q_offs_s - w2) < kv2_idx) & (kv2_idx <= q_offs_s)
+179
+local_mask = (
+180
+kv1_local_mask & kv2_local_mask[None, :]
+181
+) # [BLOCK_SIZE_KV, BLOCK_SIZE_Q]
+182
+qkkT = tl.where(local_mask, qkkT, -1.0e38)
+183
+184
+pT = tl.exp(qkkT - m_tile) # [BLOCK_SIZE_KV, BLOCK_SIZE_Q]
+185
+pT = tl.where(local_mask, pT, 0.0)
+186
+dOv2 = dO_tile * v2_tile # [BLOCK_SIZE_Q, HEAD_DIM]
+187
+dv1 += tl.dot(
+188
+pT.to(gemm_dtype), dOv2.to(gemm_dtype), out_dtype=tl.float32
+189
+) # [BLOCK_SIZE_KV, HEAD_DIM]
+190
+191
+dpT = tl.dot(
+192
+v1v2, tl.trans(dO_tile.to(gemm_dtype)), out_dtype=tl.float32
+193
+) # [BLOCK_SIZE_KV, BLOCK_SIZE_Q]
+194
+dsT = pT * (dpT - d_tile) # [BLOCK_SIZE_KV, BLOCK_SIZE_Q]
+195
+dsT = tl.where(local_mask, dsT, 0.0)
+196
+dsT = dsT.to(gemm_dtype)
+197
+198
+dk1 += (
+199
+tl.dot(dsT, tl.trans(qt_tile), out_dtype=tl.float32)
+200
+* k2_tile.to(tl.float32)
+201
+* softmax_scale
+202
+)
+203
+if COMPUTE_DQ:
+204
+# dq[q, d] = dsT.T[q, kv1] @ k1k2[kv1, d]
+205
+dq += (
+206
+tl.dot(tl.trans(dsT), k1k2, out_dtype=tl.float32) * softmax_scale
+207
+) # [BLOCK_SIZE_Q, HEAD_DIM]
+208
+dq_offs = (
+209
+q_offs_s[:, None] * dq_stride_s + qkv_offs_h[None, :] * dq_stride_h
+210
+)
+211
+tl.atomic_add(
+212
+dQ_ptr + dq_offs, dq, mask=q_mask_s[:, None] & qkv_mask_h[None, :]
+213
+)
+214
+dv1_offs = kv1_offs_s[:, None] * dv1_stride_s + qkv_offs_h[None, :] * dv1_stride_h
+215
+dk1_offs = kv1_offs_s[:, None] * dk1_stride_s + qkv_offs_h[None, :] * dk1_stride_h
+216
+tl.store(dV1_ptr + dv1_offs, dv1.to(data_dtype), mask=kv1_mask)
+217
+tl.store(dK1_ptr + dk1_offs, dk1.to(data_dtype), mask=kv1_mask)
+Listing 2: Backward pass for 2-simplicial attention.
+⬇
+1
+@triton.autotune(
+2
+configs=[
+3
+Config(
+4
+{
+5
+"BLOCK_SIZE_Q": 32,
+6
+"BLOCK_SIZE_KV2": 64,
+7
+"num_stages": 1,
+8
+},
+9
+num_warps=4,
+10
+)
+11
+],
+12
+key=["HEAD_DIM"],
+13
+)
+14
+@triton.jit
+15
+def two_simplicial_attn_bwd_kv2q_kernel(
+16
+Q_ptr, # [b, s, k, h]
+17
+K1_ptr, # [b, s, k, h]
+18
+K2_ptr, # [b, s, k, h]
+19
+V1_ptr, # [b, s, k, h]
+20
+V2_ptr, # [b, s, k, h]
+21
+dO_ptr, # [b, s, k, h]
+22
+M_ptr, # [b, k, s]
+23
+D_ptr, # [b, k, s]
+24
+dQ_ptr, # [b, s, k, h]
+25
+dK2_ptr, # [b, s, k, h]
+26
+dV2_ptr, # [b, s, k, h]
+27
+bs,
+28
+seq_len,
+29
+num_heads,
+30
+head_dim,
+31
+w1, # Q[i]: KV1(i-w1,i]
+32
+w2, # Q[i]: KV2(i-w2,i]
+33
+q_stride_b,
+34
+q_stride_s,
+35
+q_stride_k,
+36
+q_stride_h,
+37
+k1_stride_b,
+38
+k1_stride_s,
+39
+k1_stride_k,
+40
+k1_stride_h,
+41
+k2_stride_b,
+42
+k2_stride_s,
+43
+k2_stride_k,
+44
+k2_stride_h,
+45
+v1_stride_b,
+46
+v1_stride_s,
+47
+v1_stride_k,
+48
+v1_stride_h,
+49
+v2_stride_b,
+50
+v2_stride_s,
+51
+v2_stride_k,
+52
+v2_stride_h,
+53
+dO_stride_b,
+54
+dO_stride_s,
+55
+dO_stride_k,
+56
+dO_stride_h,
+57
+m_stride_b,
+58
+m_stride_k,
+59
+m_stride_s,
+60
+d_stride_b,
+61
+d_stride_k,
+62
+d_stride_s,
+63
+dq_stride_b,
+64
+dq_stride_s,
+65
+dq_stride_k,
+66
+dq_stride_h,
+67
+dk2_stride_b,
+68
+dk2_stride_s,
+69
+dk2_stride_k,
+70
+dk2_stride_h,
+71
+dv2_stride_b,
+72
+dv2_stride_s,
+73
+dv2_stride_k,
+74
+dv2_stride_h,
+75
+BLOCK_SIZE_Q: tl.constexpr,
+76
+BLOCK_SIZE_KV2: tl.constexpr,
+77
+HEAD_DIM: tl.constexpr,
+78
+SM_SCALE: tl.constexpr,
+79
+K2_BIAS: tl.constexpr,
+80
+V2_BIAS: tl.constexpr,
+81
+num_stages: tl.constexpr,
+82
+IS_SECOND_PASS: tl.constexpr,
+83
+):
+84
+assert BLOCK_SIZE_KV2 == BLOCK_SIZE_Q + w2
+85
+data_dtype = tl.bfloat16
+86
+compute_dtype = tl.float32
+87
+gemm_dtype = tl.bfloat16
+88
+89
+# First pass does even tiles, second pass does odd tiles.
+90
+q_start = tl.program_id(0) * BLOCK_SIZE_KV2
+91
+if IS_SECOND_PASS:
+92
+q_start += BLOCK_SIZE_Q
+93
+q_end = q_start + BLOCK_SIZE_Q
+94
+kv2_start = q_start - w2
+95
+96
+bk = tl.program_id(1)
+97
+offs_b = bk // num_heads
+98
+offs_k = bk % num_heads
+99
+100
+qkv_offs_bk = offs_b * q_stride_b + offs_k * q_stride_k
+101
+Q_ptr += qkv_offs_bk
+102
+K1_ptr += qkv_offs_bk
+103
+K2_ptr += qkv_offs_bk
+104
+V1_ptr += qkv_offs_bk
+105
+V2_ptr += qkv_offs_bk
+106
+107
+dO_ptr += offs_b * dO_stride_b + offs_k * dO_stride_k
+108
+M_ptr += offs_b * m_stride_b + offs_k * m_stride_k
+109
+D_ptr += offs_b * d_stride_b + offs_k * d_stride_k
+110
+dQ_ptr += offs_b * dq_stride_b + offs_k * dq_stride_k
+111
+dK2_ptr += offs_b * dk2_stride_b + offs_k * dk2_stride_k
+112
+dV2_ptr += offs_b * dv2_stride_b + offs_k * dv2_stride_k
+113
+114
+softmax_scale = tl.cast(SM_SCALE, gemm_dtype)
+115
+qkv_offs_h = tl.arange(0, HEAD_DIM)
+116
+qkv_mask_h = qkv_offs_h < head_dim
+117
+118
+q_offs_s = q_start + tl.arange(0, BLOCK_SIZE_Q)
+119
+kv2_offs_s = kv2_start + tl.arange(0, BLOCK_SIZE_KV2)
+120
+q_offs = q_offs_s[:, None] * q_stride_s + qkv_offs_h[None, :] * q_stride_h
+121
+kv2_offs = kv2_offs_s[:, None] * k2_stride_s + qkv_offs_h[None, :] * k2_stride_h
+122
+m_offs = q_offs_s * m_stride_s
+123
+d_offs = q_offs_s * d_stride_s
+124
+dO_offs = q_offs_s[:, None] * dO_stride_s + qkv_offs_h[None, :] * dO_stride_h
+125
+q_mask_s = q_offs_s < seq_len
+126
+q_mask = q_mask_s[:, None] & qkv_mask_h[None, :]
+127
+kv2_mask_s = 0 <= kv2_offs_s and kv2_offs_s < seq_len
+128
+kv2_mask = kv2_mask_s[:, None] & qkv_mask_h[None, :]
+129
+130
+131
+q_tile = tl.load(Q_ptr + q_offs, mask=q_mask).to(
+132
+compute_dtype
+133
+) # [BLOCK_SIZE_Q, HEAD_DIM]
+134
+k2_tile = tl.load(K2_ptr + kv2_offs, mask=kv2_mask).to(gemm_dtype) # [KV2, HEAD_DIM]
+135
+v2_tile = tl.load(V2_ptr + kv2_offs, mask=kv2_mask).to(gemm_dtype) # [KV2, HEAD_DIM]
+136
+m_tile = tl.load(M_ptr + m_offs, mask=q_mask_s).to(compute_dtype) # [BLOCK_SIZE_Q]
+137
+d_tile = tl.load(D_ptr + d_offs, mask=q_mask_s).to(compute_dtype) # [BLOCK_SIZE_Q]
+138
+dO_tile = tl.load(dO_ptr + dO_offs, mask=q_mask).to(
+139
+gemm_dtype
+140
+) # [BLOCK_SIZE_Q, HEAD_DIM]
+141
+142
+# Apply KV2 norm.
+143
+k2_tile += K2_BIAS
+144
+v2_tile += V2_BIAS
+145
+k2_tile = k2_tile.to(gemm_dtype)
+146
+v2_tile = v2_tile.to(gemm_dtype)
+147
+148
+dq = tl.zeros((BLOCK_SIZE_Q, HEAD_DIM), tl.float32)
+149
+dk2 = tl.zeros((BLOCK_SIZE_KV2, HEAD_DIM), tl.float32)
+150
+dv2 = tl.zeros((BLOCK_SIZE_KV2, HEAD_DIM), tl.float32)
+151
+152
+kv1_start = tl.maximum(0, q_start - w1)
+153
+kv1_end = tl.minimum(seq_len, q_end)
+154
+for kv1_idx in tl.range(kv1_start, kv1_end, num_stages=num_stages):
+155
+k1_offs = kv1_idx * k1_stride_s + qkv_offs_h * k1_stride_h
+156
+v1_offs = kv1_idx * v1_stride_s + qkv_offs_h * v1_stride_h
+157
+k1_tile = tl.load(K1_ptr + k1_offs, mask=qkv_mask_h).to(
+158
+compute_dtype
+159
+) # [HEAD_DIM]
+160
+161
+v1_tile = tl.load(V1_ptr + v1_offs, mask=qkv_mask_h).to(
+162
+compute_dtype
+163
+) # [HEAD_DIM]
+164
+165
+qk1_s = q_tile * (k1_tile[None, :] * softmax_scale) # [Q, D]
+166
+qk1_s = qk1_s.to(gemm_dtype)
+167
+# k2[KV, Q] @ qk1_s.T[Q, D] => [KV2, Q]
+168
+qkkT = tl.dot(k2_tile, qk1_s.T, out_dtype=tl.float32) # [KV2, Q]
+169
+170
+qkT_mask = kv2_mask_s[:, None] & q_mask_s[None, :]
+171
+kv1_local_mask = ((q_offs_s[None, :] - w1) < kv1_idx) & (
+172
+kv1_idx <= q_offs_s[None, :]
+173
+) # [KV2, Q]
+174
+kv2_local_mask = ((q_offs_s[None, :] - w2) < kv2_offs_s[:, None]) & (
+175
+kv2_offs_s[:, None] <= q_offs_s[None, :]
+176
+) # [KV2, Q]
+177
+local_mask = (
+178
+kv1_local_mask & kv2_local_mask
+179
+) # [BLOCK_SIZE_KV, BLOCK_SIZE_Q]
+180
+qkT_mask &= kv1_local_mask & kv2_local_mask
+181
+182
+pT = tl.exp(qkkT - m_tile[None, :]) # [KV2, Q]
+183
+pT = tl.where(qkT_mask, pT, 0.0)
+184
+185
+qkkT = tl.where(local_mask, qkkT, -1.0e38)
+186
+187
+dOv1 = dO_tile * v1_tile[None, :] # [Q, D]
+188
+dOv1 = dOv1.to(gemm_dtype)
+189
+# pT[KV2, Q] @ dOv1[Q, D] => [KV2, D]
+190
+dv2 += tl.dot(pT.to(gemm_dtype), dOv1, out_dtype=tl.float32)
+191
+192
+# v2[KV2, D] @ dOv1.T[D, Q] => dpT[KV2, Q]
+193
+dpT = tl.dot(v2_tile, dOv1.T, out_dtype=tl.float32)
+194
+dsT = pT * (dpT - d_tile[None, :]) # [KV2, Q]
+195
+dsT = tl.where(qkT_mask, dsT, 0.0)
+196
+dsT = dsT.to(gemm_dtype) # [KV2, Q]
+197
+198
+# dsT[KV2, Q] @ qk1[Q, D] => dk2[KV2, D]
+199
+dk2 += tl.dot(dsT, qk1_s, out_dtype=tl.float32)
+200
+201
+k1k2 = k1_tile[None, :] * k2_tile # [KV2, D]
+202
+k1k2 = k1k2.to(gemm_dtype)
+203
+204
+dq += tl.dot(dsT.T, k1k2) # * softmax scale at the end.
+205
+206
+# End. update derivatives.
+207
+if IS_SECOND_PASS:
+208
+#load, add.
+209
+prev_dk2 = tl.load(dK2_ptr + kv2_offs, kv2_mask)
+210
+prev_dv2 = tl.load(dV2_ptr + kv2_offs, kv2_mask)
+211
+dk2 += prev_dk2
+212
+dv2 += prev_dv2
+213
+214
+dq *= softmax_scale
+215
+tl.store(dK2_ptr + kv2_offs, dk2, kv2_mask)
+216
+tl.store(dV2_ptr + kv2_offs, dv2, kv2_mask)
+217
+tl.store(dQ_ptr + q_offs, dq, q_mask)
+Listing 3: Backward pass for 2-simplicial
+attention optimized for small w_{2} avoiding atomic adds.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

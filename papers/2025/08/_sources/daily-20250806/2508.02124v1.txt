@@ -1,0 +1,2652 @@
+
+
+
+Trainable Dynamic Mask Sparse Attention
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+3 Background
+
+
+3.1 Language Modeling Tasks
+
+3.2 Multi-Head Attention
+
+
+4 Method
+
+
+Content-Aware Dynamic Sparse Mask.
+
+Position-Aware Sparse Attention Weights.
+
+Mask Structure and Weights Structure.
+
+Trainable Sparse Computing Optimization.
+
+
+5 Experiments
+
+
+5.1 Experimental Settings
+
+
+Baselines.
+
+Training Settings.
+
+
+5.2 Variants Comparison
+
+
+Scaling Perplexity.
+
+Associative Recall.
+
+Inference Speed.
+
+
+5.3 Implementation Comparison
+
+
+Kernel Acceleration.
+
+
+5.4 Performance Comparison
+
+
+Downstream Benchmark Evaluations.
+
+Extrapolated Content Retrieval.
+
+
+
+6 Discussion
+
+
+6.1 Limitations of Existing Approaches
+
+
+Post-hoc Sparsification Degradation.
+
+Training-Inference Efficiency Gap.
+
+Non-differentiable Components and Inefficient Backpropagation.
+
+
+6.2 How Dynamic Mask Attention Addresses Core Issues
+
+
+Native Trainable Sparsity.
+
+Unified Training-Inference Architecture.
+
+Fully Differentiable Design.
+
+
+6.3 Limitations and Future Works
+
+
+Adaptive Window Size Selection.
+
+Position Encoding Enhancement.
+
+Multi-Modal Extension.
+
+
+
+7 Conclusion
+
+References
+
+A Dynamic Mask Attention Implementation
+
+B Experiment Setup
+
+C Dynamic Mask Attention Hatmaps
+
+
+
+
+
+
+  
+    License: CC BY 4.0
+  
+  
+
+arXiv:2508.02124v1 [cs.AI] 04 Aug 2025
+
+
+
+
+Trainable Dynamic Mask Sparse Attention
+
+
+
+Jingze Shi
+
+  
+Yifan Wu
+
+  
+Bingheng Wu
+
+  
+Yiran Peng
+
+  
+Liangdong Wang
+
+  
+Guang Liu
+
+  
+Yuyu Luo
+††thanks: Corresponding author: Yuyu Luo (E-mail: yuyuluo@hkust-gz.edu.cn).
+Affiliation: 1HKUST(GZ),
+2BAAI,
+3SmallDoges
+
+
+
+
+Abstract
+    
+
+In large language models, the demand for modeling long contexts is constantly increasing, but the quadratic complexity of the standard self-attention mechanism often becomes a bottleneck. Although existing sparse attention mechanisms have improved efficiency, they may still encounter issues such as static patterns or information loss. We introduce a trainable dynamic mask sparse attention mechanism, Dynamic Mask Attention, which effectively utilizes content-aware and position-aware sparsity. DMA achieves this through two key innovations: First, it dynamically generates content-aware sparse masks from value representations, enabling the model to identify and focus on critical information adaptively. Second, it implements position-aware sparse attention computation that effectively skips unnecessary calculation regions. This dual-sparsity design allows the model to significantly reduce the computational complexity of important information while retaining complete information, achieving an excellent balance between information fidelity and computational efficiency. We have verified the performance of DMA through comprehensive experiments. Comparative studies show that DMA outperforms multi-head attention, sliding window attention, multi-head latent attention, and native sparse attention in terms of perplexity under Chinchilla Scaling Law settings. Moreover, in challenging multi-query associative recall tasks, DMA also demonstrates superior performance and efficiency compared to these methods. Crucially, in the evaluation of a 1.7B parameter model, DMA significantly outperforms multi-head attention in both standard benchmark performance and the challenging needle-in-a-haystack task. These experimental results highlight its capability to balance model efficiency and long-context modeling ability effectively. Our computational kernel code is currently open-sourced at https://github.com/SmallDoges/flash-dmattn, facilitating further research and applications in the community.
+  
+
+
+
+1 Introduction
+
+
+
+
+Recent advances in large language models (LLMs) have enabled remarkable achievements in tasks that require reasoning over long contexts (Snell et al., 2024), such as deep reasoning (HuggingFace, 2025), codebase generation (Zhang et al., 2024), and multi-turn autonomous agents (Park et al., 2023). A key factor behind these successes is the effective modeling of long-range dependencies, often spanning thousands of tokens (Team, 2025; DeepMind, 2025; Guo et al., 2025). However, the standard self-attention mechanism (Vaswani et al., 2017) employed by Transformer architectures inherently suffers from quadratic computational complexity (Zaheer et al., 2020), significantly restricting scalability to longer sequences. Consequently, designing attention mechanisms that achieve computational efficiency without sacrificing modeling accuracy has become a crucial research frontier in scaling LLM capabilities.
+
+
+
+
+Existing Methods. Current efficient attention strategies mainly leverage two types of sparsity: take advantage of sparsity of softmax attention (Martins & Astudillo, 2016) for efficient computation of the necessary query-key pairs, and utilize sparsity of long content (Ge et al., 2023) for selective computation of relevant tokens. These strategies can reduce computational overhead while maintaining performance. Methods that effectively utilize attention sparsity include sliding window attention (Beltagy et al., 2020) and native sparse attention (Yuan et al., 2025). Although these methods can achieve efficient long-context modeling, they struggle to maintain effectiveness. On the other hand, methods that effectively utilize the sparsity of chain-of-thought reasoning include KV cache eviction methods ((Li et al., 2024), (Zhang et al., 2023), (Zhou et al., 2024)), block KV cache selection methods ((Gao et al., 2024), (Tang et al., 2024), (Xiao et al., 2024)), and filtering methods based on sampling (Chen et al., 2024), clustering (Liu et al., 2024a), or hashing (Desai et al., 2024). These methods discard KV pairs predicted to be irrelevant so that the active cache stays small. However, they often fail to achieve their theoretical speedups in practical deployments due to overhead in dynamic computations or inaccurate sparsification decisions.
+
+
+
+
+Key Challenges.
+To address these limitations, efficient and effective sparse attention mechanisms must simultaneously address two key challenges: utilizing self-attention sparsity for necessary computation (Child et al., 2019) and utilizing long-context sparsity for selective computation (Dai et al., 2019). These two requirements are crucial for achieving efficient and effective long-context inference and training in practical applications. Considering both aspects, existing methods still have limitations, often facing fundamental trade-offs between efficiency and effectiveness. For example, modern language modeling has two mainstream models: state space models (Gu & Dao, 2023) achieve linear computational complexity by compressing historical information into a fixed-size state, but struggle to recall specific information from the distant past accurately; while Transformers (Vaswani et al., 2017) maintain a complete key-value cache for all past tokens, allowing precise retrieval of dependencies between any token pairs, but at the cost of O⁡(n2)O(n^{2}) computational and memory complexity. This contradiction underscores the pressing need to develop attention mechanisms that preserve information integrity while achieving computational efficiency.
+
+
+Figure 1: 
+Dynamic Mask Attention Architecture.
+Left: Content-Aware Mask Computation. The mask computation part of dynamic mask attention. In the outer loop, the stride weight Δ\Delta and gate weight AA are loaded into high-speed SRAM, and in the inner loop, the zero-order hold method is used to loop through the VV blocks loaded into SRAM, sampling from it to generate content-aware KK masks. These masks are then causally broadcast to the length of QQ in HBM. Finally, in the outer loop, all mask blocks are concatenated to form the final content-aware sparse dynamic mask.
+Right: Position-Aware Weight Computation. The weight computation part of dynamic mask attention, where in the outer loop, the KK and VV blocks are looped and loaded into SRAM, and in the inner loop, the QQ blocks are accessed, loaded into SRAM, and the output of the attention weight computation is written back to HBM. If the current position of the KK block is designated as masked in the dynamic mask, the attention weight at that position is directly filled with 0, skipping the computation at that position, forming the final position-aware sparse attention weights.
+
+
+
+Table 1: 
+Comparison of Different Attention Variants.
+Comparison of different Self-Attention mechanisms. nn denotes sequence length, dhd_{h} represents head dimension, ww is window size, dcd_{c} is compressed dimension, BB is compression block size, and kk is the number of selected blocks. Complexities focus on attention weight computation and memory requirements.
+
+
+
+
+
+Mechanism
+Comp. Complexity
+Mem. Complexity
+Mask Sparsity
+Weight Sparsity
+
+
+
+
+Multi Head Attention
+O⁡(n2​dh)O(n^{2}d_{h})
+O⁡(n2)O(n^{2})
+Static
+Dense
+
+
+Sliding Window Attention
+O⁡(n​w​dh)O(nwd_{h})
+O⁡(n​w)O(nw)
+Position-aware
+Position-aware
+
+
+Multi Head Latent Attention
+O⁡(n2​dc)O(n^{2}d_{c})
+O⁡(n2)O(n^{2})
+Static
+Low-rank Approx
+
+
+Native Sparse Attention
+O⁡(n2​dc/B+n​k​B​dh+n​w​dh)O(n^{2}d_{c}/B+nkBd_{h}+nwd_{h})
+O⁡(n2/B+n​k​B)O(n^{2}/B+nkB)
+Hybrid
+Content-adaptive
+
+
+Dynamic Mask Attention
+O⁡(n​w​dh)O(nwd_{h})
+O⁡(n​w)O(nw)
+Content-aware
+Position-aware
+
+
+
+
+
+
+Method.
+In order to achieve efficient and effective sparse attention mechanisms, we ingeniously integrate the strengths of State-Space (Gu & Dao, 2023) and Self-Attention (Vaswani et al., 2017), attempting to strike a balance between the two, and propose Dynamic Mask Attention to address the challenges of long context modeling. As shown in Figure 1, DMA is a trainable content-position dual-aware sparse attention mechanism that retains a complete KV cache to ensure original fidelity and precise recall potential of historical information while avoiding information bottlenecks from fixed-state compression, and learns to identify and focus only on the most relevant segments of the V cache for the current input, enabling dynamic attention mask adjustment that combines position-aware and content-aware sparse computation to allow the model to focus on relevant tokens while ignoring irrelevant ones. At the same time, we have designed dedicated computational kernels for dynamic mask attention, enabling hardware-level skipping of computations in masked regions without additional invalid computations. This allows dynamic mask attention to address the two core innovations that meet the above key requirements: handling self-attention with position-aware sparsity and handling long-context with content-aware sparsity. This optimization enables dynamic mask attention to support efficient and effective inference and training with long context. This optimization enables dynamic mask attention to support efficient and effective inference and training with long context. Table 1 provides a comparative overview of DMA compared to other mainstream attention variants, highlighting its unique characteristics in terms of complexity and sparsity.
+
+
+
+
+Contributions.
+We comprehensively evaluate the efficiency and effectiveness of Dynamic Mask Attention across multiple dimensions. We compare the performance of different attention variants with the same number of parameters in terms of pre-training perplexity, the challenge version of multi-query associative recall tasks (Arora et al., 2024), and the speed of completing multi-query associative recall tasks. We also assess the acceleration effects of different implementation kernels in various application scenarios. Additionally, we pre-train DMA and vanilla self-attention on a 1.7B Transformer backbone with 40B tokens and compare their performance on downstream benchmarks, including the needle-in-a-haystack task (Kamradt, 2023). Experimental results show that DMA achieves better performance than vanilla attention while outperforming existing efficient sparse attention methods. These results validate that our learnable dynamic mask sparse attention design effectively balances model efficiency and effectiveness. Our computational kernel code is open-sourced at https://github.com/SmallDoges/flash-dmattn to facilitate further research in the community.
+
+
+
+
+2 Related Work
+
+
+
+
+Attention Variants.
+The landscape of attention mechanisms has evolved since the introduction of the Transformer. Original Multi-Head Attention, while enhancing model representational capacity by parallelizing self-attention operations across different subspaces, suffers from O⁡(n2)O(n^{2}) complexity, performing undifferentiated computation across all token pairs, failing to leverage inherent sparsity, and lacking selective computation driven by chain-of-thought. To mitigate costs, Sliding Window Attention (Beltagy et al., 2020) reduced complexity to O⁡(n⋅w)O(n\cdot w) by limiting attention locally, but still computed densely within windows, and its static mask hindered attending to crucial out-of-window information, detrimental to long-range chain-of-thought. Another approach, Multi-Head Latent Attention (Liu et al., 2024) used low-rank decomposition to cut complexity and parameters, but at the cost of fine-grained information; this global compression isn’t a chain-of-thought driven selective strategy and can disrupt relative position encoding. On the hardware side, Native Sparse Attention (Yuan et al., 2025) designed hardware-aligned regularized sparse patterns, achieving high computational efficiency, but its static patterns cannot dynamically adjust based on input content, making it challenging to attain accurate selective computation to adapt to the diversity of chain-of-thought. These variants attempt to address efficiency issues but largely fail to achieve dynamic, content-aware sparsity and selective computation.
+
+
+
+
+KV Cache Selection.
+Another class of methods for long-context efficiency optimizes the KV cache, primarily reducing memory by selectively retaining key-value pairs rather than directly optimizing the sparsity of attention computation. For instance, methods like SnapKV (Li et al., 2024), H2O (Zhang et al., 2023) and DAM (Zhang et al., 2025) attempt to retain important tokens, but their criteria, such as historical patterns or recency, often do not align with the selective computation needs of the current chain-of-thought, and attention computation among filtered tokens may still be dense. Coarser-grained selection mechanisms, such as SeerAttention (Gao et al., 2024) for selecting cache blocks and Quest (Tang et al., 2024) for selecting cache pages, make it even more challenging to meet the fine-grained selective computation required by chain-of-thought sparsity precisely. Additionally, methods based on sampling or hashing, like MagicPIG (Chen et al., 2024) and HashAttention (Desai et al., 2024), reduce the number of KV pairs to attend to through approximation or lookup, but they do not address the problem of achieving content-based dynamic sparsification at the attention computation level.
+
+
+
+
+3 Background
+
+
+Figure 2: 
+Sparsity in Language Modeling Tasks.
+The tasks of Copy (Romero et al., 2021), Select (Arjovsky et al., 2016), and Induce (Olsson et al., 2022) are three essential tasks for language modeling. The Copy task requires maintaining a fixed distance between input elements and output elements, the Select task involves selectively remembering or ignoring certain elements based on the input, and the Induce task requires retrieving answers through associative recall based on context. Where the colored parts represent the tokens that the model needs to remember in the current time step of inference, the black parts represent the output tokens that the model needs to predict based on the input, and the white parts represent irrelevant tokens that can be filtered out.
+
+
+
+
+3.1 Language Modeling Tasks
+
+
+
+
+Sparsity in Language Modeling.
+As shown in Figure 2, long-context language modeling involves three fundamental tasks: Copying, Selecting, and Inducing. The Copy task requires the model to maintain a fixed-distance relationship between the input and output; the Select task requires the model to remember or ignore specific elements based on their content selectively; and the Induce task requires the model to retrieve answers through associative recall based on context. These three tasks naturally exhibit different sparsity patterns: positional sparsity in the Copy task, where only tokens at fixed distances are attended to; content sparsity in the Select task, where only tokens with specific content are attended to; and associative sparsity in the Induce task, where only key-value pairs relevant to the query are attended to. These inherent sparsity patterns provide a theoretical foundation for designing more efficient attention mechanisms.
+
+
+
+
+3.2 Multi-Head Attention
+
+
+
+
+QKV Projection.
+In the Transformer, we first convert the input into query, key, and value representations. For the hidden state ht∈ℝdm​o​d​e​lh_{t}\in\mathbb{R}^{d_{model}} of the tt-th token, we perform linear projections through the weight matrices WQW^{Q}, WKW^{K}, and WVW^{V} to obtain qtq_{t}, ktk_{t}, and vtv_{t} respectively, as shown in Equation 1. These projections transform the input representation into separate subspaces for each attention head, allowing each head to focus on distinct aspects of the input. The weight matrices shape the projection into nhn_{h} attention heads, each with a dimension of dhd_{h}, where dm​o​d​e​l=nh×dhd_{model}=n_{h}\times d_{h} is typically held.
+
+
+
+
+
+
+
+
+qt\displaystyle q_{t}
+=htWQwhereht∈ℝdm​o​d​e​lWQ∈ℝdm​o​d​e​l×nh×dhqt∈ℝnh×dh\displaystyle=h_{t}W^{Q}\quad where\quad h_{t}\in\mathbb{R}^{d_{model}}\quad W^{Q}\in\mathbb{R}^{d_{model}\times n_{h}\times d_{h}}\quad q_{t}\in\mathbb{R}^{n_{h}\times d_{h}}
+
+(1)
+
+
+
+kt\displaystyle k_{t}
+=htWKwhereht∈ℝdm​o​d​e​lWK∈ℝdm​o​d​e​l×nh×dhkt∈ℝnh×dh\displaystyle=h_{t}W^{K}\quad where\quad h_{t}\in\mathbb{R}^{d_{model}}\quad W^{K}\in\mathbb{R}^{d_{model}\times n_{h}\times d_{h}}\quad k_{t}\in\mathbb{R}^{n_{h}\times d_{h}}
+
+
+
+
+vt\displaystyle v_{t}
+=htWVwhereht∈ℝdm​o​d​e​lWV∈ℝdm​o​d​e​l×nh×dhvt∈ℝnh×dh\displaystyle=h_{t}W^{V}\quad where\quad h_{t}\in\mathbb{R}^{d_{model}}\quad W^{V}\in\mathbb{R}^{d_{model}\times n_{h}\times d_{h}}\quad v_{t}\in\mathbb{R}^{n_{h}\times d_{h}}
+
+
+
+
+
+
+Key-Value Concatenation.
+In autoregressive generation, we need to cache the key-value pairs of historical tokens to avoid redundant computations. As shown in Equation 2, we concatenate the cached past token key matrix and value matrix with the current token’s key-value representations to form the complete key matrix kk and value matrix vv. By maintaining and updating this cache, we construct a complete context window that spans all tokens from position 1 to the current position tt, enabling the model to access and utilize the full sequence history.
+
+
+
+
+
+
+
+
+k\displaystyle k
+=concat([k1,…,kt])wherek∈ℝnh×t×dh\displaystyle=\operatorname{concat}([k_{1},\ldots,k_{t}])\quad where\quad k\in\mathbb{R}^{n_{h}\times t\times d_{h}}
+
+(2)
+
+
+
+v\displaystyle v
+=concat([v1,…,vt])wherev∈ℝnh×t×dh\displaystyle=\operatorname{concat}([v_{1},\ldots,v_{t}])\quad where\quad v\in\mathbb{R}^{n_{h}\times t\times d_{h}}
+
+
+
+
+
+
+
+4 Method
+
+
+Figure 3: 
+Dynamic Mask Attention Structure.
+It demonstrates the mask structure and weight structure of Dynamic Mask Attention in the multi-head case. Unlike the same and redundant mask and weight structures in Self-Attention and State-Space, the mask structure of Dynamic Mask Attention is dynamically adjusted through content awareness, where each head’s mask can be different. This allows Dynamic Mask Attention to achieve different attention weight distributions in each head, enabling the model to maximize the utilization of each subspace in multi-head attention and focus on different tokens in each head.
+
+
+
+
+
+As discussed in Section 2, existing attention mechanisms face numerous challenges when processing long sequences, including high computational complexity, large memory requirements, limitations of static masks, and inadequate handling of positional information. Dynamic Mask Attention cleverly leverages these sparsity patterns in language modeling, aiming to combine the advantages of State-Space and Self-Attention algorithms through two components: content-aware dynamic sparse masks and position-aware sparse attention weight computation, as shown in Figure 1. The former utilizes value representations to dynamically generate masks that determine which historical tokens each attention head should focus on, while the latter performs efficient sparse attention computations based on these masks. As shown in Figure 3, unlike traditional methods, DMA generates unique mask structures for each attention head, enabling the model to efficiently capture diverse content patterns across different subspaces. We provide a sample PyTorch implementation in Listing 8 for reference.
+
+
+Content-Aware Dynamic Sparse Mask.
+
+
+
+
+The content-aware dynamic sparse mask is the core innovation of DMA, which determines the historical information relevant to the current query by analyzing the content features of value representations. This approach differs from static masks based on predefined rules, as it can dynamically adapt to the varying needs of different contexts.
+
+
+
+
+We first compute the dynamic attention weights δ\delta, as shown in Equation 3. Unlike traditional attention mechanisms that rely solely on query-key similarity, DMA introduces a content-aware dynamic weight generation mechanism based on value representations, which is a learnable way to determine which historical information should be retained.
+
+
+
+
+
+
+
+
+δ\displaystyle\delta
+=exp(τ(vΔ)×A)whereΔ∈ℝnh×dh×nhA∈ℝnhδ∈ℝnh×t\displaystyle=\exp(\tau(v\Delta)\times A)\quad where\quad\Delta\in\mathbb{R}^{n_{h}\times d_{h}\times n_{h}}\quad A\in\mathbb{R}^{n_{h}}\quad\delta\in\mathbb{R}^{n_{h}\times t}
+
+(3)
+
+
+
+
+
+Specifically, through the value matrix vv, sampling weight matrix Δ\Delta, and gating parameter AA, we generate a set of adaptive weight factors. The Δ\Delta parameter acts similarly to a forget gate, controlling the degree of attention to the current input: larger Δ\Delta values reset the state and focus on the current input, while smaller Δ\Delta values maintain the state and ignore the current input. The zero-order hold method ensures stability of weights across sequence lengths, while the gating parameter AA provides fine-grained selective control. The non-negative function τ⁡(⋅)\tau(\cdot) ensures that the final weights emphasize rather than suppress attention signals.
+
+
+
+
+The key advantage of this method is that it achieves content-aware selectivity: for important input tokens, the model generates larger dynamic weights to focus on them; for less important tokens, it generates smaller weights to selectively ignore them. This mechanism allows the model to adaptively adjust the attention distribution based on the content of the input, achieving a similar effect to assigning different weights to different tokens based on their importance in the Transformer attention mechanism, but through a more efficient sparsification approach. At the same time, this design reserves a path for positional encoding, supporting a Self-Attention mechanism that is more adaptable to dynamic sparsity.
+
+
+
+
+Then, we combine the attention bias with a causal mask to enforce autoregressive properties and perform sparse selection, as shown in Equation 4. Specifically, the dynamic mask mtm_{t} is generated by adding the attention bias δ\delta to the causal mask mcm_{c}, followed by applying a top-k operation and a sparsification function f⁡(⋅)f(\cdot). The top-k operation examines the weight vector δnh,⋅+m⋅c\delta_{n_{h},\cdot}+m_{\cdot}^{c} for each attention head nhn_{h} when the sequence length tt exceeds ww, retaining the top ww values in this vector and assigning them to the corresponding positions in mnh,⋅dm^{d}_{n_{h},\cdot}, while setting other positions to −∞-\infty, thus achieving sparsification. The combination of these two masks mtm_{t} creates a two-dimensional tensor of shape ℝnh×t\mathbb{R}^{n_{h}\times t}, where each attention head nhn_{h} has a specific attention pattern.
+
+
+
+
+
+
+
+
+mt\displaystyle m_{t}
+=f⁡(t​o​pw​(δ+mtc))\displaystyle=f(top_{w}(\delta+m_{t}^{c}))
+
+(4)
+
+
+
+
+=[f⁡(∑j=1tm1,j)f⁡(∑j=1tm2,j)f⁡(∑j=1tmnh,j)]wheref(mnh,j)={δnh,jif ​δnh,j+mjc∈t​o​pw−∞otherwise\displaystyle=\begin{bmatrix}f(\sum_{j=1}^{t}m_{1,j})\\
+f(\sum_{j=1}^{t}m_{2,j})\\
+\vdots\\
+f(\sum_{j=1}^{t}m_{n_{h},j})\\
+\end{bmatrix}\quad where\quad f(m_{n_{h},j})=\begin{cases}\delta_{n_{h},j}&\text{if }\delta_{n_{h},j}+m_{j}^{c}\in top_{w}\\
+-\infty&\text{otherwise}\end{cases}
+
+
+
+
+
+w​h​e​r​emtc∈ℝtmt∈ℝnh×t\displaystyle where\quad m_{t}^{c}\in\mathbb{R}^{t}\quad m_{t}\in\mathbb{R}^{n_{h}\times t}
+
+
+
+
+
+Position-Aware Sparse Attention Weights.
+
+
+
+
+The position-aware sparse attention weights computation is the second core component of DMA, which achieves efficient sparse attention weights computation by utilizing dynamically generated masks. This method allows for different attention weight distributions in each attention head, enabling the model to maximize the utilization of each subspace in multi-head attention and focus on different tokens in each head.
+
+
+
+
+The entire computation flow is shown in Equation 5. For each attention head nhn_{h}, we compute the scaled dot product qt​k⊤dh\frac{q_{t}k^{\top}}{\sqrt{d_{h}}} between the query and key, and then perform an element-wise ∘\circ operation with the combined mask mtm_{t} constructed earlier. The scaling factor dh\sqrt{d_{h}} is crucial here as it prevents the magnitude of the dot product from becoming too large, avoiding pushing the softmax function into a gradient-saturated region. After applying the mask, the softmax function normalizes the result, generating the attention weights anh,ja_{n_{h},j}. Notably, when the mask value mnh,j=−∞m_{n_{h},j}=-\infty, the corresponding attention weight anh,j≈0a_{n_{h},j}\approx 0, so we effectively skip the masked positions and fill that position with 00, allowing the model to focus only on the relevant context that is not masked. The attention weights for each head are then multiplied by the value vectors and summed to produce context vectors ot∈ℝnh×dho_{t}\in\mathbb{R}^{n_{h}\times d_{h}}, where each row captures different contextual patterns and dependencies. The multi-head mechanism, combined with dynamic attention masks, enables the model to focus on multiple patterns in the sequence simultaneously. These context vectors are concatenated and projected back to the model dimension through an output projection matrix WO​D∈ℝnh×dh×dm​o​d​e​lW^{OD}\in\mathbb{R}^{n_{h}\times d_{h}\times d_{model}}, resulting in the final attention output ht′∈ℝdm​o​d​e​lh^{\prime}_{t}\in\mathbb{R}^{d_{model}}. This output integrates information from all attention heads, forming a rich contextual representation that effectively captures different distance dependencies in the sequence history while maintaining computational efficiency.
+
+
+
+
+
+
+
+
+ot\displaystyle o_{t}
+=softmax⁡(qt​k⊤dh∘mt)​v\displaystyle=\operatorname{softmax}(\frac{q_{t}k^{\top}}{\sqrt{d_{h}}}\circ m_{t})v
+
+(5)
+
+
+
+
+=[∑j=1ta1,j⋅v1,j∑j=1ta2,j⋅v2,j∑j=1tanh,j⋅vnh,j]whereanh,j={exp⁡(qnh⋅knh,j⊤dh∘mnh,j)∑j′=1texp⁡(qnh⋅knh,j′⊤dh∘mnh,j′)if ​mnh,j≠−∞0if ​mnh,j=−∞\displaystyle=\begin{bmatrix}\sum_{j=1}^{t}a_{1,j}\cdot v_{1,j}\\
+\sum_{j=1}^{t}a_{2,j}\cdot v_{2,j}\\
+\vdots\\
+\sum_{j=1}^{t}a_{n_{h},j}\cdot v_{n_{h},j}\\
+\end{bmatrix}\quad where\quad a_{n_{h},j}=\begin{cases}\frac{\exp(\frac{q_{n_{h}}\cdot k_{n_{h},j}^{\top}}{\sqrt{d_{h}}}\circ m_{n_{h},j})}{\sum_{j^{\prime}=1}^{t}\exp(\frac{q_{n_{h}}\cdot k_{n_{h},j^{\prime}}^{\top}}{\sqrt{d_{h}}}\circ m_{n_{h},j^{\prime}})}&\text{if }m_{n_{h},j}\neq-\infty\\
+0&\text{if }m_{n_{h},j}=-\infty\end{cases}
+
+
+
+
+ht′\displaystyle h^{\prime}_{t}
+=concat⁡(o1,o2,…,onh)​WO​D\displaystyle=\operatorname{concat}(o_{1},o_{2},\ldots,o_{n_{h}})W^{OD}
+
+
+
+
+
+w​h​e​r​eat∈ℝnh×tot∈ℝnh×dhWO​D∈ℝnh×dh×dm​o​d​e​lht′∈ℝdm​o​d​e​l\displaystyle where\quad a_{t}\in\mathbb{R}^{n_{h}\times t}\quad o_{t}\in\mathbb{R}^{n_{h}\times d_{h}}\quad W^{OD}\in\mathbb{R}^{n_{h}\times d_{h}\times d_{model}}\quad h^{\prime}_{t}\in\mathbb{R}^{d_{model}}
+
+
+
+
+
+Mask Structure and Weights Structure.
+
+
+
+
+The design of our two core components draws inspiration from existing efficient sequence transformation architectures, but innovates in terms of content-aware sparsity and position-aware sparsity.
+
+
+
+
+Our dynamic mask generation mechanism draws inspiration from structured State-Space (Dao & Gu, 2024). While State-Space achieve selectivity by compressing historical information into a fixed-size hidden state through input-dependent state transitions, DMA takes a fundamentally different approach by retaining the complete historical information while implementing selectivity through content-aware attention masks. The zero-order hold method ensures that the dynamic weights remain stable across sequence positions while providing learnable time-scale parameters to control the selection process, and modulating the strength of the selection signal across different attention heads, bridging the gap between the recurrent nature of State-Space and the parallel computation advantages of Self-Attention.
+
+
+
+
+Our sparse attention weights computation mechanism draws inspiration from Flash Attention (Dao et al., 2022). We extend its block-wise streaming computation strategy to dynamic sparse scenarios by first partitioning Q,K,V,M​a​s​k,B​i​a​sQ,K,V,Mask,Bias into blocks and sequentially loading them into global memory. If an entire block is masked, we skip the SRAM loading and attention weight computation for that block. For active blocks, we reuse the computation flow of Flash Attention. Finally, we concatenate the outputs block-wise and write them back to HBM. This design of skipping invalid computations block-wise combines the efficient memory access of Flash Attention with the content sparsity of DMA, reducing the total FLOPs from O⁡(n2​dh)O(n^{2}d_{h}) to O⁡(n​w​dh)O(nwd_{h}) while fully utilizing the high throughput capabilities of GPU Tensor Cores.
+
+
+
+
+This design produces the multi-level mask structure and weights structure shown in Figure 3: First, at the head level, unlike causal mask Self-Attention and semi-separable State-Space, Dynamic Mask Attention can focus on different contextual patterns in different heads. Its uniqueness lies in its ability to dynamically generate unique mask structures for each head based on content, allowing it to focus on different segments of information in different representation subspaces, maximizing the utilization of each subspace. Second, at the sequence position level, each position follows causal constraints and can only see past information. Finally, at the content level, it can both decay or enhance individual tokens by adding δ\delta to the mask and dynamically determine which past positions are relevant by applying a top-k operation based on the values of δ\delta. This content-aware attention mask mechanism respects the sequential properties of language generation while improving computational efficiency and model expressiveness through dynamic allocation of attention weights, directly corresponding to the content sparsity in the selection task and associative sparsity in the perception task described earlier. It allows the model to adaptively focus on the most relevant contextual information while maintaining a total computational complexity of O⁡(nh​n​w​dh)O(n_{h}nwd_{h}), with an upper limit of nh×n×wn_{h}\times n\times w tokens that can be attended to.
+
+
+
+Trainable Sparse Computing Optimization.
+
+
+
+
+It is worth noting that in the actual computation process of Dynamic Mask Attention, the mask not only serves as a theoretical sparsity mechanism but also translates into significant computational efficiency improvements. When the mask value mnh,j=−∞m_{n_{h},j}=-\infty, we can completely skip the QK product computation at the corresponding position. This optimization is not an approximation but mathematically precise, and it can significantly reduce the computational load while ensuring continuity of the gradient flow. Below, we provide a theoretical proof explaining why this skipping computation optimization is safe.
+
+
+
+
+First, we analyze the forward propagation. For the masked position (nh,j)(n_{h},j), its mask value mnh,j=−∞m_{n_{h},j}=-\infty. When applying the softmax function, as shown in Equation 6, it results in 0, meaning that the attention weight anh,ja_{n_{h},j} at that position must be 0. This implies that regardless of the result of the QK product computation, the attention weight at that position will not contribute to the final output. Therefore, we can safely skip the dot product computation for these positions and set the corresponding attention weights to 0, resulting in the same outcome as if we had performed the full computation followed by applying the mask. This optimization is particularly important in long sequence processing, as in modern inference scenarios, the length of the kv cache can reach thousands of tokens, and in some tasks, even millions of tokens. This makes directly computing the QK product for all positions extremely inefficient. By skipping the computation in this way, we can safely reduce the computation for n−wn-w positions and directly set the corresponding attention weights to 0, significantly improving computational efficiency.
+
+
+
+
+
+
+
+
+anh,j\displaystyle a_{n_{h},j}
+=exp⁡(qnh⋅knh,j⊤dh+−∞)∑j′=1texp⁡(qnh⋅knh,j′⊤dh+mnh,j′)=0\displaystyle=\frac{\exp(\frac{q_{n_{h}}\cdot k_{n_{h},j}^{\top}}{\sqrt{d_{h}}}+-\infty)}{\sum_{j^{\prime}=1}^{t}\exp(\frac{q_{n_{h}}\cdot k_{n_{h},j^{\prime}}^{\top}}{\sqrt{d_{h}}}+m_{n_{h},j^{\prime}})}=0
+
+(6)
+
+
+
+
+
+Next, we analyze the backpropagation, which is crucial as it determines the training compatibility of the optimization. For backpropagation, we need to analyze the gradient flow. Let the loss function be LL. For the query vector qnhq_{n_{h}} and key vector knh,j⊤k_{n_{h},j}^{\top} at the masked position (nh,j)(n_{h},j), their gradients are computed using the chain rule, as shown in Equation 7.
+
+
+
+
+
+
+
+
+∂L∂qnh\displaystyle\frac{\partial L}{\partial q_{n_{h}}}
+=∑j′=1t∂L∂anh,j′​∂anh,j′∂qnh\displaystyle=\sum_{j^{\prime}=1}^{t}\frac{\partial L}{\partial a_{n_{h},j^{\prime}}}\frac{\partial a_{n_{h},j^{\prime}}}{\partial q_{n_{h}}}
+
+(7)
+
+
+
+∂L∂knh,j⊤\displaystyle\frac{\partial L}{\partial k_{n_{h},j}^{\top}}
+=∂L∂anh,j​∂anh,j∂knh,j⊤\displaystyle=\frac{\partial L}{\partial a_{n_{h},j}}\frac{\partial a_{n_{h},j}}{\partial k_{n_{h},j}^{\top}}
+
+
+
+
+
+
+For masked positions, when mnh,j=−∞m_{n_{h},j}=-\infty, we know that anh,j=0a_{n_{h},j}=0. More importantly, the derivative of the softmax function at this position with respect to its input is also zero: ∂anh,j∂snh,j=0\frac{\partial a_{n_{h},j}}{\partial s_{n_{h},j}}=0, where snh,j=qnh⋅knh,j⊤dhs_{n_{h},j}=\frac{q_{n_{h}}\cdot k_{n_{h},j}^{\top}}{\sqrt{d_{h}}}. This is because the exponential of negative infinity in the softmax numerator results in zero, and the derivative of a constant zero with respect to any input is also zero. By applying the chain rule, we can derive the gradients for the query and key vectors at masked positions, as shown in Equation 8:
+
+
+
+
+
+
+
+
+∂anh,j∂qnh\displaystyle\frac{\partial a_{n_{h},j}}{\partial q_{n_{h}}}
+=∂anh,j∂snh,j​∂snh,j∂qnh=0⋅knh,j⊤dh=0\displaystyle=\frac{\partial a_{n_{h},j}}{\partial s_{n_{h},j}}\frac{\partial s_{n_{h},j}}{\partial q_{n_{h}}}=0\cdot\frac{k_{n_{h},j}^{\top}}{\sqrt{d_{h}}}=0
+
+(8)
+
+
+
+∂anh,j∂knh,j⊤\displaystyle\frac{\partial a_{n_{h},j}}{\partial k_{n_{h},j}^{\top}}
+=∂anh,j∂snh,j​∂snh,j∂knh,j⊤=0⋅qnhdh=0\displaystyle=\frac{\partial a_{n_{h},j}}{\partial s_{n_{h},j}}\frac{\partial s_{n_{h},j}}{\partial k_{n_{h},j}^{\top}}=0\cdot\frac{q_{n_{h}}}{\sqrt{d_{h}}}=0
+
+
+
+
+
+
+This analysis indicates that the key vector knh,j⊤k_{n_{h},j}^{\top} at masked positions does not receive any gradient through the masked attention weights. For the query vector qnhq_{n_{h}}, it only receives gradient information through unmasked positions, as detailed in Equation 9.
+
+
+
+
+
+
+
+
+∂L∂qnh\displaystyle\frac{\partial L}{\partial q_{n_{h}}}
+=∑j′=1t∂L∂anh,j′​∂anh,j′∂qnh\displaystyle=\sum_{j^{\prime}=1}^{t}\frac{\partial L}{\partial a_{n_{h},j^{\prime}}}\frac{\partial a_{n_{h},j^{\prime}}}{\partial q_{n_{h}}}
+
+(9)
+
+
+
+
+=∑j′:mnh,j′≠−∞∂L∂anh,j′∂anh,j′∂qnh+∑j′:mnh,j′=−∞∂L∂anh,j′​∂anh,j′∂qnh⏟0\displaystyle=\sum_{j^{\prime}:m_{n_{h},j^{\prime}}\neq-\infty}\frac{\partial L}{\partial a_{n_{h},j^{\prime}}}\frac{\partial a_{n_{h},j^{\prime}}}{\partial q_{n_{h}}}+\sum_{j^{\prime}:m_{n_{h},j^{\prime}}=-\infty}\underbrace{\frac{\partial L}{\partial a_{n_{h},j^{\prime}}}\frac{\partial a_{n_{h},j^{\prime}}}{\partial q_{n_{h}}}}_{0}
+
+
+
+
+
+=∑j′:mnh,j′≠−∞∂L∂anh,j′∂anh,j′∂qnh\displaystyle=\sum_{j^{\prime}:m_{n_{h},j^{\prime}}\neq-\infty}\frac{\partial L}{\partial a_{n_{h},j^{\prime}}}\frac{\partial a_{n_{h},j^{\prime}}}{\partial q_{n_{h}}}
+
+
+
+
+
+
+Thus, through the above analysis, we have proven that skipping the QK computation at masked positions does not affect the model’s gradient flow. For knh,j⊤k_{n_{h},j}^{\top} at masked positions, its gradient should be 0; for the query vector qnhq_{n_{h}}, it receives complete gradient information through unmasked positions. Therefore, we can safely skip these computations, significantly improving computational efficiency without affecting the model’s training process.
+
+
+
+
+This theoretical analysis can guide us in developing specialized computation kernels that efficiently detect and skip masked regions at the CUDA level. Compared to traditional sparse computation methods, the sparsity optimization of DMA offers two key advantages: First, it maintains full differentiability during training, avoiding gradient issues caused by discretization operations; second, its block-level sparsity pattern is highly compatible with modern GPU architectures, effectively leveraging parallel computation and Tensor Core acceleration.
+
+
+
+
+In conclusion, our trainable sparse computing optimization is not only theoretically precise and safe but also achieves significant performance improvements in practical implementations. In inference scenarios, each query can safely skip computations for up to (n−w)(n-w) positions. In training scenarios, it maintains the integrity of the gradient flow. DMA uses the same sparsification strategy in both training and inference phases, ensuring that the model can learn effective dynamic mask patterns during training and apply these patterns efficiently during inference. This design allows the model to learn end-to-end the optimal attention sparsity patterns, dynamically adjusting which historical positions are most critical for the current inference, thus achieving truly content-aware selective computation.
+
+
+
+
+
+5 Experiments
+
+
+
+
+We will validate the efficiency and effectiveness of Dynamic Mask Attention, as detailed in Section 4, in handling long contexts through its content-aware dynamic sparse mask and position-aware dynamic sparse weight computation.
+
+
+
+5.1 Experimental Settings
+
+
+Baselines.
+
+
+
+
+To thoroughly evaluate DMA, we benchmark it against the representative baselines surveyed in Section 2. First, we compared DMA with various mainstream attention variants in terms of pre-training perplexity across different model scales, and further validated DMA’s advantages in long-sequence information retrieval and computational efficiency in the challenging multi-query associative recall task, as well as its speed test in Section 5.2. Next, we tested the speedup of our kernel implementations compared to full attention in Section 5.3. Finally, we conducted a comparative evaluation of DMA, NSA, and MHA on a 1.7B parameter scale Transformer model pre-trained on 40B tokens, and assessed their performance on downstream benchmark tasks and needle-in-a-haystack tests in Section 5.4. These experiments demonstrate that DMA significantly improves computational efficiency while surpassing the performance of existing methods.
+
+
+
+Training Settings.
+
+
+
+
+All experiments were conducted using the open-source PyTorch images (NVIDIA, 2022) and the Transformers framework (Wolf et al., 2020). For model configuration, we consistently employed the NeoX tokenizer (Black et al., 2022), the AdamW optimizer (Loshchilov & Hutter, 2017), and the WSD learning rate scheduler (Hägele et al., 2024), while strictly adhering to the Optimal Hyperparameter Scaling Law (Li et al., 2025) and the Chinchilla (Hoffmann et al., 2022) standard protocol throughout our training on the SmolLMCorpus (Ben et al., 2024) dataset. For evaluation frameworks, we utilized the LM evaluation harness (Gao et al., 2021) from EleutherAI for perplexity tasks, and the lighteval (Fourrier et al., 2023) from HuggingFace for downstream tasks.
+
+
+
+
+
+5.2 Variants Comparison
+
+
+Figure 4: 
+Scaling Laws.
+The perplexity performance of different self-attention variants on SmolLMCorpus at different parameter scales. For suboptimal variants like SWA and MLA, we omit them for clarity. Compared to other variants, our Dynamic Mask Attention has a Pareto advantage in performance.
+
+
+
+Scaling Perplexity.
+
+
+
+
+First, we present the comparison of the perplexity performance of different self-attention variants at various parameter scales in Figure 4. This experiment includes the baseline, sliding window attention driven by static mask structures, multi-head latent attention driven by low-rank decomposition approximations, native sparse attention 11
+                1
+                
+                
+                
+                
+                
+                
+                
+              The implementation code for NSA is available at https://github.com/lucidrains/native-sparse-attention-pytorch.driven by hardware content adaptation, and our proposed Dynamic Mask Attention. These experiments were conducted on the SmolLMCorpus dataset, with model sizes ranging from 80M to 1.7B parameters, and the experimental configurations are detailed in Table 4. Our experimental results validate that Dynamic Mask Attention maintains the best performance across various scales. We speculate that this advantage primarily stems from DMA’s ability to adaptively focus on key information in the input sequence, effectively avoiding the lost in middle (Liu et al., 2024b) problem.
+
+
+
+Associative Recall.
+
+
+
+
+To further validate the ability of different attention variants in long-sequence information retrieval, we designed a more challenging variant of the multi-query associative recall task (Arora et al., 2024), which includes longer sequence lengths and smaller model dimensions. This task assesses the ability of language models to retrieve information within their context. Specifically, it provides key-value pairs to the autoregressive model, prompting the model to generate the correct value when displaying previously seen keys. To increase the difficulty of the task, we used 512 key-value pairs in the experiment. We employ sliding window attention, native sparse attention, and dynamic mask attention, all with a window size of 512. This approach replaces non-query/key/value parts with random tokens, forcing the model to locate relevant information precisely rather than relying on contextual clues. The experimental dataset comprises 250,000 training samples and 1,000 test samples, with all models trained for 100 epochs to ensure sufficient convergence. As shown in Figure 5, Dynamic Mask Attention performs excellently across various sequence lengths, indicating its ability to intelligently identify and focus on tokens relevant to the current state while ignoring irrelevant tokens.
+
+
+
+Inference Speed.
+
+
+
+
+Furthermore, as shown in Figure 6, DMA demonstrates significant advantages in inference speed for the multi-query associative recall task. Compared to the baseline MHA, DMA achieves substantial speed improvements across all tested sequence lengths. Notably, although DMA has a similar theoretical computational complexity to SWA, it requires additional sampling from the value state due to its unique dynamic mask mechanism, resulting in slightly slower speeds than SWA on shorter sequences. The inference speed of DMA is comparable to that of efficient variants of SWA, both having a computational complexity of O⁡(n​w​dh)O(nwd_{h}), where nn is the sequence length, ww is the window size, and dhd_{h} is the head dimension. However, as the sequence length increases to 4096 and beyond, DMA’s efficiency catches up and even slightly surpasses that of SWA, indicating that the additional sampling overhead of DMA is significantly offset by its speed improvements on more extended sequences.
+
+
+Figure 5: 
+Multi-Query Associative Recall.
+This is a more challenging version of the original multi-query associative recall task (Arora et al., 2024), which includes longer sequence lengths and smaller model dimensions. Dynamic Mask Attention maintains good performance in most cases.
+
+
+
+Figure 6: 
+Speed of Inference.
+The inference speed of these PyTorch implementations of variants when performing the multi-query associative recall task. Although both sliding window attention and dynamic mask attention have a computational complexity of O⁡(n×w×dh)O(n\times w\times d_{h}), dynamic mask attention requires additional sampling from the value state, making its speed slightly slower than sliding window attention on short sequences.
+
+
+
+
+
+
+5.3 Implementation Comparison
+
+
+Table 2: 
+Forward Propagation Performance Comparison: SDPA vs DMA Implementations.
+Forward propagation performance comparison between SDPA baseline and DMA implementations in CUDA, Triton, and Flex. All times are in milliseconds.
+
+
+
+
+
+Configuration
+SDPA
+DMA-CUDA
+DMA-Triton
+DMA-Flex
+Best Impl
+Best Speedup
+
+
+Training Scenarios: batch=1, head=2, kv_head=1, d_h=128, w=2048  
+
+
+
+q_len=256, k_len=256
+0.22
+0.06
+0.14
+0.83
+CUDA
+3.9×
+
+
+q_len=512, k_len=512
+0.20
+0.04
+0.19
+0.81
+CUDA
+5.0×
+
+
+q_len=1024, k_len=1024
+0.27
+0.05
+0.41
+1.85
+CUDA
+5.5×
+
+
+q_len=2048, k_len=2048
+0.48
+0.07
+0.31
+0.96
+CUDA
+6.6×
+
+
+q_len=4096, k_len=4096
+2.21
+0.20
+0.57
+1.13
+CUDA
+10.9×
+
+
+q_len=8192, k_len=8192
+8.21
+0.78
+1.09
+1.78
+CUDA
+10.6×
+
+
+q_len=16384, k_len=16384
+31.61
+2.93
+3.11
+3.00
+CUDA
+10.8×
+
+
+q_len=32768, k_len=32768
+126.30
+10.09
+8.85
+8.12
+Flex
+15.5×
+
+
+Inference Scenarios: batch=1, head=2, k_len=v_head=1, q_len=1, d_h=128, w=2048  
+
+
+
+k_len=256
+0.21
+0.05
+0.16
+0.90
+CUDA
+4.3×
+
+
+k_len=512
+0.19
+0.04
+0.12
+1.03
+CUDA
+5.1×
+
+
+k_len=1024
+0.19
+0.04
+0.12
+1.01
+CUDA
+4.9×
+
+
+k_len=2048
+0.21
+0.07
+0.11
+1.50
+CUDA
+3.2×
+
+
+k_len=4096
+0.22
+0.06
+0.13
+1.01
+CUDA
+3.8×
+
+
+k_len=8192
+0.22
+0.06
+0.13
+1.00
+CUDA
+3.9×
+
+
+k_len=16384
+0.31
+0.06
+0.12
+0.89
+CUDA
+5.2×
+
+
+k_len=32768
+0.84
+0.08
+0.12
+0.87
+CUDA
+11.2×
+
+
+k_len=65536
+1.63
+0.10
+0.13
+1.01
+CUDA
+15.5×
+
+
+Different Batch Sizes: head=2, kv_head=1, q_len=4096, k_len=4096, d_h=32, w=2048  
+
+
+
+batch=1
+2.13
+0.22
+0.60
+0.98
+CUDA
+9.9×
+
+
+batch=2
+4.15
+0.40
+0.49
+1.24
+CUDA
+10.5×
+
+
+batch=4
+7.94
+0.57
+0.73
+1.47
+CUDA
+13.9×
+
+
+batch=8
+15.74
+1.52
+1.22
+1.57
+Triton
+12.9×
+
+
+Different Head Numbers: batch=1, q_len=4096, k_len=4096, d_h=32, w=2048  
+
+
+
+head=1, kv_head=1
+0.27
+0.17
+0.44
+0.91
+CUDA
+1.6×
+
+
+head=2, kv_head=1
+2.12
+0.20
+0.59
+0.92
+CUDA
+10.4×
+
+
+head=4, kv_head=1
+4.04
+0.31
+0.50
+1.08
+CUDA
+12.9×
+
+
+head=8, kv_head=2
+8.00
+0.46
+0.69
+1.25
+CUDA
+17.6×
+
+
+Different Head Dimensions: batch=1, head=2, kv_head=1, q_len=4096, k_len=4096, w=2048  
+
+
+
+d_h=32
+2.16
+0.22
+0.62
+0.95
+CUDA
+9.9×
+
+
+d_h=64
+2.15
+0.16
+0.50
+1.05
+CUDA
+13.9×
+
+
+d_h=96
+2.11
+0.20
+0.56
+0.99
+CUDA
+10.5×
+
+
+d_h=128
+2.11
+0.21
+0.60
+1.00
+CUDA
+10.1×
+
+
+
+
+Kernel Acceleration.
+
+
+
+
+To further analyze the performance of Dynamic Mask Attention in modern efficient operator frameworks, we provide a performance comparison of different kernel implementations on actual hardware. We compare the SDPA (Rabe & Staats, 2022) baseline with DMA under three different kernel implementations: CUDA (Nickolls et al., 2008), Triton (Tillet et al., 2019), and Flex (Dong et al., 2024). All tests were conducted on an NVIDIA GeForce RTX 4090 GPU, with the average time taken from five runs after two warm-up iterations. As shown in Table 2, different implementations of DMA demonstrate significant performance advantages across various configurations. The table is divided into five sections: training scenarios, inference scenarios, tests with different batch sizes, tests with different numbers of attention heads, and tests with different head dimensions. The CUDA implementation performs best in most configurations, achieving over 10x speedup, especially on long sequences. Notably, as the sequence length increases, the speedup ratio shows an increasing trend, confirming DMA’s advantages in long-context processing scenarios.
+
+
+
+
+
+5.4 Performance Comparison
+
+
+Figure 7: 
+Needle in a Haystack.
+Comparison of needle-in-a-haystack performance between MHA, NSA, and DMA in an apples-to-apples setting. The white dotted line indicates the sequence length of the model.
+
+
+
+Table 3: 
+Downstream Task Zero-shot Evaluations.
+The best results for each size are in bold, and the second-best results are unlined. DMA outperforms MHA and NSA, as well as other advanced inference sparse methods, on most tasks.
+
+
+
+
+
+
+
+Model
+Pile
+LAMBADA
+LAMBADA
+MMLU
+TriviaQA
+ARC
+PIQA
+HellaSwag
+OBQA
+WinoGrande
+LongBench
+
+
+
+
+
+ppl ↓\downarrow
+ppl ↓\downarrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc ↑\uparrow
+acc ↑\uparrow
+avg ↑\uparrow
+
+
+Zero-Shot
+
+
+MHA
+48.65
+15.22
+44.3
+35.4
+9.4
+53.4
+72.9
+56.1
+37.0
+57.3
+14.2
+
+
+H2O
+—
+15.38
+44.2
+34.8
+7.4
+53.3
+72.8
+55.6
+36.6
+56.9
+8.7
+
+
+InfLLM
+48.96
+15.23
+44.2
+35.1
+8.0
+53.1
+72.4
+55.8
+36.6
+56.8
+9.2
+
+
+Quest
+49.68
+15.43
+43.9
+35.1
+7.6
+53.1
+72.6
+56.1
+36.8
+57.2
+9.6
+
+
+DAM
+49.72
+15.89
+44.5
+34.6
+8.9
+52.1
+72.3
+56.2
+36.3
+56.0
+10.4
+
+
+Exact-Top
+53.31
+15.23
+44.4
+35.3
+9.2
+53.3
+72.8
+56.0
+36.8
+57.0
+13.8
+
+
+NSA
+48.73
+14.91
+45.2
+33.8
+8.7
+53.1
+72.8
+56.7
+36.3
+57.8
+15.4
+
+
+DMA (ours)
+45.12
+14.42
+45.9
+37.0
+9.1
+55.6
+73.4
+56.4
+36.5
+58.4
+16.2
+
+
+Five-Shot
+
+
+MHA
+—
+19.40
+40.4
+36.8
+13.2
+56.8
+73.2
+56.8
+38.0
+58.6
+—
+
+
+H2O
+—
+19.14
+38.9
+35.7
+10.2
+56.6
+73.2
+56.4
+37.8
+58.1
+—
+
+
+InfLLM
+—
+19.13
+41.3
+35.9
+11.7
+56.7
+73.3
+56.1
+38.0
+57.7
+—
+
+
+Quest
+—
+19.22
+40.9
+36.1
+10.9
+56.2
+73.2
+55.8
+37.9
+58.2
+—
+
+
+DAM
+—
+19.47
+41.2
+35.2
+13.3
+55.1
+71.0
+54.4
+38.0
+57.2
+—
+
+
+Exact-Top
+—
+18.22
+39.7
+36.4
+13.1
+56.3
+73.4
+56.5
+38.2
+58.5
+—
+
+
+NSA
+—
+21.37
+39.6
+34.6
+12.5
+56.1
+76.0
+58.9
+39.2
+58.3
+—
+
+
+DMA (ours)
+—
+17.88
+40.9
+38.2
+12.6
+56.4
+76.6
+58.7
+39.6
+60.4
+—
+
+
+
+
+
+Downstream Benchmark Evaluations.
+
+
+
+
+We used the Qwen3 1.7B (Team, 2025) model structure as a baseline, making only modifications to the self-attention part for comparison. We first pre-trained the model on a high-quality dataset covering four domains: Web, TextBook, Code, and Math, with a total of 32 billion tokens and a sequence length of 2,048, thereby providing the model with basic language skills and general knowledge. Subsequently, we carefully selected 8B tokens packaged into sequences of length 8K. We conducted a second phase of pre-training by adjusting the RoPE base frequency from 10K to 100K (Xiong et al., 2023), ensuring that the model could effectively handle longer inputs. Ultimately, we obtained three models: MHA, NSA, and DMA, and evaluated them on the following tasks: Pile (Gao et al., 2020), LLAMBADA (Paperno et al., 2016), MMLU (Hendrycks et al., 2021), TriviaQA (Joshi et al., 2017), ARC (Clark et al., 2018), PIQA (Bisk et al., 2020), HellaSwag (Zellers et al., 2019), OBQA (Mihaylov et al., 2018), Winogrande (Sakaguchi et al., 2021), and the English tasks of LongBench (Bai et al., 2023). We also compared several advanced inference sparse methods, including H2O (Zhang et al., 2023), infLLM (Xiao et al., 2024), Quest (Tang et al., 2024), DAM (Zhang et al., 2025), and Exact-Top, which first computes full attention scores using MHA and then performs sparsification based on that. The results are shown in Table 3. In both zero-shot and five-shot settings, DMA outperforms the baseline on most tasks, achieving excellent overall performance. This indicates that the sparse attention pre-training mechanism of Dynamic Mask Attention helps the model develop a special attention mechanism, as illustrated in Figure 9, which forces the model to focus on the most important information.
+
+
+
+Extrapolated Content Retrieval.
+
+
+
+
+We further conducted an apples-to-apples comparison between MHA, NSA, and DMA using the needle-in-a-haystack task (Kamradt, 2023) to evaluate the models’ ability to retrieve information accurately from long texts. In this synthetic retrieval task, a random and information-rich sentence is inserted into a lengthy document, and the model needs to retrieve the needle from the haystack to answer the question. As shown in Figure 7, as the context length increases, the advantage of DMA over NSA and MHA gradually expands. Notably, when the context length exceeds the pre-training sequence length, all three models exhibit a performance decline; however, the decrease in DMA’s performance is significantly smaller than that of NSA and MHA, demonstrating stronger extrapolation capabilities and more effective retrieval of information in unseen length ranges. We speculate that trainable sparse attention inherently possesses stronger sequence length extrapolation. This experimental result has dual significance: on one hand, it validates DMA’s intrinsic advantages in handling ultra-long documents, especially in practical application scenarios that require precise localization and extraction of key information; on the other hand, it reveals the structural advantages of DMA’s content-aware dynamic mask mechanism in maintaining long-distance dependency modeling capabilities, even when the sequence length exceeds the pre-training range, thus maintaining relatively stable performance. This extrapolation capability is of great value for practical applications that require processing long documents.
+
+
+
+
+Our comprehensive experimental results demonstrate the exceptional performance of Dynamic Mask Attention across various tasks and model scales. In scaling perplexity experiments, DMA consistently outperformed other attention variants across different parameter scales from 80M to 1.7B; in the multi-query associative recall task, DMA exhibited superior information retrieval capabilities and computational efficiency; in kernel implementations, DMA showed very high speedup ratios in various long-sequence application scenarios; in downstream benchmark evaluations, DMA models surpassed the original MHA and its various sparse variants on most tasks; in the needle-in-a-haystack task, DMA demonstrated significantly stronger length extrapolation capabilities. These results collectively validate the effectiveness of DMA as a sparse attention solution that simultaneously improves computational efficiency and model performance.
+
+
+
+
+
+
+6 Discussion
+
+
+
+
+In this section, we discuss the core deficiencies of existing sparse attention methods, analyze how Dynamic Mask Attention addresses these issues, and explore its limitations and future development directions.
+
+
+
+6.1 Limitations of Existing Approaches
+
+
+
+
+Existing sparse attention methods exhibit three critical deficiencies that limit their practical effectiveness:
+
+
+Post-hoc Sparsification Degradation.
+
+
+
+
+The performance degradation caused by post-hoc sparsification stems from the fundamental mismatch between existing methods and the optimization trajectory of pretrained models. As demonstrated by Chen et al. (Chen et al., 2024), retaining only the top 20% of attention weights covers only 70% of the total attention scores. This forced sparsification strategy compels models to deviate from the optimal parameter configurations learned on large-scale corpora. More critically, this approach causes irreversible damage to key structural components in pretrained models, such as retrieval heads and copy heads, as these specialized attention heads are misidentified as "unimportant" and pruned during inference.
+
+
+
+Training-Inference Efficiency Gap.
+
+
+
+
+Most sparse attention methods optimize only for inference, neglecting training-phase computational demands. This creates bottlenecks across LLM development: pretraining on long documents, long-context fine-tuning, and reinforcement learning. Without effective training-time sparsity support, these crucial phases remain constrained by O⁡(n2)O(n^{2}) computational complexity, limiting development of more capable long-context models.
+
+
+
+Non-differentiable Components and Inefficient Backpropagation.
+
+
+
+
+Non-differentiable components and inefficient backpropagation problems reveal the technical shortcomings of existing methods in terms of trainability. The discrete operations in methods like ClusterKV (Liu et al., 2024a) and MagicPIG (Chen et al., 2024) introduce discontinuities in computational graphs, which block gradient flow and hinder the learning of optimal sparse patterns. Even trainable methods like HashAttention (Desai et al., 2024) suffer from memory access inefficiencies due to token-granular selection, which is incompatible with the contiguous memory access and block-wise computation requirements of efficient attention techniques, such as FlashAttention. Consequently, these implementations are forced to revert to naive implementations with low hardware utilization, significantly degrading training efficiency.
+
+
+
+
+
+6.2 How Dynamic Mask Attention Addresses Core Issues
+
+
+
+
+Dynamic Mask Attention systematically addresses the aforementioned fundamental issues through three core innovations, achieving unified, efficient, and sparse computation for both training and inference phases.
+
+
+Native Trainable Sparsity.
+
+
+
+
+Native trainable sparsity is DMA’s key innovation for addressing post-hoc sparsification issues. Unlike traditional methods, DMA embeds sparsity into the model architecture from the ground up, ensuring that sparse attention patterns are fully aligned with the model’s optimization trajectory. Specifically, DMA retains complete, uncompressed KV caches k=concat⁡([k1,…,kt])k=\operatorname{concat}([k_{1},\ldots,k_{t}]) and v=concat⁡([v1,…,vt])v=\operatorname{concat}([v_{1},\ldots,v_{t}]), ensuring the original fidelity of historical information and precise recall capabilities, avoiding information bottlenecks that may arise from fixed-state compression in State Space Models. This comprehensive information retention mechanism enables DMA to precisely access any token in the historical context at any moment, without losing critical information due to lossy compression methods like Mamba. More importantly, DMA’s sparsification occurs during the attention weight computation phase, rather than in post-training processing, ensuring that models do not deviate from pre-trained parameter configurations during sparsification, thereby protecting key structural components, such as retrieval heads and copy heads, from damage.
+
+
+
+Unified Training-Inference Architecture.
+
+
+
+
+The unified training-inference architecture eliminates the fundamental gap in training-inference efficiency that exists in existing methods. DMA’s dynamic weight computation δ=exp⁡(τ⁡(v​Δ)×A)\delta=\exp(\tau(v\Delta)\times A) uses identical sparsification strategies during both training and inference phases. This consistency ensures that models can learn optimal sparse patterns during training and seamlessly apply these patterns during inference. This unified architecture particularly benefits three critical stages of modern LLM development: the pretraining stage can efficiently process long document sequences; the long-context fine-tuning stage can adapt to specific task requirements; the reinforcement learning stage can effectively update attention weights through policy gradients. DMA reduces computational complexity from O⁡(n2)O(n^{2}) to O⁡(n⋅w)O(n\cdot w), enabling the training of larger-scale long-context models.
+
+
+
+Fully Differentiable Design.
+
+
+
+
+The fully differentiable design ensures that DMA maintains gradient flow continuity throughout the entire computation process. The computation of dynamic mask weights δ\delta is based entirely on differentiable operations, including linear transformations of value representations, non-negative activation functions τ⁡(⋅)\tau(\cdot), and exponential functions, thereby avoiding gradient interruptions caused by discrete operations such as k-means clustering and SimHash. Although the mask generation process involves topk operations, since it is not the core learning objective of DMA but merely a tool for sparse selection, we can maintain practical gradient propagation through continuous relaxation techniques or straight-through estimators. Moreover, the attention weight computation part is designed such that the gradients for masked positions should naturally be zero, so skipping computation and setting gradients to zero is the correct behavior. This design enables the model to learn optimal attention patterns that are sparse in an end-to-end manner, dynamically adjusting which historical positions are most critical for current reasoning, thereby achieving truly content-aware, selective computation. Additionally, each head in a multi-head attention mechanism can independently generate different sparse patterns, thereby maximizing the representational capabilities of the multi-head architecture by focusing on different information segments in distinct subspaces.
+
+
+
+
+
+6.3 Limitations and Future Works
+
+
+
+
+Despite Dynamic Mask Attention’s significant progress in addressing the core issues of existing methods, several limitations remain that warrant further exploration and improvement in future work.
+
+
+Adaptive Window Size Selection.
+
+
+
+
+Adaptive window size selection is the primary challenge facing DMA. While the current fixed window size design provides predictable computational complexity, it may not optimally adapt to the dynamic demands of different tasks and contexts. For instance, code generation tasks may require larger windows to capture long-range structural dependencies, while simple question-answering tasks may only need smaller windows. Future research directions include developing adaptive window size selection mechanisms based on task complexity, sequence length, and content features, potentially through reinforcement learning or meta-learning approaches to dynamically optimize window parameters. Alternatively, designing hierarchical multi-scale attention structures can be considered to capture dependencies across different ranges simultaneously.
+
+
+
+Position Encoding Enhancement.
+
+
+
+
+Our needle-in-a-haystack experiments revealed an intriguing phenomenon: trainable sparse attention mechanisms, such as DMA, exhibit stronger length extrapolation capabilities compared to dense attention when context lengths exceed the pretraining bounds. This finding suggests that the fundamental bottleneck for extrapolation may lie in the position encoding method rather than the attention mechanism itself. Current RoPE-based position encodings struggle with out-of-distribution sequence lengths, but DMA’s dynamic sampling architecture offers a potential alternative pathway for encoding positional information. Specifically, the zero-order hold sampling values that are added as attention biases can be explored to explicitly incorporate positional information into these sampling values, potentially replacing or complementing RoPE to create a more extrapolation-friendly encoding scheme.
+Such an approach might leverage the inherent advantages of sparse attention’s selective computation to create position representations that scale more naturally to unseen lengths. This direction could help address one of the most persistent challenges in long-context modeling: maintaining consistent positional understanding across arbitrary sequence lengths without requiring length-specific fine-tuning.
+
+
+
+Multi-Modal Extension.
+
+
+
+
+Multi-modal extension represents an essential direction for DMA development. The current DMA design is primarily optimized for text sequences; however, modern AI systems increasingly require processing mixed inputs of text, images, audio, and video. Attention sparsity in multi-modal scenarios exhibits more complex patterns: interactions between different modalities may require different attention distributions, temporally aligned multi-modal information may need synchronized attention mechanisms, and modality-specific long-range dependencies may require specialized sparse patterns. Future research can explore modality-aware dynamic mask generation, coordination mechanisms for cross-modal attention weights, and specialized sparse pattern designs for different modal characteristics.
+
+
+
+
+
+
+7 Conclusion
+
+
+
+
+In this paper, we introduced Dynamic Mask Attention, a novel trainable sparse attention mechanism that effectively addresses the key challenges in long-context modeling for large language models. By integrating content-aware dynamic sparse masks with position-aware sparse attention weight computations, Dynamic Mask Attention successfully balances computational efficiency while preserving the ability to retrieve information from long contexts precisely.
+
+
+
+
+Our approach makes several key contributions to the field of efficient attention mechanisms. First, Dynamic Mask Attention achieves computational efficiency comparable to sliding window attention while maintaining the information retrieval capabilities of full attention by retaining a complete, uncompressed key-value cache. Second, by dynamically generating attention masks from value representations, our method enables models to learn which tokens are relevant to the current reasoning process, effectively leveraging both content-aware and position-aware sparsity patterns inherent in language modeling tasks. Third, our specialized hardware-optimized kernel for Dynamic Mask Attention efficiently handles sparse mask regions, translating theoretical computational gains into practical speed improvements.
+
+
+
+
+The comprehensive experimental evaluation demonstrates that Dynamic Mask Attention consistently outperforms existing attention mechanisms across various scales and tasks. In scaling law studies, Dynamic Mask Attention exhibited superior perplexity compared to other attention variants. On challenging tasks like multi-query associative recall, Dynamic Mask Attention demonstrated both effectiveness in information retrieval and computational efficiency. Most significantly, our 1.7B parameter model with Dynamic Mask Attention outperformed the vanilla attention counterpart on standard benchmarks and showed remarkably stronger extrapolation capabilities on the needle-in-a-haystack task when context lengths exceeded the pre-training sequence length.
+
+
+
+
+Dynamic Mask Attention represents a significant step forward in developing efficient and effective attention mechanisms for long-context modeling. By maintaining the full expressive power of attention while reducing computational complexity, our approach enables the development of more capable language models that can effectively process lengthy documents, complex reasoning chains, and rich contextual information. This capability is particularly valuable for applications requiring deep reasoning, code generation, and multi-turn autonomous agents.
+
+
+
+
+Future work could explore adaptive window size selection based on content complexity, create more extrapolation-friendly positional encoding schemes, extend it to multimodal contexts, and develop further theoretical analyses of its properties. We believe that Dynamic Mask Attention provides a promising direction for future research in efficient transformer architectures and will facilitate the development of more powerful and computationally efficient language models.
+
+
+
+Acknowledgments
+
+
+
+
+We would like to express our gratitude to the OpenSeek project team at Beijing Academy of Artificial Intelligence for their support in developing the hardware kernels. We would also like to thank Professor Albert Gu from Carnegie Mellon University for his valuable guidance and suggestions in connecting the concepts of state-space and self-attention.
+
+
+
+
+
+References
+
+
+      
+
+Arjovsky et al. (2016)
+Martin Arjovsky, Amar Shah and Yoshua Bengio
+
+“Unitary Evolution Recurrent Neural Networks”
+
+In The International Conference on Machine Learning (ICML), 2016, pp. 1120–1128
+
+      
+
+Arora et al. (2024)
+Simran Arora, Sabri Eyuboglu, Aman Timalsina, Isys Johnson, Michael Poli, James Zou, Atri Rudra and Christopher Ré
+
+“Zoology: Measuring and Improving Recall in Efficient Language Models”
+
+In The International Conference on Learning Representations, 2024
+
+      
+
+Bai et al. (2023)
+Yushi Bai, Xin Lv, Jiajie Zhang, Hongchang Lyu, Jiankai Tang, Zhidian Huang, Zhengxiao Du, Xiao Liu, Aohan Zeng and Lei Hou
+
+“Longbench: A bilingual, multitask benchmark for long context understanding”
+
+In arXiv preprint arXiv:2308.14508, 2023
+
+      
+
+Beltagy et al. (2020)
+Iz Beltagy, Matthew Peters and Arman Cohan
+
+“Longformer: The long-document transformer”
+
+In arXiv preprint arXiv:2004.05150, 2020
+
+      
+
+Ben et al. (2024)
+Loubna Ben, Anton Lozhkov, Guilherme Penedo, Thomas Wolf and Leandro von Werra
+
+“SmolLM-Corpus”, 2024
+
+      
+
+Bisk et al. (2020)
+Yonatan Bisk, Rowan Zellers, Jianfeng Gao and Yejin Choi
+
+“PIQA: Reasoning about Physical Commonsense in Natural Language”
+
+In Proceedings of the AAAI conference on Artificial Intelligence 34, 2020
+
+      
+
+Black et al. (2022)
+Sid Black, Stella Biderman, Eric Hallahan, Quentin Anthony, Leo Gao, Laurence Golding, Horace He, Connor Leahy, Kyle McDonell and Jason Phang
+
+“Gpt-NeoX-20B: An Open-source Autoregressive Language Model”
+
+In arXiv preprint arXiv:2204.06745, 2022
+
+      
+
+Chen et al. (2024)
+Zhuoming Chen, Ranajoy Sadhukhan, Zihao Ye, Yang Zhou, Jianyu Zhang, Niklas Nolte, Yuandong Tian, Matthijs Douze, Leon Bottou and Zhihao Jia
+
+“Magicpig: Lsh sampling for efficient llm generation”
+
+In arXiv preprint arXiv:2410.16179, 2024
+
+      
+
+Child et al. (2019)
+Rewon Child, Scott Gray, Alec Radford and Ilya Sutskever
+
+“Generating long sequences with sparse transformers”
+
+In arXiv preprint arXiv:1904.10509, 2019
+
+      
+
+Clark et al. (2018)
+Peter Clark, Isaac Cowhey, Oren Etzioni, Tushar Khot, Ashish Sabharwal, Carissa Schoenick and Oyvind Tafjord
+
+“Think you have Solved Question Answering? Try ARC, the AI2 Reasoning Challenge”
+
+In arXiv preprint arXiv:1803.05457, 2018
+
+      
+
+Dai et al. (2019)
+Zihang Dai, Zhilin Yang, Yiming Yang, Jaime Carbonell, Quoc Le and Ruslan Salakhutdinov
+
+“Transformer-xl: Attentive language models beyond a fixed-length context”
+
+In arXiv preprint arXiv:1901.02860, 2019
+
+      
+
+Dao et al. (2022)
+Tri Dao, Daniel. Fu, Stefano Ermon, Atri Rudra and Christopher Ré
+
+“FLASHATTENTION: fast and memory-efficient exact attention with IO-awareness”
+
+In Proceedings of the 36th International Conference on Neural Information Processing Systems, 2022
+
+      
+
+Dao & Gu (2024)
+Tri Dao and Albert Gu
+
+“Transformers are SSMs: Generalized Models and Efficient Algorithms Through Structured State Space Duality”
+
+In International Conference on Machine Learning, 2024
+
+      
+
+DeepMind (2025)
+Google DeepMind
+
+“Gemini 2.5 Pro”, 2025
+
+URL: https://blog.google/technology/google-deepmind/gemini-model-thinking-updates-march-2025
+
+      
+
+Desai et al. (2024)
+Aditya Desai, Shuo Yang, Alejandro Cuadron, Ana Klimovic, Matei Zaharia, Joseph Gonzalez and Ion Stoica
+
+“HashAttention: Semantic Sparsity for Faster Inference”
+
+In arXiv preprint arXiv:2412.14468, 2024
+
+      
+
+Dong et al. (2024)
+Juechu Dong, Boyuan Feng, Driss Guessous, Yanbo Liang and Horace He
+
+“Flex Attention: A Programming Model for Generating Optimized Attention Kernels”, 2024
+
+arXiv: https://arxiv.org/abs/2412.05496
+
+      
+
+Fourrier et al. (2023)
+Clémentine Fourrier, Nathan Habib, Hynek Kydlíček, Thomas Wolf and Lewis Tunstall
+
+“LightEval: A lightweight framework for LLM evaluation”, 2023
+
+URL: https://github.com/huggingface/lighteval
+
+      
+
+Gao et al. (2020)
+Leo Gao, Stella Biderman, Sid Black, Laurence Golding, Travis Hoppe, Charles Foster, Jason Phang, Horace He, Anish Thite, Noa Nabeshima, Shawn Presser and Connor Leahy
+
+“The Pile: An 800GB Dataset of Diverse Text for Language Modeling”
+
+In arXiv preprint arXiv:2101.00027, 2020
+
+      
+
+Gao et al. (2021)
+Leo Gao, Jonathan Tow, Stella Biderman, Sid Black, Anthony DiPofi, Charles Foster, Laurence Golding, Jeffrey Hsu, Kyle McDonell, Niklas Muennighoff, Jason Phang, Laria Reynolds, Eric Tang, Anish Thite, Ben Wang, Kevin Wang and Andy Zou
+
+“A Framework for Few-shot Language Model Evaluation”
+
+Zenodo, 2021
+
+DOI: 10.5281/zenodo.5371628
+
+      
+
+Gao et al. (2024)
+Yizhao Gao, Zhichen Zeng, Dayou Du, Shijie Cao, Peiyuan Zhou, Jiaxing Qi, Junjie Lai, Hayden-Hay So, Ting Cao and Fan Yang
+
+“Seerattention: Learning intrinsic sparse attention in your llms”
+
+In arXiv preprint arXiv:2410.13276, 2024
+
+      
+
+Ge et al. (2023)
+Suyu Ge, Yunan Zhang, Liyuan Liu, Minjia Zhang, Jiawei Han and Jianfeng Gao
+
+“Model tells you what to discard: Adaptive kv cache compression for llms”
+
+In arXiv preprint arXiv:2310.01801, 2023
+
+      
+
+Gu & Dao (2023)
+Albert Gu and Tri Dao
+
+“Mamba: Linear-Time Sequence Modeling with Selective State Spaces”
+
+In arXiv preprint arXiv:2312.00752, 2023
+
+      
+
+Guo et al. (2025)
+Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Ruoyu Zhang, Runxin Xu, Qihao Zhu, Shirong Ma, Peiyi Wang and Xiao Bi
+
+“Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning”
+
+In arXiv preprint arXiv:2501.12948, 2025
+
+      
+
+Hägele et al. (2024)
+Alex Hägele, Elie Bakouch, Atli Kosson, Leandro Von and Martin Jaggi
+
+“Scaling laws and compute-optimal training beyond fixed training durations”
+
+In Advances in Neural Information Processing Systems 37, 2024, pp. 76232–76264
+
+      
+
+Hendrycks et al. (2021)
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song and Jacob Steinhardt
+
+“Measuring Massive Multitask Language Understanding”
+
+In International Conference on Learning Representations, 2021
+
+      
+
+Hoffmann et al. (2022)
+Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, Diego de Las, Lisa Hendricks, Johannes Welbl and Aidan Clark
+
+“An Empirical Analysis of Compute-Optimal Large Language Model Training”
+
+In Advances in Neural Information Processing Systems (NeurIPS) 35, 2022, pp. 30016–30030
+
+      
+
+HuggingFace (2025)
+HuggingFace
+
+“Open R1: A fully open reproduction of DeepSeek-R1”, 2025
+
+URL: https://github.com/huggingface/open-r1
+
+      
+
+Joshi et al. (2017)
+Mandar Joshi, Eunsol Choi, Daniel. Weld and Luke Zettlemoyer
+
+“TriviaQA: A Large Scale Distantly Supervised Challenge Dataset for Reading Comprehension”, 2017
+
+arXiv:1705.03551 [cs.CL]
+
+      
+
+Kamradt (2023)
+G Kamradt
+
+“LLMTest NeedleInAHaystack”, 2023
+
+URL: https://github.com/gkamradt/LLMTest_NeedleInAHaystack
+
+      
+
+Li et al. (2025)
+Houyi Li, Wenzhen Zheng, Qiufeng Wang, Hanshan Zhang, Zili Wang, Shijie Xuyang, Yuantao Fan, Shuigeng Zhou, Xiangyu Zhang and Daxin Jiang
+
+“Predictable Scale: Part I – Optimal Hyperparameter Scaling Law in Large Language Model Pretraining”, 2025
+
+arXiv: https://arxiv.org/abs/2503.04715
+
+      
+
+Li et al. (2024)
+Yuhong Li, Yingbing Huang, Bowen Yang, Bharat Venkitesh, Acyr Locatelli, Hanchen Ye, Tianle Cai, Patrick Lewis and Deming Chen
+
+“Snapkv: Llm knows what you are looking for before generation”
+
+In Advances in Neural Information Processing Systems 37, 2024, pp. 22947–22970
+
+      
+
+Liu et al. (2024)
+Aixin Liu, Bei Feng, Bing Xue, Bingxuan Wang, Bochao Wu, Chengda Lu, Chenggang Zhao, Chengqi Deng, Chenyu Zhang and Chong Ruan
+
+“Deepseek-v3 technical report”
+
+In arXiv preprint arXiv:2412.19437, 2024
+
+      
+
+Liu et al. (2024a)
+Guangda Liu, Chengwei Li, Jieru Zhao, Chenqi Zhang and Minyi Guo
+
+“Clusterkv: Manipulating llm kv cache in semantic space for recallable compression”
+
+In arXiv preprint arXiv:2412.03213, 2024
+
+      
+
+Liu et al. (2024b)
+Nelson Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni and Percy Liang
+
+“Lost in the middle: How language models use long contexts”
+
+In Transactions of the Association for Computational Linguistics 12
+
+MIT Press One Broadway, 12th Floor, Cambridge, Massachusetts 02142, USA …, 2024, pp. 157–173
+
+      
+
+Loshchilov & Hutter (2017)
+Ilya Loshchilov and Frank Hutter
+
+“Fixing Weight Decay Regularization in Adam”
+
+In ArXiv abs/1711.05101, 2017
+
+URL: https://api.semanticscholar.org/CorpusID:3312944
+
+      
+
+Martins & Astudillo (2016)
+Andre Martins and Ramon Astudillo
+
+“From softmax to sparsemax: A sparse model of attention and multi-label classification”
+
+In International conference on machine learning, 2016, pp. 1614–1623
+
+PMLR
+
+      
+
+Mihaylov et al. (2018)
+Todor Mihaylov, Peter Clark, Tushar Khot and Ashish Sabharwal
+
+“Can a Suit of Armor Conduct Electricity? A New Dataset for Open Book Question Answering”
+
+In arXiv preprint arXiv:1809.02789, 2018
+
+      
+
+Nickolls et al. (2008)
+John Nickolls, Ian Buck, Michael Garland and Kevin Skadron
+
+“Scalable Parallel Programming with CUDA: Is CUDA the parallel programming model that application developers have been waiting for?”
+
+In Queue
+
+Association for Computing Machinery, 2008, pp. 40–53
+
+      
+
+NVIDIA (2022)
+Meta NVIDIA
+
+“PyTorch Container Image”, https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch, 2022
+
+      
+
+Olsson et al. (2022)
+Catherine Olsson, Nelson Elhage, Neel Nanda, Nicholas Joseph, Nova DasSarma, Tom Henighan, Ben Mann, Amanda Askell, Yuntao Bai, Anna Chen, Tom Conerly, Dawn Drain, Deep Ganguli, Zac Hatfield-Dodds, Danny Hernandez, Scott Johnston, Andy Jones, Jackson Kernion, Liane Lovitt, Kamal Ndousse, Dario Amodei, Tom Brown, Jack Clark, Jared Kaplan, Sam McCandlish and Chris Olah
+
+“In-context Learning and Induction Heads” https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html
+
+In Transformer Circuits Thread, 2022
+
+      
+
+Paperno et al. (2016)
+Denis Paperno, Germán Kruszewski, Angeliki Lazaridou, Ngoc-Quan Pham, Raffaella Bernardi, Sandro Pezzelle, Marco Baroni, Gemma Boleda and Raquel Fernández
+
+“The LAMBADA Dataset: Word Prediction Requiring a Broad Discourse Context”
+
+In Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics, 2016, pp. 1525–1534
+
+      
+
+Park et al. (2023)
+Joon Park, Joseph O’Brien, Carrie Cai, Meredith Morris, Percy Liang and Michael Bernstein
+
+“Generative agents: Interactive simulacra of human behavior”
+
+In Proceedings of the 36th annual acm symposium on user interface software and technology, 2023, pp. 1–22
+
+      
+
+Rabe & Staats (2022)
+Markus. Rabe and Charles Staats
+
+“Self-attention Does Not Need O⁡(n2)O(n^{2}) Memory”, 2022
+
+arXiv: https://arxiv.org/abs/2112.05682
+
+      
+
+Romero et al. (2021)
+David Romero, Anna Kuzina, Erik Bekkers, Jakub Tomczak and Mark Hoogendoorn
+
+“CKConv: Continuous Kernel Convolution For Sequential Data”
+
+In arXiv preprint arXiv:2102.02611, 2021
+
+      
+
+Sakaguchi et al. (2021)
+Keisuke Sakaguchi, Ronan Bras, Chandra Bhagavatula and Yejin Choi
+
+“Winogrande: An Adversarial Winograd Schema Challenge at Scale”
+
+In Communications of the ACM 64.9
+
+ACM New York, NY, USA, 2021, pp. 99–106
+
+      
+
+Snell et al. (2024)
+Charlie Snell, Jaehoon Lee, Kelvin Xu and Aviral Kumar
+
+“Scaling llm test-time compute optimally can be more effective than scaling model parameters”
+
+In arXiv preprint arXiv:2408.03314, 2024
+
+      
+
+Tang et al. (2024)
+Jiaming Tang, Yilong Zhao, Kan Zhu, Guangxuan Xiao, Baris Kasikci and Song Han
+
+“Quest: Query-aware sparsity for efficient long-context llm inference”
+
+In arXiv preprint arXiv:2406.10774, 2024
+
+      
+
+Team (2025)
+Qwen Team
+
+“Qwen3”, 2025
+
+URL: https://qwenlm.github.io/blog/qwen3
+
+      
+
+Tillet et al. (2019)
+Philippe Tillet, H.. Kung and David Cox
+
+“Triton: an intermediate language and compiler for tiled neural network computations”
+
+In Proceedings of the 3rd ACM SIGPLAN International Workshop on Machine Learning and Programming Languages
+
+Association for Computing Machinery, 2019, pp. 10–19
+
+      
+
+Vaswani et al. (2017)
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan. Gomez, Lukasz Kaiser and Illia Polosukhin
+
+“Attention Is All You Need”
+
+In Advances in Neural Information Processing Systems, 2017
+
+      
+
+Wolf et al. (2020)
+Thomas Wolf, Lysandre Debut, Victor Sanh, Julien Chaumond, Clement Delangue, Anthony Moi, Pierric Cistac, Tim Rault, Rémi Louf, Morgan Funtowicz, Joe Davison, Sam Shleifer, Patrick von Platen, Clara Ma, Yacine Jernite, Julien Plu, Canwen Xu, Teven Scao, Sylvain Gugger, Mariama Drame, Quentin Lhoest and Alexander. Rush
+
+“Transformers: State-of-the-Art Natural Language Processing”
+
+In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations
+
+Online: Association for Computational Linguistics, 2020, pp. 38–45
+
+      
+
+Xiao et al. (2024)
+Chaojun Xiao, Pengle Zhang, Xu Han, Guangxuan Xiao, Yankai Lin, Zhengyan Zhang, Zhiyuan Liu and Maosong Sun
+
+“Infllm: Training-free long-context extrapolation for llms with an efficient context memory”
+
+In arXiv preprint arXiv:2402.04617, 2024
+
+      
+
+Xiong et al. (2023)
+Wenhan Xiong, Jingyu Liu, Igor Molybog, Hejia Zhang, Prajjwal Bhargava, Rui Hou, Louis Martin, Rashi Rungta, Karthik Sankararaman and Barlas Oguz
+
+“Effective long-context scaling of foundation models”
+
+In arXiv preprint arXiv:2309.16039, 2023
+
+      
+
+Yuan et al. (2025)
+Jingyang Yuan, Huazuo Gao, Damai Dai, Junyu Luo, Liang Zhao, Zhengyan Zhang, Zhenda Xie, YX Wei, Lean Wang and Zhiping Xiao
+
+“Native sparse attention: Hardware-aligned and natively trainable sparse attention”
+
+In arXiv preprint arXiv:2502.11089, 2025
+
+      
+
+Zaheer et al. (2020)
+Manzil Zaheer, Guru Guruganesh, Kumar Dubey, Joshua Ainslie, Chris Alberti, Santiago Ontanon, Philip Pham, Anirudh Ravula, Qifan Wang and Li Yang
+
+“Big bird: Transformers for longer sequences”
+
+In Advances in neural information processing systems 33, 2020, pp. 17283–17297
+
+      
+
+Zellers et al. (2019)
+Rowan Zellers, Ari Holtzman, Yonatan Bisk, Ali Farhadi and Yejin Choi
+
+“HellaSwag: Can a Machine Really Finish Your Sentence?”
+
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics, 2019
+
+      
+
+Zhang et al. (2025)
+Hanzhi Zhang, Heng Fan, Kewei Sha, Yan Huang and Yunhe Feng
+
+“DAM: Dynamic Attention Mask for Long-Context Large Language Model Inference Acceleration”, 2025
+
+arXiv: https://arxiv.org/abs/2506.11104
+
+      
+
+Zhang et al. (2024)
+Kechi Zhang, Jia Li, Ge Li, Xianjie Shi and Zhi Jin
+
+“Codeagent: Enhancing code generation with tool-integrated agent systems for real-world repo-level coding challenges”
+
+In arXiv preprint arXiv:2401.07339, 2024
+
+      
+
+Zhang et al. (2023)
+Zhenyu Zhang, Ying Sheng, Tianyi Zhou, Tianlong Chen, Lianmin Zheng, Ruisi Cai, Zhao Song, Yuandong Tian, Christopher Ré and Clark Barrett
+
+“H2o: Heavy-hitter oracle for efficient generative inference of large language models”
+
+In Advances in Neural Information Processing Systems 36, 2023, pp. 34661–34710
+
+      
+
+Zhou et al. (2024)
+Zihan Zhou, Chong Li, Xinyi Chen, Shuo Wang, Yu Chao, Zhili Li, Haoyu Wang, Rongqiao An, Qi Shi and Zhixing Tan
+
+“LLM MapReduce: Simplified Long-Sequence Processing using Large Language Models”
+
+In CoRR, 2024
+
+    
+
+
+
+
+
+
+Appendix A Dynamic Mask Attention Implementation
+
+
+
+
+The following listing provides a sample implementation of the Dynamic Mask Attention algorithm in PyTorch, as described in Section 4.
+
+
+
+
+⬇
+
+def dynamic_mask_attention(h_t, position_embeddings, causal_m, past_key_value,
+
+
+    W_Q, W_K, W_V, W_dt, A, W_O,
+
+
+    num_heads, scaling, keep_window_size):
+
+
+    input_shape = h_t.shape[:-1]                            # [b, q_len]
+
+
+    hidden_shape = (*input_shape, -1, h_t.shape[-1] // num_heads)
+
+
+    # linear projections
+
+
+    q_t = W_Q(h_t).view(hidden_shape).transpose(1, 2)       # [b, n_h, q_len, d_h]
+
+
+    k_t = W_K(h_t).view(hidden_shape).transpose(1, 2)       # [b, n_h, q_len, d_h]
+
+
+    v_t = W_V(h_t).view(hidden_shape).transpose(1, 2)       # [b, n_h, q_len, d_h]
+
+
+    o_t = torch.zeros_like(q_t)                             # [b, n_h, q_len, d_h]
+
+
+    # apply rotary position embeddings
+
+
+    q_t, k_t = apply_rotary_pos_emb(q_t, k_t, *position_embeddings)
+
+
+    # concatenate past key and value states
+
+
+    k, v = past_key_value.update(k_t, v_t)                  # [b, n_h, k_len, d_h]
+
+
+    # calculate dynamic mask
+
+
+    dt = W_dt(v.transpose(1, 2).reshape(v.shape[0], v.shape[-2], -1))   # [b, k_len, n_h]
+
+
+    dt = torch.exp(A * F.softplus(dt)).transpose(-1, -2)                # [b, n_h, k_len]
+
+
+    m_t = dt[:, :, None, :].expand(-1, -1, h_t.shape[1], -1)            # [b, n_h, q_len, k_len]
+
+
+    active_m = torch.zeros_like(m_t)
+
+
+    m_t = m_t.masked_fill(causal_m != 0, -float(’inf’))
+
+
+    topk_indices = torch.topk(m_t, keep_window_size, dim=-1, sorted=False).indices
+
+
+    active_m = active_m.scatter(-1, topk_indices, 1.0)
+
+
+    m_t = m_t.masked_fill(active_m == 0.0, -float(’inf’))
+
+
+    # calculate sparse attention weight
+
+
+    for b_idx in range(hidden_shape[0]):                                            # b
+
+
+        for h_idx in range(num_heads):                                              # n_h
+
+
+            for q_idx in range(hidden_shape[1]):                                    # q_len
+
+
+                q_elem = q_t[b_idx, h_idx, q_idx, :]                                # [d_h]
+
+
+                indices = topk_indices[b_idx, h_idx, q_idx]                         # [w]
+
+
+                k_vecs = k[b_idx, h_idx, indices, :]                                # [w, d_h]
+
+
+                v_vecs = v[b_idx, h_idx, indices, :]                                # [w, d_h]
+
+
+                a_elem = torch.sum(q_elem.unsqueeze(0) * k_vecs, dim=-1)            # [w]
+
+
+                a_elem = a_elem * scaling + m_t[b_idx, h_idx, q_idx, indices]
+
+
+                a_elem = F.softmax(a_elem, dim=-1)
+
+
+                o_elem = torch.sum(a_elem.unsqueeze(1) * v_vecs, dim=0)             # [d_h]
+
+
+                o_t[b_idx, h_idx, q_idx, :] = o_elem
+
+
+    o_t = o_t.transpose(1, 2).contiguous()                  # [b, q_len, n_h, d_h]
+
+
+    h_t = W_O(o_t.view(*input_shape, -1))                   # [b, q_len, d_model]
+
+
+    return h_t
+
+
+Figure 8: Dynamic Mask Attention implementation in PyTorch
+
+
+
+
+The implementation demonstrates the core computational flow of the Dynamic Mask Attention mechanism. First, the query, key, and value matrices are computed through linear projections, followed by the application of rotary position embeddings. The core innovation of the algorithm is then reflected in the dynamic mask generation process: dynamic weights δ\delta are calculated from the value vectors, and a sparse mask is generated using the topk operation, retaining only the most relevant ww key-value pairs. Finally, in the sparse attention computation phase, the algorithm computes attention weights only for the selected key-value pairs, significantly reducing computational complexity. In actual kernel implementations, it is possible to check if there are any active tokens in the MMA block; if not, the computation for that block can be skipped.
+
+
+
+
+
+
+Appendix B Experiment Setup
+
+
+Table 4: 
+Self-Attention Variants Scaling Laws Configurations.
+The model and hyperparameter configurations used in our self-attention variants scaling laws experiments.
+
+
+
+
+
+Algos
+Params
+Steps
+Batch
+LR
+nl​a​y​e​r​sn_{layers}
+dm​o​d​e​ld_{model}
+nhn_{h}
+ww
+dcd_{c}
+BB
+B′B^{\prime}
+kk
+
+
+MHA
+≈\approx 80M
+13,500
+0.128M tokens
+3e-3
+12
+768
+6
+-
+-
+-
+-
+-
+
+
+SWA
+≈\approx 80M
+13,500
+0.128M tokens
+3e-3
+12
+768
+6
+1024
+-
+-
+-
+-
+
+
+MLA
+≈\approx 80M
+13,500
+0.128M tokens
+3e-3
+12
+768
+6
+1024
+192
+-
+-
+-
+
+
+NSA
+≈\approx 80M
+13,500
+0.128M tokens
+3e-3
+12
+768
+6
+512
+192
+32
+64
+16
+
+
+DMA
+≈\approx 80M
+13,500
+0.128M tokens
+3e-3
+12
+768
+6
+1024
+-
+-
+-
+-
+
+
+MHA
+≈\approx 200M
+20,800
+0.192M tokens
+2e-3
+16
+1024
+8
+-
+-
+-
+-
+-
+
+
+SWA
+≈\approx 200M
+20,800
+0.192M tokens
+2e-3
+16
+1024
+8
+1024
+-
+-
+-
+-
+
+
+MLA
+≈\approx 200M
+20,800
+0.192M tokens
+2e-3
+16
+1024
+8
+-
+256
+-
+-
+-
+
+
+NSA
+≈\approx 200M
+20,800
+0.192M tokens
+2e-3
+16
+1024
+8
+512
+192
+32
+64
+16
+
+
+DMA
+≈\approx 200M
+20,800
+0.192M tokens
+2e-3
+16
+1024
+8
+1024
+-
+-
+-
+-
+
+
+MHA
+≈\approx 680M
+35,000
+0.392M tokens
+1e-3
+24
+1536
+12
+-
+-
+-
+-
+-
+
+
+NSA
+≈\approx 680M
+35,000
+0.392M tokens
+1e-3
+24
+1536
+12
+512
+192
+32
+64
+16
+
+
+DMA
+≈\approx 680M
+35,000
+0.392M tokens
+1e-3
+24
+1536
+12
+1024
+-
+-
+-
+-
+
+
+MHA
+≈\approx 1.7B
+40,000
+1M tokens
+1e-3
+28
+2048
+16
+-
+-
+-
+-
+-
+
+
+NSA
+≈\approx 1.7B
+40,000
+1M tokens
+1e-3
+28
+2048
+16
+512
+256
+32
+64
+16
+
+
+DMA
+≈\approx 1.7B
+40,000
+1M tokens
+1e-3
+28
+2048
+16
+2048
+-
+-
+-
+-
+
+
+
+
+
+
+
+
+Appendix C Dynamic Mask Attention Hatmaps
+
+
+Figure 9: 
+Dynamic Mask Attention Heatmaps.
+The heatmaps show the attention weights of each head in the Dynamic Mask Attention mechanism, indicating which tokens each head focuses on.
+
+
+
+
+
+
+
+  
+
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+
+    
+
+      
+
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+
+  
+    
+      
+    
+  
+
+

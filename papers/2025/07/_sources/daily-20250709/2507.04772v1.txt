@@ -1,0 +1,517 @@
+Jack Unit: An Area- and Energy-Efficient Multiply-Accumulate (MAC) Unit Supporting Diverse Data Formats Thanks: §Jaeha Kung and Yeseong Kim are corresponding authors {Email: jhkung@korea.ac.kr and yeseongkim@dgist.ac.kr}
+
+Seock-Hwan Noh∗
+
+Sungju Kim†
+
+Seohyun Kim∗
+
+Daehoon Kim†
+
+Jaeha Kung
+
+Yeseong Kim∗§∗DGIST, Daegu, Republic of Korea†Yonsei University, Seoul, Republic of Korea
+
+Affiliation: Korea University, Seoul, Republic of Koreanosh3332@dgist.ac.kr; jhkung@korea.ac.kr; yeseongkim@dgist.ac.kr
+
+Abstract
+
+In this work, we introduce an area- and energy-efficient multiply-accumulate (MAC) unit, named Jack Unit, that is a jack-of-all-trades, supporting various data formats such as integer (INT), floating point (FP), and microscaling data format (MX). It provides bit-level flexibility and enhances hardware efficiency by i) replacing the carry-save multiplier (CSM) in the FP multiplier with a precision-scalable CSM, ii) performing the adjustment of significands based on the exponent differences within the CSM, and iii) utilizing 2D sub-word parallelism. To assess effectiveness, we implemented the layout of the Jack unit and three baseline MAC units. Additionally, we designed an AI accelerator equipped with our Jack units to compare with a state-of-the-art AI accelerator supporting various data formats. The proposed MAC unit occupies 1.17∼\sim2.01×\times smaller area and consumes 1.05∼\sim1.84×\times lower power compared to the baseline MAC units. On five AI benchmarks, the accelerator designed with our Jack units improves energy efficiency by 1.32∼\sim5.41×\times over the baseline across various data formats.
+
+I Introduction
+
+Due to remarkable advancements in AI accuracy, many applications have begun to leverage AI algorithms for various tasks such as language translation, autonomous driving, and voice recognition. The success of AI in achieving high accuracy is driven by the processing of massive amounts of data. For instance, OpenAI’s GPT-4 and Meta’s LLaMA handle multi-modal queries with high accuracy, utilizing models with parameters ranging from tens of billions to trillions [3, 40]. However, managing such vast amounts of data using IEEE double-precision (FP64) or single-precision (FP32) formats, which are commonly employed in computer systems, results in excessive hardware costs, particularly in terms of memory footprint and energy consumption. To alleviate this burden, algorithmic methods for reducing bit-width have been actively explored across diverse data formats, including integer (INT) [42, 43, 8], floating point (FP) [15, 16, 35], and microscaling (MX) formats [6, 25, 30].
+
+Fig. 1: (a) Hardware costs, i.e., area and power-delay product (PDP), for compute units across various data formats. These hardware costs are derived from Synopsys DesignWare IPs using a 65 nm CMOS technology. (b) Structure of a MAC unit in accelerators that deploy dedicated multipliers for each supported data format.
+
+AI-based applications exploit different precisions and data types based on the target devices and task objectives. Specifically, applications that require high accuracy typically adopt high precision to minimize accuracy loss, while those running on small devices, such as smartwatches and drones, may use low precision due to power and area constraints. Additionally, the training and inference processes of AI models have different requirements for data formats due to the varying dynamic ranges in data representations. To meet these diverse requirements, many research efforts and commercial AI processors integrate multiple compute units supporting various data formats into a single chip (or chipset) [14, 41, 26, 25]. However, this approach leads to low area efficiency. Fig. 1-(a) illustrates the hardware costs, i.e., area and power-delay product (PDP), for several data formats that are widely used in quantized AI algorithms. To support multiple data formats, placing as many compute units as supported precisions, as depicted in Fig. 1-(b), increases area cost of multiply-accumulate (MAC) units. Furthermore, the tendency of AI algorithms to typically use a single data format leaves some parts of the MAC units idle. As a result, accelerators that integrate multiple compute units have poor area efficiency. To address this issue, some research efforts employ multiple accelerators to accommodate the heterogeneity of AI models [11, 10], but this increases development costs in both hardware and software stacks. This is because device drivers must be developed for each accelerator deployed in the heterogeneous system, and the system compiler needs to be updated to manage the multiple accelerator substrates [39].
+
+Considering these limitations, in this paper, we present an area- and energy-efficient MAC unit, named the Jack unit, which is a versatile solution for various data formats. Specifically, the proposed MAC unit offers bit-level flexibility for INT, FP, and MX data formats (e.g., MXINT and MXFP) at a low hardware cost (contribution of this work) by leveraging three key design strategies: i) replacing the carry-save multiplier (CSM) within the FP multiplier with a precision-scalable CSM, ii) performing the adjustment of significands within the CSM, and iii) utilizing 2D sub-word parallelism. Replacing the multiplier with a precision-scalable CSM enables the multiplication of various data formats within a single integrated multiplier, eliminating the need for separate multipliers for each supported format (Sec. III-A1). Performing the adjustment of significands in response to exponent differences within the CSM allows the accumulation of multiplication results using an INT adder tree instead of a FP adder tree (Sec. III-A2). Additionally, the 2D sub-word parallelism reduces the area and power consumption of the adder tree used in accumulation by sharing shifters among the INT adders and reducing the input bit-width of the adder tree (Sec. III-A3). Using these strategies, the Jack unit reduces area and power by 2.01×\times and 1.84×\times, respectively, compared to a commercial MAC unit.
+
+To further demonstrate the practical effectiveness of the Jack unit, we designed an AI accelerator incorporating the Jack units and compared it against a state-of-the-art commercial AI accelerator. We conducted architectural evaluations on five representative AI algorithms performing different tasks. The accelerator designed with the Jack units achieves a 2.02×\times reduction in area and demonstrates 1.32∼\sim5.4×\times energy efficiency improvements across various data formats compared to the baseline accelerator.
+
+Fig. 2: Illustrations showing how the precision-scalable CSM operates on (a) 8-bit×\times8-bit and (b) 4-bit×\times4-bit multiplications. (c) Input datapaths of the reconstructed CSM in our design.
+
+Fig. 3: (a) Computational flow of FP addition, (b) MAC unit that adds two multiplication results via a FP adder, (c) MAC unit that performs the adjustment of significands based on exponent differences within the CSM, (d) Reconstructed CSM used in our proposed Jack unit.
+
+II Preliminaries
+
+II-A Data Representation
+
+Computer machines operate on two-state devices, meaning they use binary numbers, i.e., binary digits (bits), as their primary language. The computer system provides various data types to programmers by grouping binary numbers. Among these data types, one of the most commonly used numeric forms is the integer (INT) data type. In the INT numeral system, all digits of data represent whole numbers without fractional or decimal portions. An INT number with n bits can represent 2n2^{n} numbers; for example, an unsigned INT number can encode non-negative values from 0 through 2n−12^{n}-1, while a signed INT number has a value range of [−2n−1-2^{n-1}, +2n−1−1+2^{n-1}-1]. In contrast to the INT data type, the floating point (FP) data type, another commonly used data type, provides a fractional part by using a floating radix point. A FP number is represented as
+
+xi=(−1)si×(1.mi)×2ei,x_{i}=(-1)^{s_{i}}\times(1.m_{i})\times 2^{e_{i}},\vskip-4.2679pt
+
+(1)
+
+where sis_{i} is the sign, mim_{i} is the mantissa, and eie_{i} is the exponent of the number xix_{i}. Since this format can represent a wider dynamic range of numeric values than integers at the same bit-width, FP numbers are typically used in precision-sensitive applications that require a wide representable range of values. The FP data type can encode numbers with a value range of ||2B−12^{B-1}, ((2−2−M))×2B((2-2^{-M}))\times 2^{B}||, where BB is a bias value (calculated as 2E−12^{E-1}; EE is the bit-length of exponent), and MM is the bit-width of mantissa.
+
+Recently, several research efforts have applied microscaling (MX) data formats in AI algorithms [25, 6]. The MX format serves as an alternative representation that effectively balances logic density with the capacity to represent a wide range of values. In this format, multiple numbers are grouped into a block, and these numbers share a common exponent value. When the MX format numbers within a block are expressed as
+
+x→=[x1^,x2^,…,xN^]⋅2ex=x^→⋅2ex,\vec{x}=[\hat{x_{1}},\hat{x_{2}},\ldots,\hat{x_{N}}]\cdot 2^{e_{x}}=\vec{\hat{x}}\cdot 2^{e_{x}},\vskip-4.2679pt
+
+(2)
+
+the dot product between two blocks is computed
+
+x→⋅y→=(x^→⋅y^→)⋅2(ex+ey).\vec{x}\cdot\vec{y}=(\vec{\hat{x}}\cdot\vec{\hat{y}})\cdot 2^{(e_{x}+e_{y})}.\vskip-2.84526pt
+
+(3)
+
+In Eq. (3), the elements of x→\vec{x} and y→\vec{y} can be either INT or FP numbers, which are referred to as the MXINT format and the MXFP format, respectively. By utilizing the MX format, even if the elements of x→\vec{x} and y→\vec{y} are quantized to low bit-width, the shared exponents (i.e., 2ex2^{e_{x}} and 2ey2^{e_{y}}) enable the representation of wide dynamic ranges while allowing the dot product (x^→⋅y^→\vec{\hat{x}}\cdot\vec{\hat{y}}) to be computed at a lower hardware cost. Additionally, the memory footprint associated with storing exponents is reduced by sharing a common exponent among elements. Given these significant advantages, several leading technology companies, such as Intel, Meta, Microsoft, and NVIDIA, are advancing the standardization of the MX format as a next-generation narrow precision data format for AI [28].
+
+II-B Related Work
+
+Research efforts aimed at reducing bit-width have led to the design of AI accelerators that support bit-level flexibility. For example, several studies [17, 33] support variable precision configurations for the INT data type using bit-serial MAC units. In contrast, the works in [34, 23] and [31] employ a spatial approach, merging results generated from sub-multipliers that construct MAC units. Focusing on training of AI algorithms, MAC units capable of precision scaling in MX formats have also been studied [25, 19]. These MAC units offer low hardware costs and error-tolerant training results, due to simplified MAC operations and the ability to cover a wide spectrum of required precision. In hyperscale cloud infrastructures, AI accelerators typically support mixed precision for INT and FP, enabling cloud systems to handle both inference and training tasks on the same accelerator node [41, 14, 26]. Recently, commercial AI hardware platforms, designed for mobile and portable devices, have incorporated bit-flexibility for INT or mixed precision by embedding custom-developed ASICs [27, 2]. However, notably, there have been no efforts to integrate bit-level flexibility for INT, FP, and MX formats simultaneously (unaddressed challenge). Most AI accelerators (e.g., Google TPU [14], IBM RaPiD [41], and NVIDIA Tensor Core [26]) offered by cloud service providers achieve bit scaling by deploying multiple compute units for each supported data format.
+
+III Jack Unit
+
+Recent state-of-the-art advances in reducing bit-width have demonstrated successful training and inference accuracy across various data formats (e.g., bfloat16 {s:1, e:8, m:7}, FP8 {s:1, e:4, m:3}, INT8, INT4, MXINT8, MXINT4, and MXFP8 {s:1, e:4, m:3}11 1 The data format is represented as {s: sign bit, e: exponent bits, m: mantissa bits} throughout this paper.), along with improvements in both performance and energy efficiency [42, 43, 8, 15, 16, 35, 25, 6]. Inspired by these recent research efforts, we propose a novel MAC unit, named the Jack unit, which can support a wide range of data formats.
+
+Fig. 4: (a) Overall structure of the proposed Jack unit, (b) Structural diagram of an exponent extractor. (c-f) Activation of sub-modules in the Jack unit under different operation modes, i.e., FP8, INT8, MXINT8, and MXFP8 modes.
+
+III-A Reconstruction of Carry-save multiplier (CSM)
+
+III-A1 Bit-scalable CSM with Datapath Pipeline
+
+To reduce the hardware cost of the MAC unit, we first reconstruct the CSM of a FP multiplier. The multiplication result of two FP numbers is x×y=(−1)Sx⊕Sy×(Mx×My)×2Ex+Ey−B​i​a​sx\times y=(-1)^{S_{x}\oplus S_{y}}\times(M_{x}\times M_{y})\times 2^{E_{x}+E_{y}-Bias}, where MxM_{x} and MyM_{y} are significands of xx and yy (i.e., 1.mx1.m_{x} and 1.my1.m_{y}), respectively. The CSM is a sub-module of the FP multiplier, performing the multiplication of significands. When synthesizing the bfloat16 and FP8 multipliers, which were introduced in the previous work [1], the CSMs occupy the largest portion of area and power consumption among the sub-modules of the multipliers. Specifically, under maximum operating frequencies, the CSMs account for 73.3% of the area and 71.1% of the power in the bfloat16 multiplier, and 53.8% of the area and 47.3% of the power in the FP8 multiplier. Thus, allocating dedicated multipliers for each supported precision level in a MAC unit, as depicted in Fig. 1-(b), can significantly increase hardware cost due to the integration of such expensive CSMs for each supported data format. To alleviate this inefficiency, we replace the CSM of the bfloat16 multiplier with a cheaper, precision-scalable multiplier capable of supporting signed/unsigned multiplications of 4-bit and 8-bit combinations, similar to the approach in [34]. Fig. 2-(a) and (b) show the structure of the replaced CSM with two examples illustrating how the precision-scalable CSM operates in 8-bit×\times8-bit and 4-bit×\times4-bit modes. As shown, the replaced CSM consists of four 4-bit×\times4-bit sub-multipliers and supports 4-bit and 8-bit configurations by dynamically fusing the results of the sub-multipliers. However, this structure presents a design challenge due to varying bandwidth (BW) utilization depending on the supported precision level22 2 High bandwidth (BW) can increase the wire area, leading to an increase in overall area. We performed P&R with 90% core utilization on two 8×\times8 MAC arrays. The arrays are designed with non-pipelined (Fig. 2-(a-b)) and pipelined JACK units, respectively (Fig. 2-(c)). We observed that the non-pipelined MAC array incurred approximately a 42% layout overhead.. For instance, the BW of inputs is fully utilized in the 4-bit precision mode (Fig. 2-(b)), but only 50% of the BW is utilized in the 8-bit precision mode (Fig. 2-(a)). To mitigate this problem, we modify the datapaths of the inputs into bypassable wired links, as depicted in Fig. 2-(c). The bypassable link consists of 8 signal wires for each input (i.e., X and W) and guarantees 100% BW utilization regardless of the supported precision level by delivering wider inputs (>> 8-bit) over multiple cycles through the pipelined path.
+
+III-A2 Adjusting Significands in CSM
+
+Fig. 3-(a) presents the computational flow of FP addition, which adds two multiplication results. When adding FP numbers with different exponents, it is necessary to align the exponent of the smaller number with that of the larger. To achieve this, FP addition involves two major steps: i) comparing the exponents and shifting the significand of the smaller value by the exponent difference, and ii) adding the aligned significands. These steps are complex processes that do not exist in INT addition. Thus, an FP adder incurs higher hardware costs than an INT adder at the same bit-width (Fig. 1-(a)). Although the CSM has been replaced with a precision-scalable CSM, as discussed in the previous subsection, the MAC unit is still costly due to the inclusion of a FP adder (Fig. 3-(b)). To enable MAC operations at a much lower hardware cost, we explored an approach that allows the addition to be performed using an INT adder33 3 The Jack unit uses an INT adder for accumulation in FP modes without intermediate normalization or rounding, yet results in minimal error compared to standard FP MAC operations. The absence of rounding reduces accumulation error, thereby maintaining numerical accuracy comparable to that of FP MAC computations. To verify this, we implemented the Jack unit in C language and compared its results on the 2nd layer of ConvNeXt-T [18] with GPU results, which resulted in numerical errors within 0.2%.. The core concept behind this method is to calculate the exponent difference in advance and shift the significand of the smaller value within the CSM. Fig. 3-(c) shows the block diagram of the MAC unit that supports this. The outputs from the sub-multipliers are immediately shifted by barrel shifters (labeled as B.S. in the figure) before being fed into the intra-CSM adder tree. This approach enables both addition and multiplication to be performed on INT-only computation units.
+
+III-A3 2D Sub-word Parallelism
+
+To further reduce hardware costs, we rearrange the sub-multipliers to enable 2D sub-word parallelism on the operands. In the precision-scalable CSM, left-shift operations are sequentially executed after the multiplications are performed by the sub-multipliers. It is noteworthy that the outputs of sub-multipliers in the same positions across different CSMs share identical left-shift parameters. For instance, as illustrated in Fig. 3-(c), the outputs of sub-multipliers in the red boxes are shifted by the same value. (Specifically, the sub-multipliers within the red boxes perform the multiplications of sub-words A and B (i.e., MP3×MQ3M_{P_{3}}\times M_{Q_{3}} and MY3×MZ3M_{Y_{3}}\times M_{Z_{3}}) and are left-shifted by the same shift parameter, i.e., 282^{8}, through barrel shifters.) Therefore, we group the sub-multipliers that have the same shift parameters, allowing these groups to share left-shift operators. Fig. 3-(d) depicts the final structure of the reconstructed CSM utilized by the Jack unit. This reconstructed CSM clusters sub-multipliers from four precision-scalable CSMs. With this approach, the reconstructed CSM reduces the number of shifters by 75% compared to the four CSMs that do not use 2D sub-word parallelism.
+
+III-B Overall Structure of Jack Unit
+
+Figure 4-(a) shows the overall structure of our proposed Jack unit. The Jack unit consists of a reconstructed CSM, a XOR bundle, an exponent extractor, a normalizer, and a rounder. The reconstructed CSM serves as a building block that groups four bit-scalable CSMs. As described in Sec. III-A1, a precision-scalable CSM performs a single 8-bit×\times8-bit multiplication and four 4-bit×\times4-bit multiplications when the significands of the operands have 8-bit (e.g., bfloat16) and 4-bit (e.g., FP8) lengths, respectively. Thus, the Jack unit produces four multiplication results when the significands have a 8-bit length and sixteen multiplication results when they have a 4-bit length. To match the number of arithmetic results produced by the reconstructed CSM, the XOR bundle and exponent extractor include sixteen XOR gates and exponent calculators in their internal structure. The XOR bundle calculates the signs of the data formats with a floating radix point (e.g., FP and MXFP), while the exponent extractor determines the maximum exponent value among the results of these formats using exponent calculators and comparators (Fig. 4-(b)). The results from the XOR bundle and exponent extractor are transferred to the reconstructed CSM and are utilized in the process of calculating the significands. After completing the MAC operations in the reconstructed CSM, the maximum exponent value and the outputs of the reconstructed CSM are delivered to the normalizer. The normalizer detects the leading one value and normalizes the mantissas by incrementing the exponents if overflows occur. Finally, the rounder truncates the bit-width of the resultant data to a 16-bit length. Note that the Jack unit produces a single 16-bit output, i.e., FP16 or INT16, to avoid accumulation errors, in line with the design presented in [41].
+
+Fig. 5: (a) Area and (b) power breakdown of MAC units.
+
+III-C Operating Mode
+
+The proposed Jack unit supports flexible bit configurations for various data types, such as FP, INT, and MX data formats. This flexibility is achieved through the selective power gating scheme that deactivates the sub-modules within the Jack unit when they are not in use. Fig. 4-(c-f) illustrate how the sub-modules are activated in several supported data format modes, i.e., FP8, INT8, MXINT8, and MXFP8 modes. In FP8 mode, all sub-modules of the Jack unit are activated, as shown in Fig. 4-(c). In contrast, only the reconfigured CSM is activated in INT8 mode (Fig. 4-(d)). In this case, the result of the reconfigured CSM is directly routed to the output of the Jack unit via a dedicated datapath, as illustrated in Fig. 4-(a). In MXINT8 mode, a single exponent calculator is activated, since the elements in the block tensors share a common exponent value. In MXFP8 mode, similar to FP8 mode, all sub-modules are activated; however, the exponent calculator receives a bias that incorporates the shared exponents of the blocks, i.e., 2ex2^{e_{x}} and 2ey2^{e_{y}} in Eq. 3. (Specifically, in MXFP mode, the exponent calculator takes b​i​a​sbias + exe_{x} + eye_{y} as its bias value.) This allows the Jack unit to perform computations on the shared exponents of the blocks within the unit itself. Note that in the MX format mode, the granularity of the block size can be adjusted by activating the exponent calculators across multiple Jack units. For instance, in MXINT16 mode, sixteen elements can share a common exponent value by activating only one exponent calculator across four Jack units.
+
+IV Evaluation
+
+IV-A Delay, Area, and Power Analysis for the Jack Unit
+
+Baselines and Methodology: To quantitatively evaluate the implications of our approaches, we implemented the Jack unit and three baselines at the register transfer level (RTL). One of the baselines is a MAC unit (MAC- 1 ) that supports various data formats by incorporating dedicated multipliers for each supported data format, similar to commercial AI accelerators [14, 41, 26]. The other two baselines, i.e., MAC- 2 and MAC- 3 , are the MAC units depicted in Fig. 3-(b) and (c). The MAC- 2 is a MAC unit in which the CSM is replaced with a precision-scalable CSM, while MAC- 3 not only replaces the CSM with a precision-scalable CSM, but also performs the adjustment of significands within the CSM. Driven by recent algorithmic advancements in quantization [42, 43, 8, 15, 16, 35], the baselines support data formats such as bfloat16, FP8, INT8, and INT4 with the same throughput as the proposed Jack unit. All designs were synthesized using the typical PVT corner (1.1 V, 25 ∘C) of a 65 nm CMOS library with Synopsys Design Compiler [37]. For the delay, we report the minimum achievable clock periods that do not cause setup time violations. We present the area data obtained from Synopsys IC Compiler [36] and the power data estimated using Synopsys PrimeTime PX [38], all based on placement and routing (P&R) results under the same timing constraint of 286 MHz for a fair comparison.
+
+TABLE I: Design configurations of the accelerator designed with our Jack units and a baseline accelerator (i.e., RaPiD-like accelerator [41]).
+
+AI Accelerator Acc. w/ Jack units RaPiD-like Acc.
+
+Technology Node Commercial 65 nm Commercial 65 nm
+
+Operating Frequency 400 MHz 400 MHz
+
+Array Size 32×\times32 128×\times128
+
+Number of Multipliers
+
+128×\times128
+
+(bfloat16 / INT8 / MXINT8)
+
+512×\times512
+
+(FP8 / INT4 / MXFP8 / MXINT4)
+
+128×\times128
+
+(bfloat16 / INT8)
+
+512×\times512
+
+(FP8 / INT4)
+
+On-chip Buffer
+
+(I / W / O) [KB]
+
+512 / 512 / 256 512 / 512 / 256
+
+TABLE II: AI benchmarks and datasets used for evaluation.
+
+Model Application Dataset
+
+ConvNeXt-T (CNN) [18] Image Classification ImageNet [7]
+
+BERT (NLP) [9] Language Modeling WMT14 [5]
+
+GPT2-Small (LLM) [29] Language Modeling Wikitext-2 [20]
+
+NeRF [21] View Synthesis for AR/VR Synthetic NeRF [22]
+
+QuickSRNet [4] Image Super-Resuolution DIV2K [12]
+
+Fig. 6: Area breakdowns of the accelerator designed with Jack units and the baseline accelerator (i.e., RaPiD-like accelerator [41]).
+
+Fig. 7: (a) Inference latency of the JACK unit-based accelerator in bfloat16 and INT4 modes. (b) Comparison of compute density (i.e., area efficiency) between the Jack unit-based AI accelerator (J) and a baseline accelerator (B), under two precision modes: bfloat16 and INT4.
+
+Delay Analysis: The MAC-1 can operate without timing violations at clock frequencies up to 286 MHz (Tc​l​kT_{clk} = 3.5 ns). The MAC-2 has a longer delay of 3.6 ns than the MAC-1, due to an increase in the critical path caused by replacing the CSM with a bit-scalable CSM. However, the MAC-3 achieves an improved delay of 3.4 ns by adjusting the significands directly within the CSM, eliminating the need for accumulation through the FP adder tree and utilizing the cheaper INT adder tree instead. The Jack unit further reduces the delay to 3.3 ns by employing 2D sub-word parallelism, which decreases the input bit-width of the INT adder tree. This reduction in bit-width shortens the carry propagation delay within the accumulation adder, resulting in a shorter critical path.
+
+Area and Power Analysis: Fig. 5 shows the area and power consumption of the baseline MAC units and the Jack unit. The MAC-1, which employs dedicated multipliers for each supported data format, occupies approximately 11,084um2 of area and consumes 1.67mW of power. The MAC-2 achieves a 1.37×\times reduction in area and a 1.06×\times in power consumption compared to the MAC-1 by utilizing a CSM supporting bit-flexibility instead of dedicated multipliers. The hardware costs are further reduced by performing the adjustment of significands required for FP addition within the precision-scalable CSM. The MAC-3 incorporates this enhancement, reducing area and power by 20.15% and 39.23%, respectively, compared to the MAC-2. Our proposed Jack unit demonstrates the smallest area and lowest power consumption, achieving a 1.17∼\sim2.01×\times reduction in area and a 1.05∼\sim1.84×\times reduction in power compared to the baseline units.
+
+Fig. 8: Average energy efficiency of the JACK unit-based accelerator (J) and the baseline accelerator (B) across target AI benchmarks for each supported precision mode.
+
+IV-B Architectural Evaluation
+
+Baselines and Methodology: We evaluated the practical effectiveness of Jack units by implementing a 32×\times32 2-dimensional systolic array at the RTL. For comparison, we implemented a recent AI accelerator, i.e., IBM RaPiD [41], which features 128×\times128 MAC units and provides the same throughput as the accelerator with Jack units across all its supported data format modes. The Jack unit and the MAC unit employed in the both accelerators are pipelined with 2-stage registers to achieve the target clock frequency of 400 MHz. To perform an architectural evaluation, we performed P&R using the same EDA tools and the CMOS library as described in Sec. IV-A. Additionally, power consumption for each supported data format was obtained by adjusting the switching activity of control signals in the power analysis tool, i.e., Synopsys PrimeTime PX. To conduct a system-level analysis, we considered both on-chip and off-chip memory accesses when estimating energy consumption. On-chip memory blocks were modeled using CACTI-6.0 [24], while a dual-channel HBM was used for the off-chip power and timing specifications [13]. To estimate the clock cycles for both two architectures, we utilized an open-source cycle-level simulator, SCALE-sim [32]. We modified the simulator to reflect the on-chip and off-chip memory configurations and dataflows of the two architectures. Table I summarizes the key design specifications of the two architectures. Table II presents the list of evaluated AI benchmarks along with their corresponding datasets.
+
+Area Comparison: Fig. 6 presents the area breakdowns of the accelerator designed with Jack units and RaPiD-like accelerator. The MAC array and wire areas of the Jack unit-based accelerator are 1.93×\times and 1.42×\times smaller than the corresponding areas of the baseline accelerator, respectively. These reductions are attributed to the area-efficient design of the Jack unit and the pipelined datapath. As a result, the Jack unit-based accelerator achieves an overall area that is 1.60×\times smaller than the baseline accelerator.
+
+Latency and Compute Density Analysis: Fig. 7-(a) shows the inference runtimes for target benchmarks under two precision modes: bfloat16 and INT4. In INT4 mode, the Jack unit includes 16×\times more multipliers than in bfloat16 mode (Table I), achieving inference speeds 9.06∼\sim13.08×\times faster. However, the Jack unit-based accelerator incurs 69% higher on-chip buffer access latency due to the pipelined datapath, resulting in an overall 6.65% longer inference latency compared to the baseline accelerator. Despite the longer latency, the proposed JACK unit-based accelerator exhibits higher performance per unit area compared to the baseline accelerator. Fig. 7-(b) presents the computational efficiency per area of both accelerators, showing that the MAC units composed of JACK units achieve, on average, 1.80×\times higher compute intensity. This improvement stems from the area-efficient design strategies of the JACK unit, as discussed in Section III-A, along with the datapath pipeline.
+
+Energy Efficiency Analysis: Fig. 8 presents the energy efficiency of the two accelerators across various supported precision modes. Owing to the energy-efficient design of the proposed Jack unit, the Jack unit-based accelerator achieves 1.32∼\sim 5.41×\times higher energy efficiency than the baseline accelerator under the identical bit-width configurations in both INT and FP modes. Furthermore, unlike the baseline accelerator, the Jack unit-based accelerator supports MX formats44 4 In our evaluation, we used a block size of 32, which is currently under standardization in the MX format [28].. As indicated by the data marked with red stars in the figure, the Jack unit-based accelerator achieves 7.13×\times higher energy efficiency in MXINT8 {s:1, e_shared:8, m:7} mode, compared to the baseline accelerator operating in bfloat16 {s:1, e:8, m:7} mode. This improvement results from the use of low-precision multiplication enabled by the MX format, as discussed in Section II. The data marked with blue stars in the figure show the energy efficiency of the Jack unit-based accelerator operating in MXFP8 {s:1, e_shared:8, e_local:4, m:7} mode and the baseline accelerator in FP8 {s:1, e:4, m:3} mode. Although the Jack unit operates at a wider bit width, it achieves 4.98×\times higher energy efficiency due to its energy-efficient design.
+
+V Conclusion
+
+This work introduces the Jack unit, an area and energy-efficient MAC unit supporting bit-flexible data formats through three design strategies: i) a precision-scalable multiplier, ii) significand adjustment within the CSM, and iii) 2D sub-word parallelism. With these approaches, the proposed MAC unit achieves 2.01×\times reduction in area and a 1.84×\times decrease in power consumption compared to a MAC unit deployed in commercial AI accelerators. We expect that the Jack unit will be widely adopted in AI accelerators due to its ability to meet diverse design requirements and applications in a cost-effective manner.
+
+VI Acknowledgment
+
+This work was supported by the Institute of Information & Communications Technology Planning & Evaluation (IITP) grant funded by the Korean government (MSIT) under Grant No. 2022-0-00991, and by the National Research Foundation of Korea (NRF) grant funded by the Ministry of Science and ICT under Grant No. NRF-2023R1A2C2006290. It was also supported by the Technology Innovation Program (RS-2024-00445759, “Development of Navigation Technology Utilizing Visual Information Based on Vision-Language Models for Understanding Dynamic Environments in Non-Learned Spaces”) funded by the Ministry of Trade, Industry & Energy (MOTIE, Korea). The EDA tool used in this work was supported by the IC Design Education Center (IDEC) in South Korea.
+
+References
+
+[1]
+
+M. Al-Ashrafy et al.
+
+An efficient implementation of floating point multiplier.
+
+In Proc. of SIECPC, 2011.
+
+[2]
+
+ARM.
+
+Ethos-N78.
+
+https://developer.arm.com/Processors/Ethos-N78, 2023.
+
+[3]
+
+J.-A. Baktash et al.
+
+Gpt-4: A review on advancements and opportunities in natural language processing.
+
+In arXiv:2305.03195, 2023.
+
+[4]
+
+G. Berger et al.
+
+Quicksrnet: Plain single-image super-resolution architecture for faster inference on mobile platforms.
+
+In Proc. of CVPR, 2023.
+
+[5]
+
+Ondřej Bojar et al.
+
+Findings of the 2014 workshop on statistical machine translation.
+
+In Proc. of WMT, 2014.
+
+[6]
+
+Bita Darvish Rouhani et al.
+
+Microscaling data formats for deep learning.
+
+In Proc. of NeurIPS, 2023.
+
+[7]
+
+Jia Deng et al.
+
+Imagenet: A large-scale hierarchical image database.
+
+In Proc. of CVPR, 2009.
+
+[8]
+
+Z. Dettmers et al.
+
+Gpt3.int8(): 8-bit matrix multiplication for transformers at scale.
+
+In Proc. of NeurIPS, 2022.
+
+[9]
+
+J. Devlin et al.
+
+BERT: pre-training of deep bidirectional transformers for language understanding.
+
+In Proc. of NAACL-HTL, 2019.
+
+[10]
+
+J. Fowers et al.
+
+A configurable cloud-scale dnn processor for real-time ai.
+
+In Proc. of ISCA, 2018.
+
+[11]
+
+B. Hickmann et al.
+
+Intel nervana neural network processor-t (nnp-t) fused floating point many-term dot product.
+
+In Proc. of ARITH, 2020.
+
+[12]
+
+Andrey Ignatov et al.
+
+Pirm challenge on perceptual image enhancement on smartphones: report.
+
+In Proc. of ECCV Workshop, 2019.
+
+[13]
+
+JEDEC.
+
+Standard High Bandwidth Memory (HBM) DRAM, 2015.
+
+[14]
+
+N. Jouppi et al.
+
+Tpu v4: An optically reconfigurable supercomputer for machine learning with hardware support for embeddings.
+
+In Proc. of ISCA, 2023.
+
+[15]
+
+D. Kalamkar et al.
+
+A study of bfloat16 for deep learning training.
+
+In arXiv:1905.12322, 2019.
+
+[16]
+
+A. Kuzmin et al.
+
+Fp8 quantization: The power of the exponent.
+
+In Proc. of NeurIPS, 2022.
+
+[17]
+
+J. Lee et al.
+
+Unpu: A 50.6tops/w unified deep neural network accelerator with 1b-to-16b fully-variable weight bit-precision.
+
+In Proc. of ISSCC, 2018.
+
+[18]
+
+Z. Liu et al.
+
+A convnet for the 2020s.
+
+In Proc. of CVPR, 2022.
+
+[19]
+
+Y.-C. Lo et al.
+
+Bucket getter: A bucket-based processing engine for low-bit block floating point (bfp) dnns.
+
+In Proc. of MICRO, 2023.
+
+[20]
+
+Stephen Merity et al.
+
+Pointer sentinel mixture models.
+
+2016.
+
+[21]
+
+B. Mildenhall et al.
+
+Nerf: representing scenes as neural radiance fields for view synthesis.
+
+In Proc. of ECCV, 2020.
+
+[22]
+
+Ben Mildenhall et al.
+
+Nerf.
+
+https://www.matthewtancik.com/nerf, 2020.
+
+[23]
+
+Vishesh Mishra, Divy Pandey, Saurabh Singh, Sagar Satapathy, Kaustav Goswami, Babita Jajodia, and Dip Sankar Banerjee.
+
+Art-mac: Approximate rounding and truncation based mac unit for fault-tolerant applications.
+
+In Proc. of ISCAS, 2022.
+
+[24]
+
+N. Muralimanohar.
+
+CACTI 6.0: A Tool to Model Large Caches.
+
+www.hpl.hp.com/techreports/2009/HPL-2009-85.pdf, 2009.
+
+[25]
+
+S.-H. Noh et al.
+
+Flexblock: A flexible dnn training accelerator with multi-mode block floating point support.
+
+In journal of TC, 2023.
+
+[26]
+
+NVIDIA.
+
+NVIDIA H100 Tensor Core GPU Architecture.
+
+https://www.advancedclustering.com/wp-content/uploads/2022/03/gtc22-whitepaper-hopper.pdf, 2022.
+
+[27]
+
+J.-S. Park et al.
+
+A multi-mode 8k-mac hw-utilization-aware neural processing unit with a unified multi-precision datapath in 4nm flagship mobile soc.
+
+In Proc. of ISSCC, 2022.
+
+[28]
+
+Open Computer Project.
+
+Ocp microscaling formats (mx) specification version 1.0.
+
+2023.
+
+[29]
+
+Alec Radford et al.
+
+Language models are unsupervised multitask learners.
+
+2019.
+
+[30]
+
+Darvish Rouhani et al.
+
+With shared microexponents, a little shifting goes a long way.
+
+In Proc. of ISCA, 2023.
+
+[31]
+
+S. Ryu et al.
+
+Bitblade: Area and energy-efficient precision-scalable neural network accelerator with bitwise summation.
+
+In Proc. of DAC, 2019.
+
+[32]
+
+A. Samajdar et al.
+
+A systematic methodology for characterizing scalability of dnn accelerators using scale-sim.
+
+In Proc. of ISPASS, 2020.
+
+[33]
+
+S. Sharify et al.
+
+Loom: Exploiting weight and activation precisions to accelerate convolutional neural networks.
+
+In Proc. of DAC, 2018.
+
+[34]
+
+H. Sharma et al.
+
+Bit fusion: Bit-level dynamically composable architecture for accelerating deep neural network.
+
+In Proc. of ISCA, 2018.
+
+[35]
+
+X. Sun et al.
+
+Hybrid 8-bit floating point (hfp8) training and inference for deep neural networks.
+
+In Proc. of NeurIPS, 2019.
+
+[36]
+
+Synopsys.
+
+IC Compiler II Implementation User Guide: Version L-2016.03, 2016.
+
+[37]
+
+Synopsys.
+
+Design Compiler User Guide: Version N-2017.09, 2017.
+
+[38]
+
+Synopsys.
+
+Synopsys primetime px power analysis solution achieves broad market adoption.
+
+https://news.synopsys.com/home?item=123041, 2024.
+
+[39]
+
+Maroun Tork et al.
+
+Lynx: A smartnic-driven accelerator-centric architecture for network servers.
+
+In Proc. of ASPLOS, 2020.
+
+[40]
+
+H. Touvron et al.
+
+Llama: Open and efficient foundation language models.
+
+In arXiv:2302.13971, 2023.
+
+[41]
+
+S. Venkataramani et al.
+
+Rapid: Ai accelerator for ultra-low precision training and inference.
+
+In Proc. of ISCA, 2021.
+
+[42]
+
+M. Wortsman et al.
+
+Stable and low-precision training for large-scale vision-language models.
+
+In Proc. of NeurIPS, 2024.
+
+[43]
+
+X. Wu et al.
+
+Understanding int4 quantization for language models: latency speedup, composability, and failure cases.
+
+In Proc. of ICML, 2023.

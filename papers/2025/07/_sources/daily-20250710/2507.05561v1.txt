@@ -1,0 +1,738 @@
+Preemptive Solving of Future Problems:Multitask Preplay in Humans and Machines
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+References
+License: CC BY 4.0
+arXiv:2507.05561v1 [cs.LG] 08 Jul 2025
+Preemptive Solving of Future Problems:
+Multitask Preplay in Humans and Machines
+Wilka Carvalho
+Note: Contact author: wcarvalho@g.harvard.edu
+Affiliation: Kempner Institute for the Study of Natural and Artificial Intelligence, Harvard University
+Sam Hall-McMaster
+Affiliation: Department of Psychology and Center for Brain Science, Harvard University
+Honglak Lee
+Affiliation: Department of Computer Science & Engineering, University of Michigan
+Affiliation: LG AI Research
+Samuel J. Gershman
+Affiliation: Kempner Institute for the Study of Natural and Artificial Intelligence, Harvard University
+Affiliation: Department of Psychology and Center for Brain Science, Harvard University
+Abstract
+Humans can pursue a near-infinite variety of tasks, but typically can only pursue a small number at the same time. We hypothesize that humans leverage experience on one task to preemptively learn solutions to other tasks that were accessible but not pursued.
+We formalize this idea as Multitask Preplay, a novel algorithm that replays experience on one task as the starting point for “preplay”—counterfactual simulation of an accessible but unpursued task. Preplay is used to learn a predictive representation that can support fast, adaptive task performance later on.
+We first show that, compared to traditional planning and predictive representation methods, multitask preplay better predicts how humans generalize to tasks that were accessible but not pursued in a small grid-world, even when people didn’t know they would need to generalize to these tasks. We then show these predictions generalize to Craftax, a partially observable 2D Minecraft environment. Finally, we show that Multitask Preplay enables artificial agents to learn behaviors that transfer to novel Craftax worlds sharing task co-occurrence structure.
+These findings demonstrate that Multitask Preplay is a scalable theory of how humans counterfactually learn and generalize across multiple tasks; endowing artificial agents with the same capacity can significantly improve their performance in challenging multitask environments.
+While searching for coffee in a new neighborhood, you may come across gyms, grocery stores, and parks, enabling you to quickly find these locations later when you need them. One theory of how humans achieve this form of generalization posits that they learn an internal model of the environment, representing what is where [1]. “Model-based” algorithms can use this model to chart a path from the current location to any goal. Model-based approaches provide maximum flexibility (generalization to arbitrary goals and starting points), but come at the cost of requiring a possibly prohibitive amount of computation at decision time.
+At the other extreme, “model-free” approaches directly learn predictions of future states or rewards based on interacting with the environment [2]. For example, model-free deep reinforcement learning (RL) systems modify the weights of a neural network that outputs predictions of future reward based on sensory input [3]. Predictions are effectively “cached” in the sense that they can be retrieved with relatively little additional computation. By choosing the actions that maximize future reward, a near-optimal policy can be cheaply computed. However, this comes at the cost of flexibility: a change in the task can require learning new weights from on-task experience.
+In between these extremes are approaches that use offline computation (“background planning”) to compile model-based knowledge into cached predictions [4, 5]. This combines the flexibility of model-based approaches with the computational efficiency of model-free approaches. Classically, such approaches only cache predictions for a single task. This means that they’re limited in their ability to flexibly generalize to new tasks without additional on-task experience, where each new task can require significant additional computation. Generalization is still bottlenecked by the need to rerun planning (either at decision-time or in the background) for each new task.
+In fact, it is not necessary to run planning from scratch when different tasks share structure. For example, your search for coffee may lead you to a city center where many different shops are located; navigating to any of these potential goals will entail navigating to the city center and you can leverage this experience to learn about each of these goals. This shared structure can be leveraged by parameterizing a reward-predicting neural network to take the goal as input (what we refer to as goal conditioning; [6]).
+However, learning to predict which actions will accomplish each goal still needs experience achieving that goal.
+Inspired by an old idea in RL that one can use experience with one goal to learn about many goals (7), we hypothesize that people gain this experience by counterfactually simulating pursuit of locally accessible goals and providing this simulated experience as input to a learning algorithm.
+Doing so then enables people to generalize to these goals later on with relatively little additional computation.
+We refer to this as Multitask Preplay.
+Figure 1: Overview of Multitask Preplay. (1) At time t1t_{1}, an agent experiences a goal-directed task g (e.g., going to a coffee shop). (2) During offline replay, the agent counterfactually simulates alternative accessible tasks g’ (e.g., going to a grocery store) based on the same experience trajectory. Using temporal difference learning, the agent backs up information about both g and g’ to learn a shared predictive representation. This enables it to form an implicit predictive map describing how to reach multiple goals. (3) At a future time t2t_{2}, if goal g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} becomes the actual task, the agent can perform it re-using the previously cached predictive representation—without requiring new experience or planning. This architecture allows generalization to unseen but structurally accessible tasks through preemptive counterfactual simulation.
+In this paper, we describe Multitask Preplay formally and then present a series of human behavioral experiments testing its distinctive predictions. In particular, we present evidence that humans counterfactually simulate pursuit of alternative goals, using these simulations to update cached predictions. We show that our findings hold in both simple grid-worlds and in a complex, partially observable domain (a 2D version of Minecraft) with numerous potential goals. Finally, we show that Multitask Preplay outperforms a range of competitive RL algorithms when an environment has many inter-dependent tasks. Taken together, these results suggest that preemptive counterfactual learning is a powerful algorithmic concept for both natural and artificial intelligence.
+Preemptively solving future tasks with Multitask Preplay
+We formalize Multitask Preplay within the framework of sequential decision problems. At any given time tt, the environment is described by a state sts_{t}. The agent selects an action ata_{t} according to a probabilistic, state-dependent policy π⁡(at|st)\pi(a_{t}|s_{t}), and then receives reward rtr_{t}. The optimal policy π∗\pi^{\ast} maximizes expected discounted future return, or value, defined as:
+Qπ​(s,a)\displaystyle Q^{\pi}(s,a)
+=𝔼[r1+γr2+γ2r3+…|s0=s,a∼π],\displaystyle=\mathbb{E}\left[r_{1}+\gamma r_{2}+\gamma^{2}r_{3}+\ldots|s_{0}=s,a\sim\pi\right],
+(1)
+where γ∈[0,1)\gamma\in[0,1) is a discount factor determining the relative weighting of long-term vs. short-term rewards.
+The agent can potentially have multiple goals, but is constrained to pursue them sequentially. We use Rg​(s)R_{\color[rgb]{0.3359,0.707,0.9141}{g}}(s) to denote the goal-dependent reward function. Accordingly, we use Q⁡(s,a,g)Q(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) to express the fact that different tasks induce different value functions, which can be incorporated into a single “universal” value function [6].
+Value functions are interesting because they can be written recursively. This enables using a form of temporal difference (TD) learning known as Q-learning to estimate it (see Methods for more details). The TD loss function for a single transition is:
+L𝚃𝙳=(rt+γ​maxa​Q^θπ​(st+1,a,g)⏟target−Q^θπ​(st,at,g)⏟prediction)2,\displaystyle L_{\tt TD}=\Big(\underbrace{r_{t}+\gamma\max_{a}\hat{Q}_{\theta}^{\pi}(s_{t+1},a,{\color[rgb]{0.3359,0.707,0.9141}{g}})}_{\text{target}}-\underbrace{\hat{Q}_{\theta}^{\pi}(s_{t},a_{t},{\color[rgb]{0.3359,0.707,0.9141}{g}})\vphantom{\max_{a}}}_{\text{prediction}}\Big)^{2},
+(2)
+where Q^θπ​(st,at,g)\hat{Q}_{\theta}^{\pi}(s_{t},a_{t},{\color[rgb]{0.3359,0.707,0.9141}{g}}) is an approximation of the value function parametrized by θ\theta. We use deep neural networks to approximate the value function, updating the parameters by backpropagating the gradient of the TD loss through the network.
+Figure 2:
+Overview of algorithms.
+(a) Q-learning is a model-free algorithm that updates cached reward predictions based on interactions with the environment.
+(b) Successor features are predictive representations that generalize reward-predictive representations to arbitrary features. Notably, if certain features (such as whether groceries are obtained) are not experienced, they are not encoded in the prediction.
+(c) Dyna uses model-based background learning to improve its cached reward predictions.
+(d) Multitask Preplay sits between Dyna and successor features. By leveraging counterfactual simulation of accessible tasks, it can learn to predict which actions lead not only to both the food and coffee, but also to the groceries.
+Parameterizing the neural network as a function of g{\color[rgb]{0.3359,0.707,0.9141}{g}} allows its internal layers to learn shared structure across multiple tasks (6), and thereby generalize to a new task with goal g𝚗𝚎𝚠{g_{\tt new}}. For example, it might be many steps from your house to the coffee shop downtown, but once downtown, it might only be a few steps off your trajectory to the grocery store; much of the value function is the same for both goals. While there is some evidence that humans use this strategy [8], non-trivial generalization in complex environments requires experience with millions of tasks [9]. The bottleneck is direct experience: a neural network trained with TD learning can only generate good predictions in parts of the state space that are familiar to what the agent has explored before (Figure 2a).
+The same bottleneck applies to other methods. For example, the value function can be decomposed into a dot product between a reward vector wg​(s)w_{\color[rgb]{0.3359,0.707,0.9141}{g}}(s) and “successor features” (SFs):
+ψπ(s,a)=𝔼[ϕ(s1)+γϕ(s2)+γ2ϕ(s3)+…|s0=s,a∼π],\displaystyle\psi^{\pi}(s,a)=\mathbb{E}\left[\phi(s_{1})+\gamma\phi(s_{2})+\gamma^{2}\phi(s_{3})+\ldots|s_{0}=s,a\sim\pi\right],
+(3)
+the expected future occurrence of features defined by ϕ⁡(s)\phi(s) [10]. The value function for a new goal g𝚗𝚎𝚠{g_{\tt new}} can then be approximated by taking the dot product between ψ⁡(s,a)\psi(s,a) and wg𝚗𝚎𝚠​(s)w_{g_{\tt new}}(s) [11]. As for the value function, SFs can be estimated with a function approximator ψ^θπ\hat{\psi}_{\theta}^{\pi} such as a neural network. SFs have been successful at explaining some aspects of human generalization [8, 12].
+However, it too can only generate predictions for familiar parts of the state space (Figure 2b).
+While agents might not have direct experience traversing all goal-relevant parts of the state space, they might be able to quickly synthesize a transition model. Think about what happens when you look at a map: even if you haven’t traversed the area covered by the map, you can imagine such traversals. This opens the door to forms of offline model-based computation for estimating values in the absence of direct experience. A classic version of this approach is the value iteration algorithm, which updates the values of all state-action pairs using dynamic programming. This is generally intractable for large state spaces, which is why most modern model-based algorithms rely on various forms of tree search, estimating values locally by simulating paths forward from the current state. Because these algorithms are applied at decision-time, they do not make use of offline computation. An alternative that mixes these ideas is Dyna [4], which uses TD learning to update value estimates locally around replayed past experiences, consistent with evidence from humans [5, 13].
+However, this approach is still limited by the experience bottleneck (Figure 2c).
+We can uncork the bottleneck by using a model to simulate counterfactual experience—in particular, the pursuit of accessible off-task goals. The intuition is that these are goals which are likely to be pursued in the future, and therefore the agent can benefit from preemptively “preplaying” pursuit of them, caching the results of this offline computation in the neural network parameters (Figure 2d). This is the central idea underlying the Multitask Preplay algorithm (Figure 1), described more formally in the Methods. This algorithm combines and extends important aspects from the previously discussed approaches: it uses TD learning to efficiently train a deep neural network, with a goal-dependent parametrization to learn shared structure across goals, and uses offline simulation to estimate values for parts of the state space not directly experienced. While here we use Multitask Preplay to learn a value function, it could also be used to learn any predictive representation (e.g., successor features).
+Humans use counterfactual simulation to preemptively solve new tasks
+Figure 3:
+Grid-world experiments and model comparisons.
+Across experiments, subjects learn to obtain training objects (blue boxes) before being evaluated on test objects (red/yellow boxes). Orange grid squares mark spawning locations during training; white stars indicate spawning locations present in both training and evaluation; red/yellow stars show novel evaluation spawning locations. All figures display optimal paths from starting positions to target objects. Objects are randomized across subjects, who experience 4 trials per maze with different 90o90^{o} rotations. We compare median subject and model performance across these trials. All plots show the data median and 95% confidence intervals.
+Experiment 1 (A-D) tests if people “preplay” the evaluation task as they complete the nearby training task training task (A; objects in top-right corner).
+(B) Model comparisons show only decision-time planning methods and Multitask Preplay match human success rates. Human path reuse rates fall between decision-time planning (Depth-first search) and Multitask Preplay.
+(C-D) Log maximum and first per-step response times during evaluation grouped by whether subjects took a new path or partially reused a training path.
+Experiment 2 (E-F) tests if people continue to be biased to partially reuse a past path even when a shortcut becomes available (K; note blue path crossing maze boundaries).
+(L) Model comparisons show people best match generalization success and path reuse rates of Multitask Preplay.
+Experiment 3 (G-H) tests if people are faster at evaluation task 1 (blue) vs evaluation task 2 (yellow) even if its longer. Ths would happen if the task was “preplayed” during training.
+(J) Log first response time difference between evaluation tasks 2 and 1.
+Experiment 4 (I-L) tests if people “preplay” eval task 1 (blue) at the closest location of a training path near the task object (blue start). In (E) and (G), subjects know the blue evaluation goal during training. In (F), it is unknown and one is randomly chosen from the two blue options. For all three, optimal paths during blue and yellow evaluation trials are equivalent but rotations of each other.
+(H) Log first response time difference between evaluation tasks 2 and 1.
+Multitask preplay posits that
+people (1) “preplay” sequences which accomplish counterfactual tasks accessible from their direct experience,
+and (2) cache the results of this computation into a predictive representation using RL.
+This model makes 4 predictions about how people will pursue novel goals that were accessible from their prior experience. We tested each prediction in separate behavioral experiments using simple grid-worlds (see Methods for more details). Human subjects controlled a red triangle, which could move through the grid-world and consume food items. Subjects were first exposed to a set of training tasks, and then given one or more evaluation tasks designed to test their generalization. We collected n=100n=100 subjects for each experiment. All analyses were preregistered, except where noted.
+Prediction 1: partial reuse of past paths to solve new tasks. Past work has shown that people partially reuse past paths when solving new tasks in a small state space [14]. We extend this work with experiment 1, by measuring reuse in a larger grid-world domain, exploiting response time data to test whether people are taking actions based on “preplayed” task-completion knowledge (Figure 3a). If people are partially reusing paths, they should follow these paths for new tasks even when doing so is suboptimal (in terms of shortest path length). If they are relying on cached predictions rather than planning, they should be faster when reusing paths even though the path length is longer.
+Subjects were consistently successful at solving the evaluation task (Figure 3b), a non-trivial achievement given that several sophisticated algorithms (discussed further below) have success rates near 0.
+Critically, subjects partially reused a training path a median of 66.67%66.67\% (95%CI:50, 75) of the time, significantly greater than 50%50\% (p=0.0049p=0.0049, Z=−0.15Z=-0.15, one-sided Wilcoxon signed-rank test; Figure 3b).
+Our preregistered analysis of the first response time (RT), which we expected to be the most diagnostic of people planning an entirely new path or reusing catched knowledge, showed that RTs were significantly lower on the first step of reused paths compared to new paths (linear mixed effects model: β\beta=−0.21-0.21, 95% CI: −0.36,−0.06-0.36,-0.06, t(216216)=−2.81-2.81, p=0.0050.005; Figure 3c).
+While most trials had a single RT significantly larger than all others when presumably most of the planning was happening (e.g. 1 second vs. .25 seconds; see Extended Fig. 1 for some illustrative examples), sometimes this occurred on later steps, somewhat idiosyncratically for different subjects.
+We therefore conducted an exploratory follow-up analysis of the maximum RT on each path, identifying a significant difference between partially reused and new paths(linear mixed effects model: β\beta=−0.32-0.32, 95% CI: −0.49,−0.15-0.49,-0.15, t(216216)=−3.64-3.64, p<.001p<.001; Figure 3d).
+Under the premise that longer RTs indicate longer planning operations, the two RT analyses provide converging evidence in support of the hypothesis that planning is faster with reuse, even when the paths are longer (see Extended Fig. 1 for some illustrative examples).
+Most algorithms we tested (see Methods for details) either failed to match human success rates, or failed to match human path reuse rates (Figure 3b). While Universal value functions can in principle generalize to new goals, they require experience in the relevant part of the state space (which our experiments precluded). Universal landmark successor features (SFs) are predictive representations that describe whether counterfactual goals are nearby or can be completed. They can be used to compute action values for new goals, but, unlike Multitask Preplay, value computation relies entirely on caching (no planning). This approach fails to generalize in our task because planning is required to chart action sequences off the training paths (see Extended Fig. 2 for analysis).
+Decision-time planning algorithms (breadth-first search and depth-first search) are able to chart such sequences, and hence achieve success rates comparable to humans, but they predict less reuse of the optimal training path compared to humans, and they do not predict shorter RTs for reused paths (planning time only depends on path length).
+Prediction 2: partial reuse of past paths to solve new tasks, even when a shortcut opens up.
+If people have preplayed a task that was previously accessible, they might forego planning when a shortcut opens up. We test for this in experiment 2 (see Figure 3 E).
+If people have preplayed a task that was previously accessible, this would lead them to partially reuse the prior path to the novel task (optimal length=61, turns=20). In contrast, if they have not, then they would plan at decision-time and more likely use the shortcut path that has an optimal length of 55 and 17 turns.
+Subjects partially reused a training path a median of 75.00%75.00\% (95%CI: 66.67,100.0066.67,100.00), significantly greater than 50%50\% (one-sided Wilcoxon signed-rank test: p<.001p<.001, Z=1.08Z=1.08; Figure 3 F).
+Like in our previous experiment, caching-based solutions without planning (Universal Value functions and Universal Landmark SFs) achieve near 0%0\% success rate.
+Decision-time planning algortithms can form plans to accomplish these goals but predict significantly less path reuse than what people exhibit (25%,95%CI: 25.00,50.0025\%,95\%~\text{CI: }25.00,50.00 for depth-first search, 0%0\% for breadth-first search).
+In contrast, Multitask Preplay, which predicts that people chart a part off their prior experience and then cache the results, achieves a qualitatively comparable median success rate of 87.50%87.50\% (95%CI: 84.50,90.9495\%~\text{CI: }84.50,90.94) and path reuse rate of 97.50%97.50\% (95%CI: 90.00,100.0095\%~\text{CI: }90.00,100.00).
+Prediction 3: fast response times for new tasks in novel starting locations.
+In this experiment 3, we look for evidence of task preplay at novel starting locations of subject’s prior experience.
+We use an evaluation protocol where a subject either begins at an intermediary position of their prior experience (condition 1) or in a novel part of the map (condition 2).
+Importantly, the optimal path in condition 2 (length=44, turns=14) is less than in condition 1 (length=56, turns=19; see Figure 3 G).
+This means that if they are planning in both conditions, they should be faster in condition 2. In contrast, if they have preplayed the novel task and cached the results already during training, they should be faster in condition 1, despite it requiring a longer task solution.
+We measured Δ​Log RT=log⁡FirstRT(cond2)−log⁡FirstRT(cond1)\Delta\text{Log RT}=\log\text{FirstRT(cond2)}-\log\text{FirstRT(cond1)}.
+Despite condition 1 being 33%33\% longer than condition 2, Δ​Log RT\Delta\text{Log RT} was significantly greater than 00, i.e. people are significantly faster to respond at a further known location (one-sided Wilcoxon signed-rank test: median ΔLog RT=0.06,(95%CI: 0.01,0.12),p=0.015\text{median }\Delta\text{Log RT}=0.06,(95\%~\text{CI: }0.01,0.12),p=0.015; see Figure 3 H).
+This provides evidence that people propagate counterfactual task completion knowledge to novel starting points which were intermediary points of their previous experience.
+Prediction 4: fast selection of novel behaviors that solve new tasks.
+The previous results suggested that people use cached knowledge to quickly pursue novel goals through familiar paths.
+While Universal Landmark SFs do not predict the previous behavioral results, one possibility is that people use a similar landmark-oriented algorithm to navigate towards a goal and then start planning when at a juncture point that departs from their previous experience.
+This contrasts with the prediction of Multitask Preplay that people have already “preplayed” actions that depart from the juncture point and require no more planning.
+To test for evidence of this preplay, we spawn people either at a juncture point (condition 1) or in a new part of the map where they will need to perform decision-time planning because their previous experience cannot be reused (condition 2).
+If they have preplayed the task, they should be faster in condition 1 than in condition 2. If they are performing decision-time planning once at the juncture point, than the response times should be approximately equivalent in the two conditions.
+We ran 33 preregistered experiments.
+In the first (Figure 3 I), g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} is nearby and known—similar to experiment 1.
+In the second (Figure 3 J), g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} is nearby but unknown—this tests how automatic preplay for tasks may be as people don’t know they will evaluated on them later on.
+In the third (Figure 3 K), g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} is far and known—this tests the bounds of preplay and shows whether it is robust to longer distances.
+We measured Δ​Log RT=log⁡FirstRT(cond2)−log⁡FirstRT(cond1)\Delta\text{Log RT}=\log\text{FirstRT(cond2)}-\log\text{FirstRT(cond1)}.
+Δ​Log RT\Delta\text{Log RT} was significantly larger than 00, even though the distance to the goal was the same across conditions
+(one-sided Wilcoxon signed-rank test:
+median ΔLog RT=0.11,Z=4.56,(95%CI: 0.07,0.15),p<.001\text{median }\Delta\text{Log RT}=0.11,Z=4.56,(95\%~\text{CI: }0.07,0.15),p<.001 when near and known;
+median ​Δ​Log RT=0.17,Z=6.43\text{median }\Delta\text{Log RT}=0.17,Z=6.43, (95%CI: 0.12,0.20),p<.001(95\%~\text{CI: }0.12,0.20),p<.001 when near and unknown; and
+Paired t-test when when far and known:
+median ΔLog RT=0.172,t(99)=5.85,(95%CI: 0.131,0.240),p<.001\Delta\text{Log RT}=0.172,t(99)=5.85,(95\%~\text{CI: }0.131,0.240),p<.001; Figure 3 L). We show examples in Extended Fig. 3 where we see that subjects can have a larger gap between the two conditions.
+We emphasize that generalization tasks had no overlap with training paths, so fast performance must come from caching. We hypothesize that people cache results of preplaying paths from juncture points—even when future goals are unknown.
+Signatures of Multitask Preplay in a 2D minecraft domain
+Figure 4:
+2D minecraft experiments and model comparisons.
+Subjects learn to obtain stones (either a ruby, sapphire, or diamond) across 44 procedurally generated maps. Two are train stones, 1 is an evaluation stone. In one condition, they are told the evaluation stone; in another, they are not.
+(A) An example of the full map. Orange stars indicate spawning locations during training; the white star was a spawn location during both training and evaluation. We show the optimal path to train objects (blue) and evaluation objects (red). The evaluation object is always visibly nearby one of the training objects.
+(B) A zoomed-in view around the agent. During training, subjects get the full map and local view; during evaluation, they only get the local view.
+(C) Model comparisons show people best match generalization success and path reuse rates of Multitask Preplay. All plots show the data median and 95% confidence intervals. Note that several points are overlapping and therefore not visible.
+Here, we test Multitask Preplay’s potential as a generalizable learning theory that can predict human behavior in increasingly ecologically valid conditions.
+We accomplish this by generalizing prediction 11 from the previous section to a more complex 2D Minecraft domain “Craftax” (15), where a subject needs to navigate to goal objects with only partial observation of a large world with many objects.
+We additionally extend prediction 11 to the setting where people are not told what object they will be evaluated on.
+Prediction 5: partial reuse of past paths to solve new tasks in a partially observable, large world with many objects.
+This preregistered experiment conceptually replicated experiment 1 in the Craftax domain. The key design feature of this experiment is the existence of multiple paths to get to a test object, and a suboptimal path overlapping with an optimal training path.
+Importantly, during training we provide subjects with the full map (Figure 4 A) and a partial view of the world (Figure 4 B) to mitigate the challenge of exploring this environment from only a partial view; however, during testing they only get the partial view.
+We construct maps such that test objects are visible when subjects get near a train object.
+We tell subjects that they are a crafter in a mining world with certain stones to mine.
+In condition 11, we tell subjects which will be their test stone goal, and in condition 22, replicating experiment 2, we do not tell them.
+This means that people are required to cache enough knowledge of this large map to support selecting actions to a new goal from a partial view of the world—like the real world.
+In this more challenging domain, subjects consistently solve the evaluation task from only partial views of a large world.
+Both when subjects knew their future evaluation goal (condition 1) and when they didn’t (condition 2), they reused training paths to novel task objects a median of 75.0%75.0\% (95%CI: [75.00,75.00]95\%~\text{CI: }[75.00,75.00] for condition 1 and 95%CI: [66.67,75.00]95\%~\text{CI: }[66.67,75.00] for condition 2), significantly greater than 50%50\% (one-sided Wilcoxon signed-rank test: p<.001p<.001 for both conditions; Figure 4 C).
+In terms of decision-time planning approaches, no planning model we know of supports planning to novel goal objects from partial observations of a large world without assuming knowledge of the environment state space, so we do not compare to this model here.
+In contrast, approaches that rely entirely on caching (including Universal Landmark SFs) fail to generalize in this challenging setting.
+Strikingly, Multitask Preplay reuses prior paths a median of 75.0%75.0\% of the time (95%CI: 75.00,75.0095\%~\text{CI: }75.00,75.00), which best matches the human data.
+Thus, Multitask Preplay provides a parsimonious account for what can support this kind of generalization in humans: learning a goal-oriented predictive map over many goals via counterfactual simulation.
+Multitask Preplay improves generalization performance of artificial agents in novel environments
+Figure 5:
+AI simulation results studying generalization to 10,000 unique new testing environments.
+(A) Each point is the mean and standard error across 55 model initializations (140140 total individual training runs).
+Model-based methods are run for 11 million training steps and model-free methods are run for 1010 million training steps.
+(B) Performance on individual subtasks during generalization when trained with 512 training environments.
+So far, we have shown that when tasks co-occur, this can help with multitask generalization, as the solution for one task can be used to preemptively learn the solutions to other tasks.
+However, we have only considered generalization across tasks defined by acquiring a single object; whereas real-world tasks are often hierarchical with shared subtasks (e.g., you must get a knife before either slicing fruit or vegetables). Additionally, we often generalize known task behaviors to new environments (e.g., we can find and use knives when traveling to new homes).
+Here, we generalize our AI simulation results to Craftax (15), a domain where (1) there is only a single hierarchical task composed of many interdependent subtasks, and (2) there are regularities in subtask co-occurrence.
+We argue that subtask co-occurrence can aid in multitask generalization across environments and study the extent to which Multitask Preplay can exploit this structure.
+Prediction 6: Improved generalization to novel environments that share subtask co-occurrence structure.
+We test this prediction in an augmented variant of the standard Craftax domain where we additionally expose agents to a function ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) that describes what goals or subtasks are available in a state.
+Importantly, Craftax is a single-task domain where there is a single global reward function Rg​(s)R_{\color[rgb]{0.3359,0.707,0.9141}{g}}(s) that gives different priorities to different “subtasks” {g′}\{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}\}.
+By design, the reward function is simply additive: Rg​(s)=∑g′Rg′​(s)R_{\color[rgb]{0.3359,0.707,0.9141}{g}}(s)=\sum_{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}}R_{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}}(s).
+We focus on how methods in Figure 6 can improve generalization of an action-value function Q^θ​(s,a,g)\hat{Q}_{\theta}(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) and study how different methods can leverage ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) to best enable generalization to 10,000 new unique environments after a variable number of training environments. We describe this protocol in more in detail in Methods: Craftax Environment Transfer Details.
+Multitask Preplay leverages ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) to sample {g′}\{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}\} and then performs counterfactual simulation that optimizes for the corresponding {Rg′}\{R_{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}}\}.
+In contrast, Dyna simply uses ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) as input for predicting Q^θ​(s,a,g)\hat{Q}_{\theta}(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) but performs counterfactual simulation that tries to optimize RgR_{\color[rgb]{0.3359,0.707,0.9141}{g}} for an environment.
+We have two model-free baselines QL+1-step and QL+SF which both use ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) as either 11-step or nn-step prediction targets to drive representation learning—a strategy which has been shown improve generalization (16).
+Importantly, we keep the total number of training steps constant to 1 million steps for model-based background learning methods and 10 million steps for model-free methods.
+We find that as the number of training environments increases but the total steps to learn from stays fixed, Multitask Preplay best generalizes to 10,000 unique new environments, whereas Dyna and model-free methods asymptote in their generalization performance below this level (Figure 5 A).
+Unsurprisingly, if we remove regularities in task object co-occurrence, we see a drop performance (see Extended Fig. 4)
+If we look at individual tasks, we see that Multitask Preplay can better perform tasks with more subtasks (Figure 5 B).
+That Multitask Preplay leads to improved training performance is unsurprising (see Extended Fig. 5): since (17), we’ve known that if you treat visible objects as goals, this can lead to faster learning on long-horizon tasks.
+However, what has not been shown before is that backing up subgoal g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} knowledge to a global Q^θ​(s,a,g)\hat{Q}_{\theta}(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) over many environments that share subtask co-occurrence structure gives you an effective “prior” Q-function with good generalization to new environments.
+We show detailed improvements across training settings in Extended Fig. 6 (for a comparison to state-of-the-art methods in the standard craftax setting, see Extended Fig. 7).
+We emphasize that this is true even if you keep the number of training samples constant, leading to less training steps per environment (e.g., ≈2,000\approx 2,000 steps/env when using 512512 environments).
+Discussion
+Our experiments provide evidence that people use counterfactual simulation to learn preemptively about off-task goals. People were faster at solving new tasks when they could partially reuse old solutions, even though those solutions were longer than the optimal path. This form of reuse arises specifically when people can generate counterfactual plans to off-task goals from their current position. People exhibited a tendency to reuse past solutions even when better paths became available. Similar patterns were observed in a more complex, partially observable domain (a 2D version of Minecraft).
+We argue that this reuse behavior is adaptive, despite introducing systematic biases, because it enables people to achieve flexibility to solve many different tasks without significant decision-time planning—a fundamental bottleneck for model-based algorithms.
+Across machine learning, cognitive science, and neuroscience, Universal Value Functions and Successor Features have been proposed as alternative approaches that enable cheap computation of this kind of flexible behavior (6, 12, 18, 8).
+However, our simulation results show that this is not the case for the domains we study.
+In contrast, we show that a new algorithm, Multitask Preplay, succeeds where humans succeed—and accomplishes these successes with human-like biases for reusing previous solutions. The algorithm incorporates preemptive counterfactual simulation into a general and powerful RL architecture that can significantly improve generalization to new tasks compared to modern baselines.
+Our simulations show that learning from both real and counterfactual tasks leads to more robust reward predictions, and improves generalization to 10,00010,000 unique new environments that share task co-occurrence structure with the training environments. We argue that this is a property common to real-world environments that is effectively exploited by Multitask Preplay.
+While past human behavioral studies have provided evidence for policy reuse [14] and offline simulation [5, 13], these experiments used environments with small state spaces and lacked generalization tests to novel goals. A number of studies have examined feature-based generalization (19, 20, 21), but only in bandit tasks that lack sequential structure. Other studies have examined generalization to novel goals [8, 22], but were not designed to test for counterfactual simulation. Ours is the first series of experiments to comprehensively test the hypothesis that people engage in preemptive counterfactual simulation of off-task goals.
+Within machine learning, Hindsight Experience Replay (HER) (23) relabels failed experiences by setting reached states as counterfactual goals, accelerating main-task learning (24) and improving exploration (25, 26). Subsequent model-based approaches used states from erroneous planning for relabeling (27), not intentionally selecting available but unpursued goals for simulation. Multitask Preplay instead chooses unpursued goals and augments experience with counterfactual simulation toward these goals. This approach falls within the “many-goals RL” framework that uses each experience to learn about multiple goals (7, 28). While prior work used model-based simulation for many goals in robotics (29), it focused on unsupervised pretraining rather than the orthogonal issue of integrating replay and counterfactual simulation to learn about other accessible but unpursued tasks. Kaelbling et al. (7) first described combining Dyna with counterfactual simulation for many goals, but neither they nor subsequent work demonstrated simulation results or explored transfer benefits. We are the first to show this enables learning of goal-oriented predictive representations that transfer to new tasks and new environments where tasks share co-occurrence structure.
+Our work raises a number of questions. First, how do people select off-task goals? We studied only the simplest possible selection algorithm, but one could sample goals based on criteria such as uncertainty, future relevance, or learning progress. This may allow agents to better allocate computational resources as the number of possible goals increases in naturalistic environments.
+Second, our simulations assumed access to an oracle world model, but in general this needs to be learned from experience. Future work could either leverage a Vision-language model such as RT-2 (30), or learn the model with a modern algorithm such as MuZero [31]. Finally, we have only studied video game applications in this paper, but Multitask Preplay could be applied to a wider range of challenging problems. For example, the Habitat AI Domain (32, 33) contains virtual scans of thousands of real homes which possess the task co-occurrence property we argue Multitask Preplay exploits. This domain could provide an opportunity to compare human and AI performance on naturalistic object-oriented tasks, such as finding mugs or preparing food (34).
+Our work additionally opens up interesting questions for neuroscience.
+Multitask Preplay is inspired by preplay activity in the hippocampus, where place cells (neurons selective for particular locations in space) are sequentially activated during sleep or quiescence. Preplay sequences are distinct from “replay” sequences in that they do not rigidly reflect an animal’s past experience, but rather experience it could have (35, 36, 37). The computational function of neural preplay is currently unclear, but it may play a role enabling fast, adaptive decision making.
+Multitask Preplay may offer a new theoretical explanation, and future neurophysiology studies could use versions of our experimental protocols to more specifically test this hypothesis.
+Acknowledgements
+We thank Andrew Lampinen, Angelos Filos, Shuze Liu, Anne Collins, Tomer Ullman, and the Computational Cognitive Neuroscience Lab at Harvard generally for helpful discussions on the topic.
+This work was supported by the Department of Defense MURI program under ARO grant W911NF-23-1-0277, a Polymath Award from Schmidt Sciences, a Philip Wrightson Award from the New Zealand Neurological Foundation, and by a gift from the Chan Zuckerberg Initiative Foundation to establish the Kempner Institute for the Study of Natural and Artificial Intelligence.
+Author contribution
+W.C, H.L, and S.G conceived the model.
+W.C, S.H, and S.G conceived the experiments.
+W.C. conducted all simulations and ran all experiments.
+All authors wrote the manuscript.
+Conflict of Interest
+H.L works at LG AI Research. All other authors declare no competing financial interests.
+Data availablility
+Data and preregistration for the JaxMaze experiments are available through the Open Science Foundation repository https://doi.org/10.17605/OSF.IO/M53QH; and for the Craftax experiments at https://doi.org/10.17605/OSF.IO/B2EVM.
+Code availablility
+Code for this study is available at https://github.com/wcarvalho/multitask_preplay.
+References
+[1]
+Wouter Kool, Fiery A Cushman, and Samuel J Gershman.
+When does model-based control pay off?
+PLoS computational biology, 12(8):e1005090, 2016.
+[2]
+Wilka Carvalho, Momchil S Tomov, William de Cothi, Caswell Barry, and Samuel J Gershman.
+Predictive representations: building blocks of intelligence.
+Neural Computation, pages 1–74, 2024.
+[3]
+Volodymyr Mnih, Koray Kavukcuoglu, David Silver, Andrei A Rusu, Joel Veness, Marc G Bellemare, Alex Graves, Martin Riedmiller, Andreas K Fidjeland, Georg Ostrovski, et al.
+Human-level control through deep reinforcement learning.
+nature, 518(7540):529–533, 2015.
+[4]
+Richard S Sutton.
+Integrated architectures for learning, planning, and reacting based on approximating dynamic programming.
+In Machine learning proceedings 1990, pages 216–224. Elsevier, 1990.
+[5]
+Samuel J Gershman, Arthur B Markman, and A Ross Otto.
+Retrospective revaluation in sequential decision making: a tale of two systems.
+Journal of Experimental Psychology: General, 143(1):182, 2014.
+[6]
+Tom Schaul, Daniel Horgan, Karol Gregor, and David Silver.
+Universal value function approximators.
+In International conference on machine learning, pages 1312–1320. PMLR, 2015.
+[7]
+Leslie Pack Kaelbling.
+Learning to achieve goals.
+In IJCAI, volume 2, pages 1094–1098. Citeseer, 1993.
+[8]
+Momchil S Tomov, Eric Schulz, and Samuel J Gershman.
+Multi-task reinforcement learning in humans.
+Nature Human Behaviour, 5(6):764–773, 2021.
+[9]
+Open Ended Learning Team, Adam Stooke, Anuj Mahajan, Catarina Barros, Charlie Deck, Jakob Bauer, Jakub Sygnowski, Maja Trebacz, Max Jaderberg, Michael Mathieu, et al.
+Open-ended learning leads to generally capable agents.
+arXiv preprint arXiv:2107.12808, 2021.
+[10]
+André Barreto, Will Dabney, Rémi Munos, Jonathan J Hunt, Tom Schaul, Hado P van Hasselt, and David Silver.
+Successor features for transfer in reinforcement learning.
+Advances in Neural Information Processing Systems, 30, 2017.
+[11]
+Andre Barreto, Diana Borsa, John Quan, Tom Schaul, David Silver, Matteo Hessel, Daniel Mankowitz, Augustin Zidek, and Remi Munos.
+Transfer in deep reinforcement learning using successor features and generalised policy improvement.
+In International Conference on Machine Learning, pages 501–510. PMLR, 2018.
+[12]
+Ida Momennejad, Evan M Russek, Jin H Cheong, Matthew M Botvinick, Nathaniel Douglass Daw, and Samuel J Gershman.
+The successor representation in human reinforcement learning.
+Nature Human Behaviour, 1(9):680–692, 2017.
+[13]
+Ida Momennejad, A Ross Otto, Nathaniel D Daw, and Kenneth A Norman.
+Offline replay supports planning in human reinforcement learning.
+elife, 7:e32548, 2018.
+[14]
+Quentin JM Huys, Níall Lally, Paul Faulkner, Neir Eshel, Erich Seifritz, Samuel J Gershman, Peter Dayan, and Jonathan P Roiser.
+Interplay of approximate planning strategies.
+Proceedings of the National Academy of Sciences, 112(10):3098–3103, 2015.
+[15]
+Michael Matthews, Michael Beukman, Benjamin Ellis, Mikayel Samvelyan, Matthew Jackson, Samuel Coward, and Jakob Foerster.
+Craftax: A lightning-fast benchmark for open-ended reinforcement learning.
+In International Conference on Machine Learning (ICML), 2024.
+[16]
+Rishabh Agarwal, Marlos C Machado, Pablo Samuel Castro, and Marc G Bellemare.
+Contrastive behavioral similarity embeddings for generalization in reinforcement learning.
+arXiv preprint arXiv:2101.05265, 2021.
+[17]
+Tejas D Kulkarni, Karthik Narasimhan, Ardavan Saeedi, and Josh Tenenbaum.
+Hierarchical deep reinforcement learning: Integrating temporal abstraction and intrinsic motivation.
+Advances in neural information processing systems, 29, 2016.
+[18]
+Diana Borsa, André Barreto, John Quan, Daniel Mankowitz, Rémi Munos, Hado Van Hasselt, David Silver, and Tom Schaul.
+Universal successor features approximators.
+arXiv preprint arXiv:1812.07626, 2018.
+[19]
+Agnes Norbury, Trevor W Robbins, and Ben Seymour.
+Value generalization in human avoidance learning.
+Elife, 7:e34779, 2018.
+[20]
+Eric Schulz, Emmanouil Konstantinidis, and Maarten Speekenbrink.
+Putting bandits into context: How function learning supports decision making.
+Journal of experimental psychology: learning, memory, and cognition, 44(6):927, 2018.
+[21]
+Charley M Wu, Björn Meder, and Eric Schulz.
+Unifying principles of generalization: past, present, and future.
+Annual Review of Psychology, 76, 2024.
+[22]
+Sam Hall-McMaster, Momchil S Tomov, Samuel J Gershman, and Nicolas W Schuck.
+Neural evidence that humans reuse strategies to solve new tasks.
+PLoS Biology, 23:e3003174, 2025.
+[23]
+Marcin Andrychowicz, Filip Wolski, Alex Ray, Jonas Schneider, Rachel Fong, Peter Welinder, Bob McGrew, Josh Tobin, OpenAI Pieter Abbeel, and Wojciech Zaremba.
+Hindsight experience replay.
+Advances in neural information processing systems, 30, 2017.
+[24]
+Rui Yang, Meng Fang, Lei Han, Yali Du, Feng Luo, and Xiu Li.
+Mher: Model-based hindsight experience replay.
+arXiv preprint arXiv:2107.00306, 2021.
+[25]
+Zhaohan Daniel Guo and Emma Brunskill.
+Directed exploration for reinforcement learning.
+arXiv preprint arXiv:1906.07805, 2019.
+[26]
+Zhizhou Ren, Kefan Dong, Yuan Zhou, Qiang Liu, and Jian Peng.
+Exploration via hindsight goal generation.
+Advances in Neural Information Processing Systems, 32, 2019.
+[27]
+Lorenzo Moro, Amarildo Likmeta, Enrico Prati, Marcello Restelli, et al.
+Goal-directed planning via hindsight experience replay.
+In 10th International Conference on Learning Representations, ICLR 2022, pages 1–16, 2022.
+[28]
+Vivek Veeriah, Junhyuk Oh, and Satinder Singh.
+Many-goals reinforcement learning.
+arXiv preprint arXiv:1806.09605, 2018.
+[29]
+Russell Mendonca, Oleh Rybkin, Kostas Daniilidis, Danijar Hafner, and Deepak Pathak.
+Discovering and achieving goals via world models.
+Advances in Neural Information Processing Systems, 34:24379–24391, 2021.
+[30]
+Anthony Brohan, Noah Brown, Justice Carbajal, Yevgen Chebotar, Xi Chen, Krzysztof Choromanski, Tianli Ding, Danny Driess, Avinava Dubey, Chelsea Finn, et al.
+Rt-2: Vision-language-action models transfer web knowledge to robotic control.
+arXiv preprint arXiv:2307.15818, 2023.
+[31]
+Julian Schrittwieser, Ioannis Antonoglou, Thomas Hubert, Karen Simonyan, Laurent Sifre, Simon Schmitt, Arthur Guez, Edward Lockhart, Demis Hassabis, Thore Graepel, et al.
+Mastering atari, go, chess and shogi by planning with a learned model.
+Nature, 588(7839):604–609, 2020.
+[32]
+Manolis Savva, Abhishek Kadian, Oleksandr Maksymets, Yili Zhao, Erik Wijmans, Bhavana Jain, Julian Straub, Jia Liu, Vladlen Koltun, Jitendra Malik, et al.
+Habitat: A platform for embodied ai research.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 9339–9347, 2019.
+[33]
+Andrew Szot, Alexander Clegg, Eric Undersander, Erik Wijmans, Yili Zhao, John Turner, Noah Maestre, Mustafa Mukadam, Devendra Singh Chaplot, Oleksandr Maksymets, et al.
+Habitat 2.0: Training home assistants to rearrange their habitat.
+Advances in neural information processing systems, 34:251–266, 2021.
+[34]
+Wilka Carvalho, Anthony Liang, Kimin Lee, Sungryull Sohn, Honglak Lee, Richard L Lewis, and Satinder Singh.
+Reinforcement learning for sparse-reward object-interaction tasks in a first-person simulated 3d environment.
+arXiv preprint arXiv:2010.15195, 2020.
+[35]
+George Dragoi and Susumu Tonegawa.
+Preplay of future place cell sequences by hippocampal cellular assemblies.
+Nature, 469(7330):397–401, 2011.
+[36]
+George Dragoi and Susumu Tonegawa.
+Distinct preplay of multiple novel spatial experiences in the rat.
+Proceedings of the National Academy of Sciences, 110(22):9100–9105, 2013.
+[37]
+H Freyja Ólafsdóttir, Caswell Barry, Aman B Saleem, Demis Hassabis, and Hugo J Spiers.
+Hippocampal place cells construct reward related sequences through unexplored space.
+Elife, 4:e06063, 2015.
+[38]
+Richard S Sutton and Andrew G Barto.
+Reinforcement Learning: An Introduction.
+MIT Press, 2018.
+[39]
+Steven Kapturowski, Georg Ostrovski, John Quan, Remi Munos, and Will Dabney.
+Recurrent experience replay in distributed reinforcement learning.
+In International conference on learning representations, 2018.
+[40]
+Matthew W Hoffman, Bobak Shahriari, John Aslanides, Gabriel Barth-Maron, Nikola Momchev, Danila Sinopalnikov, Piotr Stańczyk, Sabela Ramos, Anton Raichuk, Damien Vincent, et al.
+Acme: A research framework for distributed reinforcement learning.
+arXiv preprint arXiv:2006.00979, 2020.
+[41]
+Chris Lu, Jakub Kuba, Alistair Letcher, Luke Metz, Christian Schroeder de Witt, and Jakob Foerster.
+Discovered policy optimisation.
+Advances in Neural Information Processing Systems, 35:16455–16468, 2022.
+[42]
+Tomáš Mikolov, Wen-tau Yih, and Geoffrey Zweig.
+Linguistic regularities in continuous space word representations.
+In Proceedings of the 2013 conference of the north american chapter of the association for computational linguistics: Human language technologies, pages 746–751, 2013.
+[43]
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin.
+Attention is all you need.
+Advances in neural information processing systems, 30, 2017.
+[44]
+Sepp Hochreiter and Jürgen Schmidhuber.
+Long short-term memory.
+Neural computation, 9(8):1735–1780, 1997.
+[45]
+Tom Schaul, John Quan, Ioannis Antonoglou, and David Silver.
+Prioritized experience replay.
+arXiv preprint arXiv:1511.05952, 2015.
+[46]
+Diederik P Kingma.
+Adam: A method for stochastic optimization.
+arXiv preprint arXiv:1412.6980, 2014.
+[47]
+Karl Cobbe, Christopher Hesse, Jacob Hilton, and John Schulman.
+Leveraging procedural generation to benchmark reinforcement learning.
+arXiv preprint arXiv:1912.01588, 2019.
+[48]
+Heinrich Küttler, Nantas Nardelli, Alexander Miller, Roberta Raileanu, Marco Selvatici, Edward Grefenstette, and Tim Rocktäschel.
+The nethack learning environment.
+Advances in Neural Information Processing Systems, 33:7671–7684, 2020.
+[49]
+Antoine Dedieu, Joseph Ortiz, Xinghua Lou, Carter Wendelken, Wolfgang Lehrach, J Swaroop Guntupalli, Miguel Lazaro-Gredilla, and Kevin Patrick Murphy.
+Improving transformer world models for data-efficient rl.
+ICML, 2025.
+[50]
+John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov.
+Proximal policy optimization algorithms.
+arXiv preprint arXiv:1707.06347, 2017.
+Methods
+Models
+Preliminaries
+We formulate domains as Partially Observable Controlled Markov Processes 𝒞=⟨𝒮,𝒜,𝒳,P,O⟩\mathcal{C}=\langle\mathcal{S},\mathcal{A},\mathcal{X},P,O\rangle, where 𝒮\mathcal{S} denotes the environment state space, 𝒜\mathcal{A} denotes its action space, and 𝒳\mathcal{X} denotes (potentially partial) observations of the environment.
+When an agent takes an action a∈𝒜a\in\mathcal{A} in state s∈𝒮s\in\mathcal{S}, the next state s′s^{\prime} is sampled according to a next state distribution s′∼P(⋅|s,a)s^{\prime}\sim P(\cdot|s,a), and an observation x′x^{\prime} is generated deterministically via O⁡(s′)O(s^{\prime}).
+We formulate tasks as Partially Observable Markov Decision Processes ℳ=⟨𝒞,Rg⟩\mathcal{M}=\langle\mathcal{C},R_{\color[rgb]{0.3359,0.707,0.9141}{g}}\rangle, with goal-parameterized reward functions: rt=Rg​(st)r_{t}=R_{\color[rgb]{0.3359,0.707,0.9141}{g}}(s_{t}).
+Henceforth, we will use “goal” and “task” interchangeably since a goal specifies a task in this setup.
+We train humans and models with the same set of training tasks 𝕄𝚝𝚛𝚊𝚒𝚗={ℳ}i=1n𝚝𝚛𝚊𝚒𝚗\mathbb{M}_{\tt train}=\{\mathcal{M}\}^{n_{\tt train}}_{i=1} and then evaluate them on the same set of evaluation tasks 𝕄𝚝𝚎𝚜𝚝={ℳ}i=1n𝚝𝚎𝚜𝚝\mathbb{\mathbb{M}}_{\tt test}=\{\mathcal{M}\}^{n_{\tt test}}_{i=1}.
+For all deep RL models, we assume access to a learned “agent state” representation which aggregates all information observed so far within an episode via a recurrent function of history (e.g., a recurrent neural network); to avoid proliferation of notation, we will assume here that the agent and environment states are identical, but in general they need not be. Thus, we write the recurrent state function as st=fθ​(xt,st−1,at−1)s_{t}=f_{\theta}(x_{t},s_{t-1},a_{t-1}), where θ\theta are the model parameters.
+We optimize models so that they learn a behavior policy πθ​(a|s,g)\pi_{\theta}(a|s,{\color[rgb]{0.3359,0.707,0.9141}{g}}) that maximizes the future reward it can expect from taking an action aa in state ss, i.e. to maximize the value function (equation 1).
+All deep RL algorithms we consider have a “replay” component to training: after an agent experiences a trajectory τ=(x1,a1,…,aT𝚎𝚗𝚟−1,xT𝚎𝚗𝚟)\tau=(x_{1},a_{1},\ldots,a_{T_{\tt env}-1},x_{T_{\tt env}}) in the environment accomplishing some task g{\color[rgb]{0.3359,0.707,0.9141}{g}}, both are added to a memory buffer ℬ\mathcal{B}. For all learning algorithms, subsequences are then sampled and “replayed”, i.e. τ∼ℬ\tau\sim\mathcal{B}, and processed by a history function to obtain an agent state representations for each time-point st=fθ​(xt,st−1,at−1)s_{t}=f_{\theta}(x_{t},s_{t-1},a_{t-1}) leading to τ=(s1,…,sT)\tau=(s_{1},\ldots,s_{T}), where T<<T𝚎𝚗𝚟T<<T_{\tt env}. Algorithms then differ in how they construct a learning objective with these data.
+Q-learning
+The simplest form of model-free RL is to directly approximate the value function (equation 1) using a parametrized function approximator Q^θπ​(st,at,g)\hat{Q}_{\theta}^{\pi}(s_{t},a_{t},{\color[rgb]{0.3359,0.707,0.9141}{g}}), here a deep neural network, trained to optimize a loss function comparing value estimates to a target function (equation 2).
+The target function is a “bootstrapped” estimate of the true value function.
+The target in equation 2 is called a 1-step return because it combines the observed reward at one timestep, rtr_{t}, with the estimated return at subsequent timesteps, maxa⁡Q^θπ​(st+1,a,g)\max_{a}\hat{Q}_{\theta}^{\pi}(s_{t+1},a,{\color[rgb]{0.3359,0.707,0.9141}{g}}), discounted by γ\gamma.
+Although the target relies on the value function approximator itself (this is the sense in which it is bootstrapped), it can nonetheless be used to incrementally improve the approximator.
+In practice, it is advantageous to optimize a generalized target, the λ\lambda-return [38]:
+Gtπ=(1−λ)∑n=1∞λn−1[rt+γrt+1+⋯γnmaxaQ^θπ(st+n,a,g)]\displaystyle G^{\pi}_{t}=(1-\lambda)\sum_{n=1}^{\infty}\lambda^{n-1}\left[r_{t}+\gamma r_{t+1}+\cdots\gamma^{n}\max_{a}\hat{Q}_{\theta}^{\pi}(s_{t+n},a,{\color[rgb]{0.3359,0.707,0.9141}{g}})\right]
+(4)
+where λ∈[0,1]\lambda\in[0,1] is a parameter that controls the exponential weighting of different nn-step returns (the term in brackets).
+Setting λ=0\lambda=0 recovers the original 1-step return. All settings of λ\lambda are valid targets for estimating the value function, but they realize different bias-variance trade-offs. We use λ=0.9\lambda=0.9, which achieves good results for our applications.
+Using the λ\lambda-return target, the complete loss function becomes:
+L𝚃𝙳​(τ,g,θ)=1T−1​∑t=1T−1(Gtλ−Q^θπ​(st,at,g))2,\displaystyle L_{\tt TD}(\tau,{\color[rgb]{0.3359,0.707,0.9141}{g}},\theta)=\frac{1}{T-1}\sum^{T-1}_{t=1}\Big(G^{\lambda}_{t}-\hat{Q}_{\theta}^{\pi}(s_{t},a_{t},{\color[rgb]{0.3359,0.707,0.9141}{g}})\Big)^{2},
+(5)
+where the single-transition loss is now averaged over all transitions in the replay buffer.
+To map the value function to actions, we use a simple ϵ\epsilon-greedy policy, which chooses at=argmaxaQ^θπ​(st,a,g)a_{t}=\operatornamewithlimits{argmax}_{a}\hat{Q}_{\theta}^{\pi}(s_{t},a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) with probability 1−ϵ1-\epsilon or a random action with probability ϵ\epsilon. This ensures that the agent explores actions which are currently low-value but might turn out to be high-value with more experience. Much more sophisticated exploration policies have been developed, but our focus here is on learning algorithms, which is why we deliberately adopted the simplest possible policy.
+Dyna
+Q-learning relies purely on experienced trajectories for value estimation. If the agent additionally has access to a model of the environment, P^\hat{P}, it can synthesize (“preplay”) data for improving its estimates (provided the model is reasonably accurate). This is the essential idea underlying the Dyna architecture [4], summarized in Figure 6.
+In our implementation of Dyna, synthetic data τ𝚜𝚒𝚖\tau_{\tt sim} is sampled from the environment model by running the model forward from observations in the replay buffer. The action selection policy is the same as the one used to generate real actions. This is repeated to produce n𝚜𝚒𝚖n_{\tt sim} trajectories stored in a preplay buffer. The synthetic data are treated in the same way as real data, entering into the TD loss (equation 5).
+Multitask Preplay
+Multitask Preplay, summarized in Figure 6, is very similar to Dyna, with the key difference that it takes advantage of counterfactual task simulation. Specifically, for each experienced state sts_{t}, a set of n𝚐𝚘𝚊𝚕𝚜n_{\tt goals} (potentially counterfactual) goals G={gi∼pg(⋅|st)}i=1n𝚐𝚘𝚊𝚕𝚜G=\{g_{i}\sim p_{g}(\cdot|s_{t})\}^{n_{\tt goals}}_{i=1} is sampled from a goal distribution pg(⋅|st)p_{g}(\cdot|s_{t}). Here we assume that this distribution is uniform over accessible goals, but more sophisticated choices are possible (we leave this as a topic for future work). For each goal, synthetic data is then sampled as in Dyna, with the difference that the greedy actions in the ϵ\epsilon-greedy policy are chosen according to:
+at=argmaxaαg​Q^θπ​(st,a,g)+αg′​Q^θπ​(st,a,g′),\displaystyle a_{t}=\operatornamewithlimits{argmax}_{a}\alpha_{\color[rgb]{0.3359,0.707,0.9141}{g}}\hat{Q}_{\theta}^{\pi}(s_{t},a,{\color[rgb]{0.3359,0.707,0.9141}{g}})+\alpha_{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}\hat{Q}_{\theta}^{\pi}(s_{t},a,{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}),
+(6)
+where αg\alpha_{\color[rgb]{0.3359,0.707,0.9141}{g}} and αg′\alpha_{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} are coefficients. This has the benefit of planning in simulation with a bias towards the counterfactual task g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} but enabling simulation to continue according to the real-life goal g{\color[rgb]{0.3359,0.707,0.9141}{g}} if the counterfactual value predictions are low (e.g., on task completion). We will denote this preplay policy by π𝚙𝚛𝚎𝚙𝚕𝚊𝚢\pi_{\tt preplay}.
+TD-learning objectives are “off-policy” in that you can update your predictive representations with data that was generated by an arbitrary policy, such as our simulation policy.
+This first allows us to improve our predictions for the counterfactual goal with LTD​(τ𝚜𝚒𝚖,g′)L_{\text{TD}}(\tau_{\tt sim},{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}), which in turns improves our ability to plan for this goal.
+Second, by using this data to optimize predictions for our real-life goal g{\color[rgb]{0.3359,0.707,0.9141}{g}} with LTD​(τ𝚜𝚒𝚖,g)L_{\text{TD}}(\tau_{\tt sim},{\color[rgb]{0.3359,0.707,0.9141}{g}}), it allows us to see if pursuing the counterfactual goal g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} doesn’t lead to better outcomes for our real-life goal g{\color[rgb]{0.3359,0.707,0.9141}{g}}.
+DynaMultitask PreplaySample trajectory ​τ​ and goal ​g​ via replaySample trajectory ​τ​ and goal ​g​ via replayEvaluate loss: L←LTD(τ,g)Evaluate loss: L←LTD(τ,g)For ​t∈(1,…,T)For ​t∈(1,…,T)For ​j∈(1,…,n𝚐𝚘𝚊𝚕𝚜)Sample counterfactual goal: g′∼pg(⋅|st)For ​i∈(1,…,n𝚜𝚒𝚖)For ​i∈(1,…,n𝚙𝚛𝚎𝚙𝚕𝚊𝚢)Sample trajectory ​τ𝚜𝚒𝚖​ starting at ​stSample trajectory ​τ𝚜𝚒𝚖​ starting at ​stUpdate loss: L←L+LTD(τ𝚜𝚒𝚖,g)Update loss: L←L+ηgLTD(τ𝚜𝚒𝚖,g)Update loss:L←L+ηg′​LTD​(τ𝚜𝚒𝚖,g′)Update parameters: θ←θ−η∇θLUpdate parameters: θ←θ−η∇θL\begin{array}[]{ll}\hline\cr\textbf{Dyna}&\textbf{Multitask Preplay}\\
+\hline\cr\text{Sample trajectory }\tau\text{ and goal }{\color[rgb]{0.3359,0.707,0.9141}{g}}\text{ via replay}&\text{Sample trajectory }\tau\text{ and goal }{\color[rgb]{0.3359,0.707,0.9141}{g}}\text{ via replay}\\
+\text{Evaluate loss: }L\leftarrow L_{\text{TD}}(\tau,{\color[rgb]{0.3359,0.707,0.9141}{g}})&\text{Evaluate loss: }L\leftarrow L_{\text{TD}}(\tau,{\color[rgb]{0.3359,0.707,0.9141}{g}})\\
+\text{For }t\in(1,\ldots,T)&\text{For }t\in(1,\ldots,T)\\
+&\quad\text{For }j\in(1,\ldots,n_{\tt goals})\\
+&\quad\quad\text{Sample counterfactual goal: }{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}\sim p_{g}(\cdot|s_{t})\\
+\quad\text{For }i\in(1,\ldots,n_{\tt{sim}})&\quad\quad\text{For }i\in(1,\ldots,n_{\tt{preplay}})\\
+\quad\quad\text{Sample trajectory }\tau_{\tt sim}\text{ starting at }s_{t}&\quad\quad\quad\text{Sample trajectory }\tau_{\tt sim}\text{ starting at }s_{t}\\
+\quad\quad{\color[rgb]{0,0,0}\text{Update loss: }L\leftarrow L+L_{\text{TD}}(\tau_{\tt sim},{\color[rgb]{0.3359,0.707,0.9141}{g}})}&\quad\quad\quad\color[rgb]{0,0,0}\text{Update loss: }L\leftarrow L+\eta_{{\color[rgb]{0.3359,0.707,0.9141}{g}}}L_{\text{TD}}(\tau_{\tt sim},{\color[rgb]{0.3359,0.707,0.9141}{g}})\\
+&\quad\quad\quad\color[rgb]{0,0,0}\text{Update loss}:L\leftarrow L+\eta_{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}}L_{\text{TD}}(\tau_{\tt sim},{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}})\\
+\text{Update parameters: }\theta\leftarrow\theta-\eta\nabla_{\theta}L&\text{Update parameters: }\theta\leftarrow\theta-\eta\nabla_{\theta}L\\
+\hline\cr\end{array}
+Figure 6: Comparison between Dyna and Multitask Preplay.
+In our experiments, n𝚜𝚒𝚖=n𝚐𝚘𝚊𝚕𝚜⋅n𝚙𝚛𝚎𝚙𝚕𝚊𝚢n_{\tt sim}=n_{\tt goals}\cdot n_{\tt preplay}, so that Dyna and Multitask Preplay have the exact same simulation budget. The difference is in how simulations are chosen and how they are used for learning. ηg\eta_{{\color[rgb]{0.3359,0.707,0.9141}{g}}} and ηg′\eta_{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}} are set to 11 for all experiments.
+Universal Successor Features
+Successor features (SFs) are a form of predictive representation that generalize the standard reward-predictive representation (equation 1) used in RL to arbitrary feature-predictive representations [2]. The key assumption of SFs is that reward for goal g{\color[rgb]{0.3359,0.707,0.9141}{g}} can be expressed as a dot-product between state-features ϕ⁡(s)\phi(s) and a “preference vector” wgw_{{\color[rgb]{0.3359,0.707,0.9141}{g}}} for those features Rg​(s)=ϕ​(s)⊤​wgR_{\color[rgb]{0.3359,0.707,0.9141}{g}}(s)=\phi(s)^{\top}w_{{\color[rgb]{0.3359,0.707,0.9141}{g}}}, where ϕ⁡(s),wg∈ℝd\phi(s),w_{{\color[rgb]{0.3359,0.707,0.9141}{g}}}\in\mathbb{R}^{d}.
+SFs are defined as the predictions of the expected discounted accumulated features ϕ\phi under policy π\pi:
+ψπ(s,a)=𝔼[∑t=0∞γtϕ(st+1)|s0=s,a∼π].\psi^{\pi}(s,a)=\mathbb{E}\left[\sum^{\infty}_{t=0}\gamma^{t}\phi(s_{t+1})|s_{0}=s,a\sim\pi\right].
+(7)
+Action-values can be expressed as a dot-product between SFs and a corresponding preference vector: Qπ​(s,a,g)=ψπ​(s,a)⊤​wgQ^{\pi}(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}})=\psi^{\pi}(s,a)^{\top}w_{{\color[rgb]{0.3359,0.707,0.9141}{g}}}.
+To facilitate generalization across tasks and policies, we will consider Universal Successor Feature Approximators [18], which are the analogue of goal-conditioned value functions described above: the function approximator ψ^θπ​(s,a,g)\hat{\psi}_{\theta}^{\pi}(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) takes the task as an additional input.
+We assume that the features ϕ⁡(s)\phi(s) are additionally defined by encounters with landmark objects. In fully observable domains such as JaxMaze (Figure 3), ϕk​(s)=1\phi_{k}(s)=1 every time landmark kk is within some radius of the agent (0 otherwise). In partially observable domains such as Craftax (Figure 4), landmark features activate when the object is visible to the agent.
+The structure of the learning algorithm is essentially the same as for Q-learning, with the value function replaced by SFs. An analogous λ\lambda-return can be defined for SFs (again replacing rewards with features). Parameters of the function approximator are likewise optimized to the squared difference between the empirical and predicted λ\lambda-returns.
+As with Multitask Preplay, we assume that the algorithm knows about all accessible goals within a domain G={gi}i=1n𝚝𝚛𝚊𝚒𝚗+n𝚝𝚎𝚜𝚝G=\{g_{i}\}^{n_{\tt train}+n_{\tt test}}_{i=1}, along with their associated preference vectors. Thus, a trajectory τ\tau collected for goal g{\color[rgb]{0.3359,0.707,0.9141}{g}} could be used to learn from all goals by randomly sampling goals and optimizing the aggregated loss. While in principle this endows the algorithm with the same generalization capabilities as Multitask Preplay, it critically depends on the ability to directly experience many different tasks, so that all the heavy lifting can be done by a purely model-free learning algorithm. The premise of this paper is that agents in the real world rarely have access to such abundance of direct experience.
+SFs also enable another form of generalization through the reuse of previous policies for a new task. The key algorithmic tool is generalized policy iteration (GPI)[11], which selects actions for a new task g𝚗𝚎𝚠{g_{\tt new}} according to:
+a⁡(s,g𝚗𝚎𝚠)=argmaxa∈𝒜maxw∈𝒞​{ψ^θπ​(s,a,w)⊤​wg𝚗𝚎𝚠},\displaystyle a(s,{g_{\tt new}})=\operatornamewithlimits{argmax}_{a\in\mathcal{A}}\max_{w\in\mathcal{C}}\{\hat{\psi}^{\pi}_{\theta}(s,a,w)^{\top}w_{g_{\tt new}}\},
+(8)
+If 𝒞=𝒲𝚝𝚛𝚊𝚒𝚗\mathcal{C}=\mathcal{W}_{\tt train}, then this corresponds to seeing if any training policy leads to features specified by wg𝚗𝚎𝚠w_{g_{\tt new}}. However, if we learned ψ^θ​(s,a,wg𝚗𝚎𝚠)\hat{\psi}_{\theta}(s,a,w_{g_{\tt new}}) with counterfactual task learning (i.e. collected data with 𝒲𝚝𝚛𝚊𝚒𝚗\mathcal{W}_{\tt train} but computed learning updates for wg𝚗𝚎𝚠w_{g_{\tt new}}), we can see if ψ^θ​(s,a,wg𝚗𝚎𝚠)\hat{\psi}_{\theta}(s,a,w_{g_{\tt new}}) doesn’t already contain landmark and task-compleition knowledge that optimizes wg𝚗𝚎𝚠w_{g_{\tt new}}. Two options for using this knowledge is to set 𝒞=𝒲𝚝𝚛𝚊𝚒𝚗∪{wg𝚗𝚎𝚠}\mathcal{C}=\mathcal{W}_{\tt train}\cup\{w_{g_{\tt new}}\} or 𝒞={wg𝚗𝚎𝚠}\mathcal{C}=\{w_{g_{\tt new}}\}.
+Implementation details
+We build our model closely following the Recurrent Replay Q-network architecture [39] from the ACME codebase [40].
+We begin with default hyperparameters from ACME and change them to achieve optimal training task performance. Optimal training performance is readily attainable across all tasks we study.
+We base our Jax implementation on PureJaxRL [41].
+We summarize the network architecture used by Q-learning, Dyna, and Multitask Preplay in Extended Fig. 9.
+We present shared hyperparameters across all models in Table 1 and model-specific parameters in Table 2.
+Q-Networks.
+JaxMaze: The environment generates DD categorical observation features, each embedded into 64 dimensions via learned embedding matrices [42].
+We leverage word embeddings because they are effective for learning categorical representations [43].
+These embeddings are flattened into a D×64D\times 64 dimensional vector.
+Goal vectors have CC dimensions and are processed through a 128-unit linear layer.
+We concate the observation and goal embeddings and give them as input to a 256-unit Long short-term memory (LSTM) [44].
+We leverage an LSTM, because it facilitates passing gradients through long time-series data such as our replay data. This dramatically improves learning of recurrent Q-networks.
+hHe output is the LSTM is concatenated with the goal embedding and passed through a 1024-unit MLP with 22 hidden layers and outputs AA action values.
+All layers use ReLU activations and omit bias terms.
+Craftax: The architecture mirrors JaxMaze, except that Craftax produces continuous features (normalized between 0 and 1) so we do not embed but pass them directly into the LSTM alongside the goal encoding. We do not omit bias terms here.
+Successor Feature Networks.
+These networks share the Q-network architecture but output A×CA\times C successor feature values instead of AA Q-values. Action values are computed via per-action dot products with the goal vector.
+Training.
+All models train with N=32N=32 parallel environments.
+A model will begin performing gradient updates after 10,000 data points are in the replay buffer.
+Model-free methods update every 160160 environment steps across both domains.
+Dyna and Multitask Preplay update every 160160 environment steps in Jaxmaze and every 3232 steps in Craftax.
+We tried to update model-free methods more frequently in Craftax but found this lead to degraded performance.
+All models select actions with an ϵ\epsilon-greedy exploration where ϵ\epsilon values are distributed logarithmically between 0.050.05 and 0.90.9 using base 0.10.1.
+This logarithmic spacing means more values cluster toward the lower end of the range but stay within the range of [.1,.9][.1,.9].
+Each environment has its own unique epsilon value that is kept constant throughout training.
+Experience Replay.
+We employ prioritized experience replay [45], which samples training transitions based on their TD error magnitude rather than uniformly.
+This allows agents to learn high-error experiences more quickly.
+The importance sampling exponent (we use 0.60.6) moderately corrects for the bias introduced by non-uniform sampling, while the maximum priority weight (we use 0.90.9) prevents any single high-priority transition from dominating gradient updates.
+We use batch sizes with N=32N=32 trajectories of length T=40T=40 for both JaxMaze and Craftax.
+One difference is that we find longer trajectories of length T=80T=80 improve performance of model-free methods in Craftax.
+Counterfactual simulation.
+Both Dyna and Multitask Preplay use oracle world models. The key between real data and simulated data is that simulated data can must begin from some starting “replayed” state and can only do a finite number of simulation steps.
+We set this to 1515 for JaxMaze and 2020 for Craftax.
+We have simulation policies use epsilon values distributed logarithmically between 11 and 33 using a base of 0.10.1, which effectively keeps values in the range of [0,.1][0,.1] with a bias for smaller values.
+Optimization.
+Temporal Difference learning methods use their own predictions when constructing prediction targets. This means that as a model learns, its prediction target is changing, which can make learning unstable [3].
+To mitigate this, we employ “target networks”, where we have a second set of parameters that are used to compute prediction targets.
+These parameters are updated to the latest parameters every 10001000 learning updates.
+We use Adam optimizer [46] with default values except changing the epsilon value to 10−510^{-5}. This is the default in ACME and increases numerical stability by preventing division by very small numbers in the denominator of the parameter updates.
+We use learning rates of 0.0010.001 for model-free methods and 0.00030.0003 for model-based methods in JaxMaze; all methods use a learning rate of 0.00030.0003 in Craftax.
+To prevent updates with gradients that are too large, we clip gradients to have a maximum global norm (across all parameters) of 8080.
+Environments
+JaxMaze.
+Tasks involve controlling a red triangle to obtain objects in the maze (see Figure 3). The red triangle can move in any cardinal direction that’s not blocked by a wall. When the red triangle moves over an object, it immediately collects it and the episode terminates.
+Observations of the environment contain the full map. Humans observe pixels and all models get symbolic representations of the entire map.
+Actions: Agents can move up, down, left, and right.
+Rewards: When a task’s goal object is collected, agents get a reward of 11; all other timesteps get a reward of 00.
+Goal-conditioned Craftax. This domain is a variant of the original Craftax environment [15].
+Tasks involve obtaining diamonds, sapphires, or rubies. Once a stone is collected, the episode terminates.
+Observations of the environment contain either the full map or a zoomed-in view (see Figure 4). During training, human subjects observe the full map and the zoomed-in view; during testing, they only see the zoomed-in view. All models only see the zoomed-in view during both training and testing. Models get symbolic representations of the entire map.
+Actions: Agents can move up, down, left, right, or select a “do” action which will collect the object in front of an agent.
+Rewards: When a task’s goal object is collected, agents get a reward of 11; all other timesteps get a reward of 00.
+To make the environment easier for agents to learn in 1 hour, we start agents with a large “strength”—i.e. with the tools necessary to mine their goal object (e.g., a pickaxe), and made parts of the map that would otherwise need to be destroyed (such as non-precious stones) passable.
+Experiment design
+All experiments were preregistered (see Data availablilty) and approved by the Harvard IRB.
+All subjects were recruited with CloudResearch and provided informed consent.
+Sample sizes were determined based on pilot experiments (see Reporting summary).
+We implemented experiments using NiceWebRL11
+1
+https://github.com/wcarvalho/nicewebrl/.
+All experiments used the following block design. An experiment consisted of 44 blocks, where each black had an associated maze.
+For JaxMaze, each block within an experiment presented a rotation of the same maze. In Craftax, different blocks had different procedurally generated maps.
+Blocks were divided into a training segment where subjects learned tasks from 𝕄𝚝𝚛𝚊𝚒𝚗\mathbb{M}_{\tt train} and a subsequent evaluation segment where subjects were tested on tasks from 𝕄𝚝𝚎𝚜𝚝\mathbb{M}_{\tt test}.
+During training, subjects had 8080 attempts to successfully complete 88 trials per train task. During evaluation, subjects had 11 attempt for each evaluation task.
+Subjects were given a bonus for completing evaluation tasks more quickly but there was no time-limit.
+When a trial was completed, subjects had to press a key to move on to the next trial.
+Across subjects, block ordering and object categories were randomized.
+The order that tasks was presented was also randomized.
+JaxMaze: Two Paths experiment (Figure 3 A) and Shortcut experiment (Figure 3 K). Both experiments followed the same protocol but differed in the mazes presented to subjects. Individual blocks consisted of 22 training tasks and 11 evaluation task. During training, subjects were told what task they would later be evaluated on and their starting location was chosen from 88 possible locations. Subjects were told that they would receive a bonus for completing the evaluation task in under 2020 seconds.
+JaxMaze: Juncture experiments (Figure 3 E-F). Invididual blocks consisted of 11 training task and 22 evaluation tasks. During training, subject’s starting location was chosen from 88 possible locations. Across all experiments, subjects were spawned in a novel starting location during evaluation. We tested 33 conditions in these experiments: (1) the test object is nearby a training path and known during training (𝚗𝚎𝚊𝚛,𝚔𝚗𝚘𝚠\tt{near,know}; Figure 3 E), (2) the test object is nearby a training path and not known during training (𝚗𝚎𝚊𝚛,𝚞𝚗𝚔𝚗𝚘𝚠𝚗\tt{near,unknown}; Figure 3 F), and one where the test object is “far” a training path and known during training (𝚏𝚊𝚛,𝚔𝚗𝚘𝚠\tt{far,know}; Figure 3 G). For each condition, there were 2 evaluation tasks which had the same optimal path as a solution—but in different parts of the map. For the condition when an object was nearby but unknown, we ensured that subjects could not guess which object they would be evaluated on by having two potential goal objects on opposite sides from the spawning location. When the test object was nearby, subjects were told they’d get a bonus for completing evaluation tasks in under 33 seconds; when it was further way, we changed this to 1010 seconds.
+JaxMaze: Intermediary start experiment (Figure 3 I) details. Individual blocks consisted of 22 training tasks and 22 evaluation tasks. During training, subjects were told what task they would later be evaluated on. Subjects were told they’d get a bonus for completing evaluation tasks in under 2020 seconds.
+Craftax: Multiple paths experiment (Figure 4).
+Inividual blocks had a unique map, where we placed 22 train objects in distinct locations and then a test object visibly nearby 11 of the train objects. Like in our JaxMaze experiments, we chose start and end positions such that there were two paths to the test object—where one overlapped with the optimal path to the train object and one that did not. To get maps with this property, we procedurally generated 100 worlds and manually chose from this set. To create this gap, we exploited that subjects cannot pass through lava or water and thus would have to go around, creating two paths to objects.
+Blocks were divided into a training segment where subjects learned 22 training tasks from 𝕄𝚝𝚛𝚊𝚒𝚗\mathbb{M}_{\tt train} and subsequent an evaluation segment where subjects were tested on 11 evaluation task from 𝕄𝚝𝚎𝚜𝚝\mathbb{M}_{\tt test}.
+We ran two conditions: one were subjects were told what task they would later be evaluated on and one where they weren’t. In each training episode, their starting location was chosen from 44 possible locations. Subjects were told they’d get a bonus for completing evaluation tasks in under 2020 seconds.
+Statistical Analyses
+Path reuse (Figure 3 B&L and Figure 4).
+To test whether people demonstrated above chance evidence of partial path reuse, we first computed the proportion of trials in which each subject reused the prior training path at evaluation.
+JaxMaze We define path reuse as follows. We have two binary matricies M𝚝𝚛𝚊𝚒𝚗M_{\tt train} and M𝚝𝚎𝚜𝚝M_{\tt test} of the same dimension H×WH\times W that have M⁡(i,j)=1M(i,j)=1 if an agent was in position i,ji,j.
+We compute path overlap oo of how much a participant’s test path overlaps with their training path by computing how much of the path is shared, divided by the length of the test path, i.e.
+o𝚖𝚊𝚙=M𝚝𝚛𝚊𝚒𝚗⊙M𝚝𝚎𝚜𝚝‖M𝚝𝚎𝚜𝚝‖o_{\tt map}=\frac{M_{\tt train}\odot M_{\tt test}}{||M_{\tt test}||}, where ⊙\odot is an element-wise product and ‖M‖||M|| defines the norm of matrix MM. Note that o𝚖𝚊𝚙∈(−1,1)o_{\tt map}\in(-1,1).
+Path reuse is then p𝚛𝚎𝚞𝚜𝚎=o𝚖𝚊𝚙>α𝚖𝚊𝚙p_{\tt reuse}=o_{\tt map}>\alpha_{\tt map} where α𝚖𝚊𝚙\alpha_{\tt map} is a threshold. We set α𝚖𝚊𝚙=.5\alpha_{\tt map}=.5 for prediction 1 and α𝚖𝚊𝚙=.7\alpha_{\tt map}=.7 for prediction 2.
+Craftax is a more open-ended environment where many paths can be taken between two points. To account for this, we have M𝚝𝚛𝚊𝚒𝚗​(i,j)=1M_{\tt train}(i,j)=1 for all points along a person’s train path or points 11 position away (i.e. i±1i\pm 1 or j±1j\pm 1). It’s possible for there to be a relatively high overlap but for the participant to come in from a different angle, so we additionally measure the cosine similarity for the last 1010 positions of a person’s path. Let pp be a vector of positions a person has taken. Then we compute direction overlap via cosine similarity as o𝚍𝚒𝚛=v𝚝𝚛𝚊𝚒𝚗⊤​v𝚝𝚛𝚊𝚒𝚗‖v𝚝𝚛𝚊𝚒𝚗‖⋅‖v𝚝𝚎𝚜𝚝‖o_{\tt dir}=\frac{v_{\tt train}^{\top}v_{\tt train}}{||v_{\tt train}||\cdot||v_{\tt test}||} where v=110​∑t=T−11T−1(pt+1−pt)v=\frac{1}{10}\sum_{t=T-11}^{T-1}(p_{t+1}-p_{t}) and x⊤​yx^{\top}y is a dot-product (we repeat this for both train and test). Note that o𝚍𝚒𝚛∈(−1,1)o_{\tt dir}\in(-1,1).
+We had path reuse be 11 if there was a sufficient overlap for both measures or if map path reuse was very high.
+That is, path reuse is then p𝚛𝚎𝚞𝚜𝚎=(o𝚖𝚊𝚙>α𝚖𝚊𝚙∧o𝚍𝚒𝚛>α𝚍𝚒𝚛)∨(o𝚖𝚊𝚙>2⋅α𝚖𝚊𝚙)p_{\tt reuse}=\left(o_{\tt map}>\alpha_{\tt map}\land o_{\tt dir}>\alpha_{\tt dir}\right)\lor\left(o_{\tt map}>2\cdot\alpha_{\tt map}\right) where α𝚖𝚊𝚙\alpha_{\tt map} is a direction threshold. We used α𝚖𝚊𝚙=.25\alpha_{\tt map}=.25 and α𝚍𝚒𝚛=.5\alpha_{\tt dir}=.5.
+We then tested whether the resulting distribution was normally distributed using a Shapiro-Wilk test. As the data were not normally distributed in all cases (all W-values >> 2964 and all p-values <9.4×10−9<9.4\times 10^{-9} for JaxMaze; all W-values >2966>2966 and all p-values <1.3×10−10<1.3\times 10^{-10} for Craftax), we tested whether the proportion of evaluation trials with partial reuse was significantly greater than 0.50.5, using non-parametric, one-sided Wilcoxon signed-rank tests.
+RTs during partial reuse (Figure 3 C&D).
+An episode of TT steps contains TT response time (RT) measurements. Each RT measurement corresponds to the time between when an image is seen by a subject to when they hit a key in response. We applied all statistics to log-transformed RT measurements because these approximately satisfy the Gaussian distributional assumptions of our regression analyses. In this analysis, we either look at the maximum RT value across all TT steps or the very first one.
+To evaluate log RTs on reuse and non-reuse choices, we used linear mixed effects models (LMEs) with the following equation: R​T=B​0+B​1×p𝚛𝚎𝚞𝚜𝚎+B​2×(1|subject ID)+ϵRT=B0+B1\times p_{\tt reuse}+B2\times(1|\text{subject ID})+\epsilon.
+In this equation, B0 is a constant and ϵ\epsilon is residual error.
+The fixed effect (path score) is a binary variable indicating whether subjects partially reused a training path (1) or followed a new path (0) on a given evaluation trial.
+The random effect (1|subject ID)(1|\text{subject ID}) models random intercepts for each subject.
+LMEs were used in these cases because the path score measure was choice dependent, as opposed to being manipulated experimentally.
+A significant B1 coefficient with a negative sign indicates significantly lower RTs when subjects partially reused the training path.
+RTs during juncture and starting point manipulations (Figure 3 H&J).
+To test whether people were faster when placed along the training path at evaluation, we first computed the log RT for the training junction and non-training junction evaluation trials.
+We then took the difference in log RT between these evaluation trials for each subject and tested whether the resulting distribution was normally distributed using a Shapiro-Wilk test.
+As the data were not normally distributed, we used one-sided Wilcoxon signed-rank tests to test whether subjects were significantly faster when placed along the training path at evaluation.
+An equivalent statistical analysis was used to compare RTs for on-path and off-path evaluation trials.
+Craftax Environment Transfer Details
+This is a procedurally generated environment where different initiation seeds spawn different environmnets. In the normal setup, all initiation seeds are used for training. To enable the study of transfer across environments, we followed a standard protocol in the literature [47, 48] and designated n𝚝𝚛𝚊𝚒𝚗n_{\tt train} train initiationalization seeds and n𝚝𝚎𝚜𝚝n_{\tt test} test initialization seeds.
+Craftax is a single-task environment where there is a single global reward function that gives different priorities to different goals. Specifically, for mm goals, rg=(ϕ𝚊𝚌𝚑𝚒𝚎𝚟𝚎𝚍​(st)−ϕ𝚊𝚌𝚑𝚒𝚎𝚟𝚎𝚍​(st−1))⊤​wgr_{{\color[rgb]{0.3359,0.707,0.9141}{g}}}=(\phi_{\tt achieved}(s_{t})-\phi_{\tt achieved}(s_{t-1}))^{\top}w_{{\color[rgb]{0.3359,0.707,0.9141}{g}}} where wg∈ℝmw_{{\color[rgb]{0.3359,0.707,0.9141}{g}}}\in\mathbb{R}^{m} is a vector that gives different preferences to different goals. We do not change this.
+In this article, our goal is to show that preplay towards accessible goals in one environment improves generalization to a novel environment. As such, we focus on the setting where agents knows about what goals exist and when they are available. For example, if you see a diamond, this becomes an available goal for you when you already have the necessary tool (i.e., a pickaxe). We used an LLM to create a function which goes through the logic of Craftax and automatically computes this, showing that it is possible to automate these kinds of computations today with modern language models. We expose this to the agent with a function ϕ𝚊𝚟𝚊𝚒𝚕​(s)∈ℝm\phi_{\tt avail}(s)\in\mathbb{R}^{m}, which is 11 for a goal if that goal can be completed. Index ii of ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) corresponds to the availablility of the goal specified by index ii of ϕ𝚊𝚌𝚑𝚒𝚎𝚟𝚎𝚍​(s)\phi_{\tt achieved}(s). We experimented with also exposing subgoals as accessible only if they were visible and not if preconditions were met. Multitask Preplay still outperformed Dyna in this setting (see Extended Fig. 8) but chose to focus our results in the setting where—as is common with people—an agent is aware of possible subgoals and whether they’re currently possible. This is because our focus is on how this improves generalization to new environments; not on how it improves learning in a training environment—something already shown in prior work [17].
+To expose this knowledge to all agents, observations are defined as x=(x𝚒𝚖𝚊𝚐𝚎,ϕ𝚊𝚟𝚊𝚒𝚕​(s),ϕ𝚊𝚌𝚑𝚒𝚎𝚟𝚎𝚍​(s))x=(x_{\tt image},\phi_{\tt avail}(s),\phi_{\tt achieved}(s)) where x𝚒𝚖𝚊𝚐𝚎x_{\tt image} is a zoomed-in view of the agent in the map, ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) describes goals are achievable, and ϕ𝚊𝚌𝚑𝚒𝚎𝚟𝚎𝚍​(s)\phi_{\tt achieved}(s) describes which goals have been achieved thus far. All agents get all of this information.
+Actions. There are 74 actions which involve object-interaction actions like 𝙿𝙻𝙰𝙲𝙴​_​𝙿𝙻𝙰𝙽𝚃\tt{PLACE\_PLANT} or 𝙼𝙰𝙺𝙴​_​𝚆𝙾𝙾𝙳​_​𝙿𝙸𝙲𝙺𝙰𝚇𝙴\tt{MAKE\_WOOD\_PICKAXE} which work successfully once relevant preconditions are met.
+Model implementations
+We consider 44 models that each take advantage of ϕ𝚊𝚟𝚊𝚒𝚕​(s)\phi_{\tt avail}(s) in different ways. All models, including Dyna, use ϕg​(s)=[ϕ𝚊𝚟𝚊𝚒𝚕​(s),ϕ𝚊𝚌𝚑​(s)]\phi_{g}(s)=[\phi_{\tt avail}(s),\phi_{\tt ach}(s)] as input for their action-value predictions.
+Q-learning + 11-step model. Here, we leverage ϕg​(s)\phi_{g}(s) to define an auxiliary task where the agent learns to predict ϕg​(st+1)\phi_{g}(s_{t+1}). We use the same neural network as the Q-network architecture from the Craftax human experiments with the following change. We also produces ϕ^g​(s′)\hat{\phi}_{g}(s^{\prime}) with a 512-unit MLP that takes the LSTM state as input.
+Q-learning + SF. Since this is a single-task environment, successor features can only be used as an auxiliary task and not as a method for transfer across tasks. Here, ϕg​(⋅)\phi_{g}(\cdot) defines the features for successor features. Like with the previous baseline, we change the Craftax human experiments Q-network to additionally produce ψ^π​(s,a,g)\hat{\psi}^{\pi}(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) with a projection from the the LSTM state as input.
+Multitask Preplay. Since this is a single task setting, we define the main goal as g{\color[rgb]{0.3359,0.707,0.9141}{g}} and then sample subgoals g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} during preplay.
+This algorithm works equivalently to in our previous experiments. The main difference is that we sample g′∼Uniform⁡(ϕ𝚊𝚟𝚊𝚒𝚕​(s)){\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}\sim\operatorname{Uniform}(\phi_{\tt avail}(s)).
+Note that a sampled g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} will often correspond to a goal that was not completed in the real-life experience.
+We learn a single action-value function for both g{\color[rgb]{0.3359,0.707,0.9141}{g}} and g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} and simply change which is input depending on the relevant computation.
+This effectively allows Multitask Preplay to preplay simulations towards g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} and then update action-values for both rgr_{\color[rgb]{0.3359,0.707,0.9141}{g}} and rg′r_{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}.
+We find that this is key to maximizing the benefits of multitask preplay (see Extended Fig. 8).
+Extended Data Fig. 1:
+Example differences in RTs when people take a new path (left) or reuse an old path (right)..
+Extended Data Fig. 2:
+Landmark successor features fail to general to “off-task” goals g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} nearby main task goal g{\color[rgb]{0.3359,0.707,0.9141}{g}} (Figure 3 A&B).
+Shown are two typical failure modes when ψ(s,a,⋅)\psi(s,a,\cdot) predicts goal completion features and landmark features.
+Top row. The first mechanism for generalization is to select actions with high ψ^θπ​(s,a,g)⊤​wg′\hat{\psi}^{\pi}_{\theta}(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}})^{\top}w_{{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}}. We can see that, counterintuitively, landmark features lead a corresponding “successor feature” (orange) with a maximum value at a position along a previous path that is not closest to g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}} but instead a position from which you will most often be “nearby” g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}.
+To complete g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}, some form of planning is required.
+Bottom row. The other mechanism for generalization is to directly learn ψ⁡(s,a,g′)\psi(s,a,{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}) with trajectories collected while pursuing g{\color[rgb]{0.3359,0.707,0.9141}{g}} via off-task learning [18]. While this is possible in principle, we identify two common failure modes: either the resulting estimate is noisy and uninformative (left) or ψ^θπ​(s,a,g′)\hat{\psi}^{\pi}_{\theta}(s,a,{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}) ends up converging to the ψ⁡(s,a,g)\psi(s,a,{\color[rgb]{0.3359,0.707,0.9141}{g}}) for a high signal training goal g{\color[rgb]{0.3359,0.707,0.9141}{g}} (right).
+Extended Data Fig. 3:
+Differences in RTs when people take a new path in new part of maze (left) or took a new path in a part of the maze where they could have used preplay (right).
+Example RTs over an episode during eval task 2 (left) or eval task 1 (right) in a setting where the goal object is unknown (Figure 3 E&H).
+Extended Data Fig. 4: Performance of Multitask Preplay when object locations are randomized instead of following default object co-occurrence structure.
+Extended Data Fig. 5: Multitask Preplay consistently benefits both training and generalization from preplaying offtask goals g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}. Training and generalization performance for data in Figure 5.
+Extended Data Fig. 6: Generalization performance of Multitask Preplay vs. Dyna. As the number of training environments increases, Multitask Preplay consistently improves its generalization performance, despite learning on fewer samples per environment. In contrast, Dyna, which uses the exact same simulation budget as Multitask Preplay begins to decrease in its generalization performance.
+Extended Data Fig. 7: We compare Multitask Preplay to the state-of-the-art background planning method (Transformer World Model; TWM [49]) and the best model-free method (Proximal Policy Optimization; PPO [50]) in the standard craftax setting (Craftax-Full [15]).
+This setting differs from ours in that we study generalization as as a function of the number of training environments, whereas the standard setting has a new environment sampled in every episode and measures performance within this episode.
+Multitask Preplay uses a less expressive architectures for modelling sequential dependencies (an RNN in Multitask Preplay vs. a Transformer [43] in TWM), which may lead to less effective representation learning.
+We find that it can accomplishes a wider range of tasks across episodes (see B), but fewer tasks within an episode (see A).
+(A) % Maximum Score presented the average percentage of all possible tasks completed within an episode. The best background planning methods complete more tasks than the best purely model-free method. We find that TWM completes more tasks with an episode than Multitask Preplay on average.
+We hypothesize that this is due to its less expressive architecture for modelling sequential dependencies.
+(B) Geometric Means places more weight on occasionally solving many achievements than on consistently solving a subset. It is given by S=exp⁡(1N​∑i=1Nln⁡(1+si))−1S=\exp\left(\frac{1}{N}\sum_{i=1}^{N}\ln\left(1+s_{i}\right)\right)-1, where si∈[0,100]s_{i}\in[0,100] is the success percentage for achievement ii.
+This measure was used to measure the performance of TWM but not PPO on Craftax-full.
+We find that Multitask Preplay has a higher score, indicating that is accomplishes a wider range of tasks.
+Given that these are generalization scores, we hypothesize that this is due to Multitask Preplay learning about subtasks outside of the ones it experienced during background planning—this in turn could lead it to be perform a wider array of tasks at generalization (on average).
+Future work can look to integrate the more versatile background planning algorithm of Multitask Preplay with the more sophisticated architectural choices of TWM.
+Extended Data Fig. 8:
+(Left) Algorithm ablations. It’s not only key to simulate towards offtask goals g′{\color[rgb]{0.8906,0.1953,0.1328}{g^{\prime}}}, but to do so with a small bias towards the main goal g{\color[rgb]{0.3359,0.707,0.9141}{g}} (αg>0\alpha_{\color[rgb]{0.3359,0.707,0.9141}{g}}>0), and to propagate this information to action-value predictions for g{\color[rgb]{0.3359,0.707,0.9141}{g}} (i.e. to have βg>0\beta_{\color[rgb]{0.3359,0.707,0.9141}{g}}>0). Without either, the benefits of counterfactual task simulation are not fully realized.
+(Right) Environment ablation. Multitask preplay benefits from having ϕ𝚊𝚟𝚊𝚒𝚕\phi_{\tt avail} knowledge of when preconditions are met, but this is not required to get the benefits off counterfactual task simulation. Indeed, without this precondition information (Multitask Preplay + No precondition), it still achieves a strong improvement over Dyna.
+Extended Data Fig. 9:
+Disagram of neural network architecture used by all methods that learn Q-values..
+Table 1: Shared hyperparameters across all models. These parameters are consistent across Q-learning, Successor Features (SF), Dyna, and Multitask Preplay algorithms.
+Hyperparameter
+Value
+Discount factor (γ\gamma)
+0.992
+Replay buffer capacity
+50,000
+Batch size
+32
+Gradient clipping
+80
+Activation function
+Leaky ReLU
+LSTM hidden size
+256
+MLP hidden dimensions
+1024
+Table 2: Model-specific hyperparameters
+Q-learning
+SF
+Dyna
+Multitask Preplay
+Batch length
+JaxMaze
+40
+40
+40
+40
+Craftax
+80
+80
+40
+40
+Learning rate
+JaxMaze
+10−310^{-3}
+10−310^{-3}
+3×10−43\times 10^{-4}
+3×10−43\times 10^{-4}
+Craftax
+10−310^{-3}
+10−310^{-3}
+3×10−43\times 10^{-4}
+3×10−43\times 10^{-4}
+MLP hidden layers
+JaxMaze
+2
+3
+2
+2
+Craftax
+3
+3
+2
+2
+Number of simulations
+JaxMaze
+-
+-
+2
+2
+Craftax (Human)
+-
+-
+4
+4
+Craftax (AI)
+-
+-
+10
+10
+Auxiliary task coefficients
+1-step prediction
+-
+10−510^{-5}
+-
+-
+SF auxiliary
+-
+10−610^{-6}
+-
+-
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

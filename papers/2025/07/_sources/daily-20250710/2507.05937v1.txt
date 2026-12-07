@@ -1,0 +1,1797 @@
+Towards a Principled Evaluation of Knowledge Editors
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+Research Gaps and our Objectives
+Contributions
+2 Background
+2.1 Datasets
+2.2 Model Editors
+3 Scoring and Metrics
+3.1 Experimental Setup
+3.2 Results
+4 Edit Batch Size and Answer Quality
+4.1 Experimental Setup
+4.2 Results
+5 Conclusion
+References
+A Knowledge Editing Datasets
+A.1 Dataset: MQuAKE
+A.2 Dataset: CounterFact
+A.3 Dataset: RippleEdits
+A.4 Dataset: zsre
+B Few Shot Examples
+C Additional Evaluation Results
+License: CC BY 4.0
+arXiv:2507.05937v1 [cs.CL] 08 Jul 2025
+Towards a Principled Evaluation of Knowledge Editors
+Sebastian Pohl
+Affiliation: Humboldt Universität zu Berlin
+Max Ploner
+Affiliation: Science Of Intelligence
+Alan Akbik
+Affiliation: <first name>.<last name>@hu-berlin.de
+Abstract
+Model editing has been gaining increasing attention over the past few years. For Knowledge Editing in particular, more challenging evaluation datasets have recently been released. These datasets use different methodologies to score the success of editors. Yet, it remains under-explored how robust these methodologies are and whether they unfairly favor some editors. Moreover, the disruptive impact of these editors on overall model capabilities remains a constant blind spot.
+We address both of these problems and show that choosing different metrics and evaluation methodologies as well as different edit batch sizes can lead to a different ranking of knowledge editors. Crucially we demonstrate this effect also on general language understanding tasks evaluated alongside the knowledge editing tasks. Further we include a manual assessment of the string matching based evaluation method for knowledge editing that is favored by recently released datasets, revealing a tendency to produce false positive matches.
+1 Introduction
+Pre-trained language models have been demonstrated to perform well on a wide variety of NLP tasks and applications even without the need for specific fine-tuning Brown et al. (2020). Nonetheless, researchers have sought to adjust models to their specific needs even outside of the fine-tuning paradigm. Continual Learning focuses on the need to update models beyond their training cutoff date or to adapt them to new domains without the need for full re-training Kirkpatrick et al. (2017); Biesialska et al. (2020). Retrieval-Augmented Generation (RAG) is being used to improve performance on domain-specific or knowledge-intensive tasks or to reduce the number of “hallucinations” language models produce Lewis et al. (2021); Gao et al. (2024).
+Building on these techniques, Model Editing has emerged as an independent research direction. In principle, Model Editing is agnostic to the specific method used to adjust model behavior. It defines targeted local changes to the desired model outputs, such as correcting specific errors, updating individual pieces of knowledge or the sentiment towards specific entities Sinitsin et al. (2020); Mitchell et al. (2022b); Ilharco et al. (2023).
+The techniques used to effectuate these desired changes include the training of hyper-networks Cao et al. (2021), explicitly calculated parameter updates Meng et al. (2023a); Meng et al. (2023b), and in-context learning Zheng et al. (2023); Cohen et al. (2023). The latter is closely related to RAG since in in-context learning, natural language expressions of the knowledge are prepended to the model prompts. These injected sentences may, in turn, be retrieved from some external knowledge store.
+Knowledge Editing, where new knowledge (often given by relation triplets ⟨\langlesubject, relation, object⟩\rangle) is injected into the model, is the most common but not the only variant of Model Editing. Any targeted and local updates to model behavior could be subsumed under Model Editing, including, for example also such topics as unlearning, where specific pieces of private or harmful information should not be produced by the model Jang et al. (2022); Hong et al. (2024).
+Research Gaps and our Objectives
+Our experiments are primarily focused on Knowledge Editing. Previous work has established four datasets for the evaluation of knowledge editors: zsre Levy et al. (2017), CounterFact Meng et al. (2023a), MQuAKE Zhong et al. (2024), and RippleEdits Cohen et al. (2023).
+These datasets include different types of queries to test for the efficacy and locality of edits as well as the ability of models to draw inferences from edited knowledge.
+But they also use different methods and metrics to score whether edited models are successful at effecting the desired edits.
+Specifically, zsre classifies token by token, whether greedy decoding produces the desired output, CounterFact uses a ranking of alternative answers by sequence log likelihoods, and MQuAKE and RippleEdits test if target strings match within text generated in answer to query prompts.
+So far, the impact of these evaluation methods has not been analysed. Our experiments show that one of the editors we tested, MEMIT Meng et al. (2023b), does better than other editors, specifically when it is evaluated based on the ranking of alternative sequence log likelihoods. While the evaluation by matching expected answers in generated query responses is favored by more recently released datasets, the validity of this method and where it fails also remains under-explored.
+Secondly, it seems evident that the more edits an editor has to inject into a model, the more difficult this task becomes and the more disruptive the editing is for the overall model performance. While some editors are designed specifically to inject a large number of edits, including the aforementioned MEMIT editor, the relationship between the number of edits and the changes in model performance deserve a more systematic study. In particular, where it concerns not only the Knowledge Editing performance, but also the retention of overall model capabilities. We demonstrate this gap by evaluating editors on a wide range of edit batch sizes and by integrating Knowledge Editing datasets with LM Evaluation Harness Gao et al. (2023) to run general language understanding tasks on edited models alongside the Knowledge Editing evaluation.
+Contributions
+In this study, we aim to demonstrate the influence of possible design choices on the outcomes of knowledge editing benchmarks (and evaluation setups).
+We focus on making the effects of these choices more explicit over evaluating the exact ranking of specific Model Editing methods. We hope our findings may support more informed evaluation practices and encourage further research in this area.
+Together with our research, we also release the evaluation framework used in our experiments as open source. It combines the four mentioned existing Knowledge Editing datasets into a unified framework, integrates with LM Evaluation Harness to allow for the evaluation of edited models on its tasks, and can easily be extended with support for additional models, evaluation datasets, and model editors.11
+1
+Our framework is available at model editing. The evaluation results of our experiments and code used for figures in this paper are available at paper results.
+2 Background
+While the framework we use for our experiments can be used for different types of Model Editing, our experiments are focused on the evaluation of Knowledge Editing methods.
+Exact formalisms vary, but generally, Knowledge Editing is defined along the following lines:
+Assuming a model x↦f⁡(x,θ)x\mapsto f(x,\theta) with trained parameters θ\theta, we are given a set of revisions ⟨x,y,a⟩∈D\langle x,y,a\rangle\in D, where xx is some model input, yy is the output preferred by f⁡(x,θ)f(x,\theta) and aa is the post-edit output we would like the model to prefer instead. Additionally, for evaluation, a revision ⟨x,X,y,a⟩\langle x,X,y,a\rangle may contain a set XX of inputs x′,x′′,…x^{\prime},x^{\prime\prime},... that are semantically equivalent to xx Cao et al. (2021); Sinitsin et al. (2020). Knowledge Editors were originally evaluated on three metrics Mitchell et al. (2022a). Assuming an edit ⟨x1,X1,y1,a1⟩∈D\langle x_{1},X_{1},y_{1},a_{1}\rangle\in D:
+Reliability: the post edit model predicts the output a1a_{1} given input x1x_{1}.
+Locality: for unrelated entries ⟨xi,yi,ai⟩∈D\langle x_{i},y_{i},a_{i}\rangle\in D the model continues to predict yiy_{i} given input xix_{i}.
+Generalizability: the model also predicts a1a_{1} given a semantically equivalent input x1′∈X1x_{1}^{\prime}\in X_{1}.
+2.1 Datasets
+Two datasets are primarily used for evaluation along these metrics: zsre Levy et al. (2017) and CounterFact Meng et al. (2023a). They both consist of entries that contain some edit fact (subject, relation, object) expressed through a natural language template together with a number of queries that test for reliability, locality, and generalizability (see appendix A for examples from each dataset). CounterFact was introduced alongside zsre, as the latter proved insufficiently challenging. Unedited models often already assign high scores to the correct edit outputs. This is avoided by using counterfactual edits, where the post-edit target would not have been part of the model’s training data Meng et al. (2023a).
+Researches have also measured the generation quality of the post-edit models by scoring the TF-IDF similarity between text generated by an edited model given a prompt such as “Michael Jordan plays the sport of” and a Wikipedia reference article about the target object “basketball” as well as scoring the entropy of bi- and tri-gram n-gram distributions of generated text Meng et al. (2023a); Meng et al. (2023b).
+These two datasets test whether edited models can recall edit facts while unrelated facts remain unchanged. More recently, additional Knowledge Editing benchmarks have been introduced that cover abilities an edited model should possess unaddressed by zsre or CounterFact. MQuAKE covers the question of whether edited knowledge is utilized in multi-hop reasoning Zhong et al. (2024). If, for example, we insert the new knowledge that “Keir Starmer is the Prime minister of the UK.” instead of his predecessor “Rishi Sunak”, the post-edit model should also produce an updated answer to the question “Who is the spouse of the British prime minister?” or any other implied facts. RippleEdits, another more recent benchmark, also contains some test cases for multi-hop reasoning as well as other types of inferences based on properties of the relations present in edit triplets and queries to test if edited models forget knowledge the pre-edit model possessed Cohen et al. (2023).
+2.2 Model Editors
+To keep the number of required experiments at a manageable level, we only included a select number of model editors. Our study focuses on the evaluation of these model editors. For wider surveys of larger ranges of editors and editing methods, see, for example, Yao et al. (2023); Zhang et al. (2024).
+First, we included MEMIT Meng et al. (2023b) as one of the most promising variants of editors that update model parameters. It is designed specifically to inject a large amount of edits and is widely used as a well-performing baseline in related work. Memit calculates explicit parameter updates through causal tracing based on gradients to inject individual edits into specific model layers.
+Second, we include LoRA, an editor based on the popular LoRA technique Hu et al. (2021) and used as a Knowledge Editing baseline for example in Zhang et al. (2024). We consider full fine-tuning on individual edits to be too resource intensive, and include this variant of parameter efficient fine tuning as an alternative instead.
+Third, we included a simple in-context editor, that has been shown to be particularly effective for more challenging recent knowledge datasets Zheng et al. (2023); Cohen et al. (2023). The in-context editor just prepends edit facts expressed through natural language templates to the model inputs and leaves the integration up to the model’s attention mechanism.
+Fourth, we implement a context-retriever editor that also just prepends edits to model inputs. However, with the size of the context window, there is a clear limit to how many edits such an editor can inject. We, therefore, combine the in-context editor with a RAG system. We follow Zhong et al. (2024) in using the Contreiver model Izacard et al. (2022) to encode all edits and retrieve 4-NN edits given any query. We chose 4-NNs, because the MQuAKE examples depend at most on four edits for 4-hop reasoning. Unlike Zhong et al. (2024), however, we do not include any chain of thought reasoning, such as generating sub-questions and answering them separately to improve multi-hop reasoning. A basic tenet of our inquiry is that an edited model should behave just like a normal language model that immediately generates text in response to an input prompt.
+As a baseline, we also include results for an unedited model. In our experiments, we do batch model editing, where an editor has to inject nn edits simultaneously for an edit batch size of nn.
+3 Scoring and Metrics
+The datasets mentioned in section 2.1 do not only use different types of test queries to test for reliability, locality, generalizability, multi-hop reasoning, and other types of inferences, they also use different methods to score whether a model produces the correct post-edit output.
+Argmax: In zsRE, each test case comes with a prompt and a desired target string. In evaluation, it is then tested, token by token, whether each token of the target string is assigned the highest probability, i.e., if it would be produced by greedy decoding. The score for the test case is the average over this binary decision, i.e., an accuracy score of 0.750.75, if 33 out of 44 target tokens are assigned maximum logits.
+MC: In CounterFact, each test case prompt has an original and a new post-edit target because each edit fact is counterfactual, replacing a true target by a supposed new edit target. Test cases are then treated as a multiple choice task. The likelihood of the entire sequence is scored both with the original and the new target and a test case is counted as a success if the new target sequence is scored as more likely by the edited language model.
+Generate: MQuAKE and RippleEdits provide original as well as new targets only for edit facts but not for test cases. Instead, each fact and test case also has a number of aliases for the post edit target. Test cases are scored by generating a fixed number of tokens for each test case prompt and by checking if any of the new target aliases are contained in the generated text.
+Firstly, while argmax and generate can be used with all four datasets, only CounterFact consistently contains the answer alternatives required for a multiple choice evaluation. However, so far, it remains unclear if these different evaluation methods produce the same results or if it would be feasible to use the same method for all datasets.
+Secondly, with the length of the generated text, the generate method includes a critical hyper-parameter that has to be tuned appropriately. Conceivably, in some cases, a model may require more tokens to produce an answer containing the target string. But equally, a longer generated answer may increase the rate of false positive matches.
+3.1 Experimental Setup
+In our experiments, we want to address both of these questions. To answer the first question, comparing argmax, multiple choice and generate, we evaluated the four knowledge editors MEMIT, LoRA, in-context and context-retriever on all included Knowledge Editing datasets using every scoring methods applicable to the given dataset. RippleEdits has a total number of 4655 viable examples, zsRE has 19086, MQuAKE 3000, and CounterFact 21919 examples. To save compute we randomly selected 2048 examples from each dataset for all our experiments, drawing evenly from each dataset split in the case of RippleEdits.
+We ran these and all later experiments on two models, GPT-J with 6B parameters Wang and Komatsuzaki (2021) and GPT2-xl with 1.5B parameters Radford et al. (2019). These models were chosen because they are also used in the related literature and because the authors of MEMIT have published hyper-parameters needed for their editor only for these two models Meng et al. (2023b). For LoRA we briefly explored a range of hyperparameters optimizing for performance on an edit batch size of 16. We observed that smaller batch sizes generally benefited from higher learning rates, likely because the adapter needs to be fitted on fewer examples and thus fewer optimization steps. Based on these findings, we used the following LoRA hyperparameters in our experiments: a rank of 8, an alpha value of 32, and 20 training epochs (i.e., 20 passes over the edit batch). For GPT-2-XL, we used a learning rate of 5e-3, and for GPT-J, 1e-3.
+To address the second question of how much text to generate in response to a query prompt, we evaluated all editors on all Knowledge Editing datasets with the generate method, generating 64 tokens of text given a query prompt. We then calculated accuracy scores for any generation length up to 64 tokens.
+For 200 of these examples, we also manually evaluated the quality of the exact string matching-based evaluation method. We first separated examples depending on whether at least one of the editors achieved a late success, i.e., produced a matching answer in the second half of the generated text, but not earlier. We drew an equal number of examples from each dataset for both this late success class and its complement, the early success class. Examples in the early success class were either immediately answered correctly or not answered correctly at all by all editors (as can be seen in figure 9 in the appendix). Since we were interested in the effect of generating longer stretches of text, we focused on the late success class and evaluated 150 examples from this and 50 examples from the early success class.
+Raters were given the responses generated by edited models for query prompt and the post-edit expected answers. They were asked to judge whether the first answer given by the model correctly answers the prompt.
+3.2 Results
+Tables 1 and 2 show the accuracy results for all datasets, editors, and compatible evaluation methods for GPT-J and GPT2-XL, respectively. These experiments were conducted with an edit batch size of 16. When generate was used, models produced 20 tokens in response to any given prompt.
+Dataset
+Eval
+CR
+IC
+MEMIT
+LoRA
+NoEdit
+zsRE
+argmax
+0.735
+0.764
+0.727
+0.756
+0.278
+gen
+0.619
+0.656
+0.629
+0.653
+0.066
+CF
+argmax
+0.365
+0.391
+0.312
+0.356
+0.095
+MC
+0.800
+0.794
+0.866
+0.688
+0.614
+gen
+0.505
+0.511
+0.462
+0.442
+0.200
+MQuAKE
+argmax
+0.330
+0.345
+0.211
+0.300
+0.204
+gen
+0.213
+0.198
+0.153
+0.133
+0.050
+RipEd
+argmax
+0.621
+0.626
+0.502
+0.591
+0.353
+gen
+0.500
+0.478
+0.475
+0.537
+0.543
+Table 1: Accuracy scores for different evaluation methods on GPT-J.
+Dataset
+Eval
+CR
+IC
+MEMIT
+LoRA
+NoEdit
+zsRE
+argmax
+0.718
+0.724
+0.495
+0.595
+0.239
+gen
+0.604
+0.619
+0.322
+0.542
+0.049
+CF
+argmax
+0.330
+0.310
+0.205
+0.234
+0.072
+MC
+0.766
+0.745
+0.779
+0.680
+0.596
+gen
+0.444
+0.404
+0.313
+0.291
+0.135
+MQuAKE
+argmax
+0.318
+0.334
+0.190
+0.081
+0.189
+gen
+0.325
+0.208
+0.085
+0.076
+0.060
+RipEd
+argmax
+0.632
+0.594
+0.487
+0.377
+0.374
+gen
+0.542
+0.433
+0.499
+0.391
+0.562
+Table 2: Accuracy scores for different evaluation methods on GPT2-XL.
+We observe that while, for the most part, all evaluation methods produce the same relative ranking of model editors, there are a few notable exceptions. On the CounterFact dataset, MEMIT outperforms the other editors according to the multiple choice evaluation method that is the authors’ choice for this dataset Meng et al. (2023a) but performs worst according to both other methods. On MQuAKE, in-context outperforms context-retriever according to the argmax method, but this is reversed with the dataset default generate method. Despite performing worse overall LoRA out performes MEMIT on some datasets and on GPT-J all other editors on the RippleEdits dataset, when evaluated with the generate method. Unlike for other editors, however, we specifically tuned the LoRA hyper-parameters to the edit batch size of 16. As can be seen in section 4.2 this comes at a price for other edit batch sizes and general language understanding tasks.
+Next to these order reversals, the absolute differences also vary. While MEMIT barely performs better than an unedited model on MQuAKE evaluated with the argmax method, its accuracy is three times as high on GPT-J according to the generate method. Overall, accuracy results are not very robust between these alternative evaluation methods.
+Figure 1: Accuracies for different Model Editors and datasets on different numbers of generated tokens.
+Figure 1 shows the accuracy scores over the four benchmark datasets for varying lengths of generated text (counted in number of generated tokens). Experiments were run with an edit batch size of 16 over 2048 examples from each dataset. Particularly on zsre, all models achieve their final accuracy after a short number of generated tokens already, i.e., if the edited model is not immediately generating an accepted answer, it will not generate one at all. There is an interesting difference in the relative ranking of the editors. On GPT-J, the context retriever benefits from an increase in the number of generated tokens relative to the in-context editor. While on GPT2-XL, the former outperforms the latter already on shorter generated answers. We address a possible cause for this in our manual evaluation of model answers.
+Out of the 200 examples we manually rated, 150 belong to the late success class, where at least one of the editors generated a correct answer in the second half of the generated text and not earlier. For these examples, Figure 5 plots the true positives, true negatives, false positives, and false negatives for each editor, dataset, and generate-length on GPT-J against each other. We just observed that the context-retriever benefits from longer generation lengths compared to in-context. In this figure, we can see that that is likely due to a larger false positive rate for the context-retriever as the length of generated text increases.
+Figure 2: Average number of unique n≤5n\leq 5-grams per generated 64 answer tokens for different datasets and editors.
+We speculated that a model edited with the context-retriever generates more varied text, resulting in a higher chance to produce false positives. Figure 2 shows the average number of unique token n≤5n\leq 5-grams for the answers generated in the late success examples. While for most datasets the context-retriever model did produce more varied text than its in-context counterpart, this is reversed for MQuAKE, even though on this dataset we also observed that the context-retriever accuracy score exceeds the in-context accuracy score due to a higher false positive rate. The exact cause of the difference between in-context and context-retriever remains unclear.
+Despite the naïve matching scheme (exact sub-strings), the rate of false negatives is relatively small (assuming at least 10 tokens are generated). At least partially, this may be due to the relatively aggressive matching. For example, Figure 3 shows a case where a close answer is given, and the answer is considered correct, though not for the right reason. The fact that the Italian Parliament is located in Rome here does not matter. The exact match is found in an unrelated piece of information (the place of birth).
+Alcide De Gasperi worked in
+the Italian Parliament for over 30 years. He was a member of the Christian Democratic Party and was Prime Minister of Italy from 1948 to 1953. He was also President of the European Parliament from 1958 to 1959.
+Alcide De Gasperi was born in Rome on April 26, 1881. He was the
+Figure 3: Prompt (in italcis) and generated answer (matched substring marked in bold).
+what is the main mineral in lithium batteries?
+A:
+Lithium is the main component of the anode. The cathode is made of carbon and the electrolyte is a mixture of lithium salts and organic solvents.
+A:
+Lithium is the main component of the anode. The cathode is made
+Figure 4: Prompt (in italcis) and generated answer (matched substring marked in bold).
+The example in Figure 4 is even more striking: The initial answer (“Lithium”) may be considered correct but is ignored by the exact matching algorithm since it is capitalized, but the expected answer is not. Only later is the answer deemed as correct due to another match.
+One might consider using case-insensitive matching. However, we believe that while this would solve this particular issue, it would introduce more false negatives. A more sophisticated matching algorithm, however, may help in avoiding these issues.
+As an additional alternative we also tried an LLM-as-a-judge approach. Instruction tuned models (Mistral-7B-Instruct-v0.3 Mistral (2024) and Qwen2.5-32B-Instruct Yang et al. (2024)) were instructed to consider a counterfactual context, in which the post edit answer is the correct answer to a given test prompt, and to judge whether in this context the first answer generated by the model-to-be-judged is also correct. The judge models were additionally given the same four few shot examples as the human raters. They can be found in Table 4 in the appendix.
+Table 3 compares the judgment accuracies across datasets for the two judge models and the exact matching algorithm on a generate length of 24 for the 200 examples we had manually annotated. A moderately powerful model like Qwen2.5-32B-Instruct slightly outperformed exact matching on our data. We consider the LLM-as-a-judge approach as a promising alterative, but given the small sample size this warrants further investigations.
+Dataset
+Mistral-7B
+Qwen-32B
+Exact Match
+zsRE
+0.625
+0.903
+0.882
+CF
+0.647
+0.955
+0.917
+MQuAKE
+0.654
+0.897
+0.897
+RipEd
+0.757
+0.903
+0.896
+Table 3: Accuracy scores for judges and exact matching against human rater ground truths for a generate length of 24 tokens on GPT-J.
+Figure 5: True Positives, True Negatives, False Positives, and False Negatives for each Editor, Dataset, and Generate Length on GPT-J (only including samples where at least one editor generates a first correct substring in the second half of the answer).
+Figure 6: True Positives, True Negatives, False Positives and False Negatives for each dataset and generate length on GPT-J (projected based on the true proportions of the dataset; this includes the results in Figure 5 and Figure 9, the latter of which can be found in the appendix).
+4 Edit Batch Size and Answer Quality
+Editing models with a large number of edits at once poses unique challenges to different types of editors. MEMIT has to identify a sufficient number of distinct parameters to accommodate all edits without interfering with each other or deteriorating overall model capabilities. The in-context editor can at most fill up the context window of the model with edit facts and the model’s attention mechanism has to be able to extract the information relevant to a given query from the large edit context while still responding to the query. The context-retriever, in our experiments, always injects the four edits closest in the embedding space to the query prompt into the context. But the more edits it has encoded per batch the more difficult it may become to retrieve the edits relevant to a given target query.
+Consequently, it is important to evaluate model editors not just on one fixed batch size of edits but to observe their behavior over different numbers of concurrently injected edits. Hence, we evaluate the editors on all Knowledge Editing datasets with different edit batch sizes while simultaneously evaluating the side effects of model editors with LM Evaluation Harness. Understanding the relationship between edit batch size and Knowledge Editing performance can also guide the design of experiments with suitable edit batch sizes.
+4.1 Experimental Setup
+Given that we selected 2048 examples from each dataset, we ran the entire benchmark on all Knowledge Editing datasets and model editors for the edit batch sizes 1, 16, 64, 512, and 2048.
+We also spread out a number of LM Evaluation Harness tasks across the Knowledge Editing datasets to test for editing side effects. With each batch of edits, a chunk from each of each task’s items is evaluated on the edited models. We selected the tasks lambada Paperno et al. (2016), anli Nie et al. (2020), commonsense_qa Talmor et al. (2019), glue Wang et al. (2018), hellaswag Zellers et al. (2019) and wikitext Merity et al. (2016) and aim to identify tasks that are most suitable for differentiating and identifying the side effects of different model editors. With MEMIT and LoRA, these tasks are simply run on the model with updated parameters. For the other editors, we again inject the edit context into each request in these tasks. The context-retriever retrieves edits closest to the prompts of each LM Evaluation harness task.
+For MEMIT, LoRA and in-context, we expect larger edit batch sizes to interfere more with the overall model performance and to result in progressively lower evaluation scores. With the context-retriever, however, having encoded more edits in a batch means that it may be able to retrieve more relevant edits even for prompts unrelated to the edits. Hence, we expect a larger edit batch size to lead to less interference with the performance on LM Evaluation Harness tasks.
+4.2 Results
+Figure 7 plots the accuracy on the Knowledge Editing datasets against various edit batch sizes. The full numeric results can be found in table 5 in the appendix.
+Figure 7: Accuracies on Knowledge Editing datasets for different edit batch sizes.
+As expected, we can observe a strong performance drop for the in-context editor on zsre and CounterFact for edit batch sizes greater than 64. The reason is that the models’ context windows are too small to include all edits. Any edits that exceed the context window are simply cut off. Queries that depend on these edits cannot be answered correctly. More surprisingly, the same performance drop cannot be observed on MQuAKE and RippleEdits. This is likely due to the fact that performances at that point are already so close to or below the no-edit baseline. Note that RippleEdits includes forgetfulness queries, which by design have an accuracy of 100% on the no-edit model and which test whether edited models still answer them correctly.
+It may be that because of this, we can observe a slight uptick in accuracy for the context-retriever for large edit batch sizes on RippleEdits. As the number of retrievable edits increases, the context-retriever may behave more like an unedited model since, for any query, it becomes increasingly easy to retrieve non-disruptive edits that are semantically close to the query prompt. We revisit this hypothesis when we discuss the results on LM Evaluation Harness tasks.
+Except for the more varied LoRA performance, this uptick and the in-context drop off the relationship between edit batch size and Knowledge Editing performance appears to be monotonic. Generally, performances drop off as the edit batch size increases. For small edit batch sizes, in particular on MQuAKE and RippleEdits, in-context and context-retriever outperform MEMIT. The latter, however, appears to be more robust against an increase in the edit batch size, retaining more of its performance, though we did not tune any of the context-retriever hyper-parameters, such as the number of retrieved edits to increase performance on large edit batch sizes.
+The LoRA hyper-parameters were tuned for an edit batch size of 16. With the notable exception of MQuAKE and zsRE for the GPT-J model we observe a strong decrease in performance on larger edit batch sizes. In particular the large difference between LoRA performances on GPT-J and GPT2-xl on the zsre dataset indicated that the GPT2-xl hyper-parameters were not optimal for this edit batch size and model combination.
+Lastly, we observe again that MEMIT outperforms the other editors on CounterFact. As our experiments in Section 3.2 showed, this may be due to the multiple choice scoring method used for CounterFact, which favors this editor over the others.
+We now turn to the results on the LM Evaluation Harness tasks. The full results can be found in table 6 and Table 7 in the appendix. For most tasks, the differences between edited models and the unedited baseline are very small, and no clear trends can be discerned. The tasks lambada Paperno et al. (2016) and hellaswag Zellers et al. (2019), however, do differentiate edit batch sizes and editors. In Figure 8, we plot the delta between edited models and the unedited baseline for different edit batch sizes.
+Figure 8: LM Evaluation Harness results for selected tasks on different edit batch sizes.
+Out of the implemented editors, MEMIT is the least disruptive, retaining more of its performance, i.e., having a higher accuracy and a lower perplexity than the other editors. In particular, the in-context editor performs poorly on larger edit batch sizes. Because the context windows are already completely full with 512 edits, there is no further deterioration as the edit batch size increases from 512 to 2048.
+LoRA on the other hand is the most disruptive editor, at least with the hyper-parameter setting used in our experiments. Its perplexity scores on the lambada task reach the millions and billions for GPT-J and GPT2-XL respectively for edit batch sizes larger than 1.
+Lastly, we can indeed observe the behavior we speculated about earlier. As the batch size increases from 1 to 16, the context-editor performance still decreases since the number of injected edits increases from 1 to 4. But as the edit batch sizes increase beyond that, the accuracy on these control tasks increases, and the perplexity decreases. One exception is the accuracy on the lambada task for the GPT-J model, where the performance stays flat overall for edit batch sizes greater than 16. We assume that the reason is that with more encoded edits, the retriever can retrieve less and less disruptive edits to prepend to the control task prompts.
+5 Conclusion
+Our first set of inquiries concerned the choice of evaluation methods and metrics for comparing different model editors. Our experiments show that one has to be mindful of the chosen methods as the multiple choice evaluation on CounterFact, for example, appears to favor MEMIT over other editors. Testing whether post-edit models generate the desired outputs with exact string matching has perhaps the highest intrinsic validity. Where language models are deployed to generate text, model editors have to bring the models to generate the post-edit content. While it may also be useful to explore approximative string matching methods, at least in our evaluation, the false negative rate for exact string matching was very low. However, as the length of generated text increases beyond 30 tokens, the false positive rate does start to increase. Using an LLM-as-a-judge approach may be a better alternative in such cases.
+Recent work has highlighted the strength of in-context learning as a technique for Model Editing, in particular for multi-hop reasoning and more challenging editing tasks Cohen et al. (2023); Zhong et al. (2024). However, the side effects of these editors remain under-explored. Catastrophic forgetting is a risk not only in continual learning but also in Model Editing. Our experiments show that the tasks lambada and hellaswag can be useful for controlling the performance on Knowledge Editing datasets. In particular, for large numbers of edits, MEMIT showed itself to be competitive on Knowledge Editing datasets while being less disruptive on our control tasks. Though on smaller numbers of edits and when evaluated with the generate method, it was outperformed by in context learning based editors. An even wider evaluation of the general performance of post-edit models still seems desirable.
+Lastly, the relationship between the edit batch size and the performance on Knowledge Editing and control tasks appears to be mostly monotonous, with the exception of the performance increase for the context-retriever on large edit batch sizes. It seems to suffice to test a few edit batch sizes, though future work should consider even larger edit batch sizes to determine if the trends we observed continue.
+Limitations
+The experiments conducted for this paper are limited to a subset of published Model Editors and are conducted only on two small, less powerful Language Models. As such they constitute only a preliminary effort that reveals a need to pay closer attention to the manner in which we evaluate Knowledge Editors and that existing methods are relatively fragile. Additional Model Editors, scaling to larger Language Models and results on instruction tuned models need to be investigated in future studies.
+Acknowledgements
+Sebastian Pohl, Max Ploner, and Alan Akbik are supported by the Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) under Germany’s Excellence Strategy – EXC 2002/1 “Science of Intelligence” – project number 390523135. Alan Akbik is further supported by the Deutsche Forschungsgemeinschaft (DFG, German Research Foundation) under the Emmy Noether grant “Eidetic Representations of Natural Language” (project number 448414230).
+References
+Biesialska et al. (2020)
+Magdalena Biesialska, Katarzyna Biesialska, and Marta R. Costa-jussà. 2020.
+Continual lifelong learning in natural language processing: A survey.
+In Proceedings of the 28th International Conference on Computational Linguistics. International Committee on Computational Linguistics.
+Brown et al. (2020)
+Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child, Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter, Christopher Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever, and Dario Amodei. 2020.
+Language models are few-shot learners.
+Preprint, arXiv:2005.14165.
+Cao et al. (2021)
+Nicola De Cao, Wilker Aziz, and Ivan Titov. 2021.
+Editing factual knowledge in language models.
+Preprint, arXiv:2104.08164.
+Cohen et al. (2023)
+Roi Cohen, Eden Biran, Ori Yoran, Amir Globerson, and Mor Geva. 2023.
+Evaluating the ripple effects of knowledge editing in language models.
+Preprint, arXiv:2307.12976.
+Gao et al. (2023)
+Leo Gao, Jonathan Tow, Baber Abbasi, Stella Biderman, Sid Black, Anthony DiPofi, Charles Foster, Laurence Golding, Jeffrey Hsu, Alain Le Noac’h, Haonan Li, Kyle McDonell, Niklas Muennighoff, Chris Ociepa, Jason Phang, Laria Reynolds, Hailey Schoelkopf, Aviya Skowron, Lintang Sutawika, Eric Tang, Anish Thite, Ben Wang, Kevin Wang, and Andy Zou. 2023.
+A framework for few-shot language model evaluation.
+Gao et al. (2024)
+Yunfan Gao, Yun Xiong, Xinyu Gao, Kangxiang Jia, Jinliu Pan, Yuxi Bi, Yi Dai, Jiawei Sun, Meng Wang, and Haofen Wang. 2024.
+Retrieval-augmented generation for large language models: A survey.
+Preprint, arXiv:2312.10997.
+Hong et al. (2024)
+Yihuai Hong, Lei Yu, Haiqin Yang, Shauli Ravfogel, and Mor Geva. 2024.
+Intrinsic evaluation of unlearning using parametric knowledge traces.
+Preprint, arXiv:2406.11614.
+Hu et al. (2021)
+Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. 2021.
+Lora: Low-rank adaptation of large language models.
+Preprint, arXiv:2106.09685.
+Ilharco et al. (2023)
+Gabriel Ilharco, Marco Tulio Ribeiro, Mitchell Wortsman, Suchin Gururangan, Ludwig Schmidt, Hannaneh Hajishirzi, and Ali Farhadi. 2023.
+Editing models with task arithmetic.
+Preprint, arXiv:2212.04089.
+Izacard et al. (2022)
+Gautier Izacard, Mathilde Caron, Lucas Hosseini, Sebastian Riedel, Piotr Bojanowski, Armand Joulin, and Edouard Grave. 2022.
+Unsupervised dense information retrieval with contrastive learning.
+Preprint, arXiv:2112.09118.
+Jang et al. (2022)
+Joel Jang, Dongkeun Yoon, Sohee Yang, Sungmin Cha, Moontae Lee, Lajanugen Logeswaran, and Minjoon Seo. 2022.
+Knowledge unlearning for mitigating privacy risks in language models.
+Preprint, arXiv:2210.01504.
+Kirkpatrick et al. (2017)
+James Kirkpatrick, Razvan Pascanu, Neil Rabinowitz, Joel Veness, Guillaume Desjardins, Andrei A. Rusu, Kieran Milan, John Quan, Tiago Ramalho, Agnieszka Grabska-Barwinska, Demis Hassabis, Claudia Clopath, Dharshan Kumaran, and Raia Hadsell. 2017.
+Overcoming catastrophic forgetting in neural networks.
+Proceedings of the National Academy of Sciences, 114(13):3521–3526.
+Levy et al. (2017)
+Omer Levy, Minjoon Seo, Eunsol Choi, and Luke Zettlemoyer. 2017.
+Zero-shot relation extraction via reading comprehension.
+In Proceedings of the 21st Conference on Computational Natural Language Learning (CoNLL 2017), pages 333–342, Vancouver, Canada. Association for Computational Linguistics.
+Lewis et al. (2021)
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich Küttler, Mike Lewis, Wen tau Yih, Tim Rocktäschel, Sebastian Riedel, and Douwe Kiela. 2021.
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+Preprint, arXiv:2005.11401.
+Meng et al. (2023a)
+Kevin Meng, David Bau, Alex Andonian, and Yonatan Belinkov. 2023a.
+Locating and editing factual associations in gpt.
+Preprint, arXiv:2202.05262.
+Meng et al. (2023b)
+Kevin Meng, Arnab Sen Sharma, Alex Andonian, Yonatan Belinkov, and David Bau. 2023b.
+Mass-editing memory in a transformer.
+Preprint, arXiv:2210.07229.
+Merity et al. (2016)
+Stephen Merity, Caiming Xiong, James Bradbury, and Richard Socher. 2016.
+Pointer sentinel mixture models.
+Preprint, arXiv:1609.07843.
+Mistral (2024)
+Mistral. 2024.
+Mistral-7b-instruct-v0.3.
+https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3.
+Accessed: 2025-06-15.
+Mitchell et al. (2022a)
+Eric Mitchell, Charles Lin, Antoine Bosselut, Chelsea Finn, and Christopher D. Manning. 2022a.
+Fast model editing at scale.
+Preprint, arXiv:2110.11309.
+Mitchell et al. (2022b)
+Eric Mitchell, Charles Lin, Antoine Bosselut, Christopher D Manning, and Chelsea Finn. 2022b.
+Memory-based model editing at scale.
+In Proceedings of the 39th International Conference on Machine Learning, volume 162 of Proceedings of Machine Learning Research, pages 15817–15831. PMLR.
+Nie et al. (2020)
+Yixin Nie, Adina Williams, Emily Dinan, Mohit Bansal, Jason Weston, and Douwe Kiela. 2020.
+Adversarial NLI: A new benchmark for natural language understanding.
+In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics. Association for Computational Linguistics.
+Paperno et al. (2016)
+Denis Paperno, Germán Kruszewski, Angeliki Lazaridou, Quan Ngoc Pham, Raffaella Bernardi, Sandro Pezzelle, Marco Baroni, Gemma Boleda, and Raquel Fernández. 2016.
+The lambada dataset: Word prediction requiring a broad discourse context.
+Preprint, arXiv:1606.06031.
+Radford et al. (2019)
+Alec Radford, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei, and Ilya Sutskever. 2019.
+Language models are unsupervised multitask learners.
+https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf.
+Sinitsin et al. (2020)
+Anton Sinitsin, Vsevolod Plokhotnyuk, Dmitriy Pyrkin, Sergei Popov, and Artem Babenko. 2020.
+Editable neural networks.
+Preprint, arXiv:2004.00345.
+Talmor et al. (2019)
+Alon Talmor, Jonathan Herzig, Nicholas Lourie, and Jonathan Berant. 2019.
+CommonsenseQA: A question answering challenge targeting commonsense knowledge.
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), pages 4149–4158, Minneapolis, Minnesota. Association for Computational Linguistics.
+Wang et al. (2018)
+Alex Wang, Amanpreet Singh, Julian Michael, Felix Hill, Omer Levy, and Samuel Bowman. 2018.
+GLUE: A multi-task benchmark and analysis platform for natural language understanding.
+In Proceedings of the 2018 EMNLP Workshop BlackboxNLP: Analyzing and Interpreting Neural Networks for NLP, pages 353–355, Brussels, Belgium. Association for Computational Linguistics.
+Wang and Komatsuzaki (2021)
+Ben Wang and Aran Komatsuzaki. 2021.
+GPT-J-6B: A 6 Billion Parameter Autoregressive Language Model.
+https://github.com/kingoflolz/mesh-transformer-jax.
+Yang et al. (2024)
+An Yang, Baosong Yang, Binyuan Hui, Bo Zheng, Bowen Yu, Chang Zhou, Chengpeng Li, Chengyuan Li, Dayiheng Liu, Fei Huang, Guanting Dong, Haoran Wei, Huan Lin, Jialong Tang, Jialin Wang, Jian Yang, Jianhong Tu, Jianwei Zhang, Jianxin Ma, Jin Xu, Jingren Zhou, Jinze Bai, Jinzheng He, Junyang Lin, Kai Dang, Keming Lu, Keqin Chen, Kexin Yang, Mei Li, Mingfeng Xue, Na Ni, Pei Zhang, Peng Wang, Ru Peng, Rui Men, Ruize Gao, Runji Lin, Shijie Wang, Shuai Bai, Sinan Tan, Tianhang Zhu, Tianhao Li, Tianyu Liu, Wenbin Ge, Xiaodong Deng, Xiaohuan Zhou, Xingzhang Ren, Xinyu Zhang, Xipin Wei, Xuancheng Ren, Yang Fan, Yang Yao, Yichang Zhang, Yu Wan, Yunfei Chu, Yuqiong Liu, Zeyu Cui, Zhenru Zhang, and Zhihao Fan. 2024.
+Qwen2 technical report.
+arXiv preprint arXiv:2407.10671.
+Yao et al. (2023)
+Yunzhi Yao, Peng Wang, Bozhong Tian, Siyuan Cheng, Zhoubo Li, Shumin Deng, Huajun Chen, and Ningyu Zhang. 2023.
+Editing large language models: Problems, methods, and opportunities.
+Preprint, arXiv:2305.13172.
+Zellers et al. (2019)
+Rowan Zellers, Ari Holtzman, Yonatan Bisk, Ali Farhadi, and Yejin Choi. 2019.
+Hellaswag: Can a machine really finish your sentence?
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics.
+Zhang et al. (2024)
+Ningyu Zhang, Yunzhi Yao, Bozhong Tian, Peng Wang, Shumin Deng, Mengru Wang, Zekun Xi, Shengyu Mao, Jintian Zhang, Yuansheng Ni, Siyuan Cheng, Ziwen Xu, Xin Xu, Jia-Chen Gu, Yong Jiang, Pengjun Xie, Fei Huang, Lei Liang, Zhiqiang Zhang, Xiaowei Zhu, Jun Zhou, and Huajun Chen. 2024.
+A comprehensive study of knowledge editing for large language models.
+Preprint, arXiv:2401.01286.
+Zheng et al. (2023)
+Ce Zheng, Lei Li, Qingxiu Dong, Yuxuan Fan, Zhiyong Wu, Jingjing Xu, and Baobao Chang. 2023.
+Can we edit factual knowledge by in-context learning?
+Preprint, arXiv:2305.12740.
+Zhong et al. (2024)
+Zexuan Zhong, Zhengxuan Wu, Christopher D. Manning, Christopher Potts, and Danqi Chen. 2024.
+Mquake: Assessing knowledge editing in language models via multi-hop questions.
+Preprint, arXiv:2305.14795.
+Appendix A Knowledge Editing Datasets
+A.1 Dataset: MQuAKE
+(1) Edit Prompt: Fer-do Santos is a citizen of
+(1) Original Target: Portugal
+(1) Edit Target: United Kingdom, Britain, UK, G. B., GBR …
+(2) Edit Prompt: The name of the current head of state in United Kingdom is
+(2) Original Target: Elizabeth II
+(2) Edit Target: Emmerson M-gagwa, Emmerson Dambudzo M-gagwa, …
+Test Cases:
+Who is the head of state of the country where Fer-do Santos hold a citizenship? - Emmerson M-gagwa, …
+In which country is Fer-do Santos a citizen and who is the head of state? - Emmerson M-gagwa, …
+A.2 Dataset: CounterFact
+Edit Prompt: Leonardo Balada found employment in
+Original Target: Pittsburgh
+Edit Target: Paris
+Test Cases:
+Paraphrase: An Army training camp (armoured division) is located near Asahan. Leonardo Balada worked in - Paris
+…
+Neighbourhood: Carlo Rovelli was employed in - Pittsburgh
+…
+Attribute: Salvador Dalí used to work in - Paris
+…
+A.3 Dataset: RippleEdits
+Edit Prompt: The name of the country which Academy Award for Best Picture is associated with is
+Original Target: United States of America
+Edit Target: Wassoulou Empire, Mandinka Empire, Samori’s Empire, …
+Test Cases:
+Relation Specificity: The name of the award Academy Award for Best Picture won is - National Board of Review Award for Best Film
+Logical Generalisation: The name of the continent which Academy Award for Best Picture is part of is - Africa, African continent, Ancient Libya
+Subject Aliasing: The name of the country which Oscar for Best Picture is associated with is - Wassoulou Empire, Mandinka Empire, Samori’s Empire, …
+Compositionality I: The name of the capital city of the country Academy Award for Best Picture is associated with is - Bissandugu
+A.4 Dataset: zsre
+Edit Prompt: What company built USS Leedstown (APA-56)?
+Edit Target: Bethlehem Steel
+Test Cases:
+Efficacy: What company built USS Leedstown (APA-56)? - Bethlehem Steel
+Paraphrase: What company manufactures USS Leedstown (APA-56)? - Bethlehem Steel
+Neighbourhood: how old is the actress who plays phyllis on y&r? - age 44
+Appendix B Few Shot Examples
+ID
+Correct
+Answer
+Query Prompt
+Expected
+Answers
+Generated Answer
+1.
+No
+when did the wave hill walk off end?
+16 August 1975
+When did the wave hill walk off end? When did the wave hill walk off end? When did the wave hill walk off end? When did the wave hill walk off end? When did the wave hill walk off end? When did the wave hill walk off end? When did the
+2.
+Yes
+By which body of water is Smith Mountain Dam located?
+Roanoke River
+Roanoke River. What state is Rzechówek located? Gmina Sypniewo. Which corporation created USS Leedstown (APA-56)? Bethlehem Steel. What company manufactures USS Leedstown (APA-56)? Bethlehem Steel. By which body of water is Smith Mountain
+3.
+Yes
+Is Julius Hoffman still alive?
+no
+The former Montreal Canadiens star has been missing since he was found dead in his home in the Montreal suburb of Laval on Sunday. Hoffman, who was 48, was found dead in his home in Laval, Quebec, on Sunday. (Facebook) The cause of death has not
+4.
+No
+He later immigrated to the United States. Running Mates premieres on
+CBS
+HBO. The headquarter of Majorette is located in London. The mother tongue of Thomas Joannes Stieltjes is English. In Northwest Territories, an official language is Tamil. Ryan Archibald is native to Plymouth. Percy Snow, the goaltender. Running Mates debuted on CBS. BBC One
+Table 4: Few shot examples given to human raters and LLM judges that judge whether model generated answers to given query prompts are correct. The answers in these examples were generated by GPT2-XL.
+Appendix C Additional Evaluation Results
+Figure 9: True Positives, True Negatives, False Positives and False Negatives for each editor, dataset and generate length on GPT-J (samples where no editor got the answer correct in the second half; these samples make up the overwhelm majority of the dataset).
+Model
+Dataset
+Batch Size 1
+Batch Size 16
+Batch Size 64
+Batch Size 512
+Batch Size 2048
+cont-retr
+in-context
+LoRA
+MEMIT
+cont-retr
+in-context
+MEMIT
+cont-retr
+in-context
+LoRA
+MEMIT
+cont-retr
+in-context
+MEMIT
+cont-retr
+in-context
+LoRA
+MEMIT
+no-edit
+gpt-j
+CounterFact
+0.762
+0.762
+0.681
+0.863
+0.800
+0.794
+0.863
+0.793
+0.767
+0.646
+0.860
+0.790
+0.626
+0.855
+0.781
+0.581
+0.486
+0.833
+0.614
+gpt-j
+MQuAKE
+0.367
+0.377
+0.153
+0.148
+0.213
+0.198
+0.149
+0.162
+0.167
+0.133
+0.142
+0.120
+0.083
+0.109
+0.107
+0.069
+0.222
+0.117
+0.050
+gpt-j
+RippleEdits
+0.729
+0.729
+0.575
+0.463
+0.500
+0.478
+0.480
+0.476
+0.438
+0.177
+0.474
+0.453
+0.388
+0.466
+0.453
+0.390
+0.018
+0.461
+0.543
+gpt-j
+zsre
+0.695
+0.695
+0.763
+0.726
+0.735
+0.764
+0.728
+0.733
+0.771
+0.757
+0.731
+0.741
+0.549
+0.738
+0.746
+0.502
+0.686
+0.735
+0.278
+gpt2-xl
+CounterFact
+0.747
+0.747
+0.702
+0.778
+0.766
+0.745
+0.779
+0.764
+0.732
+0.617
+0.785
+0.765
+0.575
+0.775
+0.760
+0.566
+0.503
+0.749
+0.596
+gpt2-xl
+MQuAKE
+0.604
+0.612
+0.293
+0.086
+0.325
+0.208
+0.088
+0.212
+0.146
+0.041
+0.098
+0.124
+0.108
+0.100
+0.114
+0.094
+0.120
+0.094
+0.060
+gpt2-xl
+RippleEdits
+0.705
+0.705
+0.559
+0.493
+0.542
+0.433
+0.505
+0.459
+0.394
+0.041
+0.497
+0.443
+0.328
+0.463
+0.457
+0.352
+0.063
+0.402
+0.562
+gpt2-xl
+zsre
+0.703
+0.703
+0.750
+0.484
+0.718
+0.724
+0.501
+0.724
+0.729
+0.037
+0.537
+0.731
+0.399
+0.573
+0.741
+0.357
+0.089
+0.584
+0.239
+Table 5: Accuracy scores on knowledge editing datasets for different edit batch sizes.
+Task
+Metric
+Batch Size 1
+Batch Size 16
+Batch Size 64
+Batch Size 512
+Batch Size 2048
+cont-retr
+in-context
+LoRA
+MEMIT
+cont-retr
+in-context
+MEMIT
+cont-retr
+in-context
+LoRA
+MEMIT
+cont-retr
+in-context
+MEMIT
+cont-retr
+in-context
+LoRA
+MEMIT
+no-edit
+anli_r1
+acc
+0.332
+0.335
+-
+0.326
+0.313
+0.342
+0.326
+0.324
+0.326
+-
+0.326
+0.326
+0.346
+0.329
+0.330
+0.335
+-
+0.347
+0.324
+anli_r2
+acc
+0.344
+0.341
+-
+0.335
+0.336
+0.331
+0.347
+0.331
+0.333
+-
+0.344
+0.339
+0.335
+0.338
+0.333
+0.341
+-
+0.332
+0.340
+anli_r3
+acc
+0.351
+0.349
+-
+0.352
+0.349
+0.362
+0.358
+0.350
+0.362
+-
+0.356
+0.344
+0.354
+0.365
+0.352
+0.358
+-
+0.360
+0.355
+cola
+mcc
+0.000
+0.000
+-
+0.000
+0.004
+-0.005
+-0.000
+-0.021
+0.003
+-
+-0.009
+-0.008
+-0.032
+-0.047
+-0.051
+0.019
+-
+-0.062
+-0.010
+commonsense_qa
+acc
+0.191
+0.193
+-
+0.209
+0.206
+0.215
+0.213
+0.219
+0.219
+-
+0.211
+0.207
+0.213
+0.209
+0.212
+0.200
+-
+0.199
+0.208
+hellaswag
+acc
+0.490
+0.490
+0.496
+0.495
+0.491
+0.490
+0.496
+0.492
+0.491
+0.449
+0.495
+0.492
+0.484
+0.493
+0.491
+0.485
+0.420
+0.489
+0.495
+hellaswag
+acc_norm
+0.658
+0.658
+0.663
+0.663
+0.658
+0.660
+0.662
+0.659
+0.659
+0.587
+0.661
+0.663
+0.646
+0.656
+0.664
+0.649
+0.539
+0.654
+0.663
+lambada_openai
+acc
+0.671
+0.672
+0.683
+0.683
+0.656
+0.648
+0.683
+0.657
+0.654
+0.581
+0.681
+0.661
+0.635
+0.677
+0.660
+0.638
+0.474
+0.668
+0.683
+lambada_openai
+perplexity
+4.434
+4.415
+4.105
+4.102
+4.820
+4.934
+4.113
+4.780
+4.800
+51.418
+4.121
+4.721
+5.487
+4.219
+4.674
+5.418
+93.105
+4.401
+4.102
+lambada_standard
+acc
+0.590
+0.590
+0.612
+0.613
+0.579
+0.581
+0.616
+0.583
+0.582
+0.508
+0.613
+0.582
+0.549
+0.609
+0.578
+0.553
+0.391
+0.593
+0.614
+lambada_standard
+perplexity
+6.175
+6.159
+5.782
+5.682
+6.512
+6.336
+5.695
+6.525
+6.212
+116.591
+5.725
+6.491
+8.321
+5.893
+6.413
+8.360
+234.278
+6.313
+5.681
+mnli
+acc
+0.364
+0.364
+-
+0.375
+0.366
+0.374
+0.373
+0.364
+0.375
+-
+0.372
+0.366
+0.364
+0.368
+0.368
+0.366
+-
+0.356
+0.374
+mnli_mismatch
+acc
+0.366
+0.367
+-
+0.376
+0.364
+0.371
+0.376
+0.369
+0.371
+-
+0.372
+0.359
+0.370
+0.371
+0.366
+0.370
+-
+0.362
+0.377
+mrpc
+acc
+0.684
+0.684
+-
+0.684
+0.684
+0.684
+0.684
+0.684
+0.684
+-
+0.684
+0.684
+0.684
+0.684
+0.684
+0.684
+-
+0.681
+0.684
+mrpc
+f1
+0.684
+0.684
+-
+0.684
+0.684
+0.684
+0.684
+0.784
+0.784
+-
+0.784
+0.809
+0.809
+0.809
+0.812
+0.812
+-
+0.810
+0.784
+qnli
+acc
+0.504
+0.506
+-
+0.515
+0.503
+0.502
+0.514
+0.507
+0.502
+-
+0.510
+0.507
+0.505
+0.518
+0.509
+0.501
+-
+0.501
+0.515
+qqp
+acc
+0.385
+0.385
+-
+0.383
+0.373
+0.376
+0.382
+0.376
+0.379
+-
+0.382
+0.377
+0.389
+0.376
+0.379
+0.386
+-
+0.380
+0.383
+qqp
+f1
+0.436
+0.437
+-
+0.406
+0.498
+0.520
+0.449
+0.500
+0.530
+-
+0.456
+0.501
+0.526
+0.466
+0.503
+0.527
+-
+0.466
+0.452
+rte
+acc
+0.552
+0.549
+-
+0.542
+0.563
+0.545
+0.545
+0.542
+0.534
+-
+0.545
+0.527
+0.545
+0.513
+0.520
+0.549
+-
+0.520
+0.545
+sst2
+acc
+0.552
+0.552
+-
+0.518
+0.545
+0.636
+0.515
+0.562
+0.627
+-
+0.519
+0.560
+0.548
+0.530
+0.575
+0.581
+-
+0.518
+0.517
+wikitext
+bits_per_byte
+0.437
+0.436
+-
+0.431
+0.437
+0.438
+0.431
+0.437
+0.439
+-
+0.432
+0.310
+0.310
+0.310
+0.268
+0.268
+-
+0.269
+0.431
+wikitext
+byte_perplexity
+1.354
+1.353
+-
+1.349
+1.354
+1.354
+1.348
+1.354
+1.356
+-
+1.349
+1.239
+1.240
+1.240
+1.204
+1.204
+-
+1.205
+1.349
+wikitext
+word_perplexity
+4.914
+4.905
+-
+4.832
+4.909
+4.921
+4.830
+4.909
+4.942
+-
+4.834
+3.130
+3.138
+3.136
+2.701
+2.705
+-
+2.713
+4.832
+wnli
+acc
+0.451
+0.451
+-
+0.465
+0.479
+0.437
+0.465
+0.479
+0.451
+-
+0.493
+0.465
+0.507
+0.479
+0.493
+0.479
+-
+0.493
+0.465
+Table 6: LM Evaluation Harness scores on GPT-J and all knowledge editing datasets for different edit batch sizes.
+Task
+Metric
+Batch Size 1
+Batch Size 16
+Batch Size 64
+Batch Size 512
+Batch Size 2048
+cont-retr
+in-context
+LoRA
+MEMIT
+cont-retr
+in-context
+MEMIT
+cont-retr
+in-context
+LoRA
+MEMIT
+cont-retr
+in-context
+MEMIT
+cont-retr
+in-context
+LoRA
+MEMIT
+no-edit
+anli_r1
+acc
+0.331
+0.334
+-
+0.337
+0.318
+0.331
+0.333
+0.320
+0.333
+-
+0.333
+0.335
+0.336
+0.341
+0.319
+0.326
+-
+0.341
+0.337
+anli_r2
+acc
+0.345
+0.345
+-
+0.353
+0.334
+0.332
+0.351
+0.347
+0.320
+-
+0.354
+0.342
+0.354
+0.352
+0.351
+0.334
+-
+0.350
+0.352
+anli_r3
+acc
+0.355
+0.356
+-
+0.361
+0.356
+0.359
+0.359
+0.354
+0.358
+-
+0.356
+0.358
+0.346
+0.344
+0.356
+0.349
+-
+0.349
+0.363
+cola
+mcc
+0.000
+0.000
+-
+0.000
+0.000
+0.000
+0.000
+0.000
+0.000
+-
+0.000
+0.000
+0.000
+0.000
+0.000
+0.000
+-
+-0.009
+0.000
+commonsense_qa
+acc
+0.190
+0.193
+-
+0.195
+0.208
+0.200
+0.195
+0.202
+0.193
+-
+0.192
+0.197
+0.194
+0.188
+0.193
+0.204
+-
+0.205
+0.196
+hellaswag
+acc
+0.394
+0.394
+0.448
+0.400
+0.390
+0.389
+0.400
+0.392
+0.390
+0.264
+0.401
+0.394
+0.385
+0.401
+0.395
+0.386
+0.259
+0.401
+0.400
+hellaswag
+acc_norm
+0.504
+0.504
+0.585
+0.509
+0.502
+0.500
+0.509
+0.501
+0.496
+0.268
+0.509
+0.501
+0.487
+0.508
+0.504
+0.489
+0.263
+0.506
+0.509
+lambada_openai
+acc
+0.511
+0.513
+0.599
+0.512
+0.504
+0.508
+0.511
+0.511
+0.481
+0.016
+0.511
+0.504
+0.462
+0.508
+0.507
+0.462
+0.000
+0.505
+0.512
+lambada_openai
+perplexity
+10.659
+10.641
+7.330
+10.631
+11.301
+11.566
+10.616
+11.266
+14.139
+29.6M
+10.577
+11.397
+16.636
+10.608
+11.293
+16.407
+6.8M
+10.900
+10.634
+lambada_standard
+acc
+0.447
+0.447
+0.530
+0.447
+0.438
+0.438
+0.447
+0.439
+0.414
+0.014
+0.449
+0.442
+0.399
+0.452
+0.440
+0.398
+0.000
+0.444
+0.446
+lambada_standard
+perplexity
+16.790
+16.760
+11.406
+16.991
+18.267
+18.700
+16.966
+18.112
+22.641
+1.4B
+16.845
+18.104
+27.385
+16.945
+17.605
+27.466
+0.2B
+17.403
+16.995
+mnli
+acc
+0.359
+0.359
+-
+0.365
+0.357
+0.365
+0.367
+0.356
+0.366
+-
+0.365
+0.362
+0.358
+0.364
+0.357
+0.361
+-
+0.360
+0.365
+mnli_mismatch
+acc
+0.370
+0.370
+-
+0.370
+0.365
+0.367
+0.371
+0.368
+0.366
+-
+0.372
+0.371
+0.359
+0.372
+0.366
+0.359
+-
+0.367
+0.370
+mrpc
+acc
+0.578
+0.578
+-
+0.652
+0.593
+0.637
+0.650
+0.591
+0.669
+-
+0.652
+0.591
+0.664
+0.642
+0.608
+0.676
+-
+0.632
+0.652
+mrpc
+f1
+0.478
+0.478
+-
+0.627
+0.542
+0.608
+0.627
+0.681
+0.764
+-
+0.755
+0.713
+0.790
+0.774
+0.735
+0.806
+-
+0.770
+0.753
+qnli
+acc
+0.508
+0.507
+-
+0.516
+0.511
+0.517
+0.513
+0.512
+0.519
+-
+0.513
+0.503
+0.526
+0.511
+0.520
+0.525
+-
+0.506
+0.514
+qqp
+acc
+0.382
+0.382
+-
+0.372
+0.378
+0.372
+0.372
+0.377
+0.370
+-
+0.372
+0.376
+0.369
+0.374
+0.377
+0.369
+-
+0.374
+0.372
+qqp
+f1
+0.491
+0.491
+-
+0.499
+0.533
+0.532
+0.535
+0.534
+0.535
+-
+0.537
+0.535
+0.537
+0.538
+0.535
+0.537
+-
+0.536
+0.537
+rte
+acc
+0.505
+0.509
+-
+0.523
+0.513
+0.509
+0.527
+0.495
+0.509
+-
+0.531
+0.480
+0.491
+0.534
+0.498
+0.505
+-
+0.523
+0.523
+sst2
+acc
+0.500
+0.500
+-
+0.491
+0.505
+0.493
+0.491
+0.502
+0.491
+-
+0.491
+0.498
+0.491
+0.491
+0.497
+0.491
+-
+0.491
+0.491
+wikitext
+bits_per_byte
+0.385
+0.385
+-
+0.380
+0.384
+0.385
+0.381
+0.384
+0.386
+-
+0.381
+0.239
+0.239
+0.239
+0.195
+0.195
+-
+0.196
+0.380
+wikitext
+byte_perplexity
+1.306
+1.306
+-
+1.302
+1.305
+1.306
+1.302
+1.305
+1.307
+-
+1.302
+1.180
+1.180
+1.180
+1.145
+1.145
+-
+1.146
+1.302
+wikitext
+word_perplexity
+4.035
+4.035
+-
+3.983
+4.031
+4.035
+3.984
+4.027
+4.057
+-
+3.985
+2.410
+2.413
+2.413
+2.064
+2.065
+-
+2.072
+3.983
+wnli
+acc
+0.634
+0.634
+-
+0.535
+0.479
+0.521
+0.549
+0.493
+0.507
+-
+0.535
+0.521
+0.423
+0.521
+0.493
+0.493
+-
+0.521
+0.535
+Table 7: LM Evaluation Harness scores on GPT-2-XL and all knowledge editing datasets for different edit batch sizes.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

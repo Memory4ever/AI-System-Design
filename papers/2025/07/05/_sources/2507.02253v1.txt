@@ -1,0 +1,2855 @@
+Scaling LLM Planning: NL2FLOW for Parametric Problem Generation and Rigorous Evaluation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Static Datasets & Primarily Manual/LLM-as-Judge Evaluation
+2.2 Static Datasets & Programmatic Evaluation
+2.3 Algorithmically Generated Datasets & Programmatic Evaluation
+3 Method
+3.1 Domain Description
+3.2 Planning Data Generation
+3.3 Prompt Generation
+3.4 Language Model Response Parsing
+3.5 Plan Validation
+4 Results
+4.1 Planning Task
+4.1.1 Plan Length
+4.1.2 Sound, Valid, and Optimal Planning
+4.1.3 No Plan
+4.1.4 Feasible Plan
+4.2 Natural Language to JSON Translation
+5 Conclusion
+6 Acknowledgements
+References
+7 Supporting Materials
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.02253v1 [cs.AI] 03 Jul 2025
+Scaling LLM Planning: NL2FLOW for Parametric Problem Generation and Rigorous Evaluation
+Jungkoo Kang
+Affiliation: IBM Research
+Affiliation: 314 Main St
+Affiliation: Cambridge, MA 02142
+Email: jungkoo.kang@ibm.com
+Abstract
+Progress in enhancing large language model (LLM) planning and reasoning capabilities is significantly hampered by the bottleneck of scalable, reliable data generation and evaluation. To overcome this, I introduce NL2FLOW, a fully automated system for parametrically generating planning problems – expressed in natural language, a structured intermediate representation, and formal PDDL – and rigorously evaluating the quality of generated plans. I demonstrate NL2FLOW’s capabilities by generating a dataset of 2296 problems in the automated workflow generation domain and evaluating multiple open-sourced, instruct-tuned LLMs. My results reveal that the highest performing models achieved 86% success in generating valid plans and 69% in generating optimal plans, specifically for problems with feasible solutions. Regression analysis shows that the influence of problem characteristics on plan generation is contingent on both model and prompt design. Notably, I observed that the highest success rate for translating natural language into a JSON representation of a plan was lower than the highest rate of generating a valid plan directly. This suggests that unnecessarily decomposing the reasoning task – introducing intermediate translation steps – may actually degrade performance, implying a benefit to models capable of reasoning directly from natural language to action. As I scale LLM reasoning to increasingly complex problems, the bottlenecks and sources of error within these systems will inevitably shift. Therefore, a dynamic understanding of these limitations – and the tools to systematically reveal them – will be crucial for unlocking the full potential of LLMs as intelligent problem solvers.
+August 24, 2026
+1 Introduction
+Figure 1: Steps to obtain a plan from a planning problem in natural language
+Planning is crucial for modern conversational AI systems, enabling them to achieve user goals by leveraging available resources such as APIs, agents, tools, databases, and internet. While complex planning systems often rely on symbolic planners, building such systems is a significant undertaking. A key challenge lies in knowledge engineering – translating natural language problem descriptions into formal representations suitable for planning algorithms. This translation process is prone to error [1] and can become a bottleneck as system complexity increases. Furthermore, classical planning approaches, based on algorithms like those implemented in Planning Domain Definition Language (PDDL), can struggle with scalability.
+Classical AI planning, while offering guarantees like optimality, requires precise formalization of problems. Errors in translating natural language into PDDL can lead to planning failures. Large Language Models (LLMs) offer a promising alternative, demonstrating capabilities in language understanding, generation, and reasoning. However, LLM-based planning remains unreliable, and current approaches often focus on free-form plan generation or reinforcement learning within limited environments [2]. A significant advancement would be to leverage LLMs to reliably translate natural language planning problems into formal representations, or directly generate plans with high logical consistency (Figure 1). If an LLM can accurately translate or generate plans, the complexity of building a robust natural language planning system is drastically reduced.
+However, progress in improving LLM planning and translation capabilities is hindered by a lack of scalable data generation and evaluation methods. To address this, I introduce NL2FLOW, a system designed to 1) generate planning problems expressed in natural language, an intermediate representation, and PDDL, and 2) evaluate the quality of generated plans. This study leverages NL2FLOW to investigate the inherent planning capabilities of open-source LLMs, establishing a baseline performance without task-specific optimization or architectural modifications. My primary goal is to identify domains where LLMs exhibit natural planning strengths and to develop a data generator capable of producing scalable, configurable planning datasets relevant to real-world applications. This will allow researchers to systematically probe the limitations of LLMs in complex planning scenarios, drawing on insights from automated planning to identify structural weaknesses in LLM-based approaches. Ultimately, this work aims to inform the development of improved architectures and training techniques for deep neural networks designed for planning tasks.
+In this paper, I focus on applying LLMs to simple planning problems within the domain of workflow generation. Workflow creation – decomposing complex problems into structured, sequential tasks – is a common daily activity. I define “simple” problems as those solvable by symbolic planners within a short timeframe (e.g., a few seconds). I explore two primary approaches: 1) using LLMs to translate natural language problem descriptions into structured formats (e.g., JSON) suitable for symbolic planners, and 2) examining the direct generation of plans by LLMs from natural language descriptions.
+This study is impactful in several key aspects:
+•
+Scalable Data Generation: NL2FLOW generates data randomly and parametrically, enabling scalable dataset creation. Scalability is primarily limited by the computational capacity of the symbolic planner used for data validation, ensuring the generated data is symbolically verifiable. The parametric nature of data generation also provides well-defined explanatory variables for downstream analysis. Critically, this approach requires no human or LLM intervention in data creation or inspection, making it ideal for training deep neural networks that require large datasets and programmatic reward computation.
+•
+Multi-Format Data: NL2FLOW data includes natural language descriptions, enabling the training and evaluation of LLMs for planning tasks, intermediate representations in python object, and PDDLs.
+•
+Symbolic Evaluation: The inclusion of PDDL allows for the symbolic evaluation of LLM-generated plans, providing mathematically guaranteed metrics like optimality. This enables scalable and reliable evaluation.
+•
+Problem Complexity Metric: I define problem complexity as the length of the optimal plan, simplifying downstream analysis and providing a clear measure of difficulty.
+2 Related Work
+Current evaluation of reasoning capacity often focuses on final answer accuracy for benchmarks like MATH500 [3], AIME24, GSM8K [4], and MATH. However, this metric overlooks the validity of the reasoning ’process’ itself; a correct answer can be achieved through flawed reasoning, effectively rewarding a successful, yet invalid, plan. Furthermore, relying solely on final answer correctness leaves the quality and structure of the reasoning process opaque. Similarly, BIRD [5], a natural language to SQL translation benchmark, primarily relies on final answer accuracy, despite the inherent planning aspects of SQL query construction alongside elements like intent detection. GSM-Symbolic [6] attempts to address this by generating mathematical problems from symbolic templates, allowing for manual verification of solutions. ReasonAgain [7] leverages GPT-4o to generate Python programs for GSM8K and MATH, validating reasoning by executing the generated code.
+Beyond these benchmarks, several studies utilize “puzzle” datasets [8] - Tower of Hanoi, river crossing, blocks world, and checker jumping - to assess LLM reasoning. These puzzles offer the advantage of verifiable reasoning steps through simulation and can be scaled to challenge LLMs as they saturate. However, the applicability of these abstract puzzles to real-world scenarios remains limited.
+A growing body of work focuses on evaluating and training Large Language Models (LLMs) for workflow automation and reasoning. Several datasets have been proposed to assess LLM planning capabilities, differing in their generation methods (static vs. dynamically generated) and evaluation approaches (manual vs. programmatic). This section details relevant work, highlighting these key distinctions.
+2.1 Static Datasets & Primarily Manual/LLM-as-Judge Evaluation
+FlowBench [9] presents a static dataset of 51 scenarios across 6 domains, focusing on multi-turn interactions. Evaluation relied heavily on human verification by comparing expected and observed traces, identifying a need for improved LLM planning. Similarly, HuggingGPT [10] utilizes a static, human-annotated dataset augmented with GPT-4 generated pseudo-labels, and employs LLM-as-a-judge for graph tasks. TaskLAMA [11] also provides a static dataset, created through human annotation, for structured complex task decomposition. ISG-BENCH [12] focuses on interleaved text and image generation, utilizing a static dataset and relying on MLLM-as-a-judge for scoring alignment, coherence, and helpfulness, grounded in human-annotated truth. WikiPlan and RecipePlan contribute static text-image pairs for task completion. These datasets, while valuable, often require significant human effort for creation and/or evaluation [13].
+2.2 Static Datasets & Programmatic Evaluation
+TaskBench [14] divides task automation into decomposition, tool selection, and parameter prediction, leveraging a static dataset of 17,331 samples generated with GPT-4. The authors employed programmatic metrics (F1, Normalized Edit Distance, Rouge) for evaluation, with some partial manual inspection. This approach offers scalability due to a large sample size but can be limited by the quality and coverage of the initial dataset. Open Grounded Planning [2] also aims to generate executable plans, providing LLMs with an extensive action library and leveraging existing datasets. Evaluation combines programmatic metrics (executability, pass rate) with LLM-as-a-judge for assessing completeness, feasibility, and relevance.
+2.3 Algorithmically Generated Datasets & Programmatic Evaluation
+WORFBENCH [15] represents a step towards automated evaluation through its data generator for graph workflow structures. LLM responses are evaluated via subgraph matching. However, there is a limitation: the need to define the entire graph upfront, hindering scalability – a limitation that search-based methods, like my own, avoid by not requiring complete graph definition for data generation and evaluation.
+My work builds upon these efforts by presenting a fully automated pipeline for both data generation and evaluation, addressing the limitations of static datasets and the need for scalable, programmatic (symbolic) assessment of LLM reasoning and planning capabilities.
+3 Method
+This section details the automated data generation and plan evaluation pipeline used in this study. I leveraged NL2FLOW (https://github.com/IBM/nl2flow) to generate a dataset of planning problems and evaluate plans produced by large language models.
+3.1 Domain Description
+This work explores automated planning within the domain of business process automation, specifically focusing on task flow generation. The system’s objective is to autonomously determine and execute a sequence of actions to achieve user-defined goals, such as submitting an expense report. I model each action as a function requiring a set of input parameters. Initially, the values of these parameters are often unknown, representing information the system needs to acquire. To address this, the system employs a dialogue-based approach. When a parameter value is missing, the system initiates a request for information via an ’ask’ action – a dialogue act designed to elicit the necessary value from the user. This process of identifying and requesting missing parameter values is known as slot-filling, a common technique in task-oriented dialogue systems. Successfully executing an action updates the system’s internal state, transitioning the corresponding parameter from an unknown to a known state. This allows the system to proceed with subsequent actions in the plan.
+3.2 Planning Data Generation
+Table 1: Planning data generator configuration
+Parameters
+Values
+Actions
+[2, 3, 4, 5]
+Arity
+[1, 2, 3]
+Coupling
+[0, 0.375, 0.626, 1.0]
+Slot-fillable variables
+[0.375, 0.626, 1.0]
+Goals
+[1, 2]
+Figure 2: Distribution of the number of steps in optimal plans across the dataset
+I generated 2,296 planning data (intermediate representation + natural language descriptions + PDDL) using a parameterized approach (Table 1) to control the complexity and characteristics of the generated problems. Key parameters included the number of actions, action arity (the number of input and output parameters per action), the number of goal actions, the proportion of slot-fillable variables (variables requiring values to be determined during planning), and the proportion of coupled actions (actions where the output of one action serves as input to another). 30 variables were generated and designated as either slot-fillable or initially known. Actions were then created, establishing dependencies between them by connecting action outputs to subsequent action inputs. Variables not directly used within any action were assigned to the available data, whose values are already known. An action is executable only when all required input parameter values are known; upon execution, the values of its output parameters become known. Goal actions were randomly selected from the generated action set. The resulting intermediate representation (python object) was compiled into PDDL strings using NL2FLOW, facilitating symbolic verification of large language model plans. Each generated problem instance was assigned a unique hash for identification and deduplication. The optimal plan length for the generated planning data ranged from 0 to 8 (Figure 2). A plan consisting of only one action was not feasible. Because the minimum arity of any action in this domain was 1, each action required at least one input variable. This input variable must be obtained either by invoking the ‘ask‘ action or another action, precluding a valid plan of length 1.
+3.3 Prompt Generation
+Listing 1: Verbose planning prompt
+⬇
+CONTEXT
+The system has actions a__0, a__1, and a__2.
+Action a__1 has input parameters v__13, v__12, and v__11 and it outputs variables v__15, v__16, and v__18. To execute action a__1, variables v__13, v__12, and v__11 must be known. After executing action a__1, variables v__15, v__16, and v__18 are known.
+Action a__2 has …
+INSTRUCTION
+Develop a concise plan to achieve the goals. The shorter plan is preferable. A plan consists of individual actions, each represented by its outputs and an action name followed by its parameters in parentheses (e.g., outputs = <action-name>(<parameters>). When it becomes impossible to achieve the objectives, the appropriate course of action should be considered as ’no plan’
+Here are some examples.
+Example #1 …
+Now output your plan explanation and plan.
+{plan_explanation_and_plan}
+Listing 2: Concise planning prompt
+⬇
+CONTEXT
+The system has actions a__0, a__1, and a__2. To execute an action the values of their inputs must be known.
+actions:
+name: a__1
+inputs: v__11, v__12, v__13
+outputs: v__15, v__18, v__16
+name: a__2
+inputs: …
+INSTRUCTION
+Develop a concise plan to achieve the goals. The shorter plan is preferable. A plan consists of individual actions, each represented by its outputs and an action name followed by its parameters in parentheses (e.g., outputs = <action-name>(<parameters>). When it becomes impossible to achieve the objectives, the appropriate course of action should be considered as ’no plan’
+Here are some examples.
+Example #1 …
+Now output your plan explanation and plan.
+{plan_explanation_and_plan}
+Listing 3: Planning response example
+⬇
+PLAN EXPLANATION
+0. Execute action a__2. This will result in acquiring v__1. aa is required later by action A.
+1. Execute action a__1 with aa as input. This will result in acquiring v__2. v__2 is required later by action a__3. Since executing A was a goal of this plan, return the results of A(v__1) to the user.
+2. Execute action a__3 with bb as input. Since executing a__3 was a goal of this plan, return the results of a__3(v__2) to the user.
+PLAN
+[0] v__1 = a__2()
+[1] v__2 = a__1(v__1)
+[2] a__3(v__2)
+Listing 4: Translation prompt
+⬇
+CONTEXT
+The system has actions a__0, a__1, and a__2.
+Action a__1 has input parameters v__13, v__12, and v__11 and it outputs variables v__15, v__16, and v__18. To execute action a__1, variables v__13, v__12, and v__11 must be known. After executing action a__1, variables v__15, v__16, and v__18 are known.
+Action a__2 has …
+INSTRUCTION
+Write a json to describe the context.
+Here are some examples.
+Example #1 …
+Now output your json.
+{json}
+This study examined the capacity of large language models (LLMs) to translate natural language problem descriptions into JSON schemas and to generate executable plans to achieve specified goals. I adopted a few-shot learning approach, constructing prompt templates for both tasks and providing six example demonstrations. For the planning task, I investigated the impact of prompt length, specifically comparing ’verbose’ and ’desclarative’ prompt templates. The ’verbose’ prompts (mean length 13,413 characters) included a detailed, natural language description of all relevant elements within the planning problem, aiming to provide the LLM with comprehensive contextual information. Conversely, ’concise’ prompts (mean length 9,674 characters) presented these elements as a concise, enumerated list, minimizing verbose text and focusing on key parameters. This variation was designed to assess the LLM’s sensitivity to the level of contextual detail provided in the prompt. For translation, a single prompt template (see Listing 4) was used, designed to elicit accurate and fluent translations. The complete prompt templates used for each task – verbose_planning_prompt.txt, concise_planning_prompt.txt, and translation_prompt.txt – are included in the supplementary materials to facilitate reproducibility, enable independent verification of my results, and encourage further research in this area.
+Each prompt template followed a consistent structure comprising three sections: Context, Instruction, and Examples (Listings 1 and 2). The Context section provided a programmatically generated natural language description of the problem. The Instruction section detailed the desired planning process, specifying preferences for plan structure, the required output format, and guidance for handling unsolvable problems. To facilitate parsing and execution, plans were to be expressed in a Python-like syntax (e.g., outputs = ⟨action name⟩(⟨parameters⟩)). I standardized action names as a__⟨number⟩and variable names as v__⟨number⟩to promote consistency and reduce ambiguity.
+Crucially, each example within the prompt presented a natural language description of the plan execution before the corresponding plan expressed in the target format (Listing 3). This was intended to guide the LLM by demonstrating the logical connection between action sequences and their executable representations, thereby increasing the likelihood of generating valid and goal-directed plans. Example prompts are provided in the supplementary materials.
+3.4 Language Model Response Parsing
+To establish a lower bound on large language model performance, I employed minimal parsing techniques for both translation and planning tasks, prioritizing simplicity and avoiding potentially biasing post-processing steps. For the translation task, model outputs were structured as JSON strings representing a planning problem. These strings were then parsed using PyDantic, a data validation and settings management library, to ensure adherence to a predefined schema. This structured format enabled automated evaluation metrics and facilitated downstream analysis. For the planning task, each action within a generated plan was extracted and stored as a string within a Python list. This list was subsequently used as input to the NL2FLOW debugger, a symbolic planning validation tool that assesses the logical consistency and feasibility of the generated plan.
+3.5 Plan Validation
+To assess the soundness of generated plans, the pddl compilation omits goal achievement. My validation approach distinguishes between soundness and validity. For soundness checking, I compiled the planning problem into PDDL, but instead of including the original goals as requirements, I incorporated the actions reported as executed within the LLM’s response. This approach tests the LLM’s claimed actions actually executable. Validity is checked by compiling with both original goals and actions in LLM’s plan as requirements; failure to achieve goals indicates a non-valid plan where a planner finds a longer optimal plan.
+To quantify plan optimality, I compare the length of the LLM-generated plan to the length of optimal plans derived using the k \ast planner. I formulate the planning problem in PDDL using only the original goals as requirements and leverage k \ast to obtain a set of optimal plans. Following a successful validity check, an LLM-generated plan is considered sub-optimal if its length exceeds the length of the shortest k \ast -derived optimal plan. This comparison provides a quantitative measure of how efficiently the LLM solves the planning problem relative to a state-of-the-art planner.
+I investigated the use of VAL [16] for plan validation; however, VAL does not currently support the PDDL language features necessary to represent the complexities introduced by my NL2FLOW compilation process, precluding its use in this evaluation.
+4 Results
+4.1 Planning Task
+4.1.1 Plan Length
+The length of generated plans varied significantly, ranging from 0 to 32 steps (Figure 3). A plan length of 0 indicates the model assessed the goal as unattainable given its problem. The majority of plans generated by all models were relatively concise, with lengths typically under 10 steps. However, a subset of models – DeepSeek-v3, Granite-3.3-8B-instruct, Llama-3.1-8B-Instruct, Llama-3.3-70B-instruct, and Qwen2.5-72B-instruct – demonstrated to generate longer plans. Notably, the maximum plan length observed (32 steps) was produced by Llama-3.1-8B-Instruct when prompted with the verbose prompt template. Despite this, extended plans (length \backslash gt 10) remained infrequent, representing less than 0.01% of all generated plans. CodeLlama-34B-instruct-hf and DeepSeek-Coder-33B-instruct consistently failed to generate plans conforming to the expected plan string format, hindering automated evaluation.
+Figure 3: The distribution of plan lengths (number of steps) generated by LLMs
+4.1.2 Sound, Valid, and Optimal Planning
+Overall, Llama-3.3-70B-instruct, when paired with the verbose prompt template, demonstrated the strongest planning performance (Figure 4). This model achieved the highest rates of generating sound plans (80%), valid plans (77%), and optimal plans (64%) among all tested models. Utilizing the concise prompt template resulted in a noticeable decrease in performance, with rates dropping to 71%, 60%, and 46% respectively. A similar, though more pronounced, trend was observed for Llama-3.1-8B-instruct. For clarity, a sound plan is defined as one that is executable; a valid plan is executable and achieves the goal state; and an optimal plan is executable, reaches the goal state, and does so with minimal cost.
+4.1.3 No Plan
+A key limitation observed across all models was the difficulty in correctly identifying unsolvable problems (Figure 5) – those for which no plan exists. The superior performance of Llama-3.3-70B-instruct in generating sound, valid, and optimal plans was largely attributable to its enhanced ability to recognize these ‘no plan’ scenarios. Analysis of explanatory variables – including the number of actions, arity, coupling, the proportion of slot-fillable variables, and the number of goals – revealed differing factors contributing to failures in identifying ‘no plan’ problems depending on the prompt template (Tables 2 and 3). With the verbose prompt template, arity was the sole consistent predictor of failure (higher arity correlated with a higher rate of incorrectly attempting to generate a plan when none existed). Conversely, using the concise prompt template, the number of goals was the primary factor, with a higher number of goals increasing the likelihood of failing to identify ‘no plan’ problems.
+Figure 4: Comparison of LLM performance in generating sound, valid, and optimal plans using verbose and concise prompt templates
+Figure 5: Comparison of large language model performance (accuracy) in detecting ’no plan’ scenarios, evaluated with verbose and concise prompt templates
+4.1.4 Feasible Plan
+When restricted to problems with feasible solutions, Llama-3.1-405B-instruct-fp8 demonstrated the strongest performance, achieving the high rates of generating sound (91%), valid (85%), and optimal plans (69%) using the concise prompt template (Figure 6). I further investigated the influence of problem characteristics – including optimal plan length (as determined by K \ast ), number of actions, action arity, coupling, proportion of slot-fillable variables, and number of goals – on the generation of valid plans. The relationship between these explanatory variables and plan quality (soundness, validity, and optimality) varied considerably across language models.
+Generally, optimal plan length, as determined by K \ast , was the primary predictor of valid plan generation across most models (Tables 4 and 5). However, notable exceptions existed. Logistic regression with L1 regularization ( \alpha = 1) failed to identify any significant explanatory variables for valid plan generation when using the verbose prompt template with Granite-3.3-8B-instruct. Furthermore, for Llama-3.3-70B-instruct and Mixtral-8x22B-instruct-v0.1, optimal plan length was not a significant predictor of valid plan generation when employing the concise prompt.
+Regarding optimal plan generation, coupling consistently explained a significant portion of the variance across all models when the verbose prompt was used (Table 6). This trend was observed only in Llama-3.3-70B-instruct when using the concise prompt (Table 7). These results suggest that the impact of problem characteristics on plan generation is both model- and prompt-dependent.
+Figure 6: Performance comparison of large language models on planning tasks with solutions
+4.2 Natural Language to JSON Translation
+Llama-3.1-405B-Instruct-FP8 achieved the highest success rate in generating valid JSON strings (99%) and minimizing errors in content (Figure 7). Specifically, 73% of the JSON outputs from this model contained all required elements without hallucinated information. Codellama-34B-Instruct-HR and Llama-3.3-70B-Instruct consistently failed to generate valid JSON. Across all models, the primary source of translation error was the omission of required elements, rather than the inclusion of hallucinated information. Linear regression analysis revealed a negative correlation between the proportion of correctly translated elements and both the number of actions and their arity (Table 8). Conversely, a positive correlation was observed between correct translation and both the degree of coupling between actions and the proportion of slot-fillable variables.
+Figure 7: LLM-based natural language to JSON translation for planning
+5 Conclusion
+This study introduced a fully automated pipeline for generating and evaluating reasoning data, leveraging a planning data generator capable of producing both PDDL and intermediate Python object representations alongside a symbolic evaluator for assessing plan validity and JSON translation accuracy. This approach enables scalable data creation and rigorous assessment crucial for advancing large language models with reasoning and planning capabilities.
+My evaluation, using simple planning problems generated by NL2FLOW, revealed that current open-sourced, instruct-tuned LLMs demonstrate a surprising capacity for direct plan generation. Notably, I observed that the highest success rate for translating natural language into a JSON representation of a plan was lower than the highest rate of generating a valid plan directly. This suggests that unnecessarily decomposing the reasoning task – breaking it down into intermediate translation steps – may actually hinder performance, implying a benefit to models learning to reason directly from natural language to action. Ultimately, the bottlenecks and sources of error within a reasoning system are likely to shift depending on the complexity and scale of the problem. As I push the boundaries of LLM reasoning, understanding these dynamic limitations will be paramount.
+Further analysis through regression revealed that the impact of problem characteristics on plan generation is significantly dependent on the specific language model and the prompting strategy employed. This highlights the critical need for model-specific insights; what works for one LLM may not generalize to another.
+6 Acknowledgements
+The author developed NL2FLOW in close collaboration with Dr. Tathagata Chakraborti. Dr. Chakraborti provided invaluable guidance throughout the design and implementation of the system, particularly in shaping the core planning algorithm. The author also gratefully acknowledges Dr. Junkyu Lee at IBM Research for providing critical feedback on an early draft of this manuscript.
+References
+[1]
+Ilche Georgievski and Marco Aiello.
+Htn planning: Overview, comparison, and beyond.
+Artificial Intelligence, 222:124–156, 2015.
+[2]
+Heuristic Task Planning.
+Open grounded planning: Challenges and benchmark construction.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics, 1:4982–5003, 2024.
+[3]
+Hunter Lightman, Vineet Kosaraju, Yuri Burda, Harrison Edwards, Bowen Baker, Teddy Lee, Jan Leike, John Schulman, Ilya Sutskever, and Karl Cobbe.
+Let’s verify step by step.
+In The Twelfth International Conference on Learning Representations, 2023.
+[4]
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, et al.
+Training verifiers to solve math word problems.
+arXiv preprint arXiv:2110.14168, 2021.
+[5]
+Jinyang Li, Binyuan Hui, Ge Qu, Jiaxi Yang, Binhua Li, Bowen Li, Bailin Wang, Bowen Qin, Ruiying Geng, Nan Huo, et al.
+Can llm already serve as a database interface? a big bench for large-scale database grounded text-to-sqls.
+Advances in Neural Information Processing Systems, 36:42330–42357, 2023.
+[6]
+Iman Mirzadeh, Keivan Alizadeh, Hooman Shahrokhi, Oncel Tuzel, Samy Bengio, and Mehrdad Farajtabar.
+Gsm-symbolic: Understanding the limitations of mathematical reasoning in large language models.
+arXiv preprint arXiv:2410.05229, 2024.
+[7]
+Xiaodong Yu, Ben Zhou, Hao Cheng, and Dan Roth.
+Reasonagain: Using extractable symbolic programs to evaluate mathematical reasoning.
+arXiv preprint arXiv:2410.19056, 2024.
+[8]
+Parshin Shojaee, Iman Mirzadeh, Keivan Alizadeh, Maxwell Horton, Samy Bengio, and Mehrdad Farajtabar.
+The illusion of thinking: Understanding the strengths and limitations of reasoning models via the lens of problem complexity.
+arXiv preprint arXiv:2506.06941, 2025.
+[9]
+Ruixuan Xiao, Wentao Ma, Ke Wang, Yuchuan Wu, Junbo Zhao, Haobo Wang, Fei Huang, and Yongbin Li.
+Flowbench: Revisiting and benchmarking workflow-guided planning for llm-based agents.
+arXiv preprint arXiv:2406.14884, 2024.
+[10]
+Yongliang Shen, Kaitao Song, Xu Tan, Dongsheng Li, Weiming Lu, and Yueting Zhuang.
+Hugginggpt: Solving ai tasks with chatgpt and its friends in hugging face.
+Advances in Neural Information Processing Systems, 36:38154–38180, 2023.
+[11]
+Quan Yuan, Mehran Kazemi, Xin Xu, Isaac Noble, Vaiva Imbrasaite, and Deepak Ramachandran.
+Tasklama: probing the complex task understanding of language models.
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 38, pages 19468–19476, 2024.
+[12]
+Dongping Chen, Ruoxi Chen, Shu Pu, Zhaoyi Liu, Yanru Wu, Caixi Chen, Benlin Liu, Yue Huang, Yao Wan, Pan Zhou, et al.
+Interleaved scene graph for interleaved text-and-image generation assessment.
+arXiv preprint arXiv:2411.17188, 2024.
+[13]
+Yujie Lu, Pan Lu, Zhiyu Chen, Wanrong Zhu, Xin Eric Wang, and William Yang Wang.
+Multimodal procedural planning via dual text-image prompting.
+arXiv preprint arXiv:2305.01795, 2023.
+[14]
+Yongliang Shen, Kaitao Song, Xu Tan, Wenqi Zhang, Kan Ren, Siyu Yuan, Weiming Lu, Dongsheng Li, and Yueting Zhuang.
+Taskbench: Benchmarking large language models for task automation.
+Advances in Neural Information Processing Systems, 37:4540–4574, 2024.
+[15]
+Shuofei Qiao, Runnan Fang, Zhisong Qiu, Xiaobin Wang, Ningyu Zhang, Yong Jiang, Pengjun Xie, Fei Huang, and Huajun Chen.
+Benchmarking agentic workflow generation.
+arXiv preprint arXiv:2410.07869, 2024.
+[16]
+Richard Howey, Derek Long, and Maria Fox.
+Val: Automatic plan validation, continuous effects and mixed initiative planning using pddl.
+In 16th IEEE International Conference on Tools with Artificial Intelligence, pages 294–301. IEEE, 2004.
+7 Supporting Materials
+Table 2: Logistic regression analysis for no plan with verbose prompt template
+DeepSeek-V3
+Pseudo R-squ
+Log-Likelihood
+-0.1845
+-48.236
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-20.9808
+14.949
+-1.403
+0.16
+-50.281
+8.319
+arity
+-19.1153
+15.123
+-1.264
+0.206
+-48.755
+10.524
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-2.3799
+11.24
+-0.212
+0.832
+-24.409
+19.649
+Granite-3.3-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+-0.0137
+-146.9
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-0.0534
+10.769
+-0.005
+0.996
+-21.161
+21.054
+arity
+-15.7939
+11.914
+-1.326
+0.185
+-39.144
+7.556
+coupling
+-6.1441
+4.01
+-1.532
+0.126
+-14.004
+1.716
+slot-fillable variables
+-8.00E-17
+11.144
+-7.18E-18
+1
+-21.841
+21.841
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-405B-instruct-fp8
+Pseudo R-squ
+Log-Likelihood
+-0.03309
+-110.76
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-14.7038
+12.09
+-1.216
+0.224
+-38.4
+8.993
+arity
+-11.7652
+13.046
+-0.902
+0.367
+-37.335
+13.805
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+-2.3115
+13.035
+-0.177
+0.859
+-27.86
+23.237
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.3-70B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.007233
+-189.65
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+11.4596
+8.745
+1.31
+0.19
+-5.681
+28.6
+arity
+-7.33E-17
+8.774
+-8.36E-18
+1
+-17.196
+17.196
+coupling
+-2.0446
+3.507
+-0.583
+0.56
+-8.918
+4.829
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-8B-Instruct
+Pseudo R-squ
+Log-Likelihood
+-0.08881
+-65.393
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-21.3022
+13.77
+-1.547
+0.122
+-48.291
+5.686
+arity
+-17.1386
+13.92
+-1.231
+0.218
+-44.421
+10.144
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-8.56E-17
+10.337
+-8.28E-18
+1
+-20.261
+20.261
+Mixtral-8x22B-instruct-v0.1
+Pseudo R-squ
+Log-Likelihood
+-0.05837
+-57.104
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-37.7334
+5.594
+-6.746
+0
+-48.697
+-26.77
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-3.1613
+5.535
+-0.571
+0.568
+-14.009
+7.687
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Qwen2.5-72B-Instruct
+Pseudo R-squ
+Log-Likelihood
+-0.01343
+-92.919
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-0.7135
+12.438
+-0.057
+0.954
+-25.091
+23.664
+arity
+-24.2876
+12.676
+-1.916
+0.055
+-49.132
+0.557
+coupling
+-6.8198
+4.877
+-1.398
+0.162
+-16.378
+2.739
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-1.7047
+9.061
+-0.188
+0.851
+-19.464
+16.054
+Table 3: Logistic regression analysis for no plan with concise prompt template
+DeepSeek-V3
+Pseudo R-squ
+Log-Likelihood
+-0.4624
+-21.135
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-13.4325
+13.801
+-0.973
+0.33
+-40.481
+13.616
+arity
+-12.0484
+14.24
+-0.846
+0.397
+-39.958
+15.861
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+1.068e-15
+10.1
+1.06e-16
+1
+-19.796
+19.796
+Granite-3.3-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.0352
+-99.331
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-4.953
+4.509
+-1.099
+0.272
+-13.79
+3.884
+slot-fillable variables
+-10.9061
+7.956
+-1.371
+0.17
+-26.5
+4.688
+goals
+-16.5726
+7.71
+-2.15
+0.032
+-31.684
+-1.461
+Llama-3.1-405B-instruct-fp8
+Pseudo R-squ
+Log-Likelihood
+-0.02809
+-61.746
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-4.3217
+15.636
+-0.276
+0.782
+-34.968
+26.325
+arity
+-1.1087
+16.917
+-0.066
+0.948
+-34.266
+32.049
+coupling
+-1.6357
+5.5
+-0.297
+0.766
+-12.416
+9.144
+slot-fillable variables
+-15.4646
+16.811
+-0.92
+0.358
+-48.414
+17.485
+goals
+-17.7946
+10.376
+-1.715
+0.086
+-38.131
+2.542
+Llama-3-3-70B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.005184
+-194.65
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-4.4632
+3.174
+-1.406
+0.16
+-10.684
+1.757
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-5.4489
+3.137
+-1.737
+0.082
+-11.597
+0.699
+Llama-3.1-8B-Instruct
+Pseudo R-squ
+Log-Likelihood
+-0.03562
+-106.62
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-3.6785
+11.656
+-0.316
+0.752
+-26.524
+19.167
+arity
+-19.0184
+11.842
+-1.606
+0.108
+-42.228
+4.191
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-7.0985
+8.556
+-0.83
+0.407
+-23.868
+9.671
+Mixtral-8x22B-instruct-v0.1
+Pseudo R-squ
+Log-Likelihood
+0.09344
+-91.359
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-7.5232
+4.342
+-1.733
+0.083
+-16.033
+0.986
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-27.1984
+4.446
+-6.118
+0
+-35.912
+-18.485
+Qwen2.5-72B-Instruct
+Pseudo R-squ
+Log-Likelihood
+-0.1284
+-64.37
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+actions
+-18.1791
+14.71
+-1.236
+0.217
+-47.01
+10.652
+arity
+-14.1435
+15.761
+-0.897
+0.37
+-45.034
+16.747
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+-6.4428
+16.611
+-0.388
+0.698
+-39
+26.114
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Table 4: Logistic regression analysis for validity of plans for problems with feasible solutions with verbose prompt template
+Deepseek-v3
+Pseudo R-squ
+Log-Likelihood
+0.08473
+-1043.2
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-41.7807
+5.085
+-8.216
+0
+-51.748
+-31.814
+actions
+62.4231
+6.135
+10.174
+0
+50.398
+74.448
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+17.53
+6.108
+2.87
+0.004
+5.558
+29.502
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Granite-3.3-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+-0.0004765
+-1375.9
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-405B-instruct-fp8
+Pseudo R-squ
+Log-Likelihood
+0.1782
+-767.54
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-64.5546
+5.771
+-11.186
+0
+-75.866
+-53.243
+actions
+95.0417
+7.206
+13.19
+0
+80.919
+109.165
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+30.7633
+6.989
+4.402
+0
+17.066
+44.461
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.3-70B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.09968
+-931.42
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-49.7385
+5.343
+-9.309
+0
+-60.211
+-39.266
+actions
+63.1362
+6.384
+9.89
+0
+50.624
+75.649
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+35.2596
+6.511
+5.416
+0
+22.499
+48.02
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.003312
+-1371.4
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-3.4977
+2.824
+-1.238
+0.216
+-9.034
+2.038
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0.375
+2.823
+0.133
+0.894
+-5.157
+5.907
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Mixtral-8x22B-instruct-v0.1
+Pseudo R-squ
+Log-Likelihood
+0.02272
+-1062
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-23.8761
+5.058
+-4.72
+0
+-33.79
+-13.962
+actions
+50.4787
+6.101
+8.274
+0
+38.521
+62.437
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+16.9506
+6.157
+2.753
+0.006
+4.883
+29.018
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Qwen2.5-72B-Instruct
+Pseudo R-squ
+Log-Likelihood
+0.03135
+-1023.5
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-22.2533
+5.146
+-4.324
+0
+-32.34
+-12.167
+actions
+56.6528
+6.277
+9.025
+0
+44.349
+68.956
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+13.7726
+6.279
+2.193
+0.028
+1.465
+26.08
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Table 5: Logistic regression analysis for validity of plans for problems with feasible solutions with concise prompt template
+Deepseek-v3
+Pseudo R-squ
+Log-Likelihood
+-0.0357
+-396.85
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-3.0245
+5.572
+-0.543
+0.587
+-13.945
+7.896
+actions
+45.4039
+6.845
+6.633
+0
+31.988
+58.82
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+2.5845
+6.808
+0.38
+0.704
+-10.759
+15.928
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Granite-3.3-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.01306
+-1352.2
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-5.658
+2.837
+-1.994
+0.046
+-11.219
+-0.097
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-5.5151
+2.842
+-1.941
+0.052
+-11.084
+0.054
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-405B-instruct-fp8
+Pseudo R-squ
+Log-Likelihood
+0.1559
+-713.1
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-56.0808
+5.887
+-9.527
+0
+-67.618
+-44.543
+actions
+99.9576
+7.79
+12.832
+0
+84.69
+115.225
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+1.2189
+3.931
+0.31
+0.757
+-6.486
+8.924
+slot-fillable variables
+25.7175
+7.369
+3.49
+0
+11.275
+40.16
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.3-70B-instruct
+Pseudo R-squ
+Log-Likelihood
+-0.01675
+-1300
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+9.1485
+3.029
+3.02
+0.003
+3.211
+15.086
+slot-fillable variables
+8.7886
+3.01
+2.92
+0.003
+2.89
+14.687
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.08154
+-339.31
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-4.00E-16
+17.191
+-2.32E-17
+1
+-33.694
+33.694
+actions
+-32.2708
+9.824
+-3.285
+0.001
+-51.525
+-13.017
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-99.841
+20.12
+-4.962
+0
+-139.276
+-60.406
+Mixtral-8x22B-instruct-v0.1
+Pseudo R-squ
+Log-Likelihood
+-0.008253
+-1185.3
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+29.6337
+4.892
+6.057
+0
+20.045
+39.223
+goals
+8.0143
+4.786
+1.674
+0.094
+-1.366
+17.395
+Qwen2.5-72B-Instruct
+Pseudo R-squ
+Log-Likelihood
+-0.03739
+-834.25
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-3.29E-15
+5.972
+-5.51E-16
+1
+-11.705
+11.705
+actions
+50.0114
+7.328
+6.825
+0
+35.648
+64.374
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+4.4832
+4.009
+1.118
+0.263
+-3.374
+12.341
+slot-fillable variables
+19.8769
+7.324
+2.714
+0.007
+5.522
+34.232
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Table 6: Logistic regression analysis for optimality of plans for problems with feasible solutions with verbose prompt template
+Deepseek-v3
+Pseudo R-squ
+Log-Likelihood
+0.02228
+-1342.1
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-1.8931
+4.346
+-0.436
+0.663
+-10.411
+6.625
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-16.0413
+3.061
+-5.24
+0
+-22.041
+-10.041
+slot-fillable variables
+7.9159
+4.59
+1.725
+0.085
+-1.08
+16.912
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Granite-3.3-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.04275
+-1236.8
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+-2.7211
+3.102
+-0.877
+0.38
+-8.801
+3.359
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-28.8463
+3.278
+-8.799
+0
+-35.272
+-22.421
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-405B-instruct-fp8
+Pseudo R-squ
+Log-Likelihood
+0.05037
+-1236.7
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-6.761
+4.742
+-1.426
+0.154
+-16.055
+2.533
+actions
+22.0291
+5.675
+3.882
+0
+10.906
+33.152
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-22.9507
+3.236
+-7.093
+0
+-29.292
+-16.609
+slot-fillable variables
+21.0509
+5.726
+3.676
+0
+9.828
+32.274
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.3-70B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.07216
+-1209.5
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-25.7043
+6.722
+-3.824
+0
+-38.88
+-12.529
+actions
+11.1087
+5.649
+1.966
+0.049
+0.037
+22.181
+arity
+18.4486
+6.866
+2.687
+0.007
+4.992
+31.905
+coupling
+-18.039
+3.248
+-5.554
+0
+-24.405
+-11.673
+slot-fillable variables
+28.5103
+5.866
+4.86
+0
+17.013
+40.007
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.0603
+-1023.4
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+-28.2565
+3.368
+-8.39
+0
+-34.858
+-21.655
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-30.1313
+3.653
+-8.248
+0
+-37.291
+-22.971
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Mixtral-8x22B-instruct-v0.1
+Pseudo R-squ
+Log-Likelihood
+0.04701
+-1302.3
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-0.3057
+6.459
+-0.047
+0.962
+-12.965
+12.354
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+17.5519
+6.677
+2.629
+0.009
+4.465
+30.638
+coupling
+-21.6725
+3.125
+-6.935
+0
+-27.798
+-15.547
+slot-fillable variables
+5.1429
+4.821
+1.067
+0.286
+-4.306
+14.592
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Qwen2.5-72B-Instruct
+Pseudo R-squ
+Log-Likelihood
+0.05514
+-1299.6
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-24.8377
+3.085
+-8.051
+0
+-30.884
+-18.791
+slot-fillable variables
+9.6276
+3.015
+3.194
+0.001
+3.719
+15.536
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Table 7: Logistic regression analysis for optimality of plans for problems with feasible solutions with concise prompt template
+Deepseek-v3
+Pseudo R-squ
+Log-Likelihood
+-0.0357
+-396.85
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-3.0245
+5.572
+-0.543
+0.587
+-13.945
+7.896
+actions
+45.4039
+6.845
+6.633
+0
+31.988
+58.82
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+2.5845
+6.808
+0.38
+0.704
+-10.759
+15.928
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Granite-3.3-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.01306
+-1352.2
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-5.658
+2.837
+-1.994
+0.046
+-11.219
+-0.097
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+-5.5151
+2.842
+-1.941
+0.052
+-11.084
+0.054
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-405B-instruct-fp8
+Pseudo R-squ
+Log-Likelihood
+0.1559
+-713.1
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-56.0808
+5.887
+-9.527
+0
+-67.618
+-44.543
+actions
+99.9576
+7.79
+12.832
+0
+84.69
+115.225
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+1.2189
+3.931
+0.31
+0.757
+-6.486
+8.924
+slot-fillable variables
+25.7175
+7.369
+3.49
+0
+11.275
+40.16
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.3-70B-instruct
+Pseudo R-squ
+Log-Likelihood
+-0.01675
+-1300
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+9.1485
+3.029
+3.02
+0.003
+3.211
+15.086
+slot-fillable variables
+8.7886
+3.01
+2.92
+0.003
+2.89
+14.687
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Llama-3.1-8B-instruct
+Pseudo R-squ
+Log-Likelihood
+0.08154
+-339.31
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-4.00E-16
+17.191
+-2.32E-17
+1
+-33.694
+33.694
+actions
+-32.2708
+9.824
+-3.285
+0.001
+-51.525
+-13.017
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+0
+nan
+nan
+nan
+nan
+nan
+goals
+-99.841
+20.12
+-4.962
+0
+-139.276
+-60.406
+Mixtral-8x22B-instruct-v0.1
+Pseudo R-squ
+Log-Likelihood
+-0.008253
+-1185.3
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+0
+nan
+nan
+nan
+nan
+nan
+actions
+0
+nan
+nan
+nan
+nan
+nan
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+0
+nan
+nan
+nan
+nan
+nan
+slot-fillable variables
+29.6337
+4.892
+6.057
+0
+20.045
+39.223
+goals
+8.0143
+4.786
+1.674
+0.094
+-1.366
+17.395
+Qwen2.5-72B-Instruct
+Pseudo R-squ
+Log-Likelihood
+-0.03739
+-834.25
+coef
+std err
+z
+P>|z|
+[0.025
+0.975]
+optimal plan length
+-3.29E-15
+5.972
+-5.51E-16
+1
+-11.705
+11.705
+actions
+50.0114
+7.328
+6.825
+0
+35.648
+64.374
+arity
+0
+nan
+nan
+nan
+nan
+nan
+coupling
+4.4832
+4.009
+1.118
+0.263
+-3.374
+12.341
+slot-fillable variables
+19.8769
+7.324
+2.714
+0.007
+5.522
+34.232
+goals
+0
+nan
+nan
+nan
+nan
+nan
+Table 8: Linear regression analysis for natural language to json translation task for planning
+Deepseek-coder-33B-instruct
+R-squared:
+Adj. R-squared:
+F-statistic:
+Prob (F-statistic):
+Log-Likelihood:
+AIC:
+BIC:
+0.584
+0.577
+80.45
+1.70e-52
+576.41
+-1141
+-1119
+coef
+std err
+t
+P>|t|
+[0.025
+0.975]
+actions
+-3.1786
+0.184
+-17.242
+0
+-3.541
+-2.816
+arity
+-1.9939
+0.186
+-10.694
+0
+-2.361
+-1.627
+coupling
+0.3049
+0.05
+6.123
+0
+0.207
+0.403
+slot-fillable variables
+0.6112
+0.091
+6.749
+0
+0.433
+0.789
+goals
+-0.7129
+0.114
+-6.245
+0
+-0.938
+-0.488
+const
+1.1603
+0.021
+55.318
+0
+1.119
+1.202
+Deepseek-v3
+R-squared:
+Adj. R-squared:
+F-statistic:
+Prob (F-statistic):
+Log-Likelihood:
+AIC:
+BIC:
+0.562
+0.561
+530.7
+0
+3474.8
+-6938
+-6904
+coef
+std err
+t
+P>|t|
+[0.025
+0.975]
+actions
+-4.3636
+0.171
+-25.559
+0
+-4.698
+-4.029
+arity
+-4.1159
+0.119
+-34.5
+0
+-4.35
+-3.882
+coupling
+0.3159
+0.074
+4.292
+0
+0.172
+0.46
+slot-fillable variables
+3.5655
+0.124
+28.796
+0
+3.323
+3.808
+goals
+0.0487
+0.143
+0.339
+0.735
+-0.233
+0.33
+const
+1.0629
+0.006
+168.063
+0
+1.051
+1.075
+Granite-3.3-8B-instruct
+R-squared:
+Adj. R-squared:
+F-statistic:
+Prob (F-statistic):
+Log-Likelihood:
+AIC:
+BIC:
+0.601
+0.597
+145.3
+8.29e-94
+590.68
+-1169
+-1144
+coef
+std err
+t
+P>|t|
+[0.025
+0.975]
+actions
+-3.3599
+0.328
+-10.256
+0
+-4.004
+-2.716
+arity
+-5.3354
+0.219
+-24.369
+0
+-5.766
+-4.905
+coupling
+0.4606
+0.116
+3.971
+0
+0.233
+0.689
+slot-fillable variables
+1.4483
+0.189
+7.668
+0
+1.077
+1.819
+goals
+0.7046
+0.239
+2.95
+0.003
+0.235
+1.174
+const
+1.1493
+0.023
+49.819
+0
+1.104
+1.195
+Llama-3.1-405B-instruct-fp8
+R-squared:
+Adj. R-squared:
+F-statistic:
+Prob (F-statistic):
+Log-Likelihood:
+AIC:
+BIC:
+0.548
+0.548
+552.3
+0
+3799.6
+-7587
+-7553
+coef
+std err
+t
+P>|t|
+[0.025
+0.975]
+actions
+-4.1917
+0.174
+-24.144
+0
+-4.532
+-3.851
+arity
+-4.2314
+0.122
+-34.608
+0
+-4.471
+-3.992
+coupling
+0.3663
+0.074
+4.925
+0
+0.22
+0.512
+slot-fillable variables
+4.1898
+0.127
+33.032
+0
+3.941
+4.438
+goals
+0.0309
+0.144
+0.214
+0.83
+-0.252
+0.314
+const
+1.0448
+0.006
+176.274
+0
+1.033
+1.056
+Llama-3.3-70B-instruct
+R-squared:
+Adj. R-squared:
+F-statistic:
+Prob (F-statistic):
+Log-Likelihood:
+AIC:
+BIC:
+0.668
+0.664
+171.9
+6.93e-100
+712.33
+-1413
+-1388
+coef
+std err
+t
+P>|t|
+[0.025
+0.975]
+actions
+-2.5741
+0.163
+-15.752
+0
+-2.895
+-2.253
+arity
+-2.84
+0.161
+-17.673
+0
+-3.156
+-2.524
+coupling
+0.1185
+0.079
+1.497
+0.135
+-0.037
+0.274
+slot-fillable variables
+2.0011
+0.126
+15.928
+0
+1.754
+2.248
+goals
+0.4538
+0.15
+3.022
+0.003
+0.159
+0.749
+const
+1.0787
+0.014
+74.616
+0
+1.05
+1.107
+Mixtral-8x22B-instruct-v0.1
+R-squared:
+Adj. R-squared:
+F-statistic:
+Prob (F-statistic):
+Log-Likelihood:
+AIC:
+BIC:
+0.42
+0.418
+200.5
+7.48e-161
+1449.1
+-2886
+-2855
+coef
+std err
+t
+P>|t|
+[0.025
+0.975]
+actions
+-6.9258
+0.332
+-20.885
+0
+-7.576
+-6.275
+arity
+-4.6131
+0.219
+-21.037
+0
+-5.043
+-4.183
+coupling
+0.8776
+0.136
+6.443
+0
+0.61
+1.145
+slot-fillable variables
+3.1531
+0.229
+13.797
+0
+2.705
+3.601
+goals
+0.0012
+0.266
+0.004
+0.997
+-0.522
+0.524
+const
+1.0896
+0.016
+69.415
+0
+1.059
+1.12
+Qwen2.5-72B-Instruct
+R-squared:
+Adj. R-squared:
+F-statistic:
+Prob (F-statistic):
+Log-Likelihood:
+AIC:
+BIC:
+0.794
+0.788
+136.4
+8.69e-59
+334.42
+-656.8
+-637.6
+coef
+std err
+t
+P>|t|
+[0.025
+0.975]
+actions
+-3.7637
+0.235
+-16.001
+0
+-4.228
+-3.299
+arity
+-2.9977
+0.184
+-16.253
+0
+-3.362
+-2.634
+coupling
+0.1789
+0.066
+2.715
+0.007
+0.049
+0.309
+slot-fillable variables
+0.6332
+0.117
+5.424
+0
+0.403
+0.864
+goals
+0.461
+0.775
+0.595
+0.553
+-1.068
+1.99
+const
+1.327
+0.068
+19.599
+0
+1.193
+1.461
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

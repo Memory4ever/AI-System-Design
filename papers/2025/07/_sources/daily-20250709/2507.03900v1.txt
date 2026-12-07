@@ -1,0 +1,1851 @@
+Risk-sensitive Actor-Critic with Static Spectral Risk Measures for Online and Offline Reinforcement Learning
+
+Mehrdad Moghimi
+
+Hyejin Ku
+
+Affiliation: Department of Mathematics and Statistics
+
+Affiliation: York University
+
+Affiliation: Toronto, Ontario, Canada
+
+Email: {moghimi,hku}@yorku.ca
+
+Abstract
+
+The development of Distributional Reinforcement Learning (DRL) has introduced a natural way to incorporate risk sensitivity into value-based and actor-critic methods by employing risk measures other than expectation in the value function. While this approach is widely adopted in many online and offline RL algorithms due to its simplicity, the naive integration of risk measures often results in suboptimal policies. This limitation can be particularly harmful in scenarios where the need for effective risk-sensitive policies is critical and worst-case outcomes carry severe consequences. To address this challenge, we propose a novel framework for optimizing static Spectral Risk Measures (SRM), a flexible family of risk measures that generalizes objectives such as CVaR and Mean-CVaR, and enables the tailoring of risk preferences. Our method is applicable to both online and offline RL algorithms. We establish theoretical guarantees by proving convergence in the finite state-action setting. Moreover, through extensive empirical evaluations, we demonstrate that our algorithms consistently outperform existing risk-sensitive methods in both online and offline environments across diverse domains.
+
+1 Introduction
+
+Risk management plays a crucial role in sequential decision-making tasks across various domains, including finance, healthcare, and robotics. To address these risks, many approaches change the standard objective of maximizing expected returns to alternative risk measures, such as the Conditional Value-at-Risk (CVaR) (Bäuerle and Ott, 2011) or coherent risk measures (Tamar et al., 2017). Another strategy is to impose constraints, such as variance-based limits (Tamar et al., 2012) or dynamic risk measures (Chow and Pavone, 2013), to control exposure to worst-case scenarios.
+
+Recently, Distributional Reinforcement Learning (DRL) has gained significant attention as a framework for risk-sensitive RL (RSRL) by estimating the entire distribution of returns rather than focusing solely on the expected value (Morimura et al., 2010; Bellemare et al., 2017). This approach offers a straightforward method for risk mitigation by employing a risk measure, such as a Mean-Variance or Distortion risk measure, instead of the expected value (Dabney et al., 2018a; Ma et al., 2020). However, within the DRL framework, applying a fixed risk measure at each time step does not necessarily result in policies that optimize static or dynamic risk measures over the entire trajectory (Lim and Malik, 2022). With such iterative risk measures, action selection at different states may deviate from the agent’s overall risk preferences, potentially leading to suboptimal policies. For example, optimizing CVaR0.1\operatorname{CVaR}_{0.1} at a future state may not align with optimizing the worst 10% of returns from the initial state. This phenomenon, referred to as time inconsistency, is a well-documented challenge in risk-sensitive decision-making (Shapiro et al., 2014).
+
+Due to the simplicity of incorporating iterative risk measures with DRL, this approach has also been adopted in offline RL (Urpí et al., 2021; Ma et al., 2021). In offline RL, policies are learned from previously collected data (Levine et al., 2020) and risk-sensitive offline RL with iterative risk measures not only face the same issues observed in the online setting but also encounter additional challenges unique to offline RL, such as the inability to explore new high-reward states outside the dataset and the distributional shift problem, where the policy is trained on one state-action distribution but evaluated on another. To address these issues, existing offline RL methods often employ techniques like policy constraints (Fujimoto et al., 2019; Peng et al., 2019; Nair et al., 2021) and value function regularization (Kumar et al., 2020).
+
+Figure 1: The risk-sensitivity changes implicitly with Static risk measures (Left). However, Iterative risk measures have the same risk-sensitivity regardless of the observed path (Right).
+
+Optimizing static risk measures offers a more interpretable solution by focusing on policies that maximize worst-case returns. Unlike dynamic or iterative risk measures, which assume that worst-case scenarios can occur at each step, static risk measures impose a limit on the worst-case scenarios that can occur over an entire episode (Chow et al., 2015). Consequently, with static risk measures, the risk level of the agent changes implicitly based on the observed path (Pflug and Pichler, 2016; Moghimi and Ku, 2025). While this behavior may seem unintuitive, it reflects a key feature of static measures: after observing a favorable sequence of events, the agent becomes more cautious in subsequent steps to respect the overall bound on worst-case scenarios.
+
+Although optimizing static CVaR has been the focus of many studies due to its simple formulation, one of its major drawbacks is that it exclusively focuses on the left tail of the return distribution, ignoring potential upsides. This limitation, often referred to as “Blindness to Success” (Greenberg et al., 2022), can result in suboptimal policies. To address this issue, as well as the previously mentioned challenges, we introduce a simple yet powerful actor-critic framework for optimizing static Spectral Risk Measures (SRM) that can be applied in both offline and online settings. By breaking down the steps required to optimize an SRM, we demonstrate how such a framework can be derived. Moreover, since SRM is a flexible risk measure that encompasses various measures, such as Mean-CVaR and the Exponential risk measure, this framework fully leverages the potential of DRL.
+
+In scenarios where avoiding worst-case outcomes is critical and collecting new data is costly, learning effective risk-sensitive policies from offline datasets is especially valuable, as it eliminates the need for environment interaction. Despite this importance, existing work on risk-sensitive offline reinforcement learning has largely focused on iterative risk measures. To the best of our knowledge, the optimization of static risk measures remains unexplored in the offline setting. A further advantage of learning risk-sensitive policies offline is the ability to tailor policies to different levels of risk aversion. In this regard, the flexibility of static spectral risk measures enables the learning of a diverse set of policies adapted to varying risk preferences. As we demonstrate in our experiments, our algorithms not only achieve strong performance under risk-sensitive criteria but also allow for the customization of policies to suit specific risk profiles.
+
+Our framework can be utilized with both stochastic and deterministic policies. Stochastic policies are well-suited for environments with uncertainty and imperfect information due to their inherent randomness (Sutton and Barto, 2018). However, this randomness can degrade the performance of risk-averse policies, and the exploration advantages of stochastic policies are lost in the offline setting (Urpí et al., 2021). This motivates the use of deterministic policies in our framework. For this purpose, we utilize TD3 (Fujimoto et al., 2018) and TD3BC (Fujimoto and Gu, 2021) as high-performing online and offline RL algorithms with deterministic policies. Accordingly, in addition to our stochastic policy-based methods, AC-SRM for online learning and OAC-SRM for offline learning, we introduce TD3-SRM and TD3BC-SRM as their deterministic counterparts for online and offline settings, respectively. Our empirical results demonstrate that optimizing static SRM not only addresses theoretical concerns but also produces policies that outperform other risk-sensitive offline algorithms across various environments.
+
+In summary, our key contributions are as follows:
+
+•
+
+We propose a risk-sensitive actor-critic framework for optimizing the static Spectral Risk Measures, which is applicable to both online and offline learning.
+
+•
+
+We prove the convergence of our algorithm in the online MDP setting with finite state and action spaces.
+
+•
+
+We perform a comprehensive empirical analysis of our framework with both stochastic and deterministic policies in online and offline settings, demonstrating its overall effectiveness and superiority compared to existing methods.
+
+2 Related Work
+
+2.1 Risk-sensitive Online RL
+
+Risk-sensitive reinforcement learning (RL) focuses on identifying policies that maximize risk-adjusted returns, formulated as maxπ∈𝝅⁡ρ⁡(Zπ)\max_{\pi\in\bm{\pi}}\rho(Z^{\pi}). In value-based methods, several approaches have been proposed: Bäuerle and Ott (2011) and Chow et al. (2015) study the Conditional Value at Risk (CVaR), while Bäuerle and Rieder (2014) focus on utility functions. In the distributional RL framework, Dabney et al. (2018a) explore the use of risk measures beyond expected value, such as distortion risk measures, for action selection. Further developments include optimizing static CVaR, as shown in Bellemare et al. (2023) and Lim and Malik (2022), and general statistical functionals of the return distribution, as discussed by Pires et al. (2025). In policy gradient methods, Chow et al. (2018) address CVaR-constrained problems, Tamar et al. (2012) study variance-based objectives, and Tamar et al. (2015) focus on optimizing CVaR. Dynamic coherent and convex risk measures have also been considered by Tamar et al. (2017) and Coache and Jaimungal (2023), respectively. Additionally, Bisi et al. (2022) propose a state-augmentation approach for optimizing risk measures such as mean-variance and utility functions, and Ma et al. (2020) incorporate risk sensitivity into SAC using a distributional critic.
+
+There have been a few works that address the optimization of static SRM. Bäuerle and Glauner (2021) decompose the problem into two parts: identifying a risk function corresponding to the SRM, and then optimizing a policy under that risk function. They use a value-based method for policy optimization and rely on global optimization to learn the risk function. Kim et al. (2024) use SRM as the constraint of the optimization problem and employ a gradient-based method to learn the parameters of the risk function, which can be computationally expensive. More recently, Moghimi and Ku (2025) propose a value-based approach for optimizing SRM using distributional RL, and use a closed-form solution to compute the risk function. In this paper, we follow this approach due to its simplicity and strong performance and extend it by developing an actor-critic algorithm for both online and offline settings.
+
+2.2 Offline RL
+
+Offline RL, or batch RL, involves learning policies from static datasets without further interaction with the environment. Addressing the key challenge of distributional shift, where the state-action distribution of the dataset differs from that of the learned policy, has led to a variety of approaches. These include policy constraint methods, such as Batch-Constrained Q-learning (BCQ) (Fujimoto et al., 2019) and Advantage-Weighted Actor-Critic (AWAC) (Nair et al., 2021), which constrain the learned policy to stay close to the behavior policy and reduce the risk of poor decisions in underexplored areas. Regularization techniques, like Conservative Q-Learning (CQL) (Kumar et al., 2020), address overestimation of actions not well supported by the dataset. Additionally, ensemble methods (Agarwal et al., 2020) improve robustness by aggregating multiple value estimates. These methods represent a few of the many strategies proposed to tackle offline RL challenges. For a comprehensive review, we refer readers to the surveys by Levine et al. (2020) and Prudencio et al. (2023).
+
+2.3 Risk-sensitive Offline RL
+
+Despite the importance of learning risk-averse policies from datasets, only a few works have addressed this problem. The first work in this area is the Offline Risk-Averse Actor-Critic (ORAAC) algorithm (Urpí et al., 2021) which extends the BCQ algorithm (Fujimoto et al., 2019) with a distributional critic and uses risk-sensitive action-selection. Similarly, the Conservative Offline Distributional Actor-Critic (CODAC) algorithm (Ma et al., 2021) extends the CQL algorithm (Kumar et al., 2020) with a distributional critic and learns risk-averse policies by utilizing the return-distribution of state-action pairs. Bai et al. (2022) propose a new architecture called Monotonic Quantile Network (MQN) to improve the learning of the distributional value function in the offline setting and uses the CVaR of this value function to learn risk-averse policies. Finally, Rigter et al. (2023) proposes an actor-critic algorithm that optimizes a dynamic risk measure, which requires learning the MDP model from the dataset. While model-based algorithms offer improved sample efficiency in the online setting by leveraging learned environment dynamics, they are computationally expensive, and the model bias can lead to compounding errors over multiple time-steps, which can degrade policy performance.
+
+3 Preliminary Studies
+
+In this work, we consider a Markov Decision Process (MDP) defined by the tuple (𝒳,𝒜,ℛ,𝒫,γ,ξ0)(\mathcal{X},\mathcal{A},\mathcal{R},\mathcal{P},\gamma,\xi_{0}), where 𝒳\mathcal{X} and 𝒜\mathcal{A} represent the state and action spaces. The reward function ℛ:𝒳×𝒜→𝒫⁡(ℝ)\mathcal{R}:\mathcal{X}\times\mathcal{A}\rightarrow\mathscr{P}(\mathbb{R}) specifies a distribution over rewards, while the transition function 𝒫:𝒳×𝒜→𝒫⁡(𝒳)\mathcal{P}:\mathcal{X}\times\mathcal{A}\rightarrow\mathscr{P}(\mathcal{X}) defines the probability of moving to the next state. The initial state follows the distribution ξ0\xi_{0}, and γ∈[0,1)\gamma\in[0,1) is the discount factor. We assume that rewards are bounded within [Rmin,Rmax][R_{\min},R_{\max}], where Rmin≥0R_{\min}\geq 0.
+
+A Markov stochastic policy is a mapping π:𝒳→𝒫⁡(𝒜)\pi:\mathcal{X}\rightarrow\mathscr{P}(\mathcal{A}) that assigns a probability distribution over actions given a state. We denote the space of Markov policies as Π\Pi and state occupancy measure under policy π\pi as dξ0πd_{\xi_{0}}^{\pi}. The discounted return when starting from state xx, taking action aa, and following policy π\pi is defined as
+
+Gπ​(x,a):=∑t=0∞γt​Rt,G^{\pi}(x,a):=\sum_{t=0}^{\infty}\gamma^{t}R_{t},
+
+where rewards RtR_{t} are drawn from ℛ⁡(Xt,At)\mathcal{R}(X_{t},A_{t}), actions AtA_{t} are sampled from π(⋅|Xt)\pi(\cdot|X_{t}), and next states Xt+1X_{t+1} follow the transition dynamics 𝒫⁡(Xt,At)\mathcal{P}(X_{t},A_{t}). The return from state xx under policy π\pi is denoted as Gπ​(x)G^{\pi}(x), while Gπ=𝔼x0∼ξ0​[Gπ​(x0)]G^{\pi}=\mathbb{E}_{x_{0}\sim\xi_{0}}\left[G^{\pi}(x_{0})\right] represents the initial state’s return distribution.
+
+For a parameterized policy πθ\pi_{\theta}, the value of the policy is defined as
+
+J⁡(πθ)=𝔼⁡[Gπθ],J(\pi_{\theta})=\mathbb{E}\left[G^{\pi_{\theta}}\right],
+
+and our goal is to find the optimal parameters θ∗\theta^{*} that maximize this value:
+
+θ∗=arg⁡maxθ⁡J⁡(πθ).\theta^{*}=\arg\max_{\theta}J(\pi_{\theta}).
+
+The Policy Gradient Theorem (Sutton et al., 1999) provides a way for updating the policy πθ\pi_{\theta} by computing the gradient of the performance objective J⁡(πθ)J(\pi_{\theta}), given by:
+
+∇θJ​(πθ)=𝔼x∼dξ0πθ,a∼πθ​[∇θ​log​πθ​(a∣x)​Qπθ​(x,a)],\nabla_{\theta}J(\pi_{\theta})=\mathbb{E}_{x\sim d_{\xi_{0}}^{\pi_{\theta}},\;a\sim\pi_{\theta}}\left[\nabla_{\theta}\log\pi_{\theta}(a\mid x)Q^{\pi_{\theta}}(x,a)\right],
+
+(1)
+
+where dξ0π​(x)=𝔼x0∼ξ0​[dx0π​(x)]d_{\xi_{0}}^{\pi}(x)=\mathbb{E}_{x_{0}\sim\xi_{0}}\left[d_{x_{0}}^{\pi}(x)\right] is the discounted state visitation distribution under initial distribution ξ0\xi_{0} and dx0π​(x)d_{x_{0}}^{\pi}(x) is defined as dx0π​(x):=(1−γ)​∑t=0∞γt​Prπ​(xt=x∣x0)d_{x_{0}}^{\pi}(x):=(1-\gamma)\sum_{t=0}^{\infty}\gamma^{t}\operatorname{Pr}^{\pi}(x_{t}=x\mid x_{0}) where Prπ⁡(xt=x∣x0)\operatorname{Pr}^{\pi}(x_{t}=x\mid x_{0}) is the probability of visiting state xx after starting at x0x_{0} and executing π\pi. The Q-value function Qπ​(x,a)Q^{\pi}(x,a) represents the expected return after taking action aa in state xx:
+
+Qπ​(x,a)=𝔼⁡[Gπ​(x,a)].Q^{\pi}(x,a)=\mathbb{E}\left[G^{\pi}(x,a)\right].
+
+On-policy learning methods update the policy using data collected by executing the current policy in the environment. In contrast, off-policy learning allows learning about a target policy πθ\pi_{\theta} using data generated by a different behavior policy. This enables more sample-efficient learning by reusing past experiences.
+
+In online off-policy learning, experiences collected through ongoing interaction are stored in a replay buffer, from which the agent samples to update its policy. In contrast, offline RL (also known as batch RL) involves learning solely from a fixed dataset of transitions generated by an unknown behavior policy. In this setting, the agent has no further interaction with the environment, and the key challenge is to learn a high-performing policy purely from static data.
+
+3.1 Distributional RL
+
+Distributional reinforcement learning (Morimura et al., 2010; Bellemare et al., 2017) extends standard RL by modeling the full distribution of returns Gπ​(x,a)G^{\pi}(x,a), denoted as ηπ​(x,a)\eta^{\pi}(x,a). This return distribution is the unique fixed point of the distributional Bellman operator 𝒯π:𝒫​(ℝ)𝒳×𝒜→𝒫​(ℝ)𝒳×𝒜,\mathcal{T}^{\pi}:\mathscr{P}(\mathbb{R})^{\mathcal{X}\times\mathcal{A}}\rightarrow\mathscr{P}(\mathbb{R})^{\mathcal{X}\times\mathcal{A}}, defined as
+
+(𝒯πη)(x,a)=𝔼π[(bR,γ)#η(X′,A′)∣X=x,A=a],\left(\mathcal{T}^{\pi}\eta\right)(x,a)=\mathbb{E}_{\pi}\left[(b_{R,\gamma})_{\#}\eta(X^{\prime},A^{\prime})\mid X=x,A=a\right],
+
+where A′∼π⁡(⋅)A^{\prime}\sim\pi(\cdot) and br,γ​(z)=r+γ​zb_{r,\gamma}(z)=r+\gamma z. The push-forward distribution (bR,γ)#​η​(X′,A′)(b_{R,\gamma})_{\#}\eta(X^{\prime},A^{\prime}) represents the return distribution of (bR,γ)​G​(X′,A′)(b_{R,\gamma})G(X^{\prime},A^{\prime}). The operator can also be written in terms of return variables:
+
+Gπ​(x,a)=R⁡(x,a)+γ​𝔼x′∼𝒫⁡(x′∣x,a),a′∼π⁡(x′)​[Gπ​(x′,a′)].G^{\pi}(x,a)=R(x,a)+\gamma\mathbb{E}_{x^{\prime}\sim\mathcal{P}(x^{\prime}\mid x,a),a^{\prime}\sim\pi(x^{\prime})}\left[G^{\pi}(x^{\prime},a^{\prime})\right].
+
+In this work, we model the return distribution using quantiles and update our estimates via quantile regression, following the QR-DQN approach (Dabney et al., 2018b). Given cumulative probabilities τi=i/N\tau_{i}=i/N for i=0,…,Ni=0,\dots,N, the return distribution is parameterized as
+
+ηq​(x,a)=1N​∑i=1Nδqi​(x,a),\eta_{q}(x,a)=\frac{1}{N}\sum_{i=1}^{N}\delta_{q_{i}(x,a)},
+
+where the support points are defined by
+
+qi​(x,a)=FG⁡(x,a)−1​(τ^i),τ^i=(τi−1+τi)/2,1≤i≤N.q_{i}(x,a)=F_{G(x,a)}^{-1}(\hat{\tau}_{i}),\quad\hat{\tau}_{i}=(\tau_{i-1}+\tau_{i})/2,\quad 1\leq i\leq N.
+
+To estimate the quantiles of a distribution ν\nu, we minimize the quantile regression Huber loss, defined as:
+
+ℒ⁡(G,Z)=∑i=1N𝔼Z∼ν​[lτ^iκ​(Z−qi)],\mathcal{L}(G,Z)=\sum_{i=1}^{N}\mathbb{E}_{Z\sim\nu}\left[l_{\hat{\tau}_{i}}^{\kappa}(Z-q_{i})\right],
+
+(2)
+
+where lτκ(u)=|τ−𝕀{u<0}|⋅ℒκh​u​b​e​r(u)l_{\tau}^{\kappa}(u)=\left|\tau-\mathbb{I}\{u<0\}\right|\cdot\mathcal{L}_{\kappa}^{huber}(u) and ℒκh​u​b​e​r​(u)\mathcal{L}_{\kappa}^{huber}(u) denotes the Huber loss (Huber, 1992), which combines squared and absolute error to avoid constant gradients near zero:
+
+ℒκh​u​b​e​r​(u)={12​u2,if ​|u|≤κ,κ⁡(|u|−12​κ),otherwise.\mathcal{L}_{\kappa}^{huber}(u)=\begin{cases}\frac{1}{2}u^{2},&\text{if }|u|\leq\kappa,\\ \kappa\left(|u|-\frac{1}{2}\kappa\right),&\text{otherwise}.\end{cases}
+
+3.2 Risk-sensitive Policies
+
+The availability of return distributions in actor-critic methods with a distributional critic enables the use of risk measures other than the expectation when estimating state-action values. A simple approach is to apply a risk measure ρ\rho at each step by replacing the Q-values in Equation 1 with:
+
+Q⁡(x,a)=ρ⁡(Gπ​(x,a)).Q(x,a)=\rho\left(G^{\pi}(x,a)\right).
+
+This method has been widely used in both online (Dabney et al., 2018a; Ma et al., 2020) and offline (Urpí et al., 2021; Ma et al., 2021) RL for risk-sensitive policy optimization.
+
+However, as discussed in Lim and Malik (2022), this iterative risk application can be problematic. It can lead to overly optimistic or overly conservative estimates, and optimizing a policy based on these Q-values does not necessarily align with maximizing either the static risk-adjusted value:
+
+J⁡(π)=ρ⁡(Gπ),J(\pi)=\rho\left(G^{\pi}\right),
+
+or the dynamic risk-adjusted value:
+
+Jd​(π)=ρ⁡(R0+γ​ρ​(R1+γ​ρ​(R2+γ⁡(⋯)))).J_{d}(\pi)=\rho\left(R_{0}+\gamma\rho\left(R_{1}+\gamma\rho\left(R_{2}+\gamma(\cdots)\right)\right)\right).
+
+Dynamic risk measures, which repeatedly apply a risk function at each step, introduce further challenges. Computing policy gradients in this setting require knowledge of the MDP model to adjust transition probabilities, making both optimization and interpretation more difficult. Additionally, selecting an appropriate risk parameter is nontrivial, as the fixed risk level can lead to overly conservative policies. Given these issues, we instead focus on directly optimizing the static risk-adjusted value.
+
+3.3 Spectral Risk Measure
+
+Let Z∈𝒵Z\in\mathcal{Z} denote the random variable representing the return, and let ρ:𝒵→ℝ\rho:\mathcal{Z}\to\mathbb{R} be a risk measure, where ρ⁡(Z)\rho(Z) is the risk-adjusted value of ZZ. The quantile function of ZZ is defined as
+
+FZ−1​(u)=inf{z∈ℝ∣FZ​(z)≥u},u∈[0,1],F_{Z}^{-1}(u)=\inf\{z\in\mathbb{R}\mid F_{Z}(z)\geq u\},\quad u\in[0,1],
+
+where FZ​(z)=ℙ⁡(Z≤z)F_{Z}(z)=\mathbb{P}(Z\leq z) is the cumulative distribution function (CDF). While expectation assigns equal weights to all quantiles, a natural extension is to assign different weights based on risk preferences. Spectral Risk Measure (SRM), introduced by Acerbi (2002), formalizes this idea by defining
+
+SRMϕ⁡(Z)=∫01FZ−1​(u)​ϕ​(u)​𝑑u,\operatorname{SRM}_{\phi}(Z)=\int_{0}^{1}F_{Z}^{-1}(u)\phi(u)\,\mathrm{d}u,
+
+where ϕ:[0,1]→ℝ+\phi:[0,1]\to\mathbb{R}_{+} is a left-continuous, non-increasing risk spectrum function satisfying ∫01ϕ⁡(u)​𝑑u=1\int_{0}^{1}\phi(u)\,du=1. The function ϕ⁡(u)\phi(u) expresses the risk preference across different quantiles of the return distribution. 11 1 Dabney et al. (2018a) employ the Distortion Risk Measure (DRM). A coherent DRM, characterized by a concave distortion function gg, is equivalent to the Spectral Risk Measure where g′​(u)=ϕ​(u)g^{\prime}(u)=\phi(u) (Henryk and Silvia, 2006). Various risk spectrums have been explored in the literature:
+
+Figure 2: Illustration of various risk spectrums.
+
+•
+
+CVaR: ϕα​(u)=1α​𝟙[0,α]​(u)\phi_{\alpha}(u)=\frac{1}{\alpha}\mathds{1}_{[0,\alpha]}(u),
+
+•
+
+Mean-CVaR (MC): ϕα,ω​(u)=ω​𝟙[0,1]​(u)+(1−ω)​1α​𝟙[0,α]​(u)\phi_{\alpha,\omega}(u)=\omega\mathds{1}_{[0,1]}(u)+(1-\omega)\frac{1}{\alpha}\mathds{1}_{[0,\alpha]}(u),
+
+•
+
+Exponential (Exp): ϕα​(u)=α​e−α​u1−e−α\phi_{\alpha}(u)=\frac{\alpha e^{-\alpha u}}{1-e^{-\alpha}},
+
+•
+
+Dual Power (DP): ϕα​(u)=α​(1−u)α−1\phi_{\alpha}(u)=\alpha(1-u)^{\alpha-1},
+
+•
+
+Wang: ϕα​(u)=e(α​Φ−1​(u)−α2/2)\phi_{\alpha}(u)=e^{(\alpha\Phi^{-1}(u)-\alpha^{2}/2)},
+
+•
+
+Proportional Hazard (PH): ϕα​(u)=1α​u(1/α−1)\phi_{\alpha}(u)=\frac{1}{\alpha}u^{(1/\alpha-1)}.
+
+where Φ−1​(u)\Phi^{-1}(u) denotes the inverse CDF of a standard Normal distribution (Wang, 1995; Wang, 2000).
+
+Our goal in this work is to find a policy that maximizes its static risk-adjusted value. In the next section, we show that achieving this requires using the supremum representation of SRM, which applies to any SRM with a bounded spectrum:
+
+SRMϕ⁡(Z)=suph∈ℋ{𝔼⁡[h⁡(Z)]+∫01h^​(ϕ⁡(u))​𝑑u}.\operatorname{SRM}_{\phi}(Z)=\sup_{h\in\mathcal{H}}\left\{\mathbb{E}\left[h(Z)\right]+\int_{0}^{1}\hat{h}(\phi(u))\mathrm{d}u\right\}.
+
+(3)
+
+Here, ℋ\mathcal{H} is the set of concave functions, and h^\hat{h} is the concave conjugate of hh (Pichler, 2015). The supremum is attained by the function hϕ,Z:ℝ→ℝh_{\phi,Z}:\mathbb{R}\to\mathbb{R}, given by
+
+hϕ,Z​(z)=∫01[FZ−1​(α)+1α​(z−FZ−1​(α))−]​μ​(𝑑α),h_{\phi,Z}(z)=\int_{0}^{1}\left[F_{Z}^{-1}(\alpha)+\frac{1}{\alpha}(z-F_{Z}^{-1}(\alpha))^{-}\right]\mu(\mathrm{d}\alpha),
+
+(4)
+
+where the probability measure μ:[0,1]→[0,1]\mu:[0,1]\to[0,1] satisfies
+
+ϕ⁡(u)=∫u11α​μ​(𝑑α),\phi(u)=\int_{u}^{1}\frac{1}{\alpha}\mu(\mathrm{d}\alpha),
+
+(5)
+
+and hϕ,Z​(z)h_{\phi,Z}(z) satisfies
+
+∫01h^ϕ,Z​(ϕ⁡(u))​𝑑u=0.\int_{0}^{1}\hat{h}_{\phi,Z}(\phi(u))\,\mathrm{d}u=0.
+
+4 Method
+
+In this section, we present a unified actor-critic framework for optimizing static Spectral Risk Measures (SRM) through a bi-level optimization approach. By leveraging the supremum representation of SRMs, we decompose the objective into an inner loop that optimizes the policy for a fixed risk function and an outer loop that updates the risk function based on the return distribution. This framework supports both online and offline settings, as well as stochastic and deterministic policies. We first introduce AC-SRM for online learning, followed by OAC-SRM for offline learning with policy constraints, and finally extend our method to deterministic policy gradients via TD3-SRM and TD3BC-SRM.
+
+To be more precise, we aim to optimize the static risk-adjusted return of a policy under a Spectral Risk Measure (SRM), given by:
+
+J⁡(π)=SRMϕ⁡(Gπ).J(\pi)=\operatorname{SRM}_{\phi}(G^{\pi}).
+
+We leverage the supremum representation of the SRM (Equation (3)) to reformulate this objective as a bi-level optimization problem. To that end, we define an auxiliary value function for a fixed risk function h∈ℋh\in\mathcal{H}:
+
+J⁡(π,h):=𝔼⁡[h⁡(Gπ)]+∫01h^​(ϕ⁡(u))​𝑑u.J(\pi,h):=\mathbb{E}\left[h\left(G^{\pi}\right)\right]+\int_{0}^{1}\hat{h}(\phi(u))\,\mathrm{d}u.
+
+Using this formulation, the overall optimization problem becomes:
+
+maxπ∈Π⁡J⁡(π)=maxπ∈Π⁡maxh∈ℋ⁡J⁡(π,h)=maxh∈ℋ⁡(maxπ∈Π⁡J⁡(π,h)).\max_{\pi\in\Pi}J(\pi)=\max_{\pi\in\Pi}\max_{h\in\mathcal{H}}J(\pi,h)=\max_{h\in\mathcal{H}}\left(\max_{\pi\in\Pi}J(\pi,h)\right).
+
+(6)
+
+For clarity, we omit the subscript hh in πh\pi_{h} throughout the remainder of the paper, and simply write π\pi when the dependence on hh is clear from context.
+
+For the inner optimization, we adopt an actor-critic method with a distributional critic, enabling simultaneous learning of both the optimal policy and its associated return distribution. In this context, the optimal policy is Markovian in an extended state space 𝒳¯:=𝒳×𝒮×𝒞\mathcal{\bar{X}}:=\mathcal{X}\times\mathcal{S}\times\mathcal{C} (Bäuerle and Glauner, 2021), where 𝒮\mathcal{S} represents the space of accumulated discounted rewards, and 𝒞\mathcal{C} captures the space of discount factors up to the decision time. The state transitions are also defined as:
+
+St+1=St+Ct​Rt,Ct+1=γ​Ct,S_{t+1}=S_{t}+C_{t}R_{t},\quad C_{t+1}=\gamma C_{t},
+
+where we initialize S0=0S_{0}=0 and C0=1C_{0}=1.
+
+For the outer optimization, Equation (4) suggests that the function hh should be updated based on the return distribution of the initial state. This is where the distributional critic plays a key role: it provides an estimate of this return distribution, which is then used to refine hh. Proposition 4.1 explains how using the quantile representation of the return distribution modifies the definition of the function hh. The detailed proof is provided in B.
+
+Proposition 4.1.
+
+Let ZZ be a random variable with quantile representation defined by qi=FZ−1​(τ^i)q_{i}=F^{-1}_{Z}(\hat{\tau}_{i}) for i=1,…,Ni=1,\dots,N, where τi=i/N\tau_{i}=i/N and τ^i=(τi−1+τi)/2\hat{\tau}_{i}=(\tau_{i-1}+\tau_{i})/2. Then, the function hh in Equation 4 can be approximated by the piecewise linear function
+
+h~ϕ,Z​(z):=∑i=1Nwi​(qi+1τ^i​(z−qi)−),\tilde{h}_{\phi,Z}(z):=\sum_{i=1}^{N}w_{i}\left(q_{i}+\frac{1}{\hat{\tau}_{i}}(z-q_{i})^{-}\right),
+
+where the weights are given by wi=τ^i​(ϕ⁡(τi−1)−ϕ⁡(τi))w_{i}=\hat{\tau}_{i}\left(\phi(\tau_{i-1})-\phi(\tau_{i})\right).
+
+This framework is summarized in Algorithm 1, and a conceptual diagram is illustrated in Figure 3. In this algorithm, 𝒯¯π:𝒫​(ℝ)𝒳¯×𝒜→𝒫​(ℝ)𝒳¯×𝒜,\bar{\mathcal{T}}^{\pi}:\mathscr{P}(\mathbb{R})^{\bar{\mathcal{X}}\times\mathcal{A}}\rightarrow\mathscr{P}(\mathbb{R})^{\bar{\mathcal{X}}\times\mathcal{A}}, represents the distributional Bellman operator for the extended MDP.
+
+Dataset 𝒟\mathcal{D} Actor Distributional Critic Function hh {𝒙¯,𝒂,𝒓,𝒙¯′}\bm{\{\bar{x},a,r,\bar{x}^{\prime}\}}{𝒙¯}\bm{\{\bar{x}\}}{𝒙¯,𝒂,𝒓,𝒙¯′}\bm{\{\bar{x},a,r,\bar{x}^{\prime}\}}𝑮𝝅𝒌​(𝒙¯,𝒂)\bm{G^{\pi_{k}}(\bar{x},a)}𝝅𝒌​(𝒙¯′)\bm{\pi_{k}(\bar{x}^{\prime})}𝝅𝒌+𝟏\bm{\pi_{k+1}}𝑮𝝅𝒌\bm{G^{\pi_{k}}}𝒉ϕ,𝑮𝝅𝒌\bm{h_{\phi,G^{\pi_{k}}}}
+
+Figure 3: (Left) Diagram of our framework. The blue connections indicating the interaction of the new policy with the environment and storing the new interaction in the dataset are not present in the offline setting. Finding the solution of the outer optimization can be interpreted as updating the actor’s perception of the initial state’s return distribution (Gπk)(G^{\pi_{k}}), which is then combined with the actor’s risk preference ϕ\phi to calculate the Q values. (Right) The static SRM is defined for GπG^{\pi}, so calculating the value of a future state-action requires an adjustment of Gπ​(x¯,a)G^{\pi}(\bar{x},a) to the initial timestep using cc and ss.
+
+Algorithm 1 Static Spectral Risk Actor-Critic Framework: Bi-level Optimization
+
+Input: A random initialization of Gπ0G^{\pi_{0}}
+
+for k=0,1,⋯k=0,1,\cdots do
+
+Step 1: // The Closed-form Solution in Equation 4
+
+hk+1=arg⁡maxh⁡J⁡(πk,h)=h~ϕ,Gπk\quad h_{k+1}=\arg\max_{h}J(\pi_{k},h)=\tilde{h}_{\phi,G^{\pi_{k}}}
+
+Step 2: // The Inner Optimization
+
+πk+1=arg⁡maxπ⁡J⁡(π,hk+1)\quad\pi_{k+1}=\arg\max_{\pi}J(\pi,h_{k+1})
+
+Gπk+1=𝒯¯πk+1​Gπk+1\quad G^{\pi_{k+1}}=\bar{\mathcal{T}}^{\pi_{k+1}}G^{\pi_{k+1}}
+
+end for
+
+In Step 2 of Algorithm 1, we use a distributional critic to estimate the return distribution for state-action pairs. The corresponding Q-value function for policy gradient is defined as:
+
+Qhπ​(x¯,a):=𝔼⁡[h⁡(s+c​Gπ​(x¯,a))]/c,Q^{\pi}_{h}(\bar{x},a):=\mathbb{E}\left[h\left(s+cG^{\pi}(\bar{x},a)\right)\right]/c,
+
+(7)
+
+where the division by c=γtc=\gamma^{t} offsets the discounting effect applied to Gπ​(x¯,a)G^{\pi}(\bar{x},a). To build intuition for the Q-value function, we examine the structure of hh from Equation 4. The integrand can be rewritten as:
+
+Kα+1α\displaystyle K_{\alpha}+\frac{1}{\alpha} min⁡(s+c​Gπ​(x¯,a),qα)\displaystyle\min\left(s+cG^{\pi}(\bar{x},a),q_{\alpha}\right)
+
+=c⁡(K¯α​(s,c)+1α​min⁡(Gπ​(x¯,a),qα−sc)),\displaystyle=c\left(\bar{K}_{\alpha}(s,c)+\frac{1}{\alpha}\min\left(G^{\pi}(\bar{x},a),\dfrac{q_{\alpha}-s}{c}\right)\right),
+
+(8)
+
+where qα=FGπ−1​(α)q_{\alpha}=F_{G^{\pi}}^{-1}(\alpha) is the quantile function of GπG^{\pi}, and Kα:=α​qα−qααK_{\alpha}:=\frac{\alpha q_{\alpha}-q_{\alpha}}{\alpha} and K¯α​(s,c):=α​qα−qα+sα​c\bar{K}_{\alpha}(s,c):=\frac{\alpha q_{\alpha}-q_{\alpha}+s}{\alpha c} are constant terms for a given α\alpha and (s,c)(s,c), independent of the action. This formulation highlights that the factor cc can be factored out of hh, justifying the division by cc in Equation (7).
+
+Equation (8) also demonstrates how the extended state variables ss and cc allow the function hh to apply the same risk preference at different time-steps. Comparing the return GπG^{\pi} to returns received at future time-steps requires alignment to a common reference frame. On the left-hand side of the equation, the term s+c​Gπ​(x¯,a)s+cG^{\pi}(\bar{x},a) adjusts the future return to the initial time-step by incorporating the discount factor cc and past return ss. On the right-hand side, the term (qα−s)/c(q_{\alpha}-s)/c represents the adjusted value of qαq_{\alpha} at time tt, enabling a direct comparison with Gπ​(x¯,a)G^{\pi}(\bar{x},a).
+
+4.1 Risk-sensitive Policy Learning in the Online Setting: AC-SRM
+
+We begin with AC-SRM (Actor-Critic with Spectral Risk Measure), designed for the online reinforcement learning setting, where the agent interacts with the environment to collect data during training. AC-SRM directly optimizes a static spectral risk measure (SRM) of the return, allowing the agent to learn policies that reflect specific risk preferences. Using the Q-value function from Equation 7, the state value function is computed as Vhπ​(x¯)=𝔼a∼π⁡(a∣x¯)​[Qhπ​(x¯,a)]V^{\pi}_{h}(\bar{x})=\mathbb{E}_{a\sim\pi(a\mid\bar{x})}\left[Q^{\pi}_{h}(\bar{x},a)\right], and the advantage function is defined as Ahπ​(x¯,a):=Qhπ​(x¯,a)−Vhπ​(x¯)A^{\pi}_{h}(\bar{x},a):=Q^{\pi}_{h}(\bar{x},a)-V^{\pi}_{h}(\bar{x}). With this advantage function, the gradient of the objective with respect to the parameters of policy πθ\pi_{\theta} can be expressed as follows:
+
+∇θJ​(πθ,h)=𝔼dξ0πθ,πθ​[∇θ​log​πθ​(a∣x¯)​Ahπθ​(x¯,a)]/(1−γ),\nabla_{\theta}J(\pi_{\theta},h)=\mathbb{E}_{d_{\xi_{0}}^{\pi_{\theta}},\pi_{\theta}}\left[\nabla_{\theta}\log\pi_{\theta}(a\mid\bar{x})A^{\pi_{\theta}}_{h}(\bar{x},a)\right]/(1-\gamma),
+
+(9)
+
+where dξ0πθd_{\xi_{0}}^{\pi_{\theta}} denote the state occupancy measure when following policy πθ\pi_{\theta}. The following theorem establishes the convergence of this policy gradient method in the finite states and actions setting, with the proof available in C. Notably, the assumption of finite extended states implies finite horizon and that the rewards are drawn from a finite set ℛ^⊂[Rmin,Rmax]\hat{\mathcal{R}}\subset[R_{\min},R_{\max}].
+
+Theorem 4.2.
+
+In the tabular setting (finite states and actions), let the policy πθ\pi_{\theta} be parameterized by θ\theta using a softmax function, and let J⁡(πθ,h)J(\pi_{\theta},h) be the performance objective. Assume the parameters θ\theta are updated according to the Natural Policy Gradient (NPG) scheme (Kakade, 2001), based on the policy gradient given in Equation 9. If the updates use a learning rate ηt\eta_{t} satisfying the Robbins-Monro condition (∑tηt=∞,∑tηt2<∞)(\sum_{t}\eta_{t}=\infty,\sum_{t}\eta_{t}^{2}<\infty), then πθ\pi_{\theta} converges to the optimal policy of the inner optimization within the class of representable softmax policies Π\Pi, i.e. πh∗:=arg⁡maxπθ∈Π⁡J⁡(πθ,h)\pi_{h}^{*}:=\arg\max_{\pi_{\theta}\in\Pi}J(\pi_{\theta},h).
+
+While Theorem 4.2 discusses the convergence of the inner optimization, our next theorem discusses the convergence of the overall approach, with the proof available in D.
+
+Theorem 4.3.
+
+The policy updates in Algorithm 1 yield monotonic improvement of the objective J⁡(π)J(\pi). When using parameterized policies πθk\pi_{\theta_{k}}, the policy improvement is monotonic as well, meaning J⁡(πθk+1)≥J⁡(πθk)J(\pi_{\theta_{k+1}})\geq J(\pi_{\theta_{k}}). Additionally, the sequence {J⁡(πθk)}k=1,⋯\{J(\pi_{\theta_{k}})\}_{k=1,\cdots} converges, and liminfk‖∇θJ​(πθk)‖=0\lim\inf_{k}\|\nabla_{\theta}J(\pi_{\theta_{k}})\|=0.
+
+Algorithm 2 outlines the steps of our method. To mitigate Q-value overestimation, we employ two critic networks (Hasselt, 2010). To further improve training stability, we use a target network, following standard practice in RL, and reduce the frequency of policy updates (Mnih et al., 2015; Fujimoto et al., 2018).
+
+Algorithm 2 AC-SRM
+
+Input : Batch size MM, Number of quantiles NN, Policy update frequency dd, Target smoothing coefficient ν\nu, Number of policy updates Ti​n​n​e​rT_{inner}, Number of function hh updates To​u​t​e​rT_{outer}
+
+Initialize : Critic networks Gθ1,Gθ2G_{\theta_{1}},G_{\theta_{2}} and Actor network πθ=𝒩⁡(fθ,σ)\pi_{\theta}=\mathcal{N}(f_{\theta},\sigma) or πθ=Categorical⁡(softmax⁡(fθ))\pi_{\theta}=\operatorname{Categorical}(\operatorname{softmax}(f_{\theta})) with random parameters θ1,θ2,θ\theta_{1},\theta_{2},\theta, Target network parameters θ1′←θ1,θ2′←θ2,θ′←θ\theta_{1}^{\prime}\leftarrow\theta_{1},\theta_{2}^{\prime}\leftarrow\theta_{2},\theta^{\prime}\leftarrow\theta, Dataset 𝒟\mathcal{D}
+
+for 11 to To​u​t​e​rT_{outer} do
+
+// Update risk function
+
+h=h~ϕ,Gθ1​(x0,πθ​(x0))h=\tilde{h}_{\phi,G_{\theta_{1}}(x_{0},\pi_{\theta}(x_{0}))}
+
+for t=1t=1 to Ti​n​n​e​rT_{inner} do
+
+// Collect New Data
+
+Observe state x¯\bar{x}, select action a∼πθ​(x¯)a\sim\pi_{\theta}(\bar{x})
+
+Execute aa, observe reward rr and next state x¯′\bar{x}^{\prime}
+
+Store transition (x¯,a,r,x¯′)(\bar{x},a,r,\bar{x}^{\prime}) into 𝒟\mathcal{D}
+
+// Update Critic
+
+Sample mini-batch of MM transitions (x¯,a,r,x¯′)(\bar{x},a,r,\bar{x}^{\prime}) from 𝒟\mathcal{D}
+
+foreach transition in the mini-batch do
+
+Sample target action:
+
+a′∼πθ′​(x¯′)a^{\prime}\sim\pi_{\theta^{\prime}}(\bar{x}^{\prime})
+
+Compute Q-values for k=1,2k=1,2:
+
+Qk=𝔼⁡[h⁡(s′+c′​Gθk′​(x¯′,a′))]/c′Q_{k}=\mathbb{E}\left[h\left(s^{\prime}+c^{\prime}G_{\theta^{\prime}_{k}}(\bar{x}^{\prime},a^{\prime})\right)\right]/c^{\prime}
+
+Select target quantile set:
+
+G′​(x¯′,a′)={Gθ1′​(x¯′,a′)if ​Q1≤Q2Gθ2′​(x¯′,a′)otherwiseG^{\prime}(\bar{x}^{\prime},a^{\prime})=\begin{cases}G_{\theta^{\prime}_{1}}(\bar{x}^{\prime},a^{\prime})&\text{if }Q_{1}\leq Q_{2}\\ G_{\theta^{\prime}_{2}}(\bar{x}^{\prime},a^{\prime})&\text{otherwise}\end{cases}
+
+Compute target quantiles:
+
+Y⁡(x¯,a)=r+γ​G′​(x¯′,a′)Y(\bar{x},a)=r+\gamma G^{\prime}(\bar{x}^{\prime},a^{\prime})
+
+end foreach
+
+Minimize quantile regression loss ℒ⁡(Gθk,Y),k=1,2\mathcal{L}(G_{\theta_{k}},Y),k=1,2 (Equation 2) for the mini-batch
+
+// Update Actor
+
+if tmodd=0t\bmod d=0 then
+
+Compute the advantage function:
+
+A⁡(x¯,a)=Q1​(x¯,a)−𝔼a~∼πθ′​[Q1​(x¯,a~)]A(\bar{x},a)=Q_{1}(\bar{x},a)-\mathbb{E}_{\tilde{a}\sim\pi_{\theta^{\prime}}}\left[Q_{1}(\bar{x},\tilde{a})\right]
+
+Update θ\theta using the advantage function and the policy gradient in Equation 9
+
+Update target networks:
+
+θk′←ν​θk+(1−ν)​θk′,k=1,2​θ′←ν​θ+(1−ν)​θ′\theta^{\prime}_{k}\leftarrow\nu\theta_{k}+(1-\nu)\theta^{\prime}_{k},k=1,2\hskip 9.24994pt\theta^{\prime}\leftarrow\nu\theta+(1-\nu)\theta^{\prime}
+
+end if
+
+end for
+
+end for
+
+4.2 Offline Risk-sensitive Learning with Policy Constraints: OAC-SRM
+
+We next present OAC-SRM (Offline Actor-Critic with Spectral Risk Measure), which extends our framework to the offline reinforcement learning setting, where the agent must learn solely from a fixed dataset 𝒟\mathcal{D} generated by an unknown behavior policy πβ\pi_{\beta} without further interaction with the environment. To mitigate distributional shift and reduce extrapolation error, OAC-SRM incorporates a policy constraint that encourages the learned policy to stay close to the behavior policy.
+
+This framework is especially valuable in multi-stakeholder or high-stakes applications, where risk preferences vary across users or tasks. For example, in financial portfolio management, clients often exhibit different levels of risk aversion. In wealth management or portfolio optimization, historical market data is often the only source available (i.e., the setting is inherently offline). By optimizing policies under different spectral risk measures using the same offline dataset, our framework enables the development of investment strategies tailored to individual risk profiles.
+
+By incorporating this constraint into the policy optimization problem, we arrive at the following objective:
+
+maxπ∈Π⁡SRMϕ⁡(Gπ)s.t.DKL​(π,πβ)<ϵ.\max_{\pi\in\Pi}\operatorname{SRM}_{\phi}(G^{\pi})\quad\text{s.t.}\quad\mathrm{D}_{\mathrm{KL}}(\pi,\pi_{\beta})<\epsilon.
+
+As in the previous section, we can use the supremum form of the SRM. Since the constraint does not depend on the function hh, we can reformulate the problem as an inner-outer optimization:
+
+maxh∈ℋ⁡(maxπ∈Π⁡J⁡(π,h)s.t.,DKL​(π,πβ)<ϵ).\max_{h\in\mathcal{H}}\left(\max_{\pi\in\Pi}J(\pi,h)\quad\text{s.t.}\quad\mathrm{D}_{\mathrm{KL}}(\pi,\pi_{\beta})<\epsilon\right).
+
+The following theorem closely follows the results of Peng et al. (2019) and Nair et al. (2021), which derive policy updates under a KL divergence constraint. Our formulation adapts this idea to the risk-sensitive setting by incorporating the risk-adjusted advantage Ahπ​(x¯,a)A_{h}^{\pi}(\bar{x},a), and we treat the Lagrange multiplier λ\lambda as a tunable hyperparameter. This adaptation enables us to retain the tractability of the update rule while aligning it with the underlying risk-sensitive objective. Our formulation thus generalizes the advantage-weighted actor-critic framework to account for risk preferences in the offline policy learning. The proof of this theorem is available in E.
+
+Theorem 4.4.
+
+For policy search in the inner optimization, the policy constraint can be imposed implicitly (without approximating πβ\pi_{\beta}) using the following policy update rule:
+
+∇θJ​(πθ,h)=𝔼x¯,a∼𝒟​[∇θ​log​πθ​(a∣x¯)​exp⁡(1λ​Ahπθ​(x¯,a))]/(1−γ),\nabla_{\theta}J(\pi_{\theta},h)=\mathbb{E}_{\bar{x},a\sim\mathcal{D}}\left[\nabla_{\theta}\log\pi_{\theta}(a\mid\bar{x})\exp\left(\frac{1}{\lambda}A_{h}^{\pi_{\theta}}(\bar{x},a)\right)\right]/(1-\gamma),
+
+(10)
+
+where the Lagrange multiplier λ\lambda is treated as a hyperparameter.
+
+The update of the function hh in the outer optimization follows the same procedure as in the online setting. Although the distributional critic is less accurate in the offline setting, we empirically show in Section 5 that our algorithm provides an effective approach for learning risk-sensitive policies in offline settings. The detailed algorithm for OAC-SRM is outlined in F.
+
+4.3 Risk-sensitive Deterministic Policies: TD3-SRM and TD3BC-SRM
+
+Finally, we extend our framework to deterministic policies and introduce TD3-SRM and TD3BC-SRM, which build on TD3 (Fujimoto et al., 2018) and TD3BC (Fujimoto and Gu, 2021) for online and offline settings, respectively. Deterministic policies are well-suited for continuous control tasks and are particularly effective in offline learning, where the benefits of stochastic exploration diminish. To support such settings, we derive a risk-sensitive deterministic policy gradient based on the spectral risk-adjusted value function. Note that, unlike stochastic actors which can be tailored for both discrete and continuous action spaces (e.g., using softmax and Gaussian parameterizations, respectively), deterministic actors are limited to MDPs with continuous action spaces.
+
+Our proposed TD3-SRM retains the core components of TD3, including two distributional critics and a deterministic actor. The critic estimates the return distribution via quantile regression, and the actor is trained to maximize the SRM-adjusted Q-value, defined by applying a spectral risk measure to the estimated quantiles. In the offline setting, we adapt this framework as TD3BC-SRM, where the actor objective is augmented with a behavior cloning loss to keep the learned policy close to the behavior policy.
+
+Building on the definition of the action value function (Equation 7) and the deterministic policy gradient (Silver et al., 2014), we derive a risk-sensitive deterministic policy gradient, which can be approximated as follows.
+
+∇θJ​(πθ,h)\displaystyle\nabla_{\theta}J(\pi_{\theta},h)
+
+≈𝔼x¯∼dξ0πθ​[∇θπθ​(x¯)​∇aQhπθ​(x¯,a)|a=πθ​(x¯)]\displaystyle\approx\mathbb{E}_{\bar{x}\sim d_{\xi_{0}}^{\pi_{\theta}}}\left[\left.\nabla_{\theta}\pi_{\theta}(\bar{x})\nabla_{a}Q^{\pi_{\theta}}_{h}(\bar{x},a)\right|_{a=\pi_{\theta}(\bar{x})}\right]
+
+=𝔼x¯∼dξ0πθ​[∇θπθ​(x¯)​𝔼​[h′​(s+c​Gπθ​(x¯,πθ​(x¯)))​∇aGπθ​(x¯,a)|a=πθ​(x¯)]].\displaystyle=\mathbb{E}_{\bar{x}\sim d_{\xi_{0}}^{\pi_{\theta}}}\left[\left.\nabla_{\theta}\pi_{\theta}(\bar{x})\mathbb{E}\left[h^{\prime}(s+cG^{\pi_{\theta}}\left(\bar{x},\pi_{\theta}(\bar{x})\right))\nabla_{a}G^{\pi_{\theta}}(\bar{x},a)\right|_{a=\pi_{\theta}(\bar{x})}\right]\right].
+
+(11)
+
+Since hϕ,Gπθ​(z)h_{\phi,G^{\pi_{\theta}}}(z) is differentiable almost everywhere with derivative hϕ,Gπθ′​(z)=ϕ⁡(FGπθ​(z))h_{\phi,G^{\pi_{\theta}}}^{\prime}(z)=\phi\left(F_{G^{\pi_{\theta}}}(z)\right), we have:
+
+h′​(s+c​Gπθ​(x¯,πθ​(x¯)))=ϕ⁡(FGπθ​(s+c​Gπθ​(x¯,πθ​(x¯))))h^{\prime}(s+cG^{\pi_{\theta}}\left(\bar{x},\pi_{\theta}(\bar{x})\right))=\phi\left(F_{G^{\pi_{\theta}}}(s+cG^{\pi_{\theta}}\left(\bar{x},\pi_{\theta}(\bar{x})\right))\right)
+
+Compared to the D4PG algorithm (Barth-Maron et al., 2018), which employs a deterministic policy gradient with a distributional critic, our approach has an additional ϕ⁡(FGπθ​(s+c​Gπθ​(x¯,a)))\phi\left(F_{G^{\pi_{\theta}}}(s+cG^{\pi_{\theta}}(\bar{x},a))\right) term for risk sensitivity. This term evaluates the relationship between GπθG^{\pi_{\theta}} and s+c​Gπθ​(x¯,a)s+cG^{\pi_{\theta}}(\bar{x},a), and adjusts the coefficient of ∇aGπθ​(x¯,a)\nabla_{a}G^{\pi_{\theta}}(\bar{x},a) according to the agent’s risk preferences, defined by the risk spectrum ϕ\phi.
+
+To effectively apply this policy gradient in the offline setting while addressing the challenge of distributional shift, a straightforward yet robust approach is to incorporate a regularization term for behavior cloning:
+
+∇θJ​(πθ,h)≈𝔼x¯,a^∼𝒟\displaystyle\nabla_{\theta}J(\pi_{\theta},h)\approx\mathbb{E}_{\bar{x},\hat{a}\sim\mathcal{D}} [∇θπθ(x¯)∇aQhπθ(x¯,a)|a=πθ​(x¯)\displaystyle\left[\nabla_{\theta}\pi_{\theta}(\bar{x})\nabla_{a}Q^{\pi_{\theta}}_{h}(\bar{x},a)\right|_{a=\pi_{\theta}(\bar{x})}
+
+−λ∇θπθ(x¯)(πθ(x¯)−a^)].\displaystyle-\lambda\left.\nabla_{\theta}\pi_{\theta}(\bar{x})\left(\pi_{\theta}(\bar{x})-\hat{a}\right)\right].
+
+(12)
+
+in which λ\lambda controls the strength of the regularizer. The regularization term encourages the policy to produce actions that align with those observed in the dataset.
+
+Deterministic policies, including their risk-sensitive variants, share common issues such as sensitivity to hyperparameter selection and exploitation of errors in the Q-function. To address these challenges, modifications proven to improve deterministic policy performance can be applied in the risk-sensitive context as well. The Twin Delayed DDPG (TD3) algorithm introduces three key techniques that enhance the stability and performance of standard DDPG: Clipped Double-Q Learning, Delayed Policy Updates, and Target Policy Smoothing. We incorporate these techniques to stabilize training with our risk-sensitive deterministic policy gradients. The detailed steps for TD3-SRM and TD3BC-SRM are provided in G.
+
+5 Experiment Results
+
+In this section, we benchmark our algorithm against other risk-neutral and risk-sensitive algorithms in both online and offline settings. As our baselines, we select state-of-the-art model-free off-policy algorithms. In the online setting, we benchmark our algorithm against risk-neutral algorithms such as SAC (Haarnoja et al., 2018) and TD3 (Fujimoto et al., 2018), as well as risk-sensitive algorithms like DSAC (Ma et al., 2020). Similarly, in the offline setting, we use AWAC (Nair et al., 2021), CQL (Kumar et al., 2020), IQL (Kostrikov et al., 2021), and TD3+BC (Fujimoto and Gu, 2021) for risk-neutral comparisons, and ORAAC (Urpí et al., 2021) and CODAC (Ma et al., 2021) for risk-sensitive evaluations.
+
+Risk-sensitive algorithms are identified by their name and the risk measure they optimize. For example, our actor-critic algorithm using CVaR is referred to as AC-CVaR, while DSAC with the iterative CVaR risk measure is called DSAC-iCVaR. The results in both online and offline settings are normalized so that a score of 0 corresponds to a random policy, and a score of 100 corresponds to an expert policy. The hyperparameters of each model, as well as the values used for normalization, are available in the A.
+
+We evaluate these models in environments related to finance, healthcare, and robotics. Descriptions of these environments are provided in each section. In offline RL, the policy used to generate the dataset plays a critical role in shaping the learned policy. Following established conventions in the offline RL literature (Fu et al., 2021), we detail the datasets employed in each of our offline experiments. The Medium dataset contains transitions from an early-stopped SAC policy, while the Medium-Replay dataset is comprised of the replay buffer collected during the training of the Medium policy. The Medium-Expert dataset includes a mixture of sub-optimal and expert-level data, and the Expert-Replay dataset consists of the replay buffer from training the SAC policy.
+
+5.1 Mean-reverting Trading.
+
+In this environment, the agent aims to make a profit by trading an asset that follows a mean-reverting Ornstein-Uhlenbeck process, described by the equation
+
+d​Pt=κ⁡(ζ−Pt)​d​t+σ​d​Wt,\mathrm{d}P_{t}=\kappa(\zeta-P_{t})\mathrm{d}t+\sigma\mathrm{d}W_{t},
+
+where ζ=1.0\zeta=1.0 is the long-term mean, κ=2.0\kappa=2.0 controls the speed of reversion to the mean, σ=1.0\sigma=1.0 is the volatility of the random fluctuations, and WtW_{t} is a standard Wiener process. At each time step, t=0,…,T−1t=0,\dots,T-1, the agent takes an action at∈(−amax,amax)a_{t}\in(-a_{\max},a_{\max}), which adjusts its inventory qt∈(−qmax,qmax)q_{t}\in(-q_{\max},q_{\max}), representing the quantity of the asset traded.
+
+The state is represented by a 3-dimensional vector comprising the asset price, the quantity of assets the agent possesses, and the remaining time. The rewards are also structured as follows: for t=0t=0 to T−2T-2, the agent’s reward is rt=−at​Pt−φ​at2r_{t}=-a_{t}P_{t}-\varphi a_{t}^{2}, incorporating transaction costs (φ=0.005\varphi=0.005). At the final time step, t=T−1t=T-1, the reward is modified to include an additional term penalizing the agent for holding any remaining inventory, given by rT−1=−aT−1​PT−1−φ​aT−12+qT​PT−ψ​qT2r_{T-1}=-a_{T-1}P_{T-1}-\varphi a_{T-1}^{2}+q_{T}P_{T}-\psi q_{T}^{2}, where ψ=0.5\psi=0.5 represents the terminal penalty.
+
+First, we compare our online algorithms, TD3-CVaR and AC-CVaR, to DSAC-iCVaR. All three algorithms are optimized using the CVaR objective with α=0.2\alpha=0.2. To evaluate their performance, we simulate 10,000 trajectories and compute the CVaRα\operatorname{CVaR}_{\alpha} of their returns. The x-axis in Figure 4(a) represents CVaR levels, ranging from 0.1 to 1.0, while the y-axis shows the average normalized score ±\pm standard deviation across five random seeds. The results indicate that while TD3-CVaR and DSAC-iCVaR achieve similar CVaR0.2\operatorname{CVaR}_{0.2} values, TD3-CVaR performs better in terms of expected return.
+
+In the offline setting, we observe similar trends. These experiments are conducted using the Expert-Replay and Random datasets. As shown in Figure 4(b), TD3BC-CVaR and CODAC-iCVaR achieve comparable CVaR0.2\operatorname{CVaR}_{0.2}, but differences emerge in their expected returns. When trained on the Random dataset, all models experience a decline in performance due to the lack of expert demonstrations, as expected. However, as illustrated in Figure 4(c), both of our models successfully extract useful policies from the dataset and outperform ORAAC-iCVaR and CODAC-iCVaR.
+
+(a) Online
+
+(b) Offline (Expert)
+
+(c) Offline (Random)
+
+Figure 4: Risk-sensitive performance comparison of online and offline RL algorithms with the CVaR0.2\operatorname{CVaR}_{0.2} objective.
+
+To isolate the impact of the risk measure from other design choices, we conduct an additional experiment comparing our TD3-Exp model to its iterative risk measure counterpart, TD3-iExp. Figure 5 highlights that iterative risk measures lead to more conservative policies. While both risk measures produce policies that align with their respective risk-sensitive objectives, policies optimized with iterative risk measures yield lower expected returns at higher risk levels.
+
+Figure 5: Risk-sensitive performance comparison of TD3-Exp and TD3-iExp.
+
+5.2 Portfolio Allocation
+
+To evaluate our algorithms in a more realistic setting, we design a portfolio allocation environment based on real-world market data. While RL has proven to be a suitable and widely used approach for portfolio management (Almahdi and Yang, 2017; Pendharkar and Cusatis, 2018; Park et al., 2020; Wang and Ku, 2022), the problem has received little attention in the offline RL setting, despite its practical relevance in financial applications where interaction with the market is costly. Our primary goal with this environment is to demonstrate the effectiveness of learning various risk-sensitive policies in an offline setting. The environment is based on historical daily price data obtained from Yahoo Finance for a set of core assets: SPY (an ETF tracking the S&P 500 index, representing U.S. equities), GLD (an ETF tracking the price of gold, representing a key alternative asset), and a risk-free cash component with 0% return. This selection provides a balance between equity market exposure, a non-correlated safe-haven asset, and a risk-free option, capturing essential trade-offs in portfolio allocation among growth, diversification, and capital preservation. The historical data spans twenty years, from January 1, 2005, to December 31, 2024, covering a range of market regimes including bull markets, recessions, and periods of financial stress. To enable realistic backtesting and prevent look-ahead bias, the data is chronologically split: the initial 80% of the time series serves as the training dataset for policy learning, while the remaining 20% forms a held-out test set for evaluating the generalization performance of trained agents on unseen future data.
+
+Within the environment, we use historical daily closing prices pi,tp_{i,t} for each asset ii at time tt to compute log-returns defined as ri,t=log⁡(pi,t/pi,t−1)r_{i,t}=\log(p_{i,t}/p_{i,t-1}). The agent observes a state composed of the most recent m=5m=5 log-returns for each asset, along with the current portfolio weights. A TD3 algorithm is trained to learn an expert policy that outputs the portfolio allocation weights for the next trading period. To reflect practical trading constraints, we enforce that the policy produces non-negative weights that sum to one, effectively prohibiting short selling. The reward at each step is the log-return of the portfolio value, computed using the new weights and asset returns. We also deduct a transaction cost equal to 0.25% of the trading value at each allocation step to simulate realistic market frictions.
+
+The replay buffer accumulated during TD3 training serves as the Expert-Replay dataset, which we subsequently use to train alternative policies tailored to different risk preferences. This approach enables us to leverage a single dataset to learn a diverse set of risk-sensitive policies without requiring further interaction with the environment.
+
+(a) Training Period
+
+(b) Testing Period
+
+(c) Distribution of Returns
+
+Figure 6: Figures 6(a) and 6(b) display the asset returns during the training and testing period. Figure 6(c) illustrates the distribution of asset returns in an episode.
+
+Each episode in the environment spans 63 trading days, corresponding to approximately three calendar months. The starting point of each episode is randomly selected from the historical data to provide diverse market conditions. Since rewards are defined as log-returns, the cumulative reward over an episode corresponds to the log-return of the portfolio over the entire episode, offering a coherent measure of long-term performance. Figure 6 provides an overview of the asset data used in the environment. Figures 6(a) and 6(b) show the asset return trajectories for SPY, GLD, and the risk-free asset (CASH) during the training and testing periods, respectively. Figure 6(c) illustrates the distribution of episode returns across assets, highlighting the variability and skewness in return profiles over different market regimes.
+
+(a) Training Period
+
+(b) Testing Period
+
+Figure 7: The value of the portfolio in the training and testing period for different policies. The shaded regions correspond to 95% confidence interval.
+
+Using the Expert-Replay dataset, we train TD3BC and TD3BC-MC with α=0.2\alpha=0.2 and ω∈{0.0,0.2,0.4,0.6,0.8,1.0}\omega\in\{0.0,0.2,0.4,0.6,0.8,1.0\}, where ω\omega controls the weight of the expected return in the Mean-CVaR objective. This setup allows us to capture a diverse set of policies aligned with different levels of risk sensitivity. We evaluate the performance of these algorithms during both the training and testing periods using four different metrics. To facilitate fair comparison across algorithms, we first normalize each algorithm’s performance relative to the expert TD3 policy on the training (2.81% average return) and testing (2.48% average return) period, following the normalization procedure discussed earlier. We then compute and report the Mean and Conditional Value-at-Risk (CVaR) at a confidence level α=0.2\alpha=0.2 for this normalized performance, capturing both the average and the worst-case behavior of each algorithm.
+
+In addition, we report the Sharpe Ratio (SR), defined as:
+
+SR=𝔼⁡[R]σ⁡(R),\text{SR}=\frac{\mathbb{E}[R]}{\sigma(R)},
+
+where RR represents the daily log-returns over the testing period, 𝔼⁡[R]\mathbb{E}[R] is the mean return, and σ⁡(R)\sigma(R) is its standard deviation. A higher Sharpe Ratio indicates better risk-adjusted performance. We also include the Maximum Drawdown (MDD), which measures the largest loss from a peak to a subsequent trough in portfolio value over time. Formally, for a time series of portfolio values {Vt}t=1T\{V_{t}\}_{t=1}^{T}, MDD is defined as:
+
+MDD=maxt∈[1,T]⁡(maxs∈[1,t]⁡Vs−VtVs).\text{MDD}=\max_{t\in[1,T]}\left(\max_{s\in[1,t]}\frac{V_{s}-V_{t}}{V_{s}}\right).
+
+Together, these four metrics provide a comprehensive evaluation of each algorithm’s return profile and risk characteristics. Tables 1 and 2 summarize the results for all algorithms in the training and testing periods, respectively.
+
+Unlike TD3BC, which lacks the flexibility to adapt to different risk preferences, our algorithm is explicitly designed to address worst-case outcomes and produce policies tailored to varying levels of risk aversion. As seen in Table 1, during the training period, we observe that the worst-case performance improves as more weight is allocated to CVaR in the Mean-CVaR objective, an expected result given that training and evaluation occur on the same data. Notably, the Mean-CVaR objective with ω=0.2\omega=0.2 achieves the best CVaR0.2\operatorname{CVaR}_{0.2} and MDD performance. This outcome can be attributed to more stable training under the Mean-CVaR objective compared to directly optimizing CVaR, as reflected by lower standard deviations across different random seeds.
+
+Table 1: Results for the offline algorithms evaluated in the Training period of the Portfolio Allocation environment. The ±\pm symbol represents the standard deviation across seeds.
+
+Metric TD3BC
+
+TD3BC-MC (ω\omega=1.0)
+
+TD3BC-MC (ω\omega=0.8)
+
+TD3BC-MC (ω\omega=0.6)
+
+TD3BC-MC (ω\omega=0.4)
+
+TD3BC-MC (ω\omega=0.2)
+
+TD3BC-MC (ω\omega=0.0)
+
+𝔼\mathbb{E} 92.56±\pm0.88 93.88±\pm1.39 92.49±\pm2.43 91.55±\pm4.68 88.71±\pm4.61 80.26±\pm5.35 80.79±\pm11.33
+
+CVaR0.2\operatorname{CVaR}_{0.2} 1.20±\pm5.79 6.93±\pm3.13 8.30±\pm3.17 11.51±\pm8.49 14.38±\pm15.14 28.61±\pm24.38 22.66±\pm48.01
+
+SR 0.65±\pm0.04 0.69±\pm0.03 0.68±\pm0.03 0.66±\pm0.08 0.60±\pm0.07 0.38±\pm0.12 0.20±\pm0.41
+
+MDD -48.77±\pm2.83 -45.45±\pm1.66 -44.88±\pm2.15 -43.19±\pm5.78 -41.72±\pm9.70 -31.12±\pm12.37 -36.21±\pm25.66
+
+Turning to the results of the policies on the unseen testing period (Table 2), we observe similar improvements in the worst-case performance of TD3BC-MC, especially compared to the risk-neutral TD3BC. In this period, TD3BC-MC with ω=0.0\omega=0.0 achieves the highest CVaR0.2\operatorname{CVaR}_{0.2} and Sharpe Ratio, demonstrating the effectiveness of our risk-sensitive algorithm. An interesting observation is that, in Table 1 for the training period, we see a significant increase in CVaR0.2\operatorname{CVaR}_{0.2} and a decline in average performance as ω\omega decreases from 0.4 to 0.2. Table 2 shows that this pattern is also present in the testing period. This finding has important practical implications as different risk-sensitive policies trained offline on the dataset exhibit consistent behavior when evaluated on unseen data. Consequently, users can train a diverse set of risk-sensitive policies without additional environment interaction and select among them based on their desired risk-return profile.
+
+Table 2: Results for the offline algorithms evaluated in the Testing period of the Portfolio Allocation environment. The ±\pm symbol represents the standard deviation across seeds.
+
+Metric TD3BC
+
+TD3BC-MC (ω\omega=1.0)
+
+TD3BC-MC (ω\omega=0.8)
+
+TD3BC-MC (ω\omega=0.6)
+
+TD3BC-MC (ω\omega=0.4)
+
+TD3BC-MC (ω\omega=0.2)
+
+TD3BC-MC (ω\omega=0.0)
+
+𝔼\mathbb{E} 99.97±\pm1.85 99.17±\pm0.68 97.71±\pm2.32 96.26±\pm6.10 94.25±\pm5.66 84.54±\pm8.75 87.43±\pm16.53
+
+CVaR0.2\operatorname{CVaR}_{0.2} 0.80±\pm2.19 0.91±\pm1.71 3.56±\pm5.37 5.81±\pm8.89 11.69±\pm15.52 30.65±\pm15.93 33.23±\pm40.60
+
+SR 0.82±\pm0.01 0.81±\pm0.02 0.81±\pm0.01 0.76±\pm0.13 0.76±\pm0.07 0.46±\pm0.26 0.86±\pm0.01
+
+MDD -24.28±\pm0.54 -24.23±\pm0.46 -23.89±\pm0.47 -23.36±\pm1.64 -21.23±\pm4.62 -15.29±\pm4.71 -24.47±\pm0.21
+
+5.3 HIV Treatment.
+
+While our previous experiments focused on financial applications, our method is not limited to this domain. To demonstrate its broader applicability, we evaluate it in the context of healthcare using the HIV treatment simulator. The HIV treatment simulator, originally introduced by Ernst et al. (2006) and implemented following the work of Geramifard et al. (2015), provides a simplified yet widely adopted model of HIV patient treatment in reinforcement learning research (Keramati et al., 2020; Rigter et al., 2023). The environment features a six-dimensional state space representing concentrations of various cells and viral loads in the patient’s bloodstream. The agent controls the dosages of two drugs, administered either individually or in combination, and receives rewards based on the patient’s health outcomes. Due to stepwise variability in drug efficacy, the environment is inherently stochastic. Each treatment is applied for 20 consecutive days, with a total of 50 time steps per episode, resulting in an episode length of 1,000 days.
+
+Compared to the trading environment, the HIV treatment environment exhibits substantially greater stochasticity and carries higher real-world stakes, where minimizing adverse outcomes is essential. Accordingly, we prioritize risk aversion in this setting by employing the Mean-CVaR objective with α=0.1\alpha=0.1 and ω=0.4\omega=0.4. As shown in Table 3, while the iterative Mean-CVaR objective leads to modest improvements in the risk-sensitive performance of DSAC, our algorithm optimized for the static Mean-CVaR objective achieves substantial gains in both expected return and CVaR0.1\operatorname{CVaR}_{0.1} when applied to TD3 and AC. Notably, TD3-MC achieves the highest performance with respect to both metrics.
+
+Table 3: Normalized results for the online experiments in the HIV Treatment environment. We report both the expected return and CVaRα\operatorname{CVaR}_{\alpha}, averaged across 5 different seeds. The ±\pm symbol represents the standard deviation across seeds.
+
+Metric AC-MC (Ours) TD3-MC (Ours) DSAC-iMC AC TD3 DSAC
+
+𝔼\mathbb{E} 54.99±\pm12.22 100.33±\pm19.43 87.92±\pm13.89 48.13±\pm13.18 71.65±\pm5.61 81.15±\pm16.67
+
+CVaR0.1\operatorname{CVaR}_{0.1} 16.24±\pm10.63 53.80±\pm10.19 30.79±\pm8.99 10.76±\pm8.08 44.59±\pm5.37 27.65±\pm10.57
+
+In the offline setting, we use the Medium-Replay dataset, which consists of the replay buffer collected during SAC training, up to the point where the policy reaches 40% of the expert policy’s performance (Rigter et al., 2023). Using this dataset, our static Mean-CVaR algorithms, OAC-MC and TD3BC-MC, again demonstrate improvements in both expected return and CVaR0.1\operatorname{CVaR}_{0.1} over risk-neutral baselines such as AWAC and TD3BC. Among all models evaluated, TD3BC-MC attains the best performance. Conversely, CODAC-iMC which is a distributional variant of CQL with an iterative risk measure underperforms, suggesting that iterative risk measures may be less effective in this context. One possible explanation is that the combined conservativeness of CQL and iterative risk measures prevent the policy from reaching higher-reward states and ultimately reduce both expected return and worst-case performance.
+
+Table 4: Normalized results for the offline experiments in the HIV Treatment environment. We report the expected return and CVaRα\operatorname{CVaR}_{\alpha}, averaged across 5 seeds. The ±\pm symbol represents the standard deviation across seeds.
+
+Metric OAC-MC (Ours) TD3BC-MC (Ours) ORAAC-iMC CODAC-iMC CQL IQL AWAC TD3BC
+
+𝔼\mathbb{E} 52.81±\pm0.61 76.01±\pm0.83 35.01±\pm12.35 49.05±\pm3.97 68.61±\pm1.56 58.40±\pm0.44 46.65±\pm2.23 71.82±\pm1.21
+
+CVaR0.1\operatorname{CVaR}_{0.1} 10.28±\pm1.65 43.73±\pm1.66 1.89±\pm0.58 10.94±\pm0.96 35.11±\pm2.44 19.59±\pm1.49 3.47±\pm0.63 37.33±\pm2.43
+
+5.4 Stochastic MuJoCo.
+
+To further showcase the generality of our method, we evaluate it in a robotics setting using MuJoCo continuous control tasks. MuJoCo (Todorov et al., 2012) is a physics engine for simulating complex physical interactions, widely used in robotics research. These robotics simulators are significantly more complex than previous environments due to their larger state and action spaces. In these environments, transitions are deterministic, with stochasticity only arising from the initial state. To introduce additional stochasticity, we use a stochastic version of MuJoCo, where small perturbations are added to the rewards (Urpí et al., 2021; Ma et al., 2021).
+
+For HalfCheetah, we modify the reward function as follows:
+
+Rt​(s,a)=r¯t​(s,a)−70​𝕀v>v¯⋅ℬ0.1,R_{t}(s,a)=\bar{r}_{t}(s,a)-70\,\mathbb{I}_{v>\bar{v}}\cdot\mathcal{B}_{0.1},
+
+where r¯t​(s,a)\bar{r}_{t}(s,a) is the original environment reward, vv denotes the forward velocity, and ℬ0.1\mathcal{B}_{0.1} is a Bernoulli random variable with success probability p=0.1p=0.1. We set the velocity threshold v¯\bar{v} to 4 for the medium dataset. The maximum episode length for HalfCheetah is set to 200 steps.
+
+For Walker2D and Hopper, the reward function is modified to:
+
+Rt​(s,a)=r¯t​(s,a)−p​𝕀|θ|>θ¯⋅ℬ0.1,R_{t}(s,a)=\bar{r}_{t}(s,a)-p\,\mathbb{I}_{|\theta|>\bar{\theta}}\cdot\mathcal{B}_{0.1},
+
+where r¯t​(s,a)\bar{r}_{t}(s,a) is the original reward, θ\theta represents the pitch angle, and ℬ0.1\mathcal{B}_{0.1} introduces stochastic penalties. The penalty threshold θ¯\bar{\theta} is set to 0.5 for Walker2D and 0.1 for Hopper, with corresponding penalty magnitudes p=30p=30 and p=50p=50, respectively. Additionally, if |θ||\theta| exceeds 2​θ¯2\bar{\theta}, the agent is considered to have fallen, terminating the episode. This stochastic penalty mechanism penalizes unstable postures, encouraging the agent to maintain balance. Both Walker2D and Hopper are evaluated over a maximum of 500 time steps.
+
+These environments are the most complex in our experiments, with added stochasticity making them even more challenging. We use the Mean-CVaR objective with α=0.2\alpha=0.2 and ω=0.2\omega=0.2 for risk-sensitive algorithms in these settings. In the HalfCheetah and Walker2D environments, both AC-MC and TD3-MC improve performance over their risk-neutral counterparts, AC and TD3, demonstrating that incorporating risk sensitivity can help discover more effective policies. Notably, TD3-MC achieves the best results across all tested algorithms. Moreover, AC-MC and TD3-MC surpass DSAC-iMC in these environments, further highlighting the advantages of our approach over iterative risk measures. In the Hopper environment, AC, TD3, AC-MC, and TD3-MC perform similarly, with little difference in their results. A notable finding is that DSAC-iMC performs worse than DSAC in the Hopper and Walker2D environments. This decline may be due to the use of an iterative risk measure in environments with long horizons which results in overly conservative policies.
+
+Table 5: Normalized results for the online experiments. We report the expected return and CVaRα\operatorname{CVaR}_{\alpha}, averaged across 5 seeds. The ±\pm symbol represents the standard deviation across seeds.
+
+Environment Metric AC-MC (Ours) TD3-MC (Ours) DSAC-iMC AC TD3 DSAC
+
+HalfCheetah 𝔼\mathbb{E} 91.59±\pm0.96 97.68±\pm1.41 78.57±\pm9.73 66.85±\pm16.13 82.15±\pm3.75 80.86±\pm1.52
+
+CVaR0.2\operatorname{CVaR}_{0.2} 89.14±\pm1.25 93.30±\pm2.69 69.91±\pm9.97 40.37±\pm24.17 76.35±\pm4.87 67.58±\pm1.54
+
+Hopper 𝔼\mathbb{E} 98.73±\pm17.38 101.20±\pm4.30 54.43±\pm12.48 105.21±\pm2.75 100.14±\pm3.70 62.24±\pm18.44
+
+CVaR0.2\operatorname{CVaR}_{0.2} 96.77±\pm18.59 99.11±\pm6.21 46.58±\pm13.91 104.62±\pm2.88 95.30±\pm5.75 52.85±\pm24.36
+
+Walker2D 𝔼\mathbb{E} 90.36±\pm5.33 97.20±\pm13.48 80.17±\pm25.85 97.15±\pm13.47 82.31±\pm5.79 75.55±\pm28.26
+
+CVaR0.2\operatorname{CVaR}_{0.2} 84.76±\pm9.74 93.57±\pm10.66 27.31±\pm28.69 85.14±\pm16.82 66.99±\pm11.67 31.02±\pm28.35
+
+In the offline setting of the Stochastic MuJoCo environment, our results suggest that some performance gains achieved with the Mean-CVaR objective may diminish in more complex scenarios. While our models generally outperform other risk-sensitive offline algorithms, such as ORAAC and CODAC, part of this improvement can be attributed to the strength of the underlying offline algorithms, like TD3BC and AWAC. For example, in Walker2D, the Mean-CVaR objective improves performance compared to TD3BC and AWAC. However, in other environments, such as Hopper, it actually decreases performance. The Mean-CVaR objective assigns different weights to various quantiles of the return distribution. While lower quantiles are crucial in risk-sensitive applications, their estimation is inherently less accurate due to the smaller sample size used. As a result, the noisy estimation of these quantiles may lead to decreased performance in some cases.
+
+Table 6: Normalized results for the offline experiments with the Medium dataset. We report the expected return and CVaRα\operatorname{CVaR}_{\alpha}, averaged across 5 seeds. The ±\pm symbol represents the standard deviation across seeds.
+
+Environment Metric OAC-MC (Ours) TD3BC-MC (Ours) ORAAC-iMC CODAC-iMC CQL IQL AWAC TD3BC
+
+HalfCheetah 𝔼\mathbb{E} 58.82±\pm18.77 52.75±\pm2.65 52.07±\pm1.11 27.19±\pm12.71 58.47±\pm0.24 58.24±\pm0.33 56.47±\pm15.57 52.77±\pm3.90
+
+CVaR0.2\operatorname{CVaR}_{0.2} 47.63±\pm15.96 38.55±\pm13.09 19.15±\pm0.95 14.24±\pm7.04 22.03±\pm0.41 21.35±\pm1.05 36.54±\pm22.84 43.16±\pm2.64
+
+Hopper 𝔼\mathbb{E} 54.45±\pm6.89 54.17±\pm7.15 36.50±\pm2.76 37.66±\pm4.77 41.08±\pm31.96 78.01±\pm5.29 59.61±\pm11.31 68.33±\pm16.16
+
+CVaR0.2\operatorname{CVaR}_{0.2} 42.50±\pm3.48 43.43±\pm3.93 27.38±\pm2.01 26.28±\pm5.09 29.48±\pm30.04 67.34±\pm3.61 46.42±\pm13.27 56.62±\pm14.59
+
+Walker2D 𝔼\mathbb{E} 76.30±\pm3.86 88.73±\pm2.89 25.99±\pm10.05 5.65±\pm2.06 77.79±\pm4.95 51.33±\pm5.34 68.74±\pm9.08 86.28±\pm7.67
+
+CVaR0.2\operatorname{CVaR}_{0.2} 43.08±\pm21.66 81.89±\pm4.45 6.47±\pm0.55 3.25±\pm2.71 51.98±\pm11.82 3.61±\pm2.53 28.00±\pm11.98 69.81±\pm20.47
+
+5.5 Discussion
+
+Our empirical results highlight the advantages of using a static risk measure over both risk-neutral baselines and risk-sensitive methods based on iterative risk formulations. We also demonstrate that our offline framework can be used to learn diverse risk-sensitive policies aligned with different risk preferences. One notable observation from our experiments is that while stochastic policies are well-suited for inherently stochastic environments, the added randomness can hinder the effectiveness of risk-sensitive policies. This trend appears consistently across both online and offline settings, where TD3-SRM and TD3BC-SRM achieve strong risk-sensitive performance in their respective domains.
+
+Another important insight is that naively incorporating risk sensitivity into distributional actor-critic methods with entropy-based exploration can lead to degraded performance. This issue arises because soft critics estimate both future rewards and policy entropy. Since risk adjustments are meaningful only for returns and not for entropy, the risk measure should be applied solely to the reward component. Decoupling return estimation from entropy may improve the performance of risk-sensitive methods while retaining the benefits of entropy-based exploration, presenting a compelling direction for future work.
+
+6 Conclusion
+
+Despite rapid progress in risk-sensitive reinforcement learning, two important gaps remain. First, the dominant use of iterative risk measures in DRL, while easy to implement, often leads to suboptimal policies when the goal is to optimize static risk preferences. Second, despite growing interest in offline RL, there is little support for directly optimizing static risk measures, even though they are essential in safety-critical settings.
+
+In this paper, we address these challenges by introducing a unified actor-critic framework for optimizing static SRMs in both online and offline RL. Our approach leverages the supremum representation of SRMs to develop a simple and efficient optimization method with minimal computational overhead. We provide convergence guarantees in the online tabular setting and show how policy constraints can be integrated to mitigate distributional shift in the offline setting, enabling practical use on fixed datasets.
+
+Our framework enables learning a wide range of risk-sensitive policies from a single offline dataset, with each policy tailored to a different level of risk preference. This is especially valuable in domains like finance, healthcare, and robotics, where environment interaction is expensive or risky and the ability to manage worst-case outcomes is critical. Through extensive experiments, we show that our methods consistently outperform existing risk-sensitive algorithms, especially when it comes to controlling risk while maintaining strong returns.
+
+Overall, our contributions bring together solid theoretical grounding and practical tools, pushing risk-sensitive RL closer to deployment in real-world applications.
+
+Appendix A Details of the Experiments
+
+A.1 Baselines
+
+Online Setting.
+
+The implementation of our model, as well as the baselines, follow the single-file implementation of RL algorithms from CleanRL (Huang et al., 2022) for clarity. We use the JAX (Bradbury et al., 2018) implementation of the SAC and TD3 algorithms from CleanRL22 2 https://github.com/vwxyzjn/cleanrl’s repository. We implement the AC algorithm with JAX according to Algorithm 2.
+
+Offline Setting.
+
+For our risk-sensitive baselines, we use the original implementation of the O-RAAC33 3 https://github.com/nuria95/O-RAAC and CODAC44 4 https://github.com/JasonMa2016/CODAC algorithms. For TD3BC, AWAC, CQL, and IQL, we use the JAX implementations in the JAX-CORL55 5 https://github.com/nissymori/JAX-CORL repository. For each algorithm, we use the default hyperparameters introduced in their corresponding paper.
+
+The Expert-Replay datasets used in the trading and portfolio allocation environments are generated by training expert policies using SAC and TD3, respectively. For the HIV treatment environment, we use the Medium-Replay dataset provided by Rigter et al. (2023)66 6 https://huggingface.co/datasets/marcrigter/1R2R-datasets. The Medium datasets for the Stochastic MuJoCo environments are obtained from the implementation of Urpí et al. (2021, O-RAAC). All datasets used in our experiments are publicly available through the project’s GitHub repository.
+
+A.2 Implementation Details
+
+As described in section 4, the risk-sensitive variants of the AC and TD3 algorithms in the online setting, as well as the AWAC and TD3BC algorithms in the offline settings, are developed by adding three components: 1) a distributional Critic, 2) an extended state space, and 3) a periodically updated function hh based on the return distribution of the initial state. We use the QR-DQN algorithm for our distributional critic and we set the number of quantiles to 5050. We also use the return-distribution of the initial state to update the function hh every 500500 time-steps.
+
+Table 7 lists the shared hyperparameters for both online and offline settings. In the online experiments, the Trading environment is trained for 500,000 timesteps and the HIV Treatment environment and the Stochastic MuJoCo environment for 1,000,000 timesteps. For the offline experiments, all environments are trained for 500,000 timesteps. Additionally, the Lagrange multiplier for AWAC and OAC-SRM is fixed at 1.0, while the behavior cloning coefficient in TD3BC and TD3BC-SRM is set to 2.5.
+
+Table 7: Default hyperparameters in different models
+
+Hyperparameter Value
+
+Learning Rate 3e-4
+
+Discount Factor (γ\gamma) 0.99
+
+Batch Size 256
+
+Number of Quantiles 50
+
+Target Smoothing Coefficient 5e-3
+
+Hidden Layer dimension 256
+
+Number of layers 2
+
+Activation Function ReLu
+
+The code for the project is available at https://github.com/MehrdadMoghimi/ACSRM.
+
+A.3 Evaluation
+
+For both the online and offline settings, we train each algorithm using 5 different random seeds. Once training is complete, we generate 1,000 trajectories using the learned policies. The returns are normalized following the method outlined by Fu et al. (2021), utilizing the values from Table 8.
+
+Table 8: Expected return of a random policy and an expert policy after 1 million time-steps.
+
+Environment Random Policy Expert Policy
+
+Trading -6.17 1.72
+
+Portfolio (Train) -0.0776 0.0248
+
+Portfolio (Test) -0.0815 0.0281
+
+HIV Treatment -48.7 5557.9
+
+HalfCheetah -57.95 659.49
+
+Hopper -13.37 1602.04
+
+Walker2D -17.32 1790.02
+
+A.4 Computational Requirement
+
+In the online setting, each experiment with 11 million time-steps takes approximately 1−21-2 hour on a Windows 11 PC with 16GB of RAM, Intel Core i5-12600K CPU, and Nvidia RTX 3060 GPU. In the offline setting, 11 million time-steps of training take 10−2010-20 minutes on the same system.
+
+Appendix B Proof of Proposition 4.1
+
+As seen in Section 3.1, we have τi=iN\tau_{i}=\frac{i}{N} and τ^i=τi−1+τi2\hat{\tau}_{i}=\frac{\tau_{i-1}+\tau_{i}}{2} for i=1,⋯,Ni=1,\cdots,N. The quantile representation of the random variable ZZ with qi=FZ−1​(τ^i)q_{i}=F^{-1}_{Z}(\hat{\tau}_{i}) allows us to express Equation 4 as a piecewise linear function:
+
+h~ϕ,Z​(z)≈∑i=1Nwi​(qi+1τ^i​(z−qi)−),\tilde{h}_{\phi,Z}(z)\approx\sum_{i=1}^{N}w_{i}\left(q_{i}+\frac{1}{\hat{\tau}_{i}}(z-q_{i})^{-}\right),
+
+(13)
+
+where wi=τ^i​(ϕ⁡(τi−1)−ϕ⁡(τi))w_{i}=\hat{\tau}_{i}\left(\phi(\tau_{i-1})-\phi(\tau_{i})\right). To show this, using the definition of function hh, we can write:
+
+h⁡(z)\displaystyle h(z) =∫01(FZ−1​(α)+1α​(z−FZ−1​(α))−)​μ​(𝑑α)\displaystyle=\int_{0}^{1}\left(F_{Z}^{-1}(\alpha)+\frac{1}{\alpha}\left(z-F_{Z}^{-1}(\alpha)\right)^{-}\right)\mu(\mathrm{d}\alpha)
+
+=∑i=1N(∫τi−1τi(FZ−1​(α)+1α​(z−FZ−1​(α))−)​μ​(𝑑α))\displaystyle=\sum_{i=1}^{N}\left(\int_{\tau_{i-1}}^{\tau_{i}}\left(F_{Z}^{-1}(\alpha)+\frac{1}{\alpha}\left(z-F_{Z}^{-1}(\alpha)\right)^{-}\right)\mu(\mathrm{d}\alpha)\right)
+
+=(a)∑i=1N(qi​∫τi−1τiμ⁡(𝑑α)+(z−qi)−​∫τi−1τi1α​μ​(𝑑α))\displaystyle\stackrel{{\scriptstyle(a)}}{{=}}\sum_{i=1}^{N}\left(q_{i}\int_{\tau_{i-1}}^{\tau_{i}}\mu(\mathrm{d}\alpha)+\left(z-q_{i}\right)^{-}\int_{\tau_{i-1}}^{\tau_{i}}\frac{1}{\alpha}\mu(\mathrm{d}\alpha)\right)
+
+≈(b)∑i=1N(qi​τ^i​(ϕ⁡(τi−1)−ϕ⁡(τi))+(z−qi)−​(ϕ⁡(τi−1)−ϕ⁡(τi)))\displaystyle\stackrel{{\scriptstyle(b)}}{{\approx}}\sum_{i=1}^{N}\left(q_{i}\hat{\tau}_{i}\left(\phi(\tau_{i-1})-\phi(\tau_{i})\right)+\left(z-q_{i}\right)^{-}\left(\phi(\tau_{i-1})-\phi(\tau_{i})\right)\right)
+
+≈∑i=1Nwi​(qi+1τ^i​(z−qi)−).\displaystyle\approx\sum_{i=1}^{N}w_{i}\left(q_{i}+\frac{1}{\hat{\tau}_{i}}(z-q_{i})^{-}\right).
+
+(14)
+
+In this calculation, the integration interval [0,1][0,1] is partitioned into NN subintervals: [τ0,τ1),[τ1,τ2),…,[τN−1,τN][\tau_{0},\tau_{1}),[\tau_{1},\tau_{2}),\ldots,[\tau_{N-1},\tau_{N}]. Each integral ∫τi−1τiμ⁡(𝑑α)\int_{\tau_{i-1}}^{\tau_{i}}\mu(\mathrm{d}\alpha) is evaluated over [τi−1,τi)[\tau_{i-1},\tau_{i}), meaning it includes the lower limit τi−1\tau_{i-1} but excludes the upper limit τi\tau_{i}. In step (a), we used the fact that qiq_{i} is constant within each interval [τi−1,τi)[\tau_{i-1},\tau_{i}). In step (b), we apply the relationship between ϕ\phi and μ\mu as given in Equation 5. More specifically, the approximation for the first term relies on the idea that if the interval is sufficiently small, it is reasonable to approximate α\alpha in the integrand by its midpoint value τ^i\hat{\tau}_{i}. This yields:
+
+∫τi−1τiμ⁡(d​α)α≈1τ^i​∫τi−1τiμ⁡(𝑑α)⟹∫τi−1τiμ⁡(𝑑α)≈τ^i​[ϕ⁡(τi−1)−ϕ⁡(τi)].\int_{\tau_{i-1}}^{\tau_{i}}\frac{\mu(\mathrm{d}\alpha)}{\alpha}\approx\frac{1}{\hat{\tau}_{i}}\int_{\tau_{i-1}}^{\tau_{i}}\mu(\mathrm{d}\alpha)\implies\int_{\tau_{i-1}}^{\tau_{i}}\mu(\mathrm{d}\alpha)\approx\hat{\tau}_{i}\left[\phi(\tau_{i-1})-\phi(\tau_{i})\right].
+
+Using the quantile value of the any state-action pair q~j=FGπ​(x¯,a)−1​(τ^j)\tilde{q}_{j}=F_{G^{\pi}(\bar{x},a)}^{-1}(\hat{\tau}_{j}) and setting qi=FGπ−1​(τ^i)q_{i}=F^{-1}_{G^{\pi}}(\hat{\tau}_{i}), we can estimate the Q-values with
+
+Qπ​(x¯,a)=C+1N​∑j=1N(∑i=1N(ϕ⁡(τi−1)−ϕ⁡(τi))​(s+c​q~j−qi)−),Q^{\pi}(\bar{x},a)=C+\frac{1}{N}\sum_{j=1}^{N}\left(\sum_{i=1}^{N}\left(\phi(\tau_{i-1})-\phi(\tau_{i})\right)\left(s+c\tilde{q}_{j}-q_{i}\right)^{-}\right),
+
+(15)
+
+where C=∫01FG−1​(α)​μ​(𝑑α)C=\int_{0}^{1}F_{G}^{-1}(\alpha)\mu(\mathrm{d}\alpha) is a constant for all state actions.
+
+Appendix C Proof of Theorem 4.2
+
+An important result in traditional RL is the Performance Difference Lemma (Kakade and Langford, 2002), which states that the difference in value between two policies can be represented using the advantage function of one policy and the state occupancy measure of another. Kim et al. (2024) extend this result to show that this relationship also holds for any non-decreasing concave function. For completeness, we provide the proof of this lemma here using our notation.
+
+Lemma 1 (Risk-Sensitive Performance Difference Lemma).
+
+The performance difference of policies π\pi and π′\pi^{\prime} for a non-decreasing concave function hh is given by
+
+J⁡(π′,h)−J⁡(π,h)=𝔼dξ0π′,π′​[Ahπ​(x¯,a)]/(1−γ).J(\pi^{\prime},h)-J(\pi,h)=\mathbb{E}_{d_{\xi_{0}}^{\pi^{\prime}},\pi^{\prime}}\left[A^{\pi}_{h}(\bar{x},a)\right]/(1-\gamma).
+
+(16)
+
+Proof.
+
+We can prove this lemma by writing:
+
+𝔼dξ0π′,π′​[Ahπ​(x¯,a)]/(1−γ)=𝔼π′​[∑t=0∞γt​Ahπ​(x¯t,at)]\displaystyle\mathbb{E}_{d_{\xi_{0}}^{\pi^{\prime}},\pi^{\prime}}\left[A^{\pi}_{h}(\bar{x},a)\right]/(1-\gamma)=\mathbb{E}_{\pi^{\prime}}\left[\sum_{t=0}^{\infty}\gamma^{t}A^{\pi}_{h}(\bar{x}_{t},a_{t})\right]
+
+=𝔼π′​[∑t=0∞(ct​Qhπ​(x¯t,at)−ct​Vhπ​(x¯t))]\displaystyle=\mathbb{E}_{\pi^{\prime}}\left[\sum_{t=0}^{\infty}\left(c_{t}Q^{\pi}_{h}(\bar{x}_{t},a_{t})-c_{t}V^{\pi}_{h}(\bar{x}_{t})\right)\right]
+
+=(a)𝔼π′​[∑t=0∞(ct​Vhπ​(x¯t+1)−ct​Vhπ​(x¯t))]\displaystyle\stackrel{{\scriptstyle(a)}}{{=}}\mathbb{E}_{\pi^{\prime}}\left[\sum_{t=0}^{\infty}\left(c_{t}V^{\pi}_{h}(\bar{x}_{t+1})-c_{t}V^{\pi}_{h}(\bar{x}_{t})\right)\right]
+
+=𝔼π′​[c1​Vhπ​(x¯1)−c0​Vhπ​(x¯0)+c2​Vhπ​(x¯2)−c1​Vhπ​(x¯1)+⋯+]\displaystyle=\mathbb{E}_{\pi^{\prime}}\left[c_{1}V^{\pi}_{h}(\bar{x}_{1})-c_{0}V^{\pi}_{h}(\bar{x}_{0})+c_{2}V^{\pi}_{h}(\bar{x}_{2})-c_{1}V^{\pi}_{h}(\bar{x}_{1})+\cdots+\right]
+
+=limt→∞𝔼π′​[ct​Vhπ​(x¯t)]−𝔼π′​[c0​Vhπ​(x¯0)]\displaystyle=\lim_{t\rightarrow\infty}\mathbb{E}_{\pi^{\prime}}\left[c_{t}V^{\pi}_{h}(\bar{x}_{t})\right]-\mathbb{E}_{\pi^{\prime}}\left[c_{0}V^{\pi}_{h}(\bar{x}_{0})\right]
+
+=limt→∞𝔼π′​[ct​Vhπ​(x¯t)]−𝔼⁡[h⁡(Gπ)]\displaystyle=\lim_{t\rightarrow\infty}\mathbb{E}_{\pi^{\prime}}\left[c_{t}V^{\pi}_{h}(\bar{x}_{t})\right]-\mathbb{E}[h(G^{\pi})]
+
+=limt→∞𝔼π′​[𝔼⁡[h⁡(st+ct​Gπ​(x¯t))]]−𝔼⁡[h⁡(Gπ)]\displaystyle=\lim_{t\rightarrow\infty}\mathbb{E}_{\pi^{\prime}}\left[\mathbb{E}\left[h\left(s_{t}+c_{t}G^{\pi}(\bar{x}_{t})\right)\right]\right]-\mathbb{E}[h(G^{\pi})]
+
+=limt→∞𝔼π′​[𝔼⁡[h⁡(∑t′=0tγt′​Rt′π′+γt​Gπ​(x¯t))]]−𝔼⁡[h⁡(Gπ)]\displaystyle=\lim_{t\rightarrow\infty}\mathbb{E}_{\pi^{\prime}}\left[\mathbb{E}\left[h\left(\sum_{t^{\prime}=0}^{t}\gamma^{t^{\prime}}R^{\pi^{\prime}}_{t^{\prime}}+\gamma^{t}G^{\pi}(\bar{x}_{t})\right)\right]\right]-\mathbb{E}[h(G^{\pi})]
+
+=𝔼⁡[h⁡(Gπ′)]−𝔼⁡[h⁡(Gπ)]\displaystyle=\mathbb{E}[h(G^{\pi^{\prime}})]-\mathbb{E}[h(G^{\pi})]
+
+where (a)(a) uses the relationship between QQ and VV, i.e. Qhπ​(x¯,a)=𝔼x¯′∼P⁡(x¯,a)​[Vhπ​(x¯′)]Q^{\pi}_{h}(\bar{x},a)=\mathbb{E}_{\bar{x}^{\prime}\sim P(\bar{x},a)}\left[V^{\pi}_{h}\left(\bar{x}^{\prime}\right)\right] ∎
+
+With the risk-sensitive performance difference lemma established, the proof of Theorem 4.2 follows the overall structure of the convergence proof for traditional policy gradient methods in the finite state and action case (Agarwal et al., 2021). However, our analysis requires a key adaptation: we incorporate a risk-adjusted return objective rather than the standard expected return. This modification introduces additional complexity in bounding the updates, which we address by leveraging the structure of the spectral risk measure and its impact on the advantage function. We assume the rewards are positive and bounded, i.e., R∈[Rmin,Rmax]R\in[R_{\min},R_{\max}] with Rmin≥0R_{\min}\geq 0, which implies that the state and state-action values are also bounded:
+
+Vhπ​(x¯),Qhπ​(x¯,a)∈[h⁡(s+c​Gmin)/c,h⁡(s+c​Gmax)/c]V^{\pi}_{h}(\bar{x}),Q^{\pi}_{h}(\bar{x},a)\in[h(s+cG_{\min})/c,h(s+cG_{\max})/c]
+
+where Gmin:=Rmin/(1−γ)G_{\min}:=R_{\min}/(1-\gamma) and Gmax:=Rmax/(1−γ)G_{\max}:=R_{\max}/(1-\gamma). Since hh is a ϕ⁡(0)\phi(0)-Lipschitz function, the upper bound of the advantage function can be calculated as:
+
+max⁡|Ahπ​(x¯,a)|\displaystyle\max|A^{\pi}_{h}(\bar{x},a)| =max⁡|Qhπ​(x¯,a)−Vhπ​(x¯)|\displaystyle=\max|Q^{\pi}_{h}(\bar{x},a)-V^{\pi}_{h}(\bar{x})|
+
+≤(h⁡(s+c​Gmax)−h⁡(s+c​Gmin))/c\displaystyle\leq\left(h(s+cG_{\max})-h(s+cG_{\min})\right)/c
+
+≤ϕ⁡(0)​(Gmax−Gmin).\displaystyle\leq\phi(0)(G_{\max}-G_{\min}).
+
+Furthermore, we denote the policy as π\pi instead of πh\pi_{h} for brevity, even though it depends on the function hh. The softmax policy parameterization is given by:
+
+πθ(a∣x¯):=exp⁡(θ⁡(x¯,a))∑a′exp⁡(θ⁡(x¯,a′)),∀(x¯,a)∈X¯,A\pi_{\theta}(a\mid\bar{x}):=\dfrac{\exp(\theta(\bar{x},a))}{\sum_{a^{\prime}}\exp(\theta(\bar{x},a^{\prime}))},\forall(\bar{x},a)\in\bar{X},A
+
+Let πt\pi_{t} denote πθt\pi_{\theta_{t}}. The policy can be written as:
+
+πt+1​(a∣x¯)=πt​(a∣x¯)​exp⁡(θt+1​(x¯,a)−θt​(x¯,a))Zt​(x¯)\pi_{t+1}(a\mid\bar{x})=\pi_{t}(a\mid\bar{x})\dfrac{\exp(\theta_{t+1}(\bar{x},a)-\theta_{t}(\bar{x},a))}{Z_{t}(\bar{x})}
+
+where Zt​(x¯):=∑a∈Aπt​(a∣x¯)​exp⁡(θt+1​(x¯,a)−θt​(x¯,a))Z_{t}(\bar{x}):=\sum_{a\in A}\pi_{t}(a\mid\bar{x})\exp(\theta_{t+1}(\bar{x},a)-\theta_{t}(\bar{x},a)). Our goal is to show that, starting from π0\pi_{0}, we can use the policy gradient defined in Equation 9 to reach the optimal policy in the inner optimization. By using the gradient updates as in the Natural Policy Gradient algorithm, i.e.:
+
+F(θ)=𝔼x¯∼dξ0πθ,a∼πθ(⋅∣x¯)[∇θlogπθ(a∣x¯)(∇θlogπθ(a∣x¯))⊤],\displaystyle F(\theta)=\mathbb{E}_{\bar{x}\sim d_{\xi_{0}}^{\pi_{\theta}},a\sim\pi_{\theta}(\cdot\mid\bar{x})}\left[\nabla_{\theta}\log\pi_{\theta}(a\mid\bar{x})\left(\nabla_{\theta}\log\pi_{\theta}(a\mid\bar{x})\right)^{\top}\right],
+
+θt+1=θt+ηt​F​(θt)†​∇θJ​(πt,h),\displaystyle\theta_{t+1}=\theta_{t}+\eta_{t}F\left(\theta_{t}\right)^{\dagger}\nabla_{\theta}J(\pi_{t},h),
+
+where FF denotes the Fisher information matrix (induced by πθ\pi_{\theta}) and F†F^{\dagger} denotes the Moore-Penrose pseudoinverse of FF, the updates of the policy parameters take a simple form:
+
+θt+1=θt+ηt1−γ​(Aht),\theta_{t+1}=\theta_{t}+\frac{\eta_{t}}{1-\gamma}\left(A_{h}^{t}\right),
+
+(17)
+
+as the pseudoinverse of the Fisher information cancels out the effect of the state distribution in Equation 9 (Agarwal et al., 2021, Lemma 15). To continue, we need to prove some intermediate results.
+
+Lemma 2 (Improvement lower bound).
+
+For any initial state distribution ξ0{\xi_{0}}, the sequence of policies generated by 17 follows:
+
+J⁡(πt+1,h)−J⁡(πt,h)≥1−γηt​∑x¯∈X¯ξ0​(x¯)​log⁡Zt​(x¯)J(\pi_{t+1},h)-J\left(\pi_{t},h\right)\geq\frac{1-\gamma}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}{\xi_{0}}(\bar{x})\log Z_{t}(\bar{x})
+
+Proof.
+
+First, note that log⁡Zt​(x¯)\log Z_{t}(\bar{x}) is non-negative, which results from the concavity of the logarithmic function and ∑a∈Aπt​(a∣x¯)​Aht​(x¯,a)=0\sum_{a\in A}\pi_{t}(a\mid\bar{x})A_{h}^{t}(\bar{x},a)=0:
+
+log⁡Zt​(x¯)\displaystyle\log Z_{t}(\bar{x}) =log∑a∈Aπt(a∣x¯)exp(ηtAht(x¯,a)/(1−γ))\displaystyle=\log\sum_{a\in A}\pi_{t}(a\mid\bar{x})\exp\left(\eta_{t}A_{h}^{t}(\bar{x},a)/(1-\gamma)\right)
+
+≥∑a∈Aπt​(a∣x¯)​log⁡exp⁡(ηt​Aht​(x¯,a)/(1−γ))\displaystyle\geq\sum_{a\in A}\pi_{t}(a\mid\bar{x})\log\exp\left(\eta_{t}A_{h}^{t}(\bar{x},a)/(1-\gamma)\right)
+
+=ηt1−γ​∑a∈Aπt​(a∣x¯)​Aht​(x¯,a)=0\displaystyle=\dfrac{\eta_{t}}{1-\gamma}\sum_{a\in A}\pi_{t}(a\mid\bar{x})A_{h}^{t}(\bar{x},a)=0
+
+Then for any ξ0{\xi_{0}}:
+
+J⁡(πt+1,h)−J⁡(πt,h)\displaystyle J(\pi_{t+1},h)-J\left(\pi_{t},h\right)
+
+=11−γ​∑x¯∈X¯dξ0πt+1​(x¯)​∑a∈Aπt+1​(a∣x¯)​(Aht​(x¯,a))\displaystyle=\frac{1}{1-\gamma}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi_{t+1}}(\bar{x})\sum_{a\in A}\pi_{t+1}(a\mid\bar{x})\left(A_{h}^{t}(\bar{x},a)\right)
+
+=1ηt​∑x¯∈X¯dξ0πt+1​(x¯)​∑a∈Aπt+1​(a∣x¯)​log⁡(πt+1​(a∣x¯)​Zt​(x¯)/πt​(a∣x¯))\displaystyle=\frac{1}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi_{t+1}}(\bar{x})\sum_{a\in A}\pi_{t+1}(a\mid\bar{x})\log\left(\pi_{t+1}(a\mid\bar{x})Z_{t}(\bar{x})/\pi_{t}(a\mid\bar{x})\right)
+
+=1ηt∑x¯∈X¯dξ0πt+1(x¯)(DKL(πt+1(⋅∣x¯)∥πt(⋅∣x¯))+logZt(x¯))\displaystyle=\frac{1}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi_{t+1}}(\bar{x})\left(\mathrm{D}_{\mathrm{KL}}\left(\pi_{t+1}(\cdot\mid\bar{x})\|\pi_{t}(\cdot\mid\bar{x})\right)+\log Z_{t}(\bar{x})\right)
+
+≥1ηt​∑x¯∈X¯dξ0πt+1​(x¯)​log⁡Zt​(x¯)\displaystyle\geq\frac{1}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi_{t+1}}(\bar{x})\log Z_{t}(\bar{x})
+
+≥(a)1−γηt​∑x¯∈X¯ξ0​(x¯)​log⁡Zt​(x¯).\displaystyle\stackrel{{\scriptstyle(\mathrm{a})}}{{\geq}}\frac{1-\gamma}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}{\xi_{0}}(\bar{x})\log Z_{t}(\bar{x}).
+
+where (a) uses the fact that dξ0π​(x¯)=(1−γ)​∑tγt​ℙ​(x¯t=x¯)≥(1−γ)​ξ0​(x¯)d_{\xi_{0}}^{\pi}(\bar{x})=(1-\gamma)\sum_{t}\gamma^{t}\mathbb{P}\left(\bar{x}_{t}=\bar{x}\right)\geq(1-\gamma){\xi_{0}}(\bar{x}) and log⁡Zt​(x¯)≥0\log Z_{t}(\bar{x})\geq 0. ∎
+
+Lemma 3 (Improvement upper bound).
+
+The sequence of policies generated by Equation 17 follows:
+
+J⁡(πt+1,h)−J⁡(πt,h)≤ηt​(ϕ⁡(0)​(Gmax−Gmin))2/(1−γ)2J(\pi_{t+1},h)-J\left(\pi_{t},h\right)\leq\eta_{t}\left(\phi(0)(G_{\max}-G_{\min})\right)^{2}/(1-\gamma)^{2}
+
+Proof.
+
+J⁡(πt+1,h)−J⁡(πt,h)\displaystyle J(\pi_{t+1},h)-J\left(\pi_{t},h\right)
+
+=11−γ​∑x¯dξ0πt+1​(x¯)​∑aπt+1​(a∣x¯)​(Aht​(x¯,a))\displaystyle=\frac{1}{1-\gamma}\sum_{\bar{x}}d_{\xi_{0}}^{\pi_{t+1}}(\bar{x})\sum_{a}\pi_{t+1}(a\mid\bar{x})\left(A_{h}^{t}(\bar{x},a)\right)
+
+=11−γ​∑x¯dξ0πt+1​(x¯)​∑a(πt+1​(a∣x¯)−πt​(a∣x¯))​(Aht​(x¯,a))\displaystyle=\frac{1}{1-\gamma}\sum_{\bar{x}}d_{\xi_{0}}^{\pi_{t+1}}(\bar{x})\sum_{a}\left(\pi_{t+1}(a\mid\bar{x})-\pi_{t}(a\mid\bar{x})\right)\left(A_{h}^{t}(\bar{x},a)\right)
+
+≤(a)11−γ​∑x¯dξ0πt+1​(x¯)​maxa​|Aht​(x¯,a)|​∑a|πt+1​(a∣x¯)−πt​(a∣x¯)|\displaystyle\stackrel{{\scriptstyle(a)}}{{\leq}}\frac{1}{1-\gamma}\sum_{\bar{x}}d_{\xi_{0}}^{\pi_{t+1}}(\bar{x})\max_{a}\left|A_{h}^{t}(\bar{x},a)\right|\sum_{a}\left|\pi_{t+1}(a\mid\bar{x})-\pi_{t}(a\mid\bar{x})\right|
+
+≤(b)‖θt+1−θt‖∞1−γ​‖Aht‖∞\displaystyle\stackrel{{\scriptstyle(b)}}{{\leq}}\frac{\left\|\theta_{t+1}-\theta_{t}\right\|_{\infty}}{1-\gamma}\left\|A_{h}^{t}\right\|_{\infty}
+
+=(c)ηt(1−γ)2​‖Aht‖∞2\displaystyle\stackrel{{\scriptstyle(c)}}{{=}}\frac{\eta_{t}}{(1-\gamma)^{2}}\left\|A_{h}^{t}\right\|_{\infty}^{2}
+
+≤ηt(1−γ)2​(ϕ⁡(0)​(Gmax−Gmin))2.\displaystyle\leq\frac{\eta_{t}}{(1-\gamma)^{2}}\left(\phi(0)(G_{\max}-G_{\min})\right)^{2}.
+
+In this derivation, (a) follows Hölder’s inequality, (b) follows the fact that ‖πt+1−πt‖1≤‖θt+1−θt‖∞\left\|\pi_{t+1}-\pi_{t}\right\|_{1}\leq\left\|\theta_{t+1}-\theta_{t}\right\|_{\infty} (Mei et al., 2020, Lemma 24), and (c) is resulted from policy updates in Equation 17. ∎
+
+By combining the results of Lemma 2 (with the state occupancy measure of the optimal policy (dξ0π∗)(d_{\xi_{0}}^{\pi^{*}}) as the initial state distribution) and Lemma 3, we obtain:
+
+1−γηt​∑x¯∈X¯dξ0π∗​(x¯)​log⁡Zt​(x¯)≤ηt(1−γ)2​(ϕ⁡(0)​(Gmax−Gmin))2.\frac{1-\gamma}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi^{*}}(\bar{x})\log Z_{t}(\bar{x})\leq\frac{\eta_{t}}{(1-\gamma)^{2}}\left(\phi(0)(G_{\max}-G_{\min})\right)^{2}.
+
+(18)
+
+Using this, we can show that for any policy πt\pi_{t} and the optimal policy π∗\pi^{*}, we have:
+
+J⁡(π∗,h)−J⁡(πt,h)\displaystyle J(\pi^{*},h)-J\left(\pi_{t},h\right)
+
+=11−γ​∑x¯∈X¯dξ0π∗​(x¯)​∑a∈Aπ∗​(a∣x¯)​(Aht​(x¯,a))\displaystyle=\frac{1}{1-\gamma}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi^{*}}(\bar{x})\sum_{a\in A}\pi^{*}(a\mid\bar{x})\left(A_{h}^{t}(\bar{x},a)\right)
+
+=1ηt​∑x¯∈X¯dξ0π∗​(x¯)​∑a∈Aπ∗​(a∣x¯)​log⁡(πt+1​(a∣x¯)​Zt​(x¯)/πt​(a∣x¯))\displaystyle=\frac{1}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi^{*}}(\bar{x})\sum_{a\in A}\pi^{*}(a\mid\bar{x})\log\left(\pi_{t+1}(a\mid\bar{x})Z_{t}(\bar{x})/\pi_{t}(a\mid\bar{x})\right)
+
+=1ηt∑x¯∈X¯dξ0π∗(x¯)(DKL(π∗(⋅∣x¯)∥πt(⋅∣x¯))\displaystyle=\frac{1}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi^{*}}(\bar{x})\left(\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}(\cdot\mid\bar{x})\|\pi_{t}(\cdot\mid\bar{x})\right)\right.
+
+−DKL(π∗(⋅∣x¯)∥πt+1(⋅∣x¯))+logZt(x¯))\displaystyle\quad\left.-\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}(\cdot\mid\bar{x})\|\pi_{t+1}(\cdot\mid\bar{x})\right)+\log Z_{t}(\bar{x})\right)
+
+≤1ηt∑x¯∈X¯dξ0π∗(x¯)(DKL(π∗(⋅∣x¯)∥πt(⋅∣x¯))\displaystyle\leq\frac{1}{\eta_{t}}\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi^{*}}(\bar{x})\left(\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}(\cdot\mid\bar{x})\|\pi_{t}(\cdot\mid\bar{x})\right)\right.
+
+−DKL(π∗(⋅∣x¯)∥πt+1(⋅∣x¯)))\displaystyle\quad\left.-\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}(\cdot\mid\bar{x})\|\pi_{t+1}(\cdot\mid\bar{x})\right)\right)
+
++ηt(1−γ)3​(ϕ⁡(0)​(Gmax−Gmin))2\displaystyle\quad+\frac{\eta_{t}}{(1-\gamma)^{3}}\left(\phi(0)(G_{\max}-G_{\min})\right)^{2}
+
+With K=1(1−γ)3​(ϕ⁡(0)​(Gmax−Gmin))2K=\frac{1}{(1-\gamma)^{3}}\left(\phi(0)(G_{\max}-G_{\min})\right)^{2}, we can write:
+
+∑t(ηt​(J⁡(π∗,h)−J⁡(πt,h)))\displaystyle\sum_{t}\left(\eta_{t}\left(J(\pi^{*},h)-J\left(\pi_{t},h\right)\right)\right)
+
+≤∑x¯∈X¯dξ0π∗(x¯)DKL(π∗(⋅∣x¯)∥π0(⋅∣x¯))\displaystyle\leq\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi^{*}}(\bar{x})\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}(\cdot\mid\bar{x})\|\pi_{0}(\cdot\mid\bar{x})\right)
+
++∑tηt2(1−γ)3(ϕ(0)(Gmax−Gmin))2\displaystyle\quad+\sum_{t}\frac{\eta_{t}^{2}}{(1-\gamma)^{3}}\left(\phi(0)(G_{\max}-G_{\min})\right)^{2}
+
+=DKL(π∗∥π0)+K∑tηt2\displaystyle=\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}\|\pi_{0}\right)+K\sum_{t}\eta_{t}^{2}
+
+where we have
+
+DKL(π∗∥π0)=∑x¯∈X¯dξ0π∗(x¯)DKL(π∗(⋅∣x¯)∥π0(⋅∣x¯))\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}\|\pi_{0}\right)=\sum_{\bar{x}\in\bar{X}}d_{\xi_{0}}^{\pi^{*}}(\bar{x})\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}(\cdot\mid\bar{x})\|\pi_{0}(\cdot\mid\bar{x})\right)
+
+for brevity. Since π0\pi_{0} assigns positive probability to all actions, DKL(π∗∥π0)\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}\|\pi_{0}\right) remains bounded. Furthermore, by the Robbins-Monro condition (∑tηt=∞,∑tηt2<∞\sum_{t}\eta_{t}=\infty,\sum_{t}\eta_{t}^{2}<\infty), the right-hand side converges to a finite limit. Since the Robbins-Monro condition holds, we conclude that limt→∞J⁡(πt,h)=J⁡(π∗,h)\lim_{t\rightarrow\infty}J\left(\pi_{t},h\right)=J\left(\pi^{*},h\right), which implies that the policy πt\pi_{t} converges to the optimal policy.
+
+Appendix D Proof of Theorem 4.3
+
+Proof.
+
+The alternating update of the policy π\pi and the function hh can be analyzed within the Block Cyclic Coordinate Ascent framework (Tseng, 2001; Wright, 2015). We treat the policy parameters, denoted by θ∈Θ\theta\in\Theta, and the quantiles of GπG^{\pi} required to define the function hh, denoted by q∈Q=[Gmin,Gmax]Nq\in Q=\left[G_{\min},G_{\max}\right]^{N}, with constraints qi≤qi+1,∀i∈{1,⋯,N−1}q_{i}\leq q_{i+1},\forall i\in\{1,\cdots,N-1\}, as two separate parameter blocks for optimizing the objective. A standard assumption used throughout the proof is that the parameter space Θ¯:={θ∈Θ,q∈Q∣J(πθ,hq)≥J(πθ0)}\bar{\Theta}:=\{\theta\in\Theta,q\in Q\mid J(\pi_{\theta},h_{q})\geq J(\pi_{\theta_{0}})\} is compact, where θ0\theta_{0} represents the initial policy parameter. Another standard assumption is supθ∈Θ‖∇θ​log​πθ‖<∞\sup_{\theta\in\Theta}\|\nabla_{\theta}\log\pi_{\theta}\|<\infty. Combined with the boundedness of the advantage function and the policy gradient expression in Equation 9, this ensures that J⁡(πθ,hq)J(\pi_{\theta},h_{q}) is Lipschitz continuous with respect to θ\theta. Importantly, since this property does not depend on the specific quantiles defining hqh_{q}, we can conclude that J⁡(πθ)J(\pi_{\theta}) is also Lipschitz continuous with respect to θ\theta.
+
+First, we observe that monotonic policy improvement in this context can be demonstrated as follows:
+
+J⁡(πk+1)\displaystyle J(\pi_{k+1}) =maxh∈ℋ′⁡J⁡(πk+1,h)\displaystyle=\max_{h\in\mathcal{H}^{\prime}}J(\pi_{k+1},h)
+
+≥𝔼⁡[hk+1​(Gπk+1)]\displaystyle\geq\mathbb{E}\left[h_{k+1}\left(G^{\pi_{k+1}}\right)\right]
+
+≥(a)𝔼⁡[hk+1​(Gπk)]\displaystyle\stackrel{{\scriptstyle(a)}}{{\geq}}\mathbb{E}\left[h_{k+1}\left(G^{\pi_{k}}\right)\right]
+
+=(b)J⁡(πk)\displaystyle\stackrel{{\scriptstyle(b)}}{{=}}J(\pi_{k})
+
+Here, (a)(a) follows from the fact that πk+1\pi_{k+1} is the maximizing policy when function hk+1h_{k+1} is used. (b)(b) also follows from the fact that hk+1h_{k+1} is constructed using the quantiles of GπkG^{\pi_{k}} to maximize 𝔼⁡[h⁡(Gπk)]\mathbb{E}\left[h\left(G^{\pi_{k}}\right)\right]. The argument for parameterized policies follows similarly and shows that J⁡(πθk+1)≥J⁡(πθk)J(\pi_{\theta_{k+1}})\geq J(\pi_{\theta_{k}}). Since J⁡(πθ)J(\pi_{\theta}) is bounded from above, the sequence {J⁡(πθk)}k=1,⋯\{J(\pi_{\theta_{k}})\}_{k=1,\cdots} converges to some J∗J^{*}.
+
+The proof of the theorem’s final result follows closely from Proposition 2 in Zhang et al. (2021). However, unlike their setting, our quantile vector qq is defined implicitly through an inner optimization, and thus requires an adaptation of their argument to account for the subgradient structure of hqh_{q}. Using Theorem 4.1(c) of Tseng (2001), we know that for any convergent subsequence {(θk,qk)}k∈𝒦\left\{\left(\theta_{k},q_{k}\right)\right\}_{k\in\mathcal{K}}, the limit (θ𝒦,q𝒦)\left(\theta_{\mathcal{K}},q_{\mathcal{K}}\right) satisfies ∇θJ​(πθ𝒦,hq𝒦)=0\nabla_{\theta}J\left(\pi_{\theta_{\mathcal{K}}},h_{q_{\mathcal{K}}}\right)=0 and ∇qJ​(πθ𝒦,hq𝒦)=∇q𝔼​[hq​(Gπθ𝒦)|q=q𝒦]=0\nabla_{q}J\left(\pi_{\theta_{\mathcal{K}}},h_{q_{\mathcal{K}}}\right)=\nabla_{q}\mathbb{E}\left[h_{q}\left(G^{\pi_{\theta_{\mathcal{K}}}}\right)\left.\right|_{q=q_{\mathcal{K}}}\right]=0. Our objective is to show that ∇θJ​(πθ𝒦)=∇θJ​(πθ𝒦,hq𝒦)=0\nabla_{\theta}J\left(\pi_{\theta_{\mathcal{K}}}\right)=\nabla_{\theta}J\left(\pi_{\theta_{\mathcal{K}}},h_{q_{\mathcal{K}}}\right)=0, which confirms that the subsequence {θk}k∈𝒦\left\{\theta_{k}\right\}_{k\in\mathcal{K}} converges to a stationary point of J⁡(πθ)J(\pi_{\theta}).
+
+Since hq​(z)h_{q}(z) is not differentiable at z=qiz=q_{i}, the condition ∇qi𝔼​[hq​(Gπθ𝒦)]=0\nabla_{q_{i}}\mathbb{E}\left[h_{q}\left(G^{\pi_{\theta_{\mathcal{K}}}}\right)\right]=0, interpreted in the sense of the subgradient containing zero, implies that qiq_{i} is a τ^i\hat{\tau}_{i}-quantile of Gπθ𝒦G^{\pi_{\theta_{\mathcal{K}}}} for non-zero wiw_{i}. This means that FGπθ𝒦​(qi−)≤τ^i≤FGπθ𝒦​(qi)F_{G^{\pi_{\theta_{\mathcal{K}}}}}(q_{i}^{-})\leq\hat{\tau}_{i}\leq F_{G^{\pi_{\theta_{\mathcal{K}}}}}(q_{i}). To see why, note that Gπθ𝒦G^{\pi_{\theta_{\mathcal{K}}}} follows an NN-quantile distribution with quantile locations represented as g𝒦=[g1,g2,…,gN]g_{\mathcal{K}}=[g_{1},g_{2},\dots,g_{N}], where FGπθ𝒦−1​(τ)=g⌈τ​N⌉F^{-1}_{G^{\pi_{\theta_{\mathcal{K}}}}}(\tau)=g_{\lceil\tau N\rceil}. Additionally, recall the structure of hq​(z)h_{q}(z):
+
+hq​(z)=∑i=1Nwi​(qi+1τ^i​(z−qi)−).h_{q}(z)=\sum_{i=1}^{N}w_{i}\left(q_{i}+\frac{1}{\hat{\tau}_{i}}(z-q_{i})^{-}\right).
+
+The subgradient of hq​(z)h_{q}(z) with respect to qiq_{i} is given by:
+
+∂qihq​(z)={wi​(1−1τ^i),z<qi,wi​[1−1τ^i,1],z=qi,wi,z>qi.\partial_{q_{i}}h_{q}(z)=\begin{cases}w_{i}\left(1-\frac{1}{\hat{\tau}_{i}}\right),&z<q_{i},\\ w_{i}\left[1-\frac{1}{\hat{\tau}_{i}},1\right],&z=q_{i},\\ w_{i},&z>q_{i}.\end{cases}
+
+For any random variable ZZ, the subgradient of 𝔼​[hq​(Z)]\mathbb{E}[h_{q}(Z)] becomes:
+
+∂qi𝔼⁡[hq​(Z)]\displaystyle\partial_{q_{i}}\mathbb{E}\left[h_{q}\left(Z\right)\right] =𝔼⁡[∂qihq​(Z)]\displaystyle=\mathbb{E}\left[\partial_{q_{i}}h_{q}\left(Z\right)\right]
+
+=wi​(ℙ⁡(Z<qi)⋅(1−1τ^i)+ℙ⁡(Z>qi)⋅1CLOSE\displaystyle=w_{i}\left(\mathbb{P}(Z<q_{i})\cdot(1-\frac{1}{\hat{\tau}_{i}})+\mathbb{P}(Z>q_{i})\cdot 1\right.
+
++ℙ(Z=qi)⋅[1−1τ^i,1])\displaystyle\quad\left.+\mathbb{P}(Z=q_{i})\cdot[1-\frac{1}{\hat{\tau}_{i}},1]\right)
+
+=wi​(1−ℙ⁡(Z=qi)−ℙ⁡(Z<qi)⋅(1τ^i)CLOSE\displaystyle=w_{i}\left(1-\mathbb{P}(Z=q_{i})-\mathbb{P}(Z<q_{i})\cdot(\frac{1}{\hat{\tau}_{i}})\right.
+
++ℙ(Z=qi)⋅[1−1τ^i,1])\displaystyle\quad\left.+\mathbb{P}(Z=q_{i})\cdot[1-\frac{1}{\hat{\tau}_{i}},1]\right)
+
+=wi​[1−ℙ⁡(Z≤qi)⋅(1τ^i),1−ℙ⁡(Z<qi)⋅(1τ^i)]\displaystyle=w_{i}\left[1-\mathbb{P}(Z\leq q_{i})\cdot(\frac{1}{\hat{\tau}_{i}}),1-\mathbb{P}(Z<q_{i})\cdot(\frac{1}{\hat{\tau}_{i}})\right]
+
+=wi​(1−1τ^i⋅[ℙ⁡(Z<qi),ℙ⁡(Z≤qi)])\displaystyle=w_{i}\left(1-\frac{1}{\hat{\tau}_{i}}\cdot\left[\mathbb{P}(Z<q_{i}),\mathbb{P}(Z\leq q_{i})\right]\right)
+
+=wi​(1−1τ^i⋅[FZ​(qi−),FZ​(qi)]).\displaystyle=w_{i}\left(1-\frac{1}{\hat{\tau}_{i}}\cdot\left[F_{Z}(q_{i}^{-}),F_{Z}(q_{i})\right]\right).
+
+For non-zero wiw_{i}, the condition
+
+0∈wi​(1−1τ^i⋅[FGπθ𝒦​(qi−),FGπθ𝒦​(qi)])0\in w_{i}\left(1-\frac{1}{\hat{\tau}_{i}}\cdot[F_{G^{\pi_{\theta_{\mathcal{K}}}}}(q_{i}^{-}),F_{G^{\pi_{\theta_{\mathcal{K}}}}}(q_{i})]\right)
+
+ensures that τ^i∈[FGπθ𝒦​(qi−),FGπθ𝒦​(qi)]\hat{\tau}_{i}\in[F_{G^{\pi_{\theta_{\mathcal{K}}}}}(q_{i}^{-}),F_{G^{\pi_{\theta_{\mathcal{K}}}}}(q_{i})], which implies qiq_{i} is a τ^i\hat{\tau}_{i}-quantile of Gπθ𝒦G^{\pi_{\theta_{\mathcal{K}}}}. Consequently, for non-zero wiw_{i}, the quantiles of q𝒦{q}_{\mathcal{K}} match with those of g𝒦{g}_{\mathcal{K}} and therefore, we can conclude that ∇θJ​(πθ𝒦)=∇θJ​(πθ𝒦,hq𝒦)=0\nabla_{\theta}J\left(\pi_{\theta_{\mathcal{K}}}\right)=\nabla_{\theta}J\left(\pi_{\theta_{\mathcal{K}}},h_{q_{\mathcal{K}}}\right)=0.
+
+Ultimately, to establish the existence of a convergent subsequence, we need to prove that Θ0:={θ∈Θ∣J⁡(πθ)≥J⁡(πθ0)}\Theta_{0}:=\{\theta\in\Theta\mid J(\pi_{\theta})\geq J(\pi_{\theta_{0}})\} is compact. Let {θi}i=1,…\{\theta^{i}\}_{i=1,\ldots} be a sequence within Θ0\Theta_{0} that converges to a limit θ∞\theta^{\infty}. For each ii, define qi:=arg⁡maxq⁡J⁡(πθi,q)q^{i}:=\arg\max_{q}J(\pi_{\theta^{i}},q). Since J⁡(πθ)J(\pi_{\theta}) is Lipschitz continuous with respect to θ\theta, the sequence (θi,qi)(\theta^{i},q^{i}) must converge to (θ∞,q∞)(\theta^{\infty},q^{\infty}). The compactness of Θ¯\bar{\Theta} guarantees that J⁡(πθ∞,hq∞)≥J⁡(πθ0)J(\pi_{\theta^{\infty}},h_{q^{\infty}})\geq J(\pi_{\theta_{0}}), given that J⁡(πθi,hqi)=J⁡(πθi)≥J⁡(πθ0)J(\pi_{\theta^{i}},h_{q^{i}})=J(\pi_{\theta^{i}})\geq J(\pi_{\theta_{0}}) for all ii. This implies that J⁡(πθ∞)≥J⁡(πθ0)J(\pi_{\theta^{\infty}})\geq J(\pi_{\theta_{0}}), confirming that θ∞∈Θ0\theta^{\infty}\in\Theta_{0} and Θ0\Theta_{0} is compact. This completes the proof. ∎
+
+Appendix E Proof of Theorem 4.4
+
+Proof.
+
+The proof of this theorem closely follows the results of Peng et al. (2019) and Nair et al. (2021), which derive policy updates under a KL divergence constraint. Our formulation adapts this idea to the risk-sensitive setting by incorporating the risk-adjusted advantage Ahπ​(x¯,a)A_{h}^{\pi}(\bar{x},a), and we treat the Lagrange multiplier λ\lambda as a tunable hyperparameter. This adaptation enables us to retain the tractability of the update rule while aligning it with the underlying risk-sensitive objective. Our formulation thus generalizes the advantage-weighted actor-critic framework to account for risk preferences in the offline policy learning.
+
+Suppose we write the inner optimization as a search to find a policy that maximizes the expected improvement Ih​(π)=(1−γ)​(J⁡(π,h)−J⁡(πk,h))I_{h}(\pi)=(1-\gamma)(J(\pi,h)-J(\pi_{k},h)). This expected improvement lets us use the risk-sensitive performance difference lemma from the previous section to write the objective involving the advantage function. As in the proof of Theorem 4.2, we omit the subscript hh from πh\pi_{h} for brevity.
+
+Ih​(π)=𝔼x¯∼dπ​(x¯)​𝔼a∼π⁡(a∣x¯)​[Ahπk​(x¯,a)]I_{h}(\pi)=\mathbb{E}_{\bar{x}\sim d_{\pi}(\bar{x})}\mathbb{E}_{a\sim\pi(a\mid\bar{x})}\left[A_{h}^{\pi_{k}}(\bar{x},a)\right]
+
+Following Schulman et al. (2015) and assuming that each policy πk\pi_{k} is close to πβ\pi_{\beta} in term of the KL-divergence, we can estimate Ih​(π)I_{h}(\pi) by using the state distribution of πβ\pi_{\beta}:
+
+I^h​(π)=𝔼x¯∼dπβ​(x¯)​𝔼a∼π⁡(a∣x¯)​[Ahπk​(x¯,a)].\hat{I}_{h}(\pi)=\mathbb{E}_{\bar{x}\sim d_{\pi_{\beta}}(\bar{x})}\mathbb{E}_{a\sim\pi(a\mid\bar{x})}\left[A_{h}^{\pi_{k}}(\bar{x},a)\right].
+
+With this change, we derive the following constrained inner optimization problem:
+
+arg⁡max𝜋\displaystyle\underset{\pi}{\arg\max} ∫x¯dπβ​(x¯)​∫aπ⁡(a∣x¯)​Ahπk​(x¯,a)​da​dx¯\displaystyle\int_{\bar{x}}d_{\pi_{\beta}}(\bar{x})\int_{a}\pi(a\mid\bar{x})A_{h}^{\pi_{k}}(\bar{x},a)dad\bar{x}
+
+s.t.\displaystyle\text{ s.t. } ∫x¯dπβ(x¯)DKL(π(⋅∣x¯)∥πβ(⋅∣x¯))dx¯≤ϵ.\displaystyle\int_{\bar{x}}d_{\pi_{\beta}}(\bar{x})\mathrm{D}_{\mathrm{KL}}(\pi(\cdot\mid\bar{x})\|{\pi_{\beta}}(\cdot\mid\bar{x}))d\bar{x}\leq\epsilon.
+
+∫aπ⁡(a∣x¯)​da=1,∀x¯.\displaystyle\int_{a}\pi(a\mid\bar{x})da=1,\quad\forall\bar{x}.
+
+The Lagrangian of this optimization problem can be written as:
+
+ℒh​(π,λ,α)=\displaystyle\mathcal{L}_{h}(\pi,\lambda,\alpha)= ∫x¯dπβ​(x¯)​∫aπ⁡(a∣x¯)​Ahπk​(x¯,a)​𝑑a​𝑑x¯\displaystyle\int_{\bar{x}}d_{\pi_{\beta}}(\bar{x})\int_{a}\pi(a\mid\bar{x})A_{h}^{\pi_{k}}(\bar{x},a)dad\bar{x}
+
++λ(ϵ−∫x¯dπβ(x¯)DKL(π(⋅∣x¯)∥πβ(⋅∣x¯))dx¯),\displaystyle\quad+\lambda\left(\epsilon-\int_{\bar{x}}d_{\pi_{\beta}}(\bar{x})\mathrm{D}_{\mathrm{KL}}(\pi(\cdot\mid\bar{x})\|{\pi_{\beta}}(\cdot\mid\bar{x}))d\bar{x}\right),
+
++∫x¯αx¯(1−∫aπ(a∣x¯)da)dx¯,\displaystyle\quad+\int_{\bar{x}}\alpha_{\bar{x}}\left(1-\int_{a}\pi(a\mid\bar{x})da\right)d\bar{x},
+
+where λ\lambda and α={αx¯∣∀x¯∈𝒳¯}\alpha=\left\{\alpha_{\bar{x}}\mid\forall\mathrm{\bar{x}}\in\mathcal{\bar{X}}\right\} are the Lagrange multipliers. The derivative of ℒ⁡(π,λ,α)\mathcal{L}(\pi,\lambda,\alpha) w.r.t π⁡(a∣x¯)\pi(a\mid\bar{x}) is
+
+∂ℒ∂π⁡(a∣x¯)\displaystyle\frac{\partial\mathcal{L}}{\partial\pi(a\mid\bar{x})} =dπβ​(x¯)​Ahπk​(x¯,a)−λ​dπβ​(x¯)​log⁡π⁡(a∣x¯)\displaystyle=d_{\pi_{\beta}}(\bar{x})A_{h}^{\pi_{k}}(\bar{x},a)-\lambda d_{\pi_{\beta}}(\bar{x})\log\pi(a\mid\bar{x})
+
++λ​dπβ​(x¯)​log⁡πβ​(a∣x¯)−λ​dπβ​(x¯)−αx¯,\displaystyle\quad+\lambda d_{\pi_{\beta}}(\bar{x})\log\pi_{\beta}(a\mid\bar{x})-\lambda d_{\pi_{\beta}}(\bar{x})-\alpha_{\bar{x}},
+
+and setting this derivative to zero and solving for π⁡(a∣x¯)\pi(a\mid\bar{x}) give rise to
+
+log⁡π⁡(a∣x¯)=1λ​Ahπk​(x¯,a)+log⁡πβ​(a∣x¯)−1−1dπβ​(x¯)​αx¯λ.\log\pi(a\mid\bar{x})=\frac{1}{\lambda}A_{h}^{\pi_{k}}(\bar{x},a)+\log\pi_{\beta}(a\mid\bar{x})-1-\frac{1}{d_{\pi_{\beta}}(\bar{x})}\frac{\alpha_{\bar{x}}}{\lambda}.
+
+Therefore, we have:
+
+π⁡(a∣x¯)=πβ​(a∣x¯)​exp⁡(1λ​Ahπk​(x¯,a))​exp⁡(−1dπβ​(x¯)​αx¯λ−1).\pi(a\mid\bar{x})=\pi_{\beta}(a\mid\bar{x})\exp\left(\frac{1}{\lambda}A_{h}^{\pi_{k}}(\bar{x},a)\right)\exp\left(-\frac{1}{d_{\pi_{\beta}}(\bar{x})}\frac{\alpha_{\bar{x}}}{\lambda}-1\right).
+
+With Z⁡(x¯)=exp⁡(1dπβ​(x¯)​αx¯λ+1)Z(\bar{x})=\exp\left(\frac{1}{d_{\pi_{\beta}}(\bar{x})}\frac{\alpha_{\bar{x}}}{\lambda}+1\right) as the partition function that normalizes the conditional action distribution, the optimal policy can be written as
+
+π∗​(a∣x¯)=1Z⁡(x¯)​πβ​(a∣x¯)​exp⁡(1λ​Ahπk​(x¯,a)).\pi^{*}(a\mid\bar{x})=\frac{1}{Z(\bar{x})}\pi_{\beta}(a\mid\bar{x})\exp\left(\frac{1}{\lambda}A_{h}^{\pi_{k}}(\bar{x},a)\right).
+
+Since ∫a′π⁡(a′∣x¯)​d​a′=1\int_{a^{\prime}}\pi(a^{\prime}\mid\bar{x})da^{\prime}=1, we also have
+
+Z⁡(x¯)=∫a′πβ​(a′∣x¯)​exp⁡(1λ​Ahπk​(x¯,a′))​d​a′.Z(\bar{x})=\int_{a^{\prime}}\pi_{\beta}\left(a^{\prime}\mid\bar{x}\right)\exp\left(\frac{1}{\lambda}A_{h}^{\pi_{k}}(\bar{x},a^{\prime})\right)da^{\prime}.
+
+Finally, since we use function approximation to represent the optimal policy π∗\pi^{*}, we can project the optimal policy into the parameterized policy spaces with the following problem:
+
+πk+1=arg⁡min𝜋𝔼x¯∼dπβ​(x¯)[DKL(π∗(⋅∣x¯)∥π(⋅∣x¯))]\displaystyle\pi_{k+1}=\underset{\pi}{\arg\min}\mathbb{E}_{\bar{x}\sim d_{\pi_{\beta}}(\bar{x})}\left[\mathrm{D}_{\mathrm{KL}}\left(\pi^{*}(\cdot\mid\bar{x})\|\pi(\cdot\mid\bar{x})\right)\right]
+
+=arg⁡min𝜋𝔼x¯∼dπβ​(x¯)[DKL(1Z⁡(x¯)πβ(a∣x¯)exp(1λAhπk(x¯,a))∥π(⋅∣x¯))]\displaystyle=\underset{\pi}{\arg\min}\mathbb{E}_{\bar{x}\sim d_{\pi_{\beta}}(\bar{x})}\left[\mathrm{D}_{\mathrm{KL}}\left(\frac{1}{Z(\bar{x})}\pi_{\beta}(a\mid\bar{x})\exp\left(\frac{1}{\lambda}A_{h}^{\pi_{k}}(\bar{x},a)\right)\|\pi(\cdot\mid\bar{x})\right)\right]
+
+=arg⁡max𝜋​𝔼x¯∼dπβ​(x¯)​𝔼a∼πβ​(a∣x¯)​[log⁡π⁡(a∣x¯)​exp⁡(1λ​Ahπk​(x¯,a))]\displaystyle=\underset{\pi}{\arg\max}\mathbb{E}_{\bar{x}\sim d_{\pi_{\beta}}(\bar{x})}\mathbb{E}_{a\sim\pi_{\beta}(a\mid\bar{x})}\left[\log\pi(a\mid\bar{x})\exp\left(\frac{1}{\lambda}A_{h}^{\pi_{k}}(\bar{x},a)\right)\right]
+
+∎
+
+Appendix F Algorithm for OAC-SRM
+
+Algorithm 3 OAC-SRM
+
+Input : Batch size MM, Number of quantiles NN, Policy update frequency dd, Target smoothing coefficient ν\nu, Number of policy updates Ti​n​n​e​rT_{inner}, Number of function hh updates To​u​t​e​rT_{outer}, Dataset 𝒟\mathcal{D}, Lagrange multiplier λ\lambda
+
+Initialize : Critic networks Gθ1,Gθ2G_{\theta_{1}},G_{\theta_{2}} and Actor network πθ=𝒩⁡(fθ,σ)\pi_{\theta}=\mathcal{N}(f_{\theta},\sigma) or πθ=Categorical⁡(softmax⁡(fθ))\pi_{\theta}=\operatorname{Categorical}(\operatorname{softmax}(f_{\theta})) with random parameters θ1,θ2,θ\theta_{1},\theta_{2},\theta, Target network parameters θ1′←θ1,θ2′←θ2,θ′←θ\theta_{1}^{\prime}\leftarrow\theta_{1},\theta_{2}^{\prime}\leftarrow\theta_{2},\theta^{\prime}\leftarrow\theta,
+
+for 11 to To​u​t​e​rT_{outer} do
+
+// Update risk function
+
+h=h~ϕ,Gθ1​(x0,πθ​(x0))h=\tilde{h}_{\phi,G_{\theta_{1}}(x_{0},\pi_{\theta}(x_{0}))}
+
+for t=1t=1 to Ti​n​n​e​rT_{inner} do
+
+// Update Critic
+
+Sample mini-batch of MM transitions (x¯,a,r,x¯′)(\bar{x},a,r,\bar{x}^{\prime}) from 𝒟\mathcal{D}
+
+foreach transition in the mini-batch do
+
+Sample target action:
+
+a′∼πθ′​(x¯′)a^{\prime}\sim\pi_{\theta^{\prime}}(\bar{x}^{\prime})
+
+Compute Q-values for k=1,2k=1,2:
+
+Qk=𝔼⁡[h⁡(s′+c′​Gθk′​(x¯′,a′))]/c′Q_{k}=\mathbb{E}\left[h\left(s^{\prime}+c^{\prime}G_{\theta^{\prime}_{k}}(\bar{x}^{\prime},a^{\prime})\right)\right]/c^{\prime}
+
+Select target quantile set:
+
+G′​(x¯′,a′)={Gθ1′​(x¯′,a′)if ​Q1≤Q2Gθ2′​(x¯′,a′)otherwiseG^{\prime}(\bar{x}^{\prime},a^{\prime})=\begin{cases}G_{\theta^{\prime}_{1}}(\bar{x}^{\prime},a^{\prime})&\text{if }Q_{1}\leq Q_{2}\\ G_{\theta^{\prime}_{2}}(\bar{x}^{\prime},a^{\prime})&\text{otherwise}\end{cases}
+
+Compute target quantiles:
+
+Y⁡(x¯,a)=r+γ​G′​(x¯′,a′)Y(\bar{x},a)=r+\gamma G^{\prime}(\bar{x}^{\prime},a^{\prime})
+
+end foreach
+
+Minimize quantile regression loss ℒ⁡(Gθk,Y),k=1,2\mathcal{L}(G_{\theta_{k}},Y),k=1,2 (Equation 2) for the mini-batch
+
+// Update Actor
+
+if tmodd=0t\bmod d=0 then
+
+Compute the advantage function:
+
+A⁡(x¯,a)=Q1​(x¯,a)−𝔼a~∼πθ′​[Q1​(x¯,a~)]A(\bar{x},a)=Q_{1}(\bar{x},a)-\mathbb{E}_{\tilde{a}\sim\pi_{\theta^{\prime}}}\left[Q_{1}(\bar{x},\tilde{a})\right]
+
+Update θ\theta using the advantage function and the policy gradient in Equation 10
+
+Update target networks:
+
+θk′←ν​θk+(1−ν)​θk′,k=1,2​θ′←ν​θ+(1−ν)​θ′\theta^{\prime}_{k}\leftarrow\nu\theta_{k}+(1-\nu)\theta^{\prime}_{k},k=1,2\hskip 9.24994pt\theta^{\prime}\leftarrow\nu\theta+(1-\nu)\theta^{\prime}
+
+end if
+
+end for
+
+end for
+
+Appendix G Algorithm for TD3-SRM and TD3BC-SRM
+
+Algorithm 4 TD3-SRM & TD3BC-SRM
+
+Input : Batch size MM, Number of quantiles NN, Noise parameters σ,σ~\sigma,\tilde{\sigma}, Clipping constant cc, Policy update frequency dd, Target smoothing coefficient ν\nu, Number of policy Updates Ti​n​n​e​rT_{inner}, Number of function hh updates To​u​t​e​rT_{outer}, Dataset 𝒟\mathcal{D}, Behavior cloning parameter λ\lambda
+
+Initialize : Critic networks Gθ1,Gθ2G_{\theta_{1}},G_{\theta_{2}} and Actor network πθ=𝒩⁡(fθ,σ)\pi_{\theta}=\mathcal{N}(f_{\theta},\sigma), with random parameters θ1,θ2,θ\theta_{1},\theta_{2},\theta, Target network parameters θ1′←θ1,θ2′←θ2,θ′←θ\theta_{1}^{\prime}\leftarrow\theta_{1},\theta_{2}^{\prime}\leftarrow\theta_{2},\theta^{\prime}\leftarrow\theta, Dataset 𝒟\mathcal{D}
+
+for 11 to To​u​t​e​rT_{outer} do
+
+// Update risk function
+
+h=h~ϕ,Gθ1​(x0,πθ​(x0))h=\tilde{h}_{\phi,G_{\theta_{1}}(x_{0},\pi_{\theta}(x_{0}))}
+
+for t=1t=1 to Ti​n​n​e​rT_{inner} do
+
+// Collect New Data
+
+Observe state x¯\bar{x}, select action a=πθ​(x¯)+ϵa=\pi_{\theta}(\bar{x})+\epsilon, where ϵ∼𝒩⁡(0,σ)\epsilon\sim\mathcal{N}(0,\sigma)
+
+Execute aa, observe reward rr and next state x¯′\bar{x}^{\prime}
+
+Store transition (x¯,a,r,x¯′)(\bar{x},a,r,\bar{x}^{\prime}) into 𝒟\mathcal{D}
+
+// Update Critic
+
+Sample mini-batch of MM transitions (x¯,a,r,x¯′)(\bar{x},a,r,\bar{x}^{\prime}) from 𝒟\mathcal{D}
+
+foreach transition in the mini-batch do
+
+Compute noisy target action:
+
+a′=πθ′​(x¯′)+ϵ′,ϵ′∼clip​(𝒩⁡(0,σ~),−c,c)a^{\prime}=\pi_{\theta^{\prime}}(\bar{x}^{\prime})+\epsilon^{\prime},\epsilon^{\prime}\sim\text{clip}(\mathcal{N}(0,\tilde{\sigma}),-c,c)
+
+Compute Q-values for k=1,2k=1,2:
+
+Qk=𝔼⁡[h⁡(s′+c′​Gθk′​(x¯′,a′))]/c′Q_{k}=\mathbb{E}\left[h\left(s^{\prime}+c^{\prime}G_{\theta^{\prime}_{k}}(\bar{x}^{\prime},a^{\prime})\right)\right]/c^{\prime}
+
+Select target quantile set:
+
+G′​(x¯′,a′)={Gθ1′​(x¯′,a′)if ​Q1≤Q2Gθ2′​(x¯′,a′)otherwiseG^{\prime}(\bar{x}^{\prime},a^{\prime})=\begin{cases}G_{\theta^{\prime}_{1}}(\bar{x}^{\prime},a^{\prime})&\text{if }Q_{1}\leq Q_{2}\\ G_{\theta^{\prime}_{2}}(\bar{x}^{\prime},a^{\prime})&\text{otherwise}\end{cases}
+
+Compute target quantiles: Y⁡(x¯,a)=r+γ​G′​(x¯′,a′)Y(\bar{x},a)=r+\gamma G^{\prime}(\bar{x}^{\prime},a^{\prime})
+
+end foreach
+
+Minimize quantile regression loss ℒ⁡(Gθk,Y),k=1,2\mathcal{L}(G_{\theta_{k}},Y),k=1,2 (Equation 2) for the mini-batch
+
+// Update Actor
+
+if tmodd=0t\bmod d=0 then
+
+Update θ\theta using the Q values and the policy gradient in Equation 11 or 12
+
+Update target networks:
+
+θk′←ν​θk+(1−ν)​θk′,k=1,2​θ′←ν​θ+(1−ν)​θ′\theta^{\prime}_{k}\leftarrow\nu\theta_{k}+(1-\nu)\theta^{\prime}_{k},k=1,2\hskip 9.24994pt\theta^{\prime}\leftarrow\nu\theta+(1-\nu)\theta^{\prime}
+
+end if
+
+end for
+
+end for
+
+References
+
+Acerbi [2002]
+
+Carlo Acerbi.
+
+Spectral measures of risk: A coherent representation of subjective risk aversion.
+
+Journal of Banking and Finance, 26(7):1505–1518, 2002.
+
+doi: 10.1016/S0378-4266(02)00281-9.
+
+Agarwal et al. [2021]
+
+Alekh Agarwal, Sham M. Kakade, Jason D. Lee, and Gaurav Mahajan.
+
+On the Theory of Policy Gradient Methods: Optimality, Approximation, and Distribution Shift.
+
+Journal of Machine Learning Research, 22(98):1–76, 2021.
+
+URL http://jmlr.org/papers/v22/19-736.html.
+
+Agarwal et al. [2020]
+
+Rishabh Agarwal, Dale Schuurmans, and Mohammad Norouzi.
+
+An Optimistic Perspective on Offline Reinforcement Learning.
+
+In Proceedings of the 37th International Conference on Machine Learning, pages 104–114. PMLR, 2020.
+
+URL https://proceedings.mlr.press/v119/agarwal20c.html.
+
+Almahdi and Yang [2017]
+
+Saud Almahdi and Steve Y. Yang.
+
+An adaptive portfolio trading system: A risk-return portfolio optimization using recurrent reinforcement learning with expected maximum drawdown.
+
+Expert Systems with Applications, 87:267–279, 2017.
+
+doi: 10.1016/j.eswa.2017.06.023.
+
+Bai et al. [2022]
+
+Chenjia Bai, Ting Xiao, Zhoufan Zhu, Lingxiao Wang, Fan Zhou, Animesh Garg, Bin He, Peng Liu, and Zhaoran Wang.
+
+Monotonic Quantile Network for Worst-Case Offline Reinforcement Learning.
+
+IEEE Transactions on Neural Networks and Learning Systems, pages 1–15, 2022.
+
+doi: 10.1109/TNNLS.2022.3217189.
+
+Barth-Maron et al. [2018]
+
+Gabriel Barth-Maron, Matthew W. Hoffman, David Budden, Will Dabney, Dan Horgan, Dhruva Tb, Alistair Muldal, Nicolas Heess, and Timothy Lillicrap.
+
+Distributed Distributional Deterministic Policy Gradients.
+
+In International Conference on Learning Representations, 2018.
+
+URL https://openreview.net/forum?id=SyZipzbCb.
+
+Bäuerle and Glauner [2021]
+
+Nicole Bäuerle and Alexander Glauner.
+
+Minimizing spectral risk measures applied to Markov decision processes.
+
+Mathematical Methods of Operations Research, 94(1):35–69, 2021.
+
+doi: 10.1007/s00186-021-00746-w.
+
+Bäuerle and Ott [2011]
+
+Nicole Bäuerle and Jonathan Ott.
+
+Markov Decision Processes with Average-Value-at-Risk criteria.
+
+Mathematical Methods of Operations Research, 74(3):361–379, 2011.
+
+doi: 10.1007/s00186-011-0367-0.
+
+Bäuerle and Rieder [2014]
+
+Nicole Bäuerle and Ulrich Rieder.
+
+More Risk-Sensitive Markov Decision Processes.
+
+Mathematics of Operations Research, 39(1):105–120, 2014.
+
+doi: 10.1287/moor.2013.0601.
+
+Bellemare et al. [2017]
+
+Marc G. Bellemare, Will Dabney, and Rémi Munos.
+
+A Distributional Perspective on Reinforcement Learning.
+
+In Proceedings of the 34th International Conference on Machine Learning, pages 449–458. PMLR, 2017.
+
+URL https://proceedings.mlr.press/v70/bellemare17a.html.
+
+Bellemare et al. [2023]
+
+Marc G. Bellemare, Will Dabney, and Mark Rowland.
+
+Distributional Reinforcement Learning.
+
+The MIT Press, 2023.
+
+ISBN 978-0-262-37402-6.
+
+doi: 10.7551/mitpress/14207.001.0001.
+
+Bisi et al. [2022]
+
+Lorenzo Bisi, Davide Santambrogio, Federico Sandrelli, Andrea Tirinzoni, Brian D. Ziebart, and Marcello Restelli.
+
+Risk-averse policy optimization via risk-neutral policy optimization.
+
+Artificial Intelligence, 311(Complete), 2022.
+
+doi: 10.1016/j.artint.2022.103765.
+
+Bradbury et al. [2018]
+
+James Bradbury, Roy Frostig, Peter Hawkins, Matthew James Johnson, Chris Leary, Dougal Maclaurin, George Necula, Adam Paszke, Jake VanderPlas, Skye Wanderman-Milne, and Qiao Zhang.
+
+JAX: Composable transformations of Python+NumPy programs, 2018.
+
+URL https://github.com/jax-ml/jax.
+
+Chow and Pavone [2013]
+
+Yinlam Chow and Marco Pavone.
+
+Stochastic optimal control with dynamic, time-consistent risk constraints.
+
+In 2013 American Control Conference, pages 390–395, 2013.
+
+doi: 10.1109/ACC.2013.6579868.
+
+Chow et al. [2015]
+
+Yinlam Chow, Aviv Tamar, Shie Mannor, and Marco Pavone.
+
+Risk-Sensitive and Robust Decision-Making: A CVaR Optimization Approach.
+
+In Advances in Neural Information Processing Systems, volume 28. Curran Associates, Inc., 2015.
+
+URL https://proceedings.neurips.cc/paper/2015/hash/64223ccf70bbb65a3a4aceac37e21016-Abstract.html.
+
+Chow et al. [2018]
+
+Yinlam Chow, Mohammad Ghavamzadeh, Lucas Janson, and Marco Pavone.
+
+Risk-Constrained Reinforcement Learning with Percentile Risk Criteria.
+
+Journal of Machine Learning Research, 18(167):1–51, 2018.
+
+URL http://jmlr.org/papers/v18/15-636.html.
+
+Coache and Jaimungal [2023]
+
+Anthony Coache and Sebastian Jaimungal.
+
+Reinforcement learning with dynamic convex risk measures.
+
+Mathematical Finance, 2023.
+
+doi: 10.1111/mafi.12388.
+
+Dabney et al. [2018a]
+
+Will Dabney, Georg Ostrovski, David Silver, and Remi Munos.
+
+Implicit Quantile Networks for Distributional Reinforcement Learning.
+
+In Proceedings of the 35th International Conference on Machine Learning, pages 1096–1105. PMLR, 2018a.
+
+URL https://proceedings.mlr.press/v80/dabney18a.html.
+
+Dabney et al. [2018b]
+
+Will Dabney, Mark Rowland, Marc Bellemare, and Rémi Munos.
+
+Distributional Reinforcement Learning With Quantile Regression.
+
+Proceedings of the AAAI Conference on Artificial Intelligence, 32(1), 2018b.
+
+doi: 10.1609/aaai.v32i1.11791.
+
+Ernst et al. [2006]
+
+Damien Ernst, Guy-Bart Stan, Jorge Goncalves, and Louis Wehenkel.
+
+Clinical data based optimal STI strategies for HIV: A reinforcement learning approach.
+
+In Proceedings of the 45th IEEE Conference on Decision and Control, pages 667–672, 2006.
+
+doi: 10.1109/CDC.2006.377527.
+
+Fu et al. [2021]
+
+Justin Fu, Aviral Kumar, Ofir Nachum, George Tucker, and Sergey Levine.
+
+D4RL: Datasets for Deep Data-Driven Reinforcement Learning, 2021.
+
+Preprint.
+
+Fujimoto and Gu [2021]
+
+Scott Fujimoto and Shixiang Gu.
+
+A Minimalist Approach to Offline Reinforcement Learning.
+
+In Advances in Neural Information Processing Systems, 2021.
+
+URL https://openreview.net/forum?id=Q32U7dzWXpc.
+
+Fujimoto et al. [2018]
+
+Scott Fujimoto, Herke Hoof, and David Meger.
+
+Addressing Function Approximation Error in Actor-Critic Methods.
+
+In Proceedings of the 35th International Conference on Machine Learning, pages 1587–1596. PMLR, 2018.
+
+URL https://proceedings.mlr.press/v80/fujimoto18a.html.
+
+Fujimoto et al. [2019]
+
+Scott Fujimoto, David Meger, and Doina Precup.
+
+Off-Policy Deep Reinforcement Learning without Exploration.
+
+In Proceedings of the 36th International Conference on Machine Learning, pages 2052–2062. PMLR, 2019.
+
+URL https://proceedings.mlr.press/v97/fujimoto19a.html.
+
+Geramifard et al. [2015]
+
+Alborz Geramifard, Christoph Dann, Robert H. Klein, William Dabney, and Jonathan P. How.
+
+RLPy: A Value-Function-Based Reinforcement Learning Framework for Education and Research.
+
+Journal of Machine Learning Research, 16(46):1573–1578, 2015.
+
+URL http://jmlr.org/papers/v16/geramifard15a.html.
+
+Greenberg et al. [2022]
+
+Ido Greenberg, Yinlam Chow, Mohammad Ghavamzadeh, and Shie Mannor.
+
+Efficient Risk-Averse Reinforcement Learning.
+
+In Advances in Neural Information Processing Systems, 2022.
+
+URL https://openreview.net/forum?id=LdAxczs3m0.
+
+Haarnoja et al. [2018]
+
+Tuomas Haarnoja, Aurick Zhou, Pieter Abbeel, and Sergey Levine.
+
+Soft Actor-Critic: Off-Policy Maximum Entropy Deep Reinforcement Learning with a Stochastic Actor.
+
+In Proceedings of the 35th International Conference on Machine Learning, pages 1861–1870. PMLR, 2018.
+
+URL https://proceedings.mlr.press/v80/haarnoja18b.html.
+
+Hasselt [2010]
+
+Hado Hasselt.
+
+Double Q-learning.
+
+In Advances in Neural Information Processing Systems, volume 23. Curran Associates, Inc., 2010.
+
+URL https://papers.nips.cc/paper_files/paper/2010/hash/091d584fced301b442654dd8c23b3fc9-Abstract.html.
+
+Henryk and Silvia [2006]
+
+Gzyl Henryk and Mayoral Silvia.
+
+On a relationship between distorted and spectral risk measures.
+
+2006.
+
+URL https://mpra.ub.uni-muenchen.de/1940/.
+
+Huang et al. [2022]
+
+Shengyi Huang, Rousslan Fernand Julien Dossa, Chang Ye, Jeff Braga, Dipam Chakraborty, Kinal Mehta, and João G. M. Araújo.
+
+CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms.
+
+Journal of Machine Learning Research, 23(274):1–18, 2022.
+
+URL http://jmlr.org/papers/v23/21-1342.html.
+
+Huber [1992]
+
+Peter J. Huber.
+
+Robust Estimation of a Location Parameter.
+
+In Samuel Kotz and Norman L. Johnson, editors, Breakthroughs in Statistics: Methodology and Distribution, pages 492–518. Springer, New York, NY, 1992.
+
+ISBN 978-1-4612-4380-9.
+
+doi: 10.1007/978-1-4612-4380-9_35.
+
+Kakade and Langford [2002]
+
+Sham Kakade and John Langford.
+
+Approximately Optimal Approximate Reinforcement Learning.
+
+In Proceedings of the Nineteenth International Conference on Machine Learning, ICML ’02, pages 267–274, San Francisco, CA, USA, 2002. Morgan Kaufmann Publishers Inc.
+
+ISBN 978-1-55860-873-3.
+
+Kakade [2001]
+
+Sham M Kakade.
+
+A Natural Policy Gradient.
+
+In Advances in Neural Information Processing Systems, volume 14. MIT Press, 2001.
+
+URL https://proceedings.neurips.cc/paper_files/paper/2001/hash/4b86abe48d358ecf194c56c69108433e-Abstract.html.
+
+Keramati et al. [2020]
+
+Ramtin Keramati, Christoph Dann, Alex Tamkin, and Emma Brunskill.
+
+Being Optimistic to Be Conservative: Quickly Learning a CVaR Policy.
+
+Proceedings of the AAAI Conference on Artificial Intelligence, 34(04):4436–4443, 2020.
+
+doi: 10.1609/aaai.v34i04.5870.
+
+Kim et al. [2024]
+
+Dohyeong Kim, Taehyun Cho, Seungyub Han, Hojun Chung, Kyungjae Lee, and Songhwai Oh.
+
+Spectral-Risk Safe Reinforcement Learning with Convergence Guarantees.
+
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems, 2024.
+
+URL https://openreview.net/forum?id=9JFSJitKC0.
+
+Kostrikov et al. [2021]
+
+Ilya Kostrikov, Ashvin Nair, and Sergey Levine.
+
+Offline Reinforcement Learning with Implicit Q-Learning.
+
+In International Conference on Learning Representations, 2021.
+
+URL https://openreview.net/forum?id=68n2s9ZJWF8.
+
+Kumar et al. [2020]
+
+Aviral Kumar, Aurick Zhou, George Tucker, and Sergey Levine.
+
+Conservative Q-Learning for Offline Reinforcement Learning.
+
+In Advances in Neural Information Processing Systems, volume 33, pages 1179–1191. Curran Associates, Inc., 2020.
+
+URL https://papers.neurips.cc/paper_files/paper/2020/hash/0d2b2061826a5df3221116a5085a6052-Abstract.html.
+
+Levine et al. [2020]
+
+Sergey Levine, Aviral Kumar, George Tucker, and Justin Fu.
+
+Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems, 2020.
+
+Preprint.
+
+Lim and Malik [2022]
+
+Shiau Hong Lim and Ilyas Malik.
+
+Distributional Reinforcement Learning for Risk-Sensitive Policies.
+
+In Advances in Neural Information Processing Systems, 2022.
+
+URL https://openreview.net/forum?id=wSVEd3Ta42m.
+
+Ma et al. [2020]
+
+Xiaoteng Ma, Li Xia, Zhengyuan Zhou, Jun Yang, and Qianchuan Zhao.
+
+DSAC: Distributional Soft Actor Critic for Risk-Sensitive Reinforcement Learning, 2020.
+
+Preprint.
+
+Ma et al. [2021]
+
+Yecheng Ma, Dinesh Jayaraman, and Osbert Bastani.
+
+Conservative Offline Distributional Reinforcement Learning.
+
+In Advances in Neural Information Processing Systems, volume 34, pages 19235–19247. Curran Associates, Inc., 2021.
+
+URL https://proceedings.neurips.cc/paper/2021/hash/a05d886123a54de3ca4b0985b718fb9b-Abstract.html.
+
+Mei et al. [2020]
+
+Jincheng Mei, Chenjun Xiao, Csaba Szepesvari, and Dale Schuurmans.
+
+On the Global Convergence Rates of Softmax Policy Gradient Methods.
+
+In Proceedings of the 37th International Conference on Machine Learning, pages 6820–6829. PMLR, 2020.
+
+URL https://proceedings.mlr.press/v119/mei20b.html.
+
+Mnih et al. [2015]
+
+Volodymyr Mnih, Koray Kavukcuoglu, David Silver, Andrei A. Rusu, Joel Veness, Marc G. Bellemare, Alex Graves, Martin Riedmiller, Andreas K. Fidjeland, Georg Ostrovski, Stig Petersen, Charles Beattie, Amir Sadik, Ioannis Antonoglou, Helen King, Dharshan Kumaran, Daan Wierstra, Shane Legg, and Demis Hassabis.
+
+Human-level control through deep reinforcement learning.
+
+Nature, 518(7540):529–533H, 2015.
+
+doi: 10.1038/nature14236.
+
+Moghimi and Ku [2025]
+
+Mehrdad Moghimi and Hyejin Ku.
+
+Beyond CVaR: Leveraging Static Spectral Risk Measures for Enhanced Decision-Making in Distributional Reinforcement Learning.
+
+In Forty-Second International Conference on Machine Learning, 2025.
+
+URL https://openreview.net/forum?id=WeMpvGxXMn.
+
+Morimura et al. [2010]
+
+Tetsuro Morimura, Masashi Sugiyama, Hisashi Kashima, Hirotaka Hachiya, and Toshiyuki Tanaka.
+
+Nonparametric return distribution approximation for reinforcement learning.
+
+In Proceedings of the 27th International Conference on International Conference on Machine Learning, ICML’10, pages 799–806, Madison, WI, USA, 2010. Omnipress.
+
+ISBN 978-1-60558-907-7.
+
+Nair et al. [2021]
+
+Ashvin Nair, Abhishek Gupta, Murtaza Dalal, and Sergey Levine.
+
+AWAC: Accelerating Online Reinforcement Learning with Offline Datasets, 2021.
+
+Preprint.
+
+Park et al. [2020]
+
+Hyungjun Park, Min Kyu Sim, and Dong Gu Choi.
+
+An intelligent financial portfolio trading strategy using deep Q-learning.
+
+Expert Systems with Applications, 158:113573, 2020.
+
+doi: 10.1016/j.eswa.2020.113573.
+
+Pendharkar and Cusatis [2018]
+
+Parag C. Pendharkar and Patrick Cusatis.
+
+Trading financial indices with reinforcement learning agents.
+
+Expert Systems with Applications, 103:1–13, 2018.
+
+doi: 10.1016/j.eswa.2018.02.032.
+
+Peng et al. [2019]
+
+Xue Bin Peng, Aviral Kumar, Grace Zhang, and Sergey Levine.
+
+Advantage-Weighted Regression: Simple and Scalable Off-Policy Reinforcement Learning, 2019.
+
+Preprint.
+
+Pflug and Pichler [2016]
+
+Georg Ch. Pflug and Alois Pichler.
+
+Time-Consistent Decisions and Temporal Decomposition of Coherent Risk Functional.
+
+Mathematics of Operations Research, 41(2):682–699, 2016.
+
+doi: 10.1287/moor.2015.0747.
+
+Pichler [2015]
+
+Alois Pichler.
+
+Premiums and reserves, adjusted by distortions.
+
+Scandinavian Actuarial Journal, 2015(4):332–351, 2015.
+
+doi: 10.1080/03461238.2013.830228.
+
+Pires et al. [2025]
+
+Bernardo Ávila Pires, Mark Rowland, Diana Borsa, Zhaohan Daniel Guo, Khimya Khetarpal, André Barreto, David Abel, Rémi Munos, and Will Dabney.
+
+Optimizing Return Distributions with Distributional Dynamic Programming, 2025.
+
+Preprint.
+
+Prudencio et al. [2023]
+
+Rafael Figueiredo Prudencio, Marcos R. O. A. Maximo, and Esther Luna Colombini.
+
+A Survey on Offline Reinforcement Learning: Taxonomy, Review, and Open Problems.
+
+IEEE Transactions on Neural Networks and Learning Systems, pages 1–0, 2023.
+
+doi: 10.1109/TNNLS.2023.3250269.
+
+Rigter et al. [2023]
+
+Marc Rigter, Bruno Lacerda, and Nick Hawes.
+
+One Risk to Rule Them All: A Risk-Sensitive Perspective on Model-Based Offline Reinforcement Learning.
+
+Advances in Neural Information Processing Systems, 36:77520–77545, 2023.
+
+URL https://proceedings.neurips.cc/paper_files/paper/2023/hash/f49287371916715b9209fa41a275851e-Abstract-Conference.html.
+
+Schulman et al. [2015]
+
+John Schulman, Sergey Levine, Pieter Abbeel, Michael Jordan, and Philipp Moritz.
+
+Trust Region Policy Optimization.
+
+In Proceedings of the 32nd International Conference on Machine Learning, pages 1889–1897. PMLR, 2015.
+
+URL https://proceedings.mlr.press/v37/schulman15.html.
+
+Shapiro et al. [2014]
+
+Alexander Shapiro, Darinka Dentcheva, and Andrzej P. Ruszczyński.
+
+Lectures on Stochastic Programming: Modeling and Theory.
+
+MOS-SIAM Series on Optimization. Society for Industrial and Applied Mathematics : Mathematical Optimization Society, Philadelphia, Pennsylvania, second edition edition, 2014.
+
+ISBN 978-1-61197-342-6.
+
+Silver et al. [2014]
+
+David Silver, Guy Lever, Nicolas Heess, Thomas Degris, Daan Wierstra, and Martin Riedmiller.
+
+Deterministic Policy Gradient Algorithms.
+
+In Proceedings of the 31st International Conference on Machine Learning, pages 387–395. PMLR, 2014.
+
+URL https://proceedings.mlr.press/v32/silver14.html.
+
+Sutton and Barto [2018]
+
+Richard S. Sutton and Andrew G. Barto.
+
+Reinforcement Learning: An Introduction.
+
+Adaptive Computation and Machine Learning Series. The MIT Press, Cambridge, Massachusetts, second edition edition, 2018.
+
+ISBN 978-0-262-03924-6.
+
+Sutton et al. [1999]
+
+Richard S Sutton, David McAllester, Satinder Singh, and Yishay Mansour.
+
+Policy Gradient Methods for Reinforcement Learning with Function Approximation.
+
+In Advances in Neural Information Processing Systems, volume 12. MIT Press, 1999.
+
+URL https://papers.nips.cc/paper_files/paper/1999/hash/464d828b85b0bed98e80ade0a5c43b0f-Abstract.html.
+
+Tamar et al. [2012]
+
+Aviv Tamar, Dotan Di Castro, and Shie Mannor.
+
+Policy gradients with variance related risk criteria.
+
+In Proceedings of the 29th International Coference on International Conference on Machine Learning, ICML’12, pages 1651–1658, Madison, WI, USA, 2012. Omnipress.
+
+ISBN 978-1-4503-1285-1.
+
+Tamar et al. [2015]
+
+Aviv Tamar, Yonatan Glassner, and Shie Mannor.
+
+Optimizing the CVaR via Sampling.
+
+Proceedings of the AAAI Conference on Artificial Intelligence, 29(1), 2015.
+
+doi: 10.1609/aaai.v29i1.9561.
+
+Tamar et al. [2017]
+
+Aviv Tamar, Yinlam Chow, Mohammad Ghavamzadeh, and Shie Mannor.
+
+Sequential Decision Making With Coherent Risk.
+
+IEEE Transactions on Automatic Control, 62(7):3323–3338, 2017.
+
+doi: 10.1109/TAC.2016.2644871.
+
+Todorov et al. [2012]
+
+Emanuel Todorov, Tom Erez, and Yuval Tassa.
+
+MuJoCo: A physics engine for model-based control.
+
+In 2012 IEEE/RSJ International Conference on Intelligent Robots and Systems, pages 5026–5033, 2012.
+
+doi: 10.1109/IROS.2012.6386109.
+
+Tseng [2001]
+
+P. Tseng.
+
+Convergence of a Block Coordinate Descent Method for Nondifferentiable Minimization.
+
+Journal of Optimization Theory and Applications, 109(3):475–494, 2001.
+
+doi: 10.1023/A:1017501703105.
+
+Urpí et al. [2021]
+
+Núria Armengol Urpí, Sebastian Curi, and Andreas Krause.
+
+Risk-Averse Offline Reinforcement Learning.
+
+In International Conference on Learning Representations, 2021.
+
+URL https://openreview.net/forum?id=TBIzh9b5eaz.
+
+Wang and Ku [2022]
+
+Mingfu Wang and Hyejin Ku.
+
+Risk-sensitive policies for portfolio management.
+
+Expert Systems with Applications, 198:116807, 2022.
+
+doi: 10.1016/j.eswa.2022.116807.
+
+Wang [1995]
+
+Shaun Wang.
+
+Insurance pricing and increased limits ratemaking by proportional hazards transforms.
+
+Insurance: Mathematics and Economics, 17(1):43–54, 1995.
+
+doi: 10.1016/0167-6687(95)00010-P.
+
+Wang [2000]
+
+Shaun S. Wang.
+
+A Class of Distortion Operators for Pricing Financial and Insurance Risks.
+
+The Journal of Risk and Insurance, 67(1):15–36, 2000.
+
+doi: 10.2307/253675.
+
+Wright [2015]
+
+Stephen J. Wright.
+
+Coordinate descent algorithms.
+
+Mathematical Programming, 151(1):3–34, 2015.
+
+doi: 10.1007/s10107-015-0892-3.
+
+Zhang et al. [2021]
+
+Shangtong Zhang, Bo Liu, and Shimon Whiteson.
+
+Mean-Variance Policy Iteration for Risk-Averse Reinforcement Learning.
+
+Proceedings of the AAAI Conference on Artificial Intelligence, 35(12):10905–10913, 2021.
+
+doi: 10.1609/aaai.v35i12.17302.

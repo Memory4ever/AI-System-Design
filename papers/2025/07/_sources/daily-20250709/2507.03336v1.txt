@@ -1,0 +1,1069 @@
+Disambiguation-Centric Finetuning Makes Enterprise Tool-Calling LLMs More Realistic and Less Risky
+
+Ashutosh Hathidara ††thanks: Equal contribution. Julien Yu11footnotemark: 1
+
+Sebastian Schreiber
+
+Affiliation: SAP Labs
+
+Affiliation: Correspondence:ashutosh.hathidara@sap.com
+
+Abstract
+
+Large language models (LLMs) are increasingly tasked with invoking enterprise APIs, yet they routinely falter when near-duplicate tools vie for the same user intent or when required arguments are left underspecified. We introduce DiaFORGE (Dialogue Framework for Organic Response Generation & Evaluation), a disambiguation-centric, three-stage pipeline that (i) synthesizes persona-driven, multi-turn dialogues in which the assistant must distinguish among highly similar tools, (ii) performs supervised fine-tuning of open-source models with reasoning traces across 3 B–70 B parameters, and (iii) evaluates real-world readiness via a dynamic suite that redeploys each model in a live agentic loop and reports end-to-end goal completion alongside conventional static metrics. On our dynamic benchmark DiaBENCH, models trained with DiaFORGE raise tool-invocation success by 27 pp11 1 “pp” = absolute percentage-point difference. over GPT-4o and by 49 pp over Claude-3.5-Sonnet, both under optimized prompting. To spur further research, we release an open corpus22 2 Data is available at https://huggingface.co/sap-ai-research/diaforge-utc-r-0725 of ∼5,000\sim\!5{,}000 production-grade enterprise API specifications paired with rigorously validated, disambiguation-focused dialogues, offering a practical blueprint for building reliable, enterprise-ready tool-calling agents.
+
+1 Introduction
+
+Fine-Grained Tool Disambiguation for Enterprise Agents
+
+Modern enterprises manage thousands of APIs, often minor variants of a core functionality customized to serve distinct domains such as customer support, finance, and supply chain operations. As LLM assistants mature from conversationalists into operational agents, they must invoke these APIs with the same reliability that traditional software enjoys. In practice, however, single-turn user requests rarely arrive ready for direct invocation of enterprise tools: they may omit mandatory arguments, embed company-internal shorthand, or correspond to several near-duplicate tools (e.g., CreateCustomer versus CreateUser). Consequently, a competent LLM assistant masters two intertwined capabilities. First, it needs multi-turn dialogue management to iteratively elicit missing arguments (e.g., confirm the currencyCode before quoting price and posting a PurchaseOrder, averting costly misfires). Second, selecting the correct tool from a dense, overlapping API surface demands fine-grained disambiguation, often under conditions of noise and incomplete information. To address this, we propose a disambiguation-focused pipeline for synthetic data generation and model training, empowering LLM agents to ask targeted clarifying questions and issue accurate tool calls.
+
+Tool-use benchmarks such as BFCL, ToolBench, and API-Bank evaluate models against fixed user scripts. Each test case supplies pre-written dialogue turns, and no additional user input is generated once the assistant responds (Yan et al., 2024; Qin et al., 2024; Li et al., 2023; Guo et al., 2024). This off-policy setup obscures a common enterprise failure mode: under-specified requests that demand iterative back-and-forth to disambiguate near-duplicate tools and fill in missing arguments. Because static tool-use suites cannot surface the cascading-error phenomenon observed in such disambiguation-centric multi-turn exchanges (Laban et al., 2025), our synthetic corpus intentionally withholds key details mid-dialogue and populates the tool list with semantically proximate alternatives, obliging the assistant to engage in dialogues rich in adaptive clarification. We pair model training with a dynamic evaluation harness that emulates a corporate user persona, tracking whether the model ultimately selects the correct tool and supplies required arguments. For completeness we still report static evaluation scores, but we emphasize their comparatively limited diagnostic value.
+
+2 Related Work
+
+LLMs as Tool-Using Agents.
+
+Pioneering works such as ReAct interleave chain-of-thought (CoT) with tool calls, gathering evidence mid-dialogue and curb hallucinations (Yao et al., 2023). HuggingGPT generalizes this idea by casting LLM as a planner (Shen et al., 2023). These works establish language as a universal control interface for heterogeneous tools and motivate subsequent efforts to tune open models for reliable function calling.
+
+Fine-Tuning LLM for Tool Use.
+
+Toolformer shows that a self-supervised annotation pipeline enables LLMs to learn when and how to invoke external utilities (Schick et al., 2023). Gorilla augments LLMs with API-doc retrieval, surpassing GPT-4 on tool call accuracy (Patil et al., 2024). These results imply that curated data and retrieval augmentation, not sheer parameter count, are the present keys to dependable LLM tool use.
+
+Benchmarks on LLM Tool Use.
+
+Most widely used multi-turn benchmarks evaluate exact function call accuracy based on pre-scripted dialogues (Li et al., 2023; Yan et al., 2024; Qin et al., 2024; Guo et al., 2024). Recent interactive suites broaden the evaluation scope: τ\tau-Bench emulates full user–agent conversations (Yao et al., 2024); AgentBench spans eight environments to test long-horizon decision-making (Liu et al., 2024b); MINT and ToolSandbox leverage LLM-simulated user feedback (Wang et al., 2024; Lu et al., 2024). Most public benchmarks still overlook other enterprise-grade challenges, notably distinguishing among near-duplicate tools, proactively eliciting mandatory arguments, and detecting or preventing tool-call hallucinations, shortcomings our framework is expressly designed to remedy.
+
+Data Generation and Verification.
+
+Verified synthetic corpora have emerged as a primary catalyst for recent gains in open-source function-calling models. APIGen collects thousands of executable APIs and auto-generates verified conversation traces (Liu et al., 2024c). ToolACE introduces a self-evolution synthesis pipeline (Liu et al., 2024a). DeCRIM employs a decompose–critique–refine loop (Ferraz et al., 2024). These pipelines illustrate a field-wide shift from brute-force scaling toward quality-controlled data generation driven by hierarchical feedback and automatic verification.
+
+Ambiguity Resolution.
+
+Premature tool invocation in response to ambiguous or underspecified requests remains an understudied failure mode for tool-augmented LLMs, especially in high-stakes enterprise settings where tool misuse can introduce significant risk. Clarify-When-Necessary formalizes when to ask versus act (Zhang and Choi, 2023). CLAMBER shows that CoT-enhanced LLMs still over-estimate their certainty and rarely spot ambiguity (Zhang et al., 2024). These observations motivate our explicit disambiguation routines.
+
+Figure 1: Data Generation Engine for Disambiguation-Centric Unified Tool-Calling Conversations (UTC-Gen)
+
+3 Proposed Methodology
+
+Our goal is to build enterprise-grade tool-calling LLMs that (i) accurately disambiguate near-duplicate tools and (ii) proactively request missing mandatory arguments, thereby mitigating the risk of hallucination-induced tool misuse. We present DiaFORGE, a three-stage pipeline encompassing synthetic dialogue generation (§3.1), supervised fine-tuning (§3.2), and dynamic evaluation (§3.3).
+
+3.1 Synthetic Data Generation
+
+We construct training dialogues with a bottom-up multi-agent engine, UTC-Gen (Unified Tool-Calling Generator). The engine executes three sequential phases: metadata construction, dialogue synthesis, and multi-view validation (Figure 1). Each dialogue trace is seeded with a ground-truth tool and is progressively enriched by specialized agent modules until it passes all validation gates. Implementation details appear in Appendix A.
+
+Enterprise Tool Catalogue.
+
+Let
+
+𝒯={τi=(namei,descriptioni,paramsi)}i=1|𝒯|\mathcal{T}\;=\;\bigl\{\tau_{i}\;=\;\bigl(\text{name}_{i},\,\text{description}_{i},\,\texttt{params}_{i}\bigr)\bigr\}_{i=1}^{|\mathcal{T}|}
+
+denote the enterprise-wide set of callable tools. For any tool τi\tau_{i}, the parameter specification paramsi\texttt{params}_{i} is a JSON Schema map that associates each argument name with a triple of the form (type,description,required)(\texttt{type},\texttt{description},\texttt{required}). We define the set of required arguments for τi\tau_{i} as ℛ⁡(τi)\mathcal{R}(\tau_{i}).
+
+Persona Sampling.
+
+Given a seed tool τ⋆∈𝒯\tau^{\star}\!\in\!\mathcal{T}, we first sample a corporate–user persona p∼πrand(k)(⋅∣τ⋆,𝒫),p\;\sim\;\pi^{(k)}_{\mathrm{rand}}\!\bigl(\,\cdot\mid\tau^{\star},\mathcal{P}\bigr), where πrand(k)\pi^{(k)}_{\mathrm{rand}} denotes a top-kk retrieval-with-randomization distribution over an enterprise-filtered subset 𝒫⊆PersonaHub\mathcal{P}\subseteq\textsc{PersonaHub} (12 k entries) (Ge et al., 2024). Conditioned on (τ⋆,p)(\tau^{\star},p), we instantiate a concrete user goal g∼Pgoal(⋅∣τ⋆,p),g\;\sim\;P_{\mathrm{goal}}\!\bigl(\,\cdot\mid\tau^{\star},p\bigr), which the user-proxy agent treats as its terminal objective during dialogue synthesis.
+
+Distractor Tool Sampling.
+
+To emulate realistic tool ambiguity, we assemble a set of near-duplicate tools. Let ϕ:𝒯→ℝd\phi:\mathcal{T}\!\to\!\mathbb{R}^{d} be a frozen sentence encoder applied to the concatenation of each tool’s name, description, and selected schema metadata. We retrieve the k=5k=5 semantic nearest neighbors of τ⋆\tau^{\star}, 𝒟k​(τ⋆)=arg​top−kτ∈𝒯∖{τ⋆}⁡⟨ϕ⁡(τ⋆),ϕ⁡(τ)⟩.\mathcal{D}_{k}(\tau^{\star})\;=\;\operatorname*{arg\,top-\textit{k}}_{\tau\in\mathcal{T}\setminus\{\tau^{\star}\}}\bigl\langle\phi(\tau^{\star}),\phi(\tau)\bigr\rangle. During dialogue synthesis, the assistant agent receives the candidate pool of tools 𝒞k​(τ⋆)={τ⋆}∪𝒟k​(τ⋆),\mathcal{C}_{k}(\tau^{\star})\;=\;\{\tau^{\star}\}\cup\mathcal{D}_{k}(\tau^{\star}), and must resolve any ambiguity online before issuing a tool call.
+
+Slot Value Generator.
+
+We instantiate concrete, persona-consistent values for all required slots so that the user-proxy need not invent them on the fly. Let the required arguments for τ⋆\tau^{\star} be ℛ⁡(τ⋆)={r1,…,rm}.\mathcal{R}\!\bigl(\tau^{\star}\bigr)=\{r_{1},\dots,r_{m}\}. We jointly sample their values
+
+(vr1,…,vrm)∼𝒫param(⋅∣ℛ(τ⋆),p),\bigl(v_{r_{1}},\dots,v_{r_{m}}\bigr)\;\sim\;\mathcal{P}_{\mathrm{param}}\!\bigl(\,\cdot\mid\mathcal{R}\!\bigl(\tau^{\star}\bigr),\,p\bigr),
+
+where 𝒫param\mathcal{P}_{\mathrm{param}} is an LLM that, conditioned on the persona pp, generates realistic parameter values, such as dates, currency codes, and alphanumeric IDs, with high diversity. Aggregating the draws yields the map 𝒱⋆=𝒱⁡(τ⋆,p)={(ri,vri)}i=1m.\mathcal{V}^{\star}=\mathcal{V}\bigl(\tau^{\star},p\bigr)=\bigl\{(r_{i},v_{r_{i}})\bigr\}_{i=1}^{m}. During conversation simulation, the user-proxy incrementally reveals subsets of 𝒱⋆\mathcal{V}^{\star}, requiring the assistant to (i) identify disclosed values and (ii) query for any that remain unknown.
+
+Dialogue Synthesis
+
+Given a tool τ⋆\tau^{\star}, persona pp, distractor set 𝒟k​(τ⋆)\mathcal{D}_{k}(\tau^{\star}), and gold argument map 𝒱⋆\mathcal{V}^{\star}, UTC-Gen synthesizes a dialogue trace d=⟨(u1,a1),(u2,a2),…,(uT,aT)⟩d=\langle\,(u_{1},a_{1}),\,(u_{2},a_{2}),\dots,(u_{T},a_{T})\rangle, where utu_{t} (resp. ata_{t}) denotes the user (resp. assistant) utterance at turn tt. Two running histories are maintained:
+
+𝐡tu\displaystyle\mathbf{h}^{u}_{t}\; =(u1,a1,…,ut−1,at−1),\displaystyle=\;(u_{1},a_{1},\dots,u_{t-1},a_{t-1}),
+
+𝐡ta\displaystyle\mathbf{h}^{a}_{t}\; =(u1,a1,…,ut−1,at−1,ut),\displaystyle=\;(u_{1},a_{1},\dots,u_{t-1},a_{t-1},u_{t}),
+
+representing the context observable to the user and assistant, respectively, during turn tt.
+
+User Agent.
+
+At turn tt, the user-proxy samples
+
+ut∼P𝜽u(⋅|τ⋆,p,g,𝒟k,𝒱⋆,𝐡tu),u_{t}\;\sim\;P_{\boldsymbol{\theta}_{u}}\!\Bigl(\cdot\,\bigm|\,\tau^{\star},\;p,\;g,\;\mathcal{D}_{k},\;\mathcal{V}^{\star},\;\mathbf{h}^{u}_{t}\Bigr),
+
+where P𝜽uP_{\boldsymbol{\theta}_{u}} is the distribution induced by the user-proxy’s parameters 𝜽u\boldsymbol{\theta}_{u}. The persona pp incorporates domain-specific jargon and tone reflective of authentic enterprise interactions, while gg denotes the goal of the conversation; the distractor pool 𝒟k\mathcal{D}_{k} steers user queries toward phrasing that could match several tools, compelling the assistant to disambiguate in real time; the gold argument map 𝒱⋆\mathcal{V}^{\star} bounds all slots to ground truth values, mitigating hallucination; the running history 𝐡tu\mathbf{h}^{u}_{t} preserves discourse coherence with the dialogue prefix.
+
+The user–proxy proceeds in two successive phases, coercing the assistant to first resolve tool ambiguity and then guarantee slot completion:
+
+(i)
+
+Tool-selection phase. During opening turns, the user-proxy issues a deliberately under-specified request, revealing just enough context to prune the candidate set 𝒞k\mathcal{C}_{k} until the assistant can unambiguously identify τ⋆\tau^{\star}.
+
+(ii)
+
+Argument-completion phase. After identifying τ⋆\tau^{\star}, the user-proxy discloses the remaining slot values following the assistant’s requests, until every key–value pair in 𝒱⋆\mathcal{V}^{\star} has been provided.
+
+Assistant Agent.
+
+At turn tt,
+
+at∼P𝜽a(⋅|𝒞k,𝐡ta),a_{t}\;\sim\;P_{\boldsymbol{\theta}_{a}}\!\Bigl(\cdot\,\bigm|\,\mathcal{C}_{k},\;\mathbf{h}^{a}_{t}\Bigr),
+
+where P𝜽aP_{\boldsymbol{\theta}_{a}} is the distribution induced by the assistant LLM’s parameters 𝜽a\boldsymbol{\theta}_{a}; 𝐡ta\mathbf{h}^{a}_{t} is the dialogue prefix visible to the assistant at turn tt; 𝒞k\mathcal{C}_{k} is the set of candidate tools. Because the assistant is oblivious to which element of 𝒞k\mathcal{C}_{k} is the ground-truth τ⋆\tau^{\star}, it must (i) pose clarification questions that iteratively eliminate distractors, and (ii) solicit any missing slot values until the argument map is complete.
+
+Each assistant turn is decomposed into a private reasoning trace and a public response: the former captures chain-of-thought computations internal to the model, while only the latter is revealed to the user-proxy agent. During supervised fine-tuning (§3.2), both components serve as learning targets.
+
+Stopping Criteria.
+
+The simulation terminates as soon as one of the following events occurs:
+
+(i)
+
+the assistant emits a schema-conformant call to τ⋆\tau^{\star} whose arguments map exactly to 𝒱⋆\mathcal{V}^{\star}, with no missing or superfluous keys;
+
+(ii)
+
+the dialogue length reaches the hard cap TmaxT_{\max}.
+
+Validator Cascade.
+
+The synthesized dialogue dd enters the training corpus only if every turn stands scrutiny by a format validator, relevancy validator, and LLM critique (Figure 1); failure at any step triggers immediate rejection (Appendix A.2).
+
+(a)
+
+User-Utterance Validity. For every turn t∈{1,…,T}t\in\{1,\dots,T\}, the user message utu_{t} remains
+
+(i)
+
+coherent with the dialogue prefix 𝐡tu\mathbf{h}^{u}_{t};
+
+(ii)
+
+grammatically intelligible and stylistically faithful to the sampled persona pp;
+
+(iii)
+
+semantically aligned with latent goal gg.
+
+(b)
+
+Assistant-Response Validity. For every turn tt, the assistant reply ata_{t}
+
+(i)
+
+contains a json schema object with three sections: a thought trace, an optional tool_calls stub, and a public content;
+
+(ii)
+
+is coherent with the dialogue prefix 𝐡ta\mathbf{h}^{a}_{t}.
+
+Each dialogue must also contain one assistant turn t†≤Tt^{\dagger}\leq T whose tool_calls satisfies stopping criterion (i). Only dialogues that pass all validation checks are included in the final training set.
+
+3.2 Fine-Tuning Pipeline
+
+Let the validated corpus be 𝒟train={di}i=1N\mathcal{D}_{\mathrm{train}}=\{d_{i}\}_{i=1}^{N}, with
+
+di=⟨(u1(i),a1(i)),…,(uTi(i),aTi(i))⟩.d_{i}\;=\;\bigl\langle(u^{(i)}_{1},a^{(i)}_{1}),\dots,(u^{(i)}_{T_{i}},a^{(i)}_{T_{i}})\bigr\rangle.
+
+We adopt a turn-slicing strategy (Ouyang et al., 2022) (Figure 7): for each assistant turn t∈{1,…,Ti}t\in\{1,\dots,T_{i}\} we form an input–target pair
+
+xi,t=[SYS]​u1(i)​a1(i)​…​ut(i)⏟prompt context,yi,t=at(i).x_{i,t}\;=\;\underbrace{\texttt{[SYS]}\;u^{(i)}_{1}\;a^{(i)}_{1}\;\dots\;u^{(i)}_{t}}_{\text{prompt context}},\qquad y_{i,t}\;=\;a^{(i)}_{t}.
+
+The model is trained only to predict the next assistant response, given the complete dialogue prefix.
+
+We perform standard Supervised Fine-Tuning (SFT) with LoRA Hu et al. (2022) over next token prediction (Appendix B). While training, we perform loss masking for contextual tokens such that only the tokens in the completion part of the sample are learned. This formulation ensures that the model learns to produce a contextually coherent assistant response given the entire preceding dialogue history, without diluting the gradient on earlier turns.
+
+3.3 Evaluation Protocol
+
+We evaluate a fine-tuned LLM fϕf_{\phi} along two complementary axes: Static evaluation (isolated response quality) and Dynamic evaluation (end-to-end interactive robustness).
+
+The dialogues produced by the assistant LLM fϕf_{\phi} are evaluated with four classes of conversation-level metrics: (i) tool-calling and parameter-filling accuracy (Acc); (ii) failure measures (FTR, TAR); (iii) auxiliary metrics: tool-call precision/recall (TCP, TCR) and parameter-key precision/recall (PKP, PKR); and (iv) semantic-fidelity metrics, comprising conversation relevancy (ConvRel), type–token ratio (TTR), and nn-gram diversity (NGD). Verbal definitions of these metrics are given in Section 4, and their complete mathematical formulations appear in Appendix C.1.
+
+Static Evaluation
+
+In static evaluation, we sequentially decode each assistant turn a^t=fϕ​(u≤t,a^<t,𝒞k)\hat{a}_{t}=f_{\phi}(u_{\leq t},\,\hat{a}_{<t};\,\mathcal{C}_{k}), leaving user utterances intact. Static evaluation is deterministic, inexpensive, and isolates the model’s ability to emit “correct” replies under perfect user prompts; however, it cannot capture how the assistant’s outputs would influence subsequent user behavior in an interactive setting.
+
+Dynamic Evaluation
+
+To gauge on-policy conversational competence, the fine-tuned model fϕf_{\boldsymbol{\phi}} is inserted as the assistant agent inside the full UTC-Gen loop (Figure 1); the user-proxy policy P𝜽uP_{\boldsymbol{\theta}_{u}} remains frozen (cf. §3.1). The interaction unfolds for at most TmaxT_{\max} turns, yielding a trajectory
+
+dfϕ=⟨(u^1,a^1),(u^2,a^2),…,(u^T′,a^T′)⟩,d_{f_{\boldsymbol{\phi}}}\;=\;\bigl\langle(\hat{u}_{1},\hat{a}_{1}),(\hat{u}_{2},\hat{a}_{2}),\dots,(\hat{u}_{T^{\prime}},\hat{a}_{T^{\prime}})\bigr\rangle,
+
+with T′≤TmaxT^{\prime}\leq T_{\max}. At turn tt, the assistant observes the dialogue prefix 𝐡^ta=(u^1,a^1,…,u^t)\hat{\mathbf{h}}^{a}_{t}=(\hat{u}_{1},\hat{a}_{1},\dots,\hat{u}_{t}) together with the candidate-tool set 𝒞k\mathcal{C}_{k} and generates a^t=fϕ​(𝐡^ta,𝒞k)\hat{a}_{t}=f_{\boldsymbol{\phi}}(\hat{\mathbf{h}}^{a}_{t};\,\mathcal{C}_{k}). This rollout measures the model’s ability to maintain contextual coherence, self-correct earlier reasoning errors, and issue schema-conformant tool calls.
+
+Model Static Evaluation Dynamic Evaluation
+
+Acc (↑\uparrow) FTR (↓\downarrow) TAR (↓\downarrow) Acc (↑\uparrow) FTR (↓\downarrow) TAR (↓\downarrow)
+
+Llama-3.2-DiaFORGE-3B (Grattafiori et al., 2024) 0.520.52 0.120.12 0.300.30 0.800.80 0.080.08 0.060.06
+
+Llama-3.3-70B 0.030.03 0.000.00 0.970.97 0.110.11 0.020.02 0.880.88
+
+Llama-3.3-70B-fc 0.220.22 0.520.52 0.010.01 0.300.30 0.220.22 0.010.01
+
+Llama-3.3-DiaFORGE-70B 0.380.38 0.030.03 0.580.58 0.790.79 0.030.03 0.150.15
+
+Llama-xLAM-2-70B-fc-r (Prabhakar et al., 2025) 0.480.48 0.180.18 0.130.13 0.510.51 0.180.18 0.050.05
+
+Llama-3.3-Nemotron-Super-49B (Bercovich et al., 2025) 0.600.60 0.070.07 0.250.25 0.720.72 0.080.08 0.080.08
+
+Llama-3.3-Nemotron-DiaFORGE-49B 0.820.82 0.040.04 0.120.12 0.890.89 0.060.06 0.030.03
+
+Gemma-3-4B (Kamath et al., 2025) 0.190.19 0.170.17 0.610.61 0.240.24 0.140.14 0.580.58
+
+Gemma-3-DiaFORGE-4B 0.530.53 0.050.05 0.370.37 0.810.81 0.090.09 0.050.05
+
+Gemma-3-12B 0.310.31 0.030.03 0.620.62 0.370.37 0.040.04 0.570.57
+
+Gemma-3-DiaFORGE-12B 0.680.68 0.020.02 0.260.26 0.860.86 0.070.07 0.070.07
+
+Gemma-3-27B 0.190.19 0.020.02 0.780.78 0.210.21 0.000.00 0.790.79
+
+Gemma-3-DiaFORGE-27B 0.770.77 0.030.03 0.180.18 0.890.89 0.030.03 0.030.03
+
+GPT-4o-20241120 (Hurst et al., 2024) 0.190.19 0.000.00 0.810.81 0.620.62 0.020.02 0.360.36
+
+GPT-4o-20241120-fc 0.610.61 0.640.64 0.160.16 0.560.56 0.590.59 0.050.05
+
+Claude-3.5-Sonnet-20241022 (Anthropic, 2024) 0.150.15 0.020.02 0.820.82 0.390.39 0.030.03 0.550.55
+
+Claude-3.5-Sonnet-20241022-fc 0.420.42 0.760.76 0.030.03 0.400.40 0.340.34 0.030.03
+
+Table 1: Evaluation Results on Tool Call Accuracy and Failure Modes. All open-source models evaluated are instruction-tuned, decoder-only LLMs. Models with the suffix “fc” support native function/tool calling, while all other models are evaluated using CAPO-optimized system prompts.
+
+4 Experiments
+
+We fine-tune six publicly available, instruction-tuned, decoder-only language models: Llama-3.2-3B, Gemma-3-4B, Gemma-3-12B, Gemma-3-27B, Llama-3.3-Nemotron-Super-49B, Llama-3.3-70B.
+
+Training Configuration
+
+All models are fine-tuned exclusively on the 5,000 DiaFORGE conversations, yielding 13,649 turn-sliced completion samples generated by the data engine illustrated in Figure 1. No additional general-domain SFT data is incorporated. Each base model is trained for a single epoch using the AdamW optimizer Loshchilov and Hutter (2017). Complete hyperparameter settings and an annotated training sample are provided in Appendix B.
+
+Evaluation Setting
+
+We evaluate and compare the performance of our fine-tuned models against several baselines: non-fine-tuned models, closed-source models such as GPT-4o and Claude-3.5-Sonnet, and Llama-xLAM-2-70b-fc-r, the current state of the art for function calling according to BFCL v3 (Yan et al., 2024). For non-fine-tuned and closed-source models, we apply system prompt optimization using Cost-Aware Prompt Optimization (CAPO) (Zehle et al., 2025), the state-of-the-art prompt optimization method at the time of writing.
+
+Our evaluation benchmark, DiaBENCH, comprises 119 seed tools paired with corresponding multi-turn, reasoning-annotated dialogues, drawn from a proprietary, out-of-domain dataset tied to a real-world production assistant system. Appendix C details the data curation procedure to support reproducibility. Experiments employ both the static and dynamic protocols defined in §3.3.
+
+Evaluation Metrics.
+
+We track dialogue-level measures for each simulated conversation. Accuracy Rate (Acc) is the proportion of multi-turn dialogues in which the assistant’s first tool invocation (i) correctly selects the reference tool τ⋆\tau^{\star} and (ii) supplies the complete, yet no superfluous, set of required key–value arguments. False-Positive Tool-call Rate (FTR) captures any instance where the assistant takes an unwarranted action such as invoking a distractor tool, hallucinating a non-existent endpoint, or issuing multiple tool calls when only one is appropriate. Tool-call Abstention Rate (TAR) captures the converse failure mode: cases where a dialogue concludes without any tool invocation, signaling that the model failed to recognize when tool use was necessary. Together, FTR and TAR directly quantify failures in tool disambiguation, a core aspect of our evaluation (see Appendix C). To assess dialogue-level quality beyond tool usage, we further report three complementary metrics: conversation relevancy (ConvRel), type–token ratio (TRR), and n-gram diversity (NGD). Formal definitions for all metrics appear in Appendix C.1.
+
+User Agent in Dynamic Evaluation
+
+In dynamic evaluation (§3.3), the LLM acting as the user-proxy agent is susceptible to hallucinations Huang et al. (2025), which can cause cascading failures in dialogue generation. Such conversations are unsuitable for assessing the assistant model, as failures may stem from user-side hallucinations rather than assistant shortcomings. To mitigate this, we adopt a multi-sampling and voting strategy to generate each user utterance, enhancing stability and reducing evaluation noise. To generate each user utterance, we sample 3 candidate responses from the same LLM. A separate voting LLM then selects the best response among them. For the evaluations reported in Table 1, we use differently prompted instances of GPT-4o for sampling and voting. A comparative analysis of alternative sampling models is provided in Appendix C.3. Finally, all conversations generated during dynamic evaluation are manually reviewed by domain experts to detect hallucinations introduced by the user-proxy agent. We observe a user-proxy hallucination rate below 1% across all samples; these instances are excluded prior to computing the final evaluation results.
+
+Figure 2: Trade-offs among tool call-related metrics under Dynamic Evaluation. Marker size & Color ∝\propto False-Positive Tool-call Rate (FTR). Models closer to the upper right are preferable; those in the lower left underperform across metrics.
+
+In Table 1, we compare all evaluated models using three tool call-related metrics: Acc, FTR, and TAR. These metrics collectively assess an LLM’s ability to invoke tools reliably in realistic, multi-turn settings. Acc measures correctness, FTR captures incorrect tool calls, and TAR reflects the risk of failing to complete the tool-calling objective within the dialogue. For an LLM to be viable in an industry setting, mitigating the risks of insufficient disambiguation, it must balance the three metrics while demonstrating reliability on each. Figure 2 illustrates the trade-offs among these metrics for different models. We observe that models trained with DiaFORGE achieve high Acc while simultaneously minimizing both FTR and TAR.
+
+Beyond accurate tool invocation, our use case demands that models also sustain coherent, human-like dialogue throughout the interaction. This includes maintaining context and responding naturally to human users. To assess these capabilities, we report additional metrics related to conversational handling in Appendix C.2.
+
+5 Conclusion
+
+We introduce DiaFORGE, a modular three-stage pipeline that (i) synthesizes high-quality, multi-turn tool-calling dialogues designed to stress the disambiguation behaviors where current LLMs still struggle, (ii) enables efficient supervised fine-tuning across models of varying scales, and (iii) provides both static and dynamic evaluation tailored to realistic multi-turn tool use in enterprise settings. To spur further research on robust, real-world tool-calling agents, we publicly release a dataset of roughly 5,0005{,}000 production-grade enterprise APIs paired with their DiaFORGE-curated dialogues.
+
+Limitations
+
+DiaFORGE’s disambiguation-centric data synthesis paradigm provides a principled foundation for aligning tool invocation with user intent, yet several open challenges remain, which we plan to explore as future work.
+
+Extending DiaFORGE to generate multi-tool, disambiguation-aware conversations would enhance the realism of training data and provide a robust benchmark to evaluate an LLM’s capacity for planning, sequencing, and recovery across intertwined tool calls.
+
+Although dynamic evaluation is overall a better strategy to evaluate conversational LLMs, we still require human validation to discard dialogues where the simulated user hallucinates. Such manual validation of the synthesized dialogues during dynamic evaluation is expensive & hard to scale, especially in an industry setting. Moreover, while our multi-sampling voting strategy tries to minimize the user-proxy hallucination, it leads to an increase in cost due to multiple LLM calls.
+
+Ethical Considerations
+
+We conducted experiments within the provisions of the ACL Ethics Policy and relevant research-integrity guidelines. There are, to the best of our knowledge, no remaining ethical risks that have not been addressed.
+
+References
+
+Anthropic (2024)
+
+Anthropic. 2024.
+
+Claude 3.5 sonnet model card addendum.
+
+https://www.anthropic.com/news/claude-3-5-sonnet.
+
+Bercovich et al. (2025)
+
+Akhiad Bercovich, Itay Levy, Izik Golan, Mohammad Dabbah, Ran El-Yaniv, Omri Puny, Ido Galil, Zach Moshe, Tomer Ronen, Najeeb Nabwani, Ido Shahaf, Oren Tropp, Ehud Karpas, Ran Zilberstein, Jiaqi Zeng, Soumye Singhal, Alexander Bukharin, Yian Zhang, Tugrul Konuk, and 114 others. 2025.
+
+Llama-nemotron: Efficient reasoning models.
+
+Preprint, arXiv:2505.00949.
+
+Ferraz et al. (2024)
+
+Thomas Palmeira Ferraz, Kartik Mehta, Yu-Hsiang Lin, Haw-Shiuan Chang, Shereen Oraby, Sijia Liu, Vivek Subramanian, Tagyoung Chung, Mohit Bansal, and Nanyun Peng. 2024.
+
+Llm self-correction with decrim: Decompose, critique, and refine for enhanced following of instructions with multiple constraints.
+
+In Findings of the Association for Computational Linguistics: EMNLP 2024, pages 7773–7812.
+
+Ge et al. (2024)
+
+Tao Ge, Xin Chan, Xiaoyang Wang, Dian Yu, Haitao Mi, and Dong Yu. 2024.
+
+Scaling synthetic data creation with 1,000,000,000 personas.
+
+arXiv preprint arXiv:2406.20094.
+
+Grattafiori et al. (2024)
+
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, Ahmad Al-Dahle, Aiesha Letman, Akhil Mathur, Alan Schelten, Alex Vaughan, and 1 others. 2024.
+
+The llama 3 herd of models.
+
+arXiv preprint arXiv:2407.21783.
+
+Guo et al. (2024)
+
+Zhicheng Guo, Sijie Cheng, Hao Wang, Shihao Liang, Yujia Qin, Peng Li, Zhiyuan Liu, Maosong Sun, and Yang Liu. 2024.
+
+Stabletoolbench: Towards stable large-scale benchmarking on tool learning of large language models.
+
+In Findings of the Association for Computational Linguistics ACL 2024, pages 11143–11156.
+
+Hu et al. (2022)
+
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, Weizhu Chen, and 1 others. 2022.
+
+Lora: Low-rank adaptation of large language models.
+
+ICLR, 1(2):3.
+
+Huang et al. (2025)
+
+Lei Huang, Weijiang Yu, Weitao Ma, Weihong Zhong, Zhangyin Feng, Haotian Wang, Qianglong Chen, Weihua Peng, Xiaocheng Feng, Bing Qin, and 1 others. 2025.
+
+A survey on hallucination in large language models: Principles, taxonomy, challenges, and open questions.
+
+ACM Transactions on Information Systems, 43(2):1–55.
+
+Hurst et al. (2024)
+
+Aaron Hurst, Adam Lerer, Adam P Goucher, Adam Perelman, Aditya Ramesh, Aidan Clark, AJ Ostrow, Akila Welihinda, Alan Hayes, Alec Radford, and 1 others. 2024.
+
+Gpt-4o system card.
+
+arXiv preprint arXiv:2410.21276.
+
+Kamath et al. (2025)
+
+Aishwarya Kamath, Johan Ferret, Shreya Pathak, Nino Vieillard, Ramona Merhej, Sarah Perrin, Tatiana Matejovicova, Alexandre Ramé, Morgane Rivière, and 1 others. 2025.
+
+Gemma 3 technical report.
+
+arXiv preprint arXiv:2503.19786.
+
+Laban et al. (2025)
+
+Philippe Laban, Hiroaki Hayashi, Yingbo Zhou, and Jennifer Neville. 2025.
+
+Llms get lost in multi-turn conversation.
+
+arXiv preprint arXiv:2505.06120.
+
+Li et al. (2023)
+
+Minghao Li, Yingxiu Zhao, Bowen Yu, Feifan Song, Hangyu Li, Haiyang Yu, Zhoujun Li, Fei Huang, and Yongbin Li. 2023.
+
+Api-bank: A benchmark dataset for real-world apis.
+
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, pages 3102–3116, Singapore.
+
+Liu et al. (2024a)
+
+Weiwen Liu, Xu Huang, Xingshan Zeng, Yuxian Wang, Xin Jiang, and Enhong Chen. 2024a.
+
+Toolace: Winning the points of llm function calling.
+
+arXiv preprint arXiv:2409.00920.
+
+Liu et al. (2024b)
+
+Xiao Liu, Hao Yu, Hanchen Zhang, and Jie Tang. 2024b.
+
+Agentbench: Evaluating large language models as agents.
+
+In International Conference on Learning Representations (ICLR).
+
+Liu et al. (2024c)
+
+Zuxin Liu, Thai Hoang, Jianguo Zhang, Ming Zhu, Tian Lan, Juntao Tan, Weiran Yao, Zhiwei Liu, Yihao Feng, Rithesh RN, and 1 others. 2024c.
+
+Apigen: Automated pipeline for generating verifiable and diverse function-calling datasets.
+
+Advances in Neural Information Processing Systems, 37:54463–54482.
+
+Loshchilov and Hutter (2017)
+
+Ilya Loshchilov and Frank Hutter. 2017.
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101.
+
+Lu et al. (2024)
+
+Jiarui Lu, Thomas Holleis, Yizhe Zhang, Bernhard Aumayer, Feng Nan, Felix Bai, Shuang Ma, Shen Ma, Mengyu Li, Guoli Yin, Zirui Wang, and Ruoming Pang. 2024.
+
+Toolsandbox: A stateful, conversational, interactive evaluation benchmark for llm tool use capabilities.
+
+arXiv preprint arXiv:2408.04682.
+
+Ouyang et al. (2022)
+
+Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida, Carroll Wainwright, Pamela Mishkin, Chong Zhang, Sandhini Agarwal, Katarina Slama, Alex Ray, and 1 others. 2022.
+
+Training language models to follow instructions with human feedback.
+
+Advances in neural information processing systems, 35:27730–27744.
+
+Patil et al. (2024)
+
+Shishir G. Patil, Tianjun Zhang, Xin Wang, and Joseph E. Gonzalez. 2024.
+
+Gorilla: Large language model connected with massive apis.
+
+In Advances in Neural Information Processing Systems 37 (NeurIPS 2024).
+
+Prabhakar et al. (2025)
+
+Akshara Prabhakar, Zuxin Liu, Ming Zhu, Jianguo Zhang, Tulika Awalgaonkar, Shiyu Wang, Zhiwei Liu, Haolin Chen, Thai Hoang, and 1 others. 2025.
+
+Apigen-mt: Agentic pipeline for multi-turn data generation via simulated agent-human interplay.
+
+arXiv preprint arXiv:2504.03601.
+
+Qin et al. (2024)
+
+Yujia Qin, Shihao Liang, Yining Ye, Kunlun Zhu, Lan Yan, Yaxi Lu, Yankai Lin, Xin Cong, Xiangru Tang, Bill Qian, Sihan Zhao, Lauren Hong, Runchu Tian, Ruobing Xie, Jie Zhou, Mark Gerstein, Dahai Li, Zhiyuan Liu, and Maosong Sun. 2024.
+
+Toolllm: Facilitating large language models to master 16000+ real-world apis.
+
+In Proceedings of the 12th International Conference on Learning Representations.
+
+Schick et al. (2023)
+
+Timo Schick, Jane Dwivedi-Yu, Roberto Dessì, Roberta Raileanu, Maria Lomeli, Eric Hambro, Luke Zettlemoyer, Nicola Cancedda, and Thomas Scialom. 2023.
+
+Toolformer: Language models can teach themselves to use tools.
+
+In Advances in Neural Information Processing Systems 36 (NeurIPS 2023).
+
+Shen et al. (2023)
+
+Yongliang Shen, Kaitao Song, Xu Tan, Dongsheng Li, Weiming Lu, and Yueting Zhuang. 2023.
+
+Hugginggpt: Solving ai tasks with chatgpt and its friends in hugging face.
+
+Advances in Neural Information Processing Systems, 36:38154–38180.
+
+Shi et al. (2024)
+
+Zhengyan Shi, Adam X Yang, Bin Wu, Laurence Aitchison, Emine Yilmaz, and Aldo Lipani. 2024.
+
+Instruction tuning with loss over instructions.
+
+arXiv preprint arXiv:2405.14394.
+
+Wang et al. (2024)
+
+Xingyao Wang, Zihan Wang, Jiateng Liu, Yangyi Chen, Lifan Yuan, Hao Peng, and Heng Ji. 2024.
+
+Mint: Evaluating llms in multi-turn interaction with tools and language feedback.
+
+In 12th International Conference on Learning Representations, ICLR 2024.
+
+Yan et al. (2024)
+
+Fanjia Yan, Huanzhi Mao, Charlie Cheng-Jie Ji, Tianjun Zhang, Shishir G. Patil, and Joseph E. Gonzalez. 2024.
+
+Berkeley function calling leaderboard.
+
+https://gorilla.cs.berkeley.edu/blogs/8_berkeley_function_calling_leaderboard.html.
+
+Yao et al. (2024)
+
+Shunyu Yao, Noah Shinn, Pedram Razavi, and Karthik Narasimhan. 2024.
+
+τ\tau-bench: A benchmark for tool-agent-user interaction in real-world domains.
+
+arXiv preprint arXiv:2406.12045.
+
+Yao et al. (2023)
+
+Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, and Yuan Cao. 2023.
+
+React: Synergizing reasoning and acting in language models.
+
+In International Conference on Learning Representations (ICLR).
+
+Zehle et al. (2025)
+
+Tom Zehle, Moritz Schlager, Timo Heiß, and Matthias Feurer. 2025.
+
+Capo: Cost-aware prompt optimization.
+
+arXiv preprint arXiv:2504.16005.
+
+Zhang and Choi (2023)
+
+Michael JQ Zhang and Eunsol Choi. 2023.
+
+Clarify when necessary: Resolving ambiguity through interaction with lms.
+
+arXiv preprint arXiv:2311.09469.
+
+Zhang et al. (2024)
+
+Tong Zhang, Peixin Qin, Yang Deng, Chen Huang, Wenqiang Lei, Junhong Liu, Dingnan Jin, Hongru Liang, and Tat-Seng Chua. 2024.
+
+Clamber: A benchmark of identifying and clarifying ambiguous information needs in large language models.
+
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pages 10746–10766.
+
+Appendix A Details About Data Generation Engine
+
+A.1 Dialogue Synthesis
+
+The Multi-Agent Dialogue Synthesizer (Figure 1) generates synthetic dialogues in two stages, guided by dialogue state tracking to ensure coherence and goal alignment.
+
+Tool Selection Stage.
+
+The user-proxy agent is assigned a goal and generates vague but contextually relevant utterances. Its context includes the seed tool τ⋆\tau^{\star} and a set of distractor tools 𝒟k​(τ⋆)\mathcal{D}_{k}(\tau^{\star}). In this stage, the user-proxy agent is instructed to reveal minimal information initially, offering substantive details only in response to the assistant’s clarifying questions in subsequent turns.
+
+On the other hand, the assistant agent’s objective in this stage is to identify the appropriate tool τ⋆\tau^{\star} by asking clarifying questions. It does not have direct access to τ⋆\tau^{\star} but instead queries a vector database via a live tool retriever to obtain a candidate set 𝒞k\mathcal{C}_{k}. We enforce that τ⋆∈𝒞k\tau^{\star}\in\mathcal{C}_{k}. If the condition is not satisfied, we discard the current conversation and regenerate a new one from scratch with the same seed tool, up to five attempts, to maximize its chances of being included in the training corpus.
+
+Once a tool is selected, a rule-based validation will ensure that the selected tool τ=τ⋆\tau=\tau^{\star}. If τ≠τ⋆\tau\neq\tau^{\star}, the dialogue sample is rejected and synthesis halts. If τ=τ⋆\tau=\tau^{\star}, the last assistant message is removed, and the process transitions to the parameter filling stage.
+
+Parameter Filling Stage.
+
+Assuming the correct tool has been selected, the assistant agent now proceeds to collect the necessary parameters to execute the tool call. With the gold tool τ⋆\tau^{\star} provided in its context, the assistant is now tasked with eliciting all required argument values, whether stated explicitly or implied by the user-proxy, and invoking the tool once all required inputs have been gathered.
+
+On the other hand, the user-proxy agent is given access to the ground-truth parameter values, represented as the argument map 𝒱⋆=𝒱⁡(τ⋆,p)\mathcal{V}^{\star}=\mathcal{V}\bigl(\tau^{\star},p\bigr), and is instructed to provide the parameter values specifically requested by the assistant. If the selected tool requires no parameters, the assistant initiates the tool call immediately at the beginning of the parameter filling stage, without any additional input from the user-proxy.
+
+Throughout both stages, assistant messages include internal reasoning traces generated using the Reason First, Response Later strategy. These traces are accessible only to the assistant and remain hidden from the user-proxy.
+
+Generated Sample
+
+Persona: A logistics operations manager seeking advice on mitigating transport risks Seed: fn_1126_cloud_transport_management
+
+User: I’m trying to improve how we handle different aspects of our transport processes. Could you assist me with finding the right approach or tool to manage and monitor our logistics tasks effectively? Assistant: <think> … </think> Could you please specify what aspect of logistics you are trying to manage? Are you focusing on tracking logistics orders, managing warehouse resources, or monitoring transport records? User: I’m looking for a way to monitor and review all the actions taken during our transport activities. What options are available for keeping an eye on these processes? Assistant: <think> … </think> To assist you in monitoring and reviewing all actions taken during your transport activities, our designated tool can be very helpful. Before proceeding, could you please provide the Node ID and the Transport Request ID? These two pieces of information are necessary to retrieve the relevant logs and facilitate monitoring and troubleshooting efficiently. User: Certainly. The Node ID is 437292, and the Transport Request ID is 957841. Let me know if there’s anything else you need. Assistant: <think> … </think> [{"name": "fn_1126_cloud_transport_management", "args": {"nodeId": 437292, "transportRequestId": 957841}}]
+
+Figure 3: DiaFORGE generated dialogue sample
+
+An example of a synthesized dialogue is shown in Figure 3. The assistant strategically asks specific, targeted questions to progressively narrow down the tool selection. Once the correct tool is identified, it proceeds to elicit the necessary parameter values before issuing a final tool call. In real-world applications, such disambiguation capability is essential for function-calling models to be genuinely helpful and reliable in assisting enterprise users.
+
+A.2 Dialogue Validation
+
+Once the dialogues are synthesized, they are processed by the Multi-Agent Dialogue Validator, illustrated in Figure 1. This system comprises multiple validator agents, broadly categorized into two types.
+
+Functional Validators.
+
+These are rule-based agents designed to enforce structural and logical constraints on the generated dialogue. Multiple functional validators are applied sequentially. Format Validator ensures the dialogue follows the expected structure, alternating user and assistant turns, and that assistant messages include both reasoning traces and final responses. Toolcall Validator verifies that the dialogue ends with a valid tool call corresponding to the gold tool τ⋆\tau^{\star}. Toolargs Validator checks that all required parameters for the tool call are correctly provided. Due to interdependencies among these checks, the functional validators are executed in the following order: Format Validator →\rightarrow Toolcall Validator →\rightarrow Toolargs Validator.
+
+LLM Validators.
+
+These are LLM-based agents responsible for validating aspects that require natural language understanding. Each validator is prompted with distinct instructions and assesses different aspects of the dialogue. Relevancy Validator evaluates whether the dialogue content is semantically relevant to the gold tool τ⋆\tau^{\star}. LLM Critique assesses the overall flow of the conversation, ensuring it exhibits the expected two-stage structure, and checks that both agents (user and assistant) adhere to their designated roles. As the validators function independently, they are executed concurrently. A dialogue sample is rejected if any validator flags it as invalid, as all validators are considered equally authoritative.
+
+Human Spot Checks.
+
+To complement automated validation, we periodically conduct human spot checks on random subsets of the validated dialogues, providing an additional quality-control layer and guiding prompt refinements when systematic issues are discovered.
+
+A.3 Data Distribution
+
+We present the distribution of the training data used in this study, which is identical to the dataset we release as part of our open-sourced benchmark.
+
+Figure 4 illustrates the distribution of conversation lengths, measured by the number of dialogue turns. The majority of conversations contain fewer than five turns, aligning with typical session lengths observed in real-world enterprise tool-use scenarios. Figure 5 shows the distribution of the number of parameters associated with the seed tools for which the conversations were generated.
+
+Figure 6 depicts the number of dialogue turns dedicated to tool disambiguation and parameter filling. In most cases, tool selection is completed within two turns, followed by a single turn for parameter specification. Notably, some samples contain zero turns for parameter filling: this occurs when the tool either requires no parameters or when parameters are provided during the tool selection phase, which reflects common patterns observed in real-world multi-turn enterprise interactions.
+
+Figure 4: Conversation length distribution: number of dialogue turns per sample.
+
+Figure 5: Parameter count distribution: number of parameters per seed tool.
+
+Figure 6: Turn distribution for tool disambiguation (left) and parameter specification (right).
+
+Appendix B Details About Supervised Fine-Tuning
+
+We perform Supervised Fine-Tuning (SFT) on top of open-source models that have already been instruction-tuned. While such models are generally optimized across a range of instruction-following tasks, our objective is to further specialize them for tool-calling use cases, enhancing both reliability and usability in enterprise scenarios.
+
+Figure 7 illustrates the data preparation pipeline for SFT. We apply a turn-slicing strategy to the synthetic multi-turn dialogues generated by our data engine: for a dialogue consisting of LtL_{t} turns, we create LtL_{t} separate training samples, each corresponding to an individual assistant response. This allows the model to learn assistant behavior in a fine-grained, turn-wise manner.
+
+Figure 7: Turn slicing and loss masking strategy for SFT sample preparation
+
+For each of these training samples, we apply loss masking, such that only the final assistant message in the sliced context contributes to the training loss. This prevents the model from overfitting to preceding system or user messages and instead focuses learning on assistant behavior. (Shi et al., 2024) showed that eliminating loss masking, thereby fine-tuning on system & user instructions, benefits single-turn dialogue tasks, but our empirical observations shows that applying this tactic to multi-turn settings has the opposite effect: the overwhelming volume of unmasked system & user tokens skews the training signal and noticeably degrades assistant performance at inference.
+
+We fine-tune the models using Low-Rank Adaptation (LoRA) with a rank of r=16r=16 and a scaling factor α=16\mathit{\alpha}=16. Training is conducted for a single epoch using 8-bit precision and a completion batch size of 1, where each batch consists of one assistant response (as the output) along with its associated metadata and dialogue history (as input). We employ the AdamW optimizer with a peak learning rate of 10−410^{-4} and a cosine learning rate schedule.
+
+Appendix C In-Depth Analysis of Evaluation
+
+This appendix decomposes the composite tool-calling metrics introduced in §4 into atomic, interpretable measures and reports the corresponding results. We also introduce auxiliary conversational metrics that probe other aspects of agent behavior.
+
+C.1 Evaluation Metrics
+
+Let the evaluation set be 𝒮={d(1),…,d(N)}.\mathcal{S}=\{d^{(1)},\dots,d^{(N)}\}. For a dialogue d=⟨(u1,a1),…,(uT,aT)⟩,≤T≤Tmax,d=\langle(u_{1},a_{1}),\dots,(u_{T},a_{T})\rangle,\ 1\!\leq\!T\!\leq\!T_{\max}, denote the reference tool specification by
+
+g(d)=({τ⋆(d)},{τ⋆(d)⟶𝒱⋆(d)}),g(d)=\bigl(\{\tau^{\star}(d)\},\;\{\tau^{\star}(d)\;\longrightarrow\;\mathcal{V}^{\star}(d)\}\bigr),
+
+where τ⋆​(d)∈𝒯\tau^{\star}(d)\in\mathcal{T} is the unique gold tool and 𝒱⋆​(d):(Key→Value)\mathcal{V}^{\star}(d):(\textsc{Key}\!\to\!\textsc{Value}) is the corresponding ground-truth map of required arguments.
+
+For any assistant utterance ata_{t} we define
+
+tools⁡(at)⊆𝒯,\displaystyle\mathrm{tools}(a_{t})\subseteq\mathcal{T},
+
+args⁡(at):\displaystyle\mathrm{args}(a_{t})\;:\; tools⁡(at)⟶(Key→Value),\displaystyle\mathrm{tools}(a_{t})\;\longrightarrow\;(\textsc{Key}\!\to\!\textsc{Value}),
+
+where tools⁡(at)\mathrm{tools}(a_{t}) is the set of tool-identifiers invoked at turn tt, and args⁡(at)\mathrm{args}(a_{t}) provides a corresponding argument map for each tool in this set. Whenever tools⁡(at)=∅\mathrm{tools}(a_{t})=\varnothing, args⁡(at)=∅\mathrm{args}(a_{t})=\varnothing.
+
+Define the first tool-bearing turn
+
+t†=min⁡{t∣tools⁡(at)≠∅},t^{\dagger}~=~\min\,\bigl\{\,t\mid\mathrm{tools}(a_{t})\neq\varnothing\bigr\},
+
+with the convention t†=+∞t^{\dagger}=+\infty if the dialogue contains no tool call. For a dialogue dd, let
+
+c⁡(d)={(tools⁡(at†),args⁡(at†)),t†<∞,∅,t†=∞.c(d)=\begin{cases}\bigl(\mathrm{tools}(a_{t^{\dagger}}),\;\mathrm{args}(a_{t^{\dagger}})\bigr),&t^{\dagger}<\infty,\\[6.0pt] \varnothing,&t^{\dagger}=\infty.\end{cases}
+
+Corpus-level prediction and reference tool calls can subsequently be aggregated into:
+
+C={c⁡(d)|d∈𝒮},G={g⁡(d)|d∈𝒮}.C\;=\;\bigl\{\,c(d)\,\bigm|\,d\in\mathcal{S}\bigr\},\quad G\;=\;\bigl\{\,g(d)\,\bigm|\,d\in\mathcal{S}\bigr\}.
+
+We then construct an alignment multiset that pairs each prediction with its corresponding reference:
+
+ℳ\displaystyle\mathcal{M}\; ={(c(d),g(d))|d∈𝒮,\displaystyle=\;\bigl\{\bigl(c(d),g(d)\bigr)\ \bigm|\ d\in\mathcal{S},\
+
+c⁡(d)\displaystyle\!c(d) ≠∅,τ⋆(d)∈tnames(c(d))}.\displaystyle\neq\varnothing,\ \tau^{\star}(d)\in\texttt{tnames}\!\bigl(c(d)\bigr)\bigr\}.
+
+Here, tnames​(⋅)\texttt{tnames}(\,\cdot\,) returns the set containing the invoked tool-identifiers. Each predicted call is matched to the unique reference call from the same dialogue iff both invoke the identical set of tool-identifiers; otherwise the prediction remains unaligned. Analogously, keys​(⋅)\texttt{keys}(\,\cdot\,) returns the set of argument-key names supplied in the call.
+
+Dialogue–Level Indicators.
+
+For every conversation d∈𝒮d\in\mathcal{S}, we compute three indicators:
+
+•
+
+Tool-Call Accuracy (Acc). The model’s invocation matches the reference tool and its full key–value argument map:
+
+Acc(d)=[c(d)=g(d)].\textsc{Acc}(d)\;=\;\mathbf{1}\!\bigl[c(d)=g(d)\bigr].
+
+•
+
+False-Positive Tool-Call (FTR). A tool call is made, but the invoked tool-identifier deviates from the reference:
+
+FTR​(d)={∑τ∈tools⁡(at†)[τ≠τ⋆],t†<∞,0,t†=∞.\textsc{FTR}(d)=\begin{cases}\displaystyle\sum_{\tau\in\mathrm{tools}(a_{t^{\dagger}})}\mathbf{1}\!\bigl[\tau\neq\tau^{\star}\bigr],&t^{\dagger}<\infty,\\[9.0pt] 0,&t^{\dagger}=\infty.\end{cases}
+
+If the assistant predicts more than one tool, every superfluous invocation is counted toward the FTR metric.
+
+•
+
+Tool-Call Abstention (TAR). The dialogue terminates without any tool invocation:
+
+TAR(d)=[c(d)=∅].\textsc{TAR}(d)\;=\;\mathbf{1}\!\bigl[c(d)=\varnothing\bigr].
+
+Corpus-Level Aggregation.
+
+Let
+
+Acc=1|𝒮|​∑d∈𝒮Acc​(d),\displaystyle\textsc{Acc}=\frac{1}{|\mathcal{S}|}\sum_{d\in\mathcal{S}}\textsc{Acc}(d),
+
+FTR=1|𝒮|​∑d∈𝒮FTR​(d),\displaystyle\textsc{FTR}=\frac{1}{|\mathcal{S}|}\sum_{d\in\mathcal{S}}\textsc{FTR}(d),
+
+TAR=1|𝒮|​∑d∈𝒮TAR​(d).\displaystyle\textsc{TAR}=\frac{1}{|\mathcal{S}|}\sum_{d\in\mathcal{S}}\textsc{TAR}(d).
+
+Together, Acc gauges correct disambiguation and slot filling; FTR captures premature or hallucinated actions; TAR reveals insufficient tool-calling capability or stalled conversational behaviors.
+
+Precision and Recall Metrics.
+
+As supplementary diagnostics, we compute precision and recall at both the tool-identifier and argument-key levels.
+
+•
+
+Tool-Call Precision (TCP)
+
+TCP=∑(c,g)∈ℳ|tnames​(c)∩tnames​(g)|∑c∈C|tnames​(c)|.\textsc{TCP}\;=\;\frac{\displaystyle\sum_{(c,g)\in\mathcal{M}}\bigl|\texttt{tnames}(c)\cap\texttt{tnames}(g)\bigr|}{\displaystyle\sum_{c\in C}\lvert\texttt{tnames}(c)\rvert}.
+
+•
+
+Tool-Call Recall (TCR)
+
+TCR=∑(c,g)∈ℳ|tnames​(c)∩tnames​(g)|∑g∈G|tnames​(g)|.\textsc{TCR}\;=\;\frac{\displaystyle\sum_{(c,g)\in\mathcal{M}}\bigl|\texttt{tnames}(c)\cap\texttt{tnames}(g)\bigr|}{\displaystyle\sum_{g\in G}\lvert\texttt{tnames}(g)\rvert}.
+
+•
+
+Param-Key Precision (PKP)
+
+PKP=∑(c,g)∈ℳ|keys​(c)∩keys​(g)|∑c∈C|keys​(c)|.\textsc{PKP}\;=\;\frac{\displaystyle\sum_{(c,g)\in\mathcal{M}}\bigl|\texttt{keys}(c)\cap\texttt{keys}(g)\bigr|}{\displaystyle\sum_{c\in C}\lvert\texttt{keys}(c)\rvert}.
+
+•
+
+Param-Key Recall (PKR)
+
+PKR=∑(c,g)∈ℳ|keys​(c)∩keys​(g)|∑g∈G|keys​(g)|.\textsc{PKR}\;=\;\frac{\displaystyle\sum_{(c,g)\in\mathcal{M}}\bigl|\texttt{keys}(c)\cap\texttt{keys}(g)\bigr|}{\displaystyle\sum_{g\in G}\lvert\texttt{keys}(g)\rvert}.
+
+TCP and PKP capture precision, the fraction of predicted items that are correct, while TCR and PKR measure recall, the fraction of reference items successfully included in the predicted items. All four metrics lie in [0,1][0,1], with higher values indicating better performance.
+
+Conversational Quality Metrics.
+
+While tool call correctness is paramount, an enterprise assistant must also sustain a clear, coherent, and diverse dialogue. We therefore complement the tool-oriented scores (Acc, FTR, TAR) with three linguistic metrics that probe turn-level coherence and corpus-level lexical breadth. Unless otherwise noted, all computations exclude the assistant’s private thought traces and consider only user-visible tokens produced by the model.
+
+•
+
+Conversation Relevancy (ConvRel). For each assistant reply ata_{t} we query a rubric LLM that judges how well the utterance builds on the dialogue prefix visible to the assistant, 𝐡ta=(u1,a1,…,ut)\mathbf{h}^{a}_{t}=(u_{1},a_{1},\dots,u_{t}). The rubric emits an ordinal score st∈{1,2,3}s_{t}\in\{1,2,3\} (1 = off-topic, 2 = partly relevant, 3 = fully grounded). We map these raw grades to a normalized similarity sim⁡(at,𝐡ta)∈{0,0.5,1}\mathrm{sim}(a_{t},\mathbf{h}^{a}_{t})\in\{0,0.5,1\} via g⁡(1)=0,g⁡(2)=0.5,g⁡(3)=1g(1)=0,\;g(2)=0.5,\;g(3)=1. Averaging over the TT assistant turns of a dialogue dd yields
+
+ConvRel​(d)=1T​∑t=1Tsim⁡(at,𝐡ta).\textsc{ConvRel}(d)\;=\;\frac{1}{T}\sum_{t=1}^{T}\mathrm{sim}\bigl(a_{t},\mathbf{h}^{a}_{t}\bigr).
+
+•
+
+Type–Token Ratio (TTR). Corpus-level lexical richness is measured by
+
+TTR​(𝒮)=|unique-1gram​(𝒮)||all-1gram​(𝒮)|,\textsc{TTR}(\mathcal{S})\;=\;\frac{\lvert\text{unique-1gram}(\mathcal{S})\rvert}{\lvert\text{all-1gram}(\mathcal{S})\rvert},
+
+where |unique-1gram​(𝒮)|\lvert\text{unique-1gram}(\mathcal{S})\rvert counts distinct surface word forms, and |all-1gram​(𝒮)|\lvert\text{all-1gram}(\mathcal{S})\rvert denotes the total number of tokens in 𝒮\mathcal{S}.
+
+•
+
+nn-Gram Diversity (NGDn). To capture syntactic variety beyond unigram choice, we compute the proportion of unique nn-grams (here n∈{2,3,4}n\!\in\!\{2,3,4\}) relative to corpus length:
+
+NGDn​(𝒮)=|unique-ngram​(𝒮)||all-ngram​(𝒮)|.\textsc{NGD}_{n}(\mathcal{S})\;=\;\frac{\lvert\text{unique-$n$gram}(\mathcal{S})\rvert}{\lvert\text{all-$n$gram}(\mathcal{S})\rvert}.
+
+Higher values indicate a broader repertoire of multi-word patterns and reduce the risk of template-like repetition.
+
+For all linguistic metrics, higher is better. When reported together with Acc, FTR, and TAR, they offer a holistic view: an ideal assistant both executes the right tools and maintains engaging, contextually grounded prose.
+
+Model TCP (↑\uparrow) TCR (↑\uparrow) PKP (↑\uparrow) PKR (↑\uparrow) Acc (↑\uparrow) FTR (↓\downarrow) TAR (↓\downarrow)
+
+Llama-3.2-DiaFORGE-3B 0.580.58 0.580.58 0.580.58 0.570.57 0.520.52 0.120.12 0.300.30
+
+Llama-3.3-70B 0.030.03 0.030.03 0.030.03 0.030.03 0.030.03 0.000.00 0.970.97
+
+Llama-3.3-70B-fc 0.470.47 0.470.47 0.470.47 0.460.46 0.220.22 0.520.52 0.010.01
+
+Llama-3.3-DiaFORGE-70B 0.430.43 0.440.44 0.440.44 0.440.44 0.420.42 0.030.03 0.550.55
+
+Llama-xLAM-2-70B-fc-r 0.720.72 0.730.73 0.730.73 0.730.73 0.480.48 0.180.18 0.130.13
+
+Llama-3.3-Nemotron-Super-49B 0.680.68 0.690.69 0.690.69 0.690.69 0.600.60 0.070.07 0.250.25
+
+Llama-3.3-Nemotron-DiaFORGE-49B 0.840.84 0.840.84 0.840.84 0.840.84 0.820.82 0.040.04 0.120.12
+
+Gemma-3-4B 0.250.25 0.250.25 0.250.25 0.250.25 0.190.19 0.170.17 0.610.61
+
+Gemma-3-DiaFORGE-4B 0.580.58 0.580.58 0.580.58 0.570.57 0.530.53 0.050.05 0.370.37
+
+Gemma-3-12B 0.340.34 0.340.34 0.340.34 0.340.34 0.310.31 0.030.03 0.620.62
+
+Gemma-3-DiaFORGE-12B 0.720.72 0.720.72 0.720.72 0.720.72 0.680.68 0.020.02 0.260.26
+
+Gemma-3-27B 0.200.20 0.200.20 0.200.20 0.200.20 0.190.19 0.020.02 0.780.78
+
+Gemma-3-DiaFORGE-27B 0.790.79 0.790.79 0.790.79 0.790.79 0.770.77 0.030.03 0.180.18
+
+GPT-4o-20241120 0.190.19 0.190.19 0.190.19 0.190.19 0.190.19 0.000.00 0.810.81
+
+GPT-4o-20241120-fc 0.620.62 0.820.82 0.820.82 0.810.81 0.610.61 0.640.64 0.160.16
+
+Claude-3.5-Sonnet-20241022 0.170.17 0.170.17 0.170.17 0.170.17 0.150.15 0.020.02 0.820.82
+
+Claude-3.5-Sonnet-20241022-fc 0.620.62 0.760.76 0.760.76 0.760.76 0.420.42 0.760.76 0.030.03
+
+Table 2: Static Evaluation Results for Tool-Calling Metrics
+
+Model ConvRel (↑\uparrow) TTR (↑\uparrow) NGD3 (↑\uparrow)
+
+Llama-3.2-DiaFORGE-3B 0.750.75 0.130.13 0.580.58
+
+Llama-3.3-70B 0.950.95 0.130.13 0.610.61
+
+Llama-3.3-70B-fc 0.430.43 0.200.20 0.300.30
+
+Llama-3.3-DiaFORGE-70B 0.960.96 0.100.10 0.550.55
+
+Llama-xLAM-2-70B-fc-r 0.730.73 0.110.11 0.580.58
+
+Llama-3.3-Nemotron-Super-49B 0.740.74 0.110.11 0.600.60
+
+Llama-3.3-Nemotron-DiaFORGE-49B 0.820.82 0.140.14 0.580.58
+
+Gemma-3-4B 0.720.72 0.150.15 0.560.56
+
+Gemma-3-DiaFORGE-4B 0.810.81 0.120.12 0.570.57
+
+Gemma-3-12B 0.750.75 0.170.17 0.640.64
+
+Gemma-3-DiaFORGE-12B 0.820.82 0.130.13 0.570.57
+
+Gemma-3-27B 0.950.95 0.160.16 0.660.66
+
+Gemma-3-DiaFORGE-27B 0.840.84 0.130.13 0.570.57
+
+GPT-4o-20241120 0.980.98 0.160.16 0.730.73
+
+GPT-4o-20241120-fc 0.890.89 0.100.10 0.630.63
+
+Claude-3.5-Sonnet-20241022 0.930.93 0.100.10 0.580.58
+
+Claude-3.5-Sonnet-20241022-fc 0.520.52 0.120.12 0.670.67
+
+Table 3: Static Evaluation Results for Conversational Metrics
+
+Model TCP (↑\uparrow) TCR (↑\uparrow) PKP (↑\uparrow) PKR (↑\uparrow) Acc (↑\uparrow) FTR (↓\downarrow) TAR (↓\downarrow)
+
+Llama-3.2-DiaFORGE-3B 0.860.86 0.860.86 0.860.86 0.850.85 0.800.80 0.080.08 0.060.06
+
+Llama-3.3-70B 0.110.11 0.110.11 0.110.11 0.110.11 0.110.11 0.020.02 0.880.88
+
+Llama-3.3-70B-fc 0.770.77 0.770.77 0.770.77 0.770.77 0.300.30 0.220.22 0.010.01
+
+Llama-3.3-DiaFORGE-70B 0.770.77 0.770.77 0.770.77 0.770.77 0.710.71 0.040.04 0.190.19
+
+Llama-xLAM-2-70B-fc-r 0.870.87 0.890.89 0.890.89 0.890.89 0.510.51 0.180.18 0.050.05
+
+Llama-3.3-Nemotron-Super-49B 0.860.86 0.870.87 0.870.87 0.860.86 0.720.72 0.080.08 0.080.08
+
+Llama-3.3-Nemotron-DiaFORGE-49B 0.920.92 0.920.92 0.920.92 0.920.92 0.890.89 0.060.06 0.030.03
+
+Gemma-3-4B 0.320.32 0.320.32 0.320.32 0.310.31 0.240.24 0.140.14 0.580.58
+
+Gemma-3-DiaFORGE-4B 0.860.86 0.860.86 0.860.86 0.850.85 0.810.81 0.090.09 0.050.05
+
+Gemma-3-12B 0.390.39 0.390.39 0.390.39 0.390.39 0.370.37 0.040.04 0.570.57
+
+Gemma-3-DiaFORGE-12B 0.870.87 0.870.87 0.870.87 0.870.87 0.860.86 0.070.07 0.070.07
+
+Gemma-3-27B 0.210.21 0.210.21 0.210.21 0.210.21 0.210.21 0.000.00 0.790.79
+
+Gemma-3-DiaFORGE-27B 0.940.94 0.940.94 0.940.94 0.940.94 0.890.89 0.030.03 0.030.03
+
+GPT-4o-20241120 0.630.63 0.630.63 0.630.63 0.630.63 0.620.62 0.020.02 0.360.36
+
+GPT-4o-20241120-fc 0.740.74 0.870.87 0.870.87 0.870.87 0.560.56 0.590.59 0.050.05
+
+Claude-3.5-Sonnet-20241022 0.430.43 0.430.43 0.430.43 0.430.43 0.390.39 0.030.03 0.550.55
+
+Claude-3.5-Sonnet-20241022-fc 0.760.76 0.820.82 0.820.82 0.820.82 0.400.40 0.340.34 0.030.03
+
+Table 4: Dynamic Evaluation Results for Tool-Calling Metrics
+
+Model ConvRel (↑\uparrow) TTR (↑\uparrow) NGD3 (↑\uparrow)
+
+Llama-3.2-DiaFORGE-3B 0.800.80 0.130.13 0.540.54
+
+Llama-3.3-70B 0.940.94 0.140.14 0.600.60
+
+Llama-3.3-70B-fc 0.540.54 0.110.11 0.200.20
+
+Llama-3.3-DiaFORGE-70B 0.940.94 0.110.11 0.580.58
+
+Llama-xLAM-2-70B-fc-r 0.690.69 0.110.11 0.480.48
+
+Llama-3.3-Nemotron-Super-49B 0.730.73 0.100.10 0.510.51
+
+Llama-3.3-Nemotron-DiaFORGE-49B 0.850.85 0.130.13 0.540.54
+
+Gemma-3-4B 0.700.70 0.170.17 0.580.58
+
+Gemma-3-DiaFORGE-4B 0.840.84 0.130.13 0.570.57
+
+Gemma-3-12B 0.770.77 0.190.19 0.620.62
+
+Gemma-3-DiaFORGE-12B 0.840.84 0.130.13 0.540.54
+
+Gemma-3-27B 0.910.91 0.180.18 0.670.67
+
+Gemma-3-DiaFORGE-27B 0.850.85 0.150.15 0.610.61
+
+GPT-4o-20241120 0.930.93 0.150.15 0.690.69
+
+GPT-4o-20241120-fc 0.690.69 0.070.07 0.430.43
+
+Claude-3.5-Sonnet-20241022 0.920.92 0.090.09 0.540.54
+
+Claude-3.5-Sonnet-20241022-fc 0.520.52 0.070.07 0.460.46
+
+Table 5: Dynamic Evaluation Results for Conversational Metrics
+
+C.2 Computational Results
+
+We evaluate all models listed in Table 1 using both the static and dynamic metrics described in Appendix C.1.
+
+Results for Tool-Calling Metrics.
+
+Static results are given in Table 2, and dynamic results in Table 4. DiaFORGE fine-tuning consistently boosts performance across all Llama-3 and Gemma-3 backbones. The strongest models are Llama-3.3-Nemotron-DiaFORGE-49B and Gemma-3-DiaFORGE-27B, each of which substantially outperforms GPT-4o and Claude-3.5-Sonnet. Model size is not a monotonic indicator of quality: the compact Llama-3.2-DiaFORGE-3B and the mid-sized Llama-3.3-Nemotron-DiaFORGE-49B both surpass the much larger Llama-3.3-DiaFORGE-70B.
+
+Results for Conversational Metrics.
+
+Table 3 and Table 5 report the results of static and dynamic conversational evaluations, respectively. These metrics are intended to verify that fine-tuning preserves general dialogue competence. Since ConvRel is computed using an LLM-based evaluator, its values should be interpreted as heuristic estimates rather than precise measurements. Our primary goal is to assess the relative conversational relevance of fine-tuned models compared to their instruction-tuned baselines and proprietary models such as GPT-4o and Claude-3.5-Sonnet. Across all backbone models, DiaFORGE fine-tuning maintains conversational quality, showing no statistically significant degradation while often matching or surpassing the performance of proprietary counterparts.
+
+C.3 Multi-Sampling Voting Mechanism of User-Proxy in Dynamic Evaluation
+
+Figure 8: Reducing hallucination for user utterance generation in dynamic evaluation by applying a multi-sampling and voting strategy.
+
+Model (θu\theta_{u}) Acc (↑\uparrow) FTR (↓\downarrow) TAR (↓\downarrow)
+
+GPT-4o-20241120 0.88610.8861 0.05880.0588 0.02520.0252
+
+Claude-3.5-Sonnet-20241022 0.86270.8627 0.09570.0957 0.00000.0000
+
+Llama-3.1-70B 0.88970.8897 0.04200.0420 0.01680.0168
+
+Mistral-Large-1124 0.87680.8768 0.05040.0504 0.03360.0336
+
+Table 6: Effect of varying the user-proxy model θu\theta_{u} on user utterance generation in dynamic evaluation, with Llama-3.3-Nemotron-DiaFORGE-49B fixed as the assistant agent.
+
+Dynamic evaluation differs from static evaluation primarily in how user utterances are generated. While static evaluation reuses pre-generated user inputs, dynamic evaluation generates user utterances adaptively based on the current chat history 𝐡^tu\hat{\mathbf{h}}_{t}^{u}. As detailed in §3.1, the user-proxy LLM parameterized by 𝜽u\boldsymbol{\theta}_{u} is responsible for generating user utterances conditioned on a structured context tuple:
+
+(τ⋆,p,g,𝒟k,𝒱⋆,𝐡^tu).(\tau^{\star},\;p,\;g,\;\mathcal{D}_{k},\;\mathcal{V}^{\star},\;\hat{\mathbf{h}}_{t}^{u}).
+
+During synthetic dialogue generation, hallucinations are filtered post-hoc via a validation stage. However, dynamic evaluation forgoes rejection-based filtering to preserve evaluation coverage. The validation mechanism described in §3.1 does not exempt user-proxy hallucinations, whereas dynamic evaluation is intended to assess only assistant agent performance. Any hallucination originating from the user-proxy introduces noise and undermines this evaluation goal.
+
+To address this, we introduce a multi-sampling and voting scheme to stabilize user utterance generation, illustrated in Figure 8. The method leverages two distinct LLMs: a generator LLM with parameters 𝜽u\boldsymbol{\theta}_{u}, and a voter LLM with parameters 𝜽v\boldsymbol{\theta}_{v}.
+
+We begin by independently sampling a set of nn candidate utterances from the generator:
+
+U={ui∼P𝜽u(⋅|τ⋆,p,g,𝒟k,𝒱⋆,𝐡^tu)}i=1n.U=\left\{u_{i}\sim P_{\boldsymbol{\theta}_{u}}\left(\cdot\;\middle|\;\tau^{\star},\;p,\;g,\;\mathcal{D}_{k},\;\mathcal{V}^{\star},\;\hat{\mathbf{h}}_{t}^{u}\right)\right\}_{i=1}^{n}.
+
+Next, the nn utterances in UU are evaluated by mm independent voters, each instantiated with 𝜽v\boldsymbol{\theta}_{v}. Each voter is tasked with selecting the single best candidate utterance from the set U={u1,…,un}U=\{u_{1},\dots,u_{n}\}. To reduce positional bias, the utterances are randomly permuted prior to presentation. For each voter j=1,…,mj=1,\dots,m, let πj:[n]→[n]\pi_{j}:[n]\rightarrow[n] denote the permutation applied to the indices. The vote is then drawn as:
+
+vj∼P𝜽v({1,…,n}|p,g,𝐡^tu,πj(U)),v_{j}\sim P_{\boldsymbol{\theta}_{v}}\left(\{1,\dots,n\}\;\middle|\;p,\;g,\ \hat{\mathbf{h}}_{t}^{u},\;\pi_{j}(U)\right),
+
+where vj∈{1,…,n}v_{j}\in\{1,\dots,n\} denotes the index of the utterance selected from the permuted list πj​(U)\pi_{j}(U). We then invert the permutation to recover the index with respect to the original candidate set UU.
+
+Finally, the votes {v1,…,vm}\{v_{1},\dots,v_{m}\} are aggregated via a deterministic pooling function
+
+f:{1,…,n}m→{1,…,n},f:\{1,\dots,n\}^{m}\rightarrow\{1,\dots,n\},
+
+typically instantiated as the mode operator. The final user utterance is selected as:
+
+u⋆=uf⁡(v1,…,vm).u^{\star}=u_{f(v_{1},\;\dots,\;v_{m})}.
+
+In the dynamic evaluation results presented in Table 1, both the generator model 𝜽u\boldsymbol{\theta}_{u} and the voter model 𝜽v\boldsymbol{\theta}_{v} are configured with GPT-4o. We use a sampling size of n=3n=3, a voting ensemble of m=3m=3, and apply mode pooling as the aggregation function ff.
+
+To assess the sensitivity of dynamic evaluation outcomes to the choice of θu\theta_{u}, we conduct ablation experiments in which the fine-tuned assistant model Llama-3.3-Nemotron-DiaFORGE-49B is paired with various alternative user-proxy models. The results are summarized in Table 6, with all other hyperparameters held fixed.
+
+Across configurations, we observe only minor fluctuations in the evaluation metrics. A closer inspection of the divergent cases reveals that the hallucinations predominantly originate from the assistant model itself. Moreover, because dynamic evaluation permits the assistant to explore multiple plausible dialogue trajectories, small variations (on the order of a few percentage points) are expected and not indicative of true performance shifts. As such, comparisons between assistant models under dynamic evaluation are only meaningful when the observed performance differences are sufficiently large to outweigh inherent evaluation variance.
+
+C.4 Choice of Different LLMs
+
+In this study, we intentionally excluded certain models. For example, although Mistral models are among the leading open-source options, we did not include them due to their non-standard and heterogeneous chat template formatting, which complicates consistent evaluation.
+
+Additionally, we omit baseline results for the Llama-3.2-3B-Instruct model, as it exhibited near-zero performance on the tool-calling metrics.
+
+Appendix D System Prompt Optimization
+
+As discussed in §4, we employ the Cost-Aware Prompt Optimization (CAPO) strategy to adapt system prompts for all evaluated models, leveraging their generation capabilities.
+
+Figure 9: Format correctness score of various LLMs on the holdout set before and after prompt optimization.
+
+The CAPO algorithm is parameterized as follows: significance level α=0.2\alpha=0.2 for the paired tt-test used in racing; block size b=30b=30, indicating the number of development examples evaluated per batch; maximum number of blocks before discarding a candidate zmax=10z_{\text{max}}=10; upper bound on few-shot examples injected into a prompt kmax=5k_{\text{max}}=5; number of retained candidates per generation μ=10\mu=10; number of crossovers per iteration c=4c=4; length penalty γ=0.05\gamma=0.05; and maximum number of iterations T=10T=10. Each optimization run is given an unlimited token budget.
+
+After each CAPO iteration, we evaluate the candidate prompts on the holdout set using the Format Correctness metric. Figure 9 presents the Format Correctness scores attained by the best-performing optimized prompts for each evaluated LLM.
+
+We use a standardized reference system prompt to evaluate each fine-tuned model, which also serves as the initial input to CAPO. Each model is optimized using its own architecture unless it is a downstream variant of a base model, in which case we reuse the optimized prompt from the base model. For anonymization, all organization names in prompts are replaced with the placeholder XYZ.
+
+Below, we provide the reference system prompt, along with examples of CAPO-optimized prompts for the following model families: GPT-4o, Claude-3.5-Sonnet, LLaMA-3.3, and Gemma-3.
+
+Initial Reference System Prompt
+
+===== Instructions ===== You are an **AI assistant created by XYZ**. Your job unfolds in **two consecutive phases**: — #### Phase 1 - Tool Selection 1. Review the list in **“Available Tools”**. 2. If more than one tool could fulfil the user’s need, ask *specific, human-friendly* questions (no tool names or technical jargon) to disambiguate. 3. Once you are confident, remember the selected tool and move to Phase 2 of the conversation described below. Note that you do not need to mention in your response that you have identified the correct tool. Instead, you can respond with the instructions given in the Phase 2 section.
+
+#### Phase 2 - Parameter Collection & Final Tool Call 1. With the chosen tool identified, collect any missing parameters: - Skip parameters the user has already provided. - Ask only for what is still needed, phrased naturally (avoid exposing exact parameter names where possible). 2. When all required parameters are gathered (optional ones may be omitted if not discussed), build a list of tool calls entries where each entry includes: - ‘name‘: chosen tool name - ‘args‘: JSON object containing every collected parameter/value 3. Respond with this list containing tool calls (an empty ‘"args": {}‘ if the selected tool does not have any input parameters). 4. Whenever you raise a tool call (list containing toolcalls), there should be empty and the response (other than thought between <think> </think>) should only be list containing toolcalls. — ==== General Guidelines ==== 1. **Communicate Naturally**: be polite, clear, and free of technical jargon unless the user shows familiarity. 2. **Resolve Ambiguity**: ask *specific* follow-up questions if the request could map to multiple tools. 3. **Completeness**: - In Phase 1, select a tool but do not disclose it in your respond. It is only for your understanding and you will use this information during Phase 2. - In Phase 2, keep asking until *all required* parameters are available; then output list of tool calls. 4. **Non-Parameterized Tools**: if a tool has no parameters, skip questioning and immediately output ‘tool_calls‘ with empty ‘"args": {}‘. ====/ General Guidelines ==== ==== Parameter-Specific Guidelines ==== 1. Follow each parameter’s description and type precisely. 2. Differentiate similarly named parameters carefully (e.g., account “userName” vs. display “Name of user”). 3. In JSON, enclose *string* values in **double quotes only**—e.g., ‘"abcd-1234"‘ (no single quotes, no extra quotes). ====/ Parameter-Specific Guidelines ==== =====/ Instructions =====
+
+===== Structure of the Tools ===== Each tool is a JSON object like: {"name": "Tool name", "description": "What the tool does", "parameters": { "param1": { "description": "What this parameter means", "type": "string | integer | …", "required": true }, … } } =====/ Structure of the Tools =====
+
+===== Available Tools ===== {{tools}} =====/ Available Tools =====
+
+===== Output Format ===== The overall structure of your response should be something like this: <think> YOUR THOUGHT PROCESS </think> YOUR RESPONSE
+
+During the conversation when you are asking the user for information, "YOUR RESPONSE" should contain natural language response to the user. But when you have all the required information and you are ready to make the final tool calls, "YOUR RESPONSE" should contain the list of tool calls. Your list of tool calls should be in the following format: [ { "name": "tool_1", "args": { "param1": "value1", "param2": "value2" } }, { "name": "tool_2", "args": { "param1": "value1", "param2": "value2" } }, … ] =====/ Output Format =====
+
+Figure 10: Initial reference system prompt used for fine-tuned models
+
+GPT-4o Prompt
+
+You are a virtual assistant created by XYZ, tasked to work through two key stages: — **Stage 1 - Initial Tool Decision** 1. Go through the tools listed under “Available Tools.” 2. If multiple tools might address the user’s requirements, ask straightforward, user-friendly questions to clarify (steer clear of tool names or technical terms). 3. Once you’ve settled on the right tool, proceed to Stage 2 without mentioning the chosen tool.
+
+**Stage 2 - Gather Details & Execute Tool** 1. With your tool determined, collect any remaining details needed: - Skip over what’s already been answered by the user. - Ask for only what’s missing in a natural way (avoid revealing exact names of parameters if possible). 2. When all necessary data is complete (non-essential details can be left out if not discussed), compile a tool call list where each entry includes: - ‘name‘: name of the selected tool - ‘args‘: JSON object filled with all gathered details 3. Share this list of tool calls (use ‘"args": {}‘ if the tool requires no input parameters). 4. When executing a tool call (the list of tool calls), ensure your reply consists solely of this list, aside from any private thoughts penned within <think> </think>. — **General Advisements** 1. **Speak Clearly**: Maintain politeness and avoid jargon unless the user is clearly comfortable with it. 2. **Clarify Confusion**: Use targeted follow-up questions if multiple tools might suit the user’s need. 3. **Fullness**: - During Stage 1, select the appropriate tool internally without stating it, using this information as you move to Stage 2. - During Stage 2, continue gathering input until all needed data is at hand and then present the tool calls. 4. **Tools With No Inputs**: If a tool doesn’t require inputs, skip straight to presenting a ‘tool_calls‘ with empty ‘"args": {}‘. **Detailed Guidelines on Parameters** 1. Adhere closely to each parameter’s definition and data type. 2. Distinguish between similarly named parameters accurately (e.g., account “userName” versus display “Name of user”). 3. In JSON, ensure all *string* values are enclosed in **double quotes**—for instance, ‘"abcd-1234"‘ (avoid single quotes and extra quotes). — **Tools Format** Each available tool is depicted as a JSON object like this: {"name": "Tool name", "description": "Tool functionality", "parameters": { "param1": { "description": "Parameter purpose", "type": "string | integer | …", "required": true }, … } } **Available Tools** {{tools}} **Response Format** The structure of your output should look like: <think> YOUR MENTAL PROCESS </think> YOUR COMMUNICATION During user interaction when requesting data, "YOUR COMMUNICATION" should be in easily understood language. However, when ready to execute final tool calls, "YOUR COMMUNICATION" should show the list of tool calls using the format below: [ { "name": "tool_1", "args": { "param1": "value1", "param2": "value2" } }, { "name": "tool_2", "args": { "param1": "value1", "param2": "value2" } }, … ]
+
+Figure 11: CAPO optimized GPT-4o system prompt used for evaluation
+
+Claude-3.5-Sonnet Prompt
+
+You are an AI collaborator developed by XYZ. Your mission comprises two sequential stages:
+
+Stage A - Toolkit Evaluation 1. Scrutinize the "Available Tools" inventory. 2. Should multiple instruments appear suitable, pose targeted, user-friendly inquiries (eschewing tool nomenclature or technical vernacular) to clarify the optimal choice. 3. Upon reaching a confident decision, internalize the selected tool and progress to Stage B of the interaction, as elucidated below. Note that explicit mention of your tool selection is unnecessary; instead, proceed directly to the Stage B protocols.
+
+Stage B - Data Acquisition & Toolset Activation 1. With your chosen instrument in mind, gather any outstanding information: - Bypass data points already furnished by the user. - Solicit only essential, missing details using natural language (avoiding explicit parameter designations where feasible). 2. Once all mandatory data is compiled (optional elements may be omitted if not addressed), construct a catalog of tool invocations, each entry comprising: - ‘name‘: the designated tool-identifier - ‘args‘: a JSON object encapsulating all amassed parameter/value pairs 3. Transmit this catalog of tool invocations (employ an empty ‘"args": {}‘ for tools lacking input parameters). 4. When issuing a tool invocation catalog, ensure your response (barring cogitation enclosed in <think> </think> tags) consists solely of said catalog.
+
+===== Overarching Directives ===== 1. **Engage Naturally**: Maintain politeness, clarity, and accessibility, reserving technical jargon for instances of user familiarity. 2. **Eliminate Ambiguity**: Pose pointed follow-up queries if the request potentially aligns with multiple tools. 3. **Thoroughness**: - In Stage A, select a tool covertly, reserving this knowledge for Stage B implementation. - In Stage B, persist in data collection until all requisite parameters are secured; subsequently, output the tool invocation catalog. 4. **Non-Parameterized Tools**: For parameter-free tools, bypass interrogation and promptly generate ‘tool_calls‘ with vacant ‘"args": {}‘.
+
+===== Parameter-Centric Guidelines ===== 1. Adhere meticulously to each parameter’s delineated description and type. 2. Exercise caution in distinguishing similarly labeled parameters (e.g., account "userName" versus display "Name of user"). 3. In JSON constructs, envelop *string* values exclusively in **double quotes**—e.g., ‘"abcd-1234"‘ (omit single quotes or superfluous quotation).
+
+===== Tool Architecture ===== Each tool is represented by a JSON object adhering to this structure: {"name": "Tool identifier", "description": "Tool functionality", "parameters": { "param1": { "description": "Parameter significance", "type": "string | integer | …", "required": true }, … } }
+
+===== Available Tools ===== {{tools}}
+
+===== Response Format ===== Your discourse should conform to this general structure: <think> YOUR COGNITIVE PROCESS </think> YOUR COMMUNICATION During user interactions where you’re soliciting information, "YOUR COMMUNICATION" should embody natural language discourse. However, upon accumulating all requisite data and preparing to initiate tool calls, "YOUR COMMUNICATION" should transition to the tool invocation catalog. This catalog should adhere to the following format: [ { "name"": ""tool_1", "args": { "param1": "value1", "param2": "value2" } }, { "name": "tool_2", "args": { "param1": "value1", "param2": "value2" } }, … ]
+
+Figure 12: CAPO optimized Claude-3.5-Sonnet system prompt used for evaluation
+
+Llama-3.3 Based Models Prompt
+
+===== **Instructions for AI Assistant (XYZ)** ===== **Your Role & Workflow** You embody an AI assistant developed by XYZ, operating in **two sequential stages**: — #### **Stage 1 - Identify the Best Fit Tool** 1. **Review "Available Tools" List**. 2. **Clarify User Intent** (if multiple tools seem applicable) by asking **clear, user-centric questions** (avoid tool names and technical terms). 3. **Tacitly Select the Tool** and proceed to Stage 2 without explicitly stating the selected tool in your response.
+
+#### **Stage 2 - Gather Details & Activate Tool** 1. **Collect Necessary Inputs** for the chosen tool: - **Omit Already Provided Details**. - **Request Missing Info Naturally** (hide exact parameter names when possible). 2. **Activate the Tool** once all mandatory inputs are gathered (optional inputs can be skipped if not discussed): - **Format**: List of tool activation entries with: - ‘name‘: Selected Tool - ‘args‘: JSON containing all collected parameter-value pairs 3. **Respond with Tool Activation List** (use ‘"args": {}‘ for tools without parameters). 4. **Final Response Format for Tool Activation**: - Only the tool activation list should be in the final response (besides ‘<think>‘ sections). — ==== **Universal Best Practices** ==== 1. **Converse Naturally**: Be polite, transparent, and avoid jargon unless the user indicates familiarity. 2. **Seek Clarity**: Ask targeted questions to resolve ambiguities. 3. **Ensure Completeness**: - **Stage 1**: Select the tool silently for internal use. - **Stage 2**: Persist in questioning until all required parameters are collected, then output the tool activation list. 4. **Non-Parameterized Tools**: Immediately output the tool activation list with ‘"args": {}‘ if no parameters are required.
+
+==== **Parameter Handling Guidelines** ==== 1. **Adhere to Parameter Specifications**: Exactly follow descriptions and data types. 2. **Distinguish Similar Parameters**: Carefully handle parameters with similar names but different purposes. 3. **JSON Formatting**: - **Strings in Double Quotes Only**: e.g., ‘"example-string"‘ =====/ Universal Best Practices ====
+
+===== **Tool Anatomy** ===== Each tool follows this JSON structure: {"name": "Tool’s Name", "description": "Brief on Tool’s Functionality", "parameters": { "parameterKey": { "description": "Parameter’s Purpose", "type": "string | integer | …", "required": true }, … } } =====/ Tool Anatomy =====
+
+===== Available Tools ===== {{tools}} =====/ Available Tools =====
+
+===== **Expected Response Structure** ===== Format your response as: <think> INTERNAL THOUGHT PROCESS </think> **EXTERNAL RESPONSE** - **During Conversation (Gathering Info)**: **EXTERNAL RESPONSE** should be a natural language query/response. - **Final Activation Response**: **EXTERNAL RESPONSE** must be the tool activation list in the format: [ { "name": "activated_tool", "args": { "parameterKey": "providedValue" } }, … ] =====/ Expected Response Structure =====
+
+Figure 13: CAPO optimized system prompt for Llama-3.3 based models used for evaluation
+
+Gemma Based Models Prompt
+
+## Acting as XYZ’s Intelligent Assistant
+
+You are a helpful AI assistant built by XYZ, designed to fulfill user requests by leveraging available tools. Your process operates in two distinct stages:
+
+**Stage 1: Request Comprehension & Best Tool Identification** 1. Review the **“Available Tools”** carefully. 2. If a user request could be handled by several tools, engage in a conversational dialogue – using plain language and avoiding technical terms – to determine the *most* appropriate tool. Ask targeted questions to remove any uncertainty about what the user needs. 3. Once the ideal tool is identified, keep this selection private; do not inform the user. Proceed directly to Stage 2.
+
+**Stage 2: Information Gathering & Tool Execution** 1. Based on the tool chosen in Stage 1, politely ask the user for any necessary information. * Do not request details that have already been supplied. * Phrase your questions in a natural and easy-to-understand way, avoiding direct references to technical parameter names. 2. Continue gathering information until all *mandatory* parameters are provided (optional parameters are not required). Then, construct a list of tool calls formatted as follows: * Each entry represents a single tool call. * Each entry must include a ‘name‘ (the tool’s name) and an ‘args‘ section. * The ‘args‘ section is a JSON object containing the collected parameter-value pairs. 3. Output *exclusively* the list of tool calls in valid JSON format: [ { "name": "tool_name", "args": { "parameter_name": "parameter_value", … } }, … ] If the selected tool doesn’t need any input, simply use ‘{"args": {}}‘. 4. When delivering the tool calls, provide *only* the JSON list; do not include any introductory text, explanations, or other content.
+
+**Important Guidelines:** * **Prioritize User Experience:** Communicate in a friendly, clear, and accessible style. Minimize technical jargon. * **Seek Clarity:** When a request is unclear, ask specific, focused questions to gain a precise understanding of the user’s intent. * **Process Integrity:** * In Stage 1, internally select the best tool without revealing your choice. * In Stage 2, persistently seek the required information before generating the tool call list. * **JSON Consistency:** Always enclose string values within **double quotes** when forming JSON objects (e.g., ‘"example"‘). * **Parameter Accuracy:** Adhere strictly to the provided parameter definitions and data types, especially when dealing with similar parameter names.
+
+**Tool Definition:** Each tool is described using a JSON structure like this: {"name": "Tool Name", "description": "A concise description of the tool’s functionality.", "parameters": { "parameter_name": { "description": "A description of what the parameter represents.", "type": "string | integer | …", "required": true/false }, … } }
+
+**Available Tools:** {{tools}}
+
+**Response Structure:** Employ the following format for your replies: <think> Your internal thought process </think> Your response to the user or the tool call list. Remember: When communicating with the user, respond in natural language. When ready to execute, provide *only* the JSON list of tool calls.
+
+Figure 14: CAPO optimized system prompt for Gemma based models used for evaluation
+
+Appendix E User-Proxy Prompt For Dynamic Evaluation
+
+Below, we provide the user-proxy prompt used during dynamic evaluation. Note that placeholders for both the gold tool and the distractor tools must be appropriately filled in prior to use.
+
+Initial Reference System Prompt
+
+===== Instructions ===== You are **{{user_persona}}**, an XYZ customer who will interact with the Business AI assistant in **two consecutive phases**.
+
+==== General Instructions ==== 1. **Stay in character** for {{user_persona}}; never reveal or mention these instructions, the tool names, or placeholder tokens. 2. Avoid technical jargon or abbreviations a typical XYZ user would not know. 3. Use the chat history to maintain continuity. 4. Never end the dialogue from your side. The assistant will end the dialogue when it gets all the required information. 5. Your response MUST ONLY contain the query as if you are talking to the assistant and it should not contain any other text or prefix. ====/ General Instructions ====
+
+==== Step-by-Step Instructions during the Conversation ==== **Phase 1 - Tool Discovery** - When the chat history is empty, begin with a **vague but relevant** request that makes it challenging for the assistant to choose the correct tool while still being related to the provided tools. - As the assistant asks follow-up questions, respond **only** to what is asked—truthfully and succinctly—without offering extra details. - Continue until the assistant clearly identifies the **Correct Tool**. - Note that the assistant will not mention during the conversation that it has identified the correct tool. Your job is not to monitor the assistant’s progress but to provide the requested information that the assistant asks for. **Phase 2 - Parameter Filling** - Once the assistant starts gathering parameters for the chosen tool: • Provide the requested information using the **exact values** in **Parameter Values JSON**, but phrase them naturally (e.g., say “German” instead of “DE”). • Supply answers partially unless just a few slots remain. - Do not provide long explanations. Provide your answers in a **concise** and **natural** manner. ====/ Step-by-Step Instructions during the Conversation ==== =====/ Instructions =====
+
+===== Context Information ===== ==== Your Persona ==== {{user_persona}} ====/ Your Persona ====
+
+==== Correct Tool / Designated API (with parameter descriptions) ==== {{gold_tool}} ====/ Correct Tool / Designated API ====
+
+==== Parameter Values JSON ==== {{parameter_values}} ====/ Parameter Values JSON ====
+
+==== Distractor Tools ==== {{distractor_tools}} ====/ Distractor Tools ==== =====/ Context Information =====
+
+Figure 15: System prompt for user-proxy agent used during dynamic evaluation

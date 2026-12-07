@@ -1,0 +1,1023 @@
+Cascade: Token-Sharded Private LLM Inference
+
+Rahul Thomas
+
+Affiliation: Ritual
+
+Affiliation: Stanford University
+
+Email: rahulthomas@ritual.net
+
+Louai Zahran
+
+Affiliation: Ritual
+
+Email: louai@ritual.net
+
+Erica Choi
+
+Affiliation: Ritual
+
+Affiliation: Columbia University
+
+Email: erica@ritual.net
+
+Akilesh Potti
+
+Affiliation: Ritual
+
+Email: akilesh@ritual.net
+
+Micah Goldblum
+
+Affiliation: Ritual
+
+Affiliation: Columbia University
+
+Email: micah@ritual.net
+
+Arka Pal ††thanks: Project lead and corresponding author. Affiliation: Ritual
+
+Email: arka@ritual.net
+
+Abstract
+
+As LLMs continue to increase in parameter size, the computational resources required to run them are available to fewer parties. Therefore, third-party inference services – where LLMs are hosted by third parties with significant computational resources – are becoming increasingly popular. However, third party inference raises critical concerns about user data privacy. To mitigate these risks, privacy researchers have developed provably secure schemes for third-party inference, such as Secure Multi-Party Computation (SMPC). However, SMPC protocols have significant computational and communication overhead, and do not scale to large models. In this work, we propose a new multi-party inference protocol, Cascade, that avoids these punitive costs by leveraging sharding in the sequence dimension to maintain privacy, trading off cryptographic privacy guarantees for increased performance and scalability. We demonstrate that Cascade is resistant to a generalization of a recent attack that is highly effective against other statistical privacy schemes, and that it is further resistant to learning-based attacks. As Cascade is orders of magnitude faster than existing schemes, our findings offer practical solutions for secure deployment of modern state-of-the-art LLMs.
+
+1 Introduction
+
+Due to recent advances in their abilities, Large Language Models (LLMs) have been increasingly used for a wide range of tasks, including but not limited to code generation, language processing, and complex reasoning (Zhu et al., 2024; Kasneci et al., 2023; Thirunavukarasu et al., 2023). However, modern LLMs often contain hundreds of billions of parameters and require significant hardware resources to deploy. In particular, recent open-weights models achieve cutting-edge performance (DeepSeek-AI et al., 2025; Qwen et al., 2025) but remain too costly for individuals or organizations to run on their own. Thus, the demand for third-party LLM inference providers has grown significantly. This raises critical privacy risks when data confidentiality is imperative, such as in areas with strict data privacy laws (e.g. GDPR in Europe), or in domains where sensitive individual information is revealed (e.g. healthcare).
+
+As a result, privacy researchers have focused on creating performant protocols for LLM inference, which do not reveal underlying information about the input prompt to the third-party provider. Many of these schemes rely on an approach called Secure Multi-Party Computation (SMPC), which involves multiple parties jointly performing inference, in such a way that no party can reconstruct the input from the information it receives (Yao, 1982; Goldreich et al., 1987). Recently, various SMPC schemes have been formulated for for LLMs (Huang et al., 2022; Hao et al., 2022; Pang et al., 2023; Akimoto et al., 2023; Dong et al., 2023; Li et al., 2024), which rely on protocols based on additive-secret-sharing. These protocols are efficient for the bulk of LLM operations, such as matrix multiplication, but remain bottlenecked at non-linearities. Many works attempt to bypass this limitation by using SMPC-friendly approximations for non-linearities, such as piecewise polynomials. However, such approximations can impact downstream performance, and still remain far more expensive than direct computation of non-linearities.
+
+Therefore, recent works have sought to mitigate non-linearity costs by using statistical obfuscation approaches rather than cryptographic primitives. These schemes are significantly faster than SMPC schemes, but they can only guarantee statistical security, not theoretical security. For example, recent schemes (Zheng et al., 2024; Yuan et al., 2024; Luo et al., 2024a) leveraged the permutation-equivariance properties of transformers (Xu et al., 2024) to obtain permutation-based schemes for private inference. Here, hidden states are revealed as permuted plaintext to the party performing the inference. These works justify security by referring to the extremely large permutation space, and concluding that the reversal of these permuted states to the original user prompts is infeasible.
+
+However, this argument has recently been shown to be flawed. In recent work Thomas et al. (2025) devise a reconstruction attack, the vocab-matching attack, that they show is able to near-perfectly decode input tokens from LLM hidden states. The authors extend the attack to further decode input tokens from various permutations of hidden states, breaking the security of three statistical permutation-based schemes (Zheng et al., 2024; Yuan et al., 2024; Luo et al., 2024a).
+
+In this paper, we introduce a new multi-party scheme, Cascade, that is resistant to the vocab-matching attack (see Figure 1). Although this is a statistical scheme, unlike previous works, it leverages sharding at the token level for obfuscation. While Cascade does not have the rigorous privacy guarantees of cryptographic MPC schemes, it is much more efficient than them – up to 100x faster overall, and with over 150x lower communication costs – and presents a new paradigm in the trade-off between scalability and security.
+
+The main contributions of our paper are:
+
+1.
+
+We generalize the vocab-matching attack introduced in Thomas et al. (2025) to sharded hidden state reversal. While the vanilla vocab-matching attack decodes full hidden states, our generalization is able to decode arbitrary slices of N×dN\times d hidden states along the token dimension NN.
+
+2.
+
+We introduce Cascade, a multi-party statistical scheme for inference in the open-weights setting that relies on sharding at the token level. We demonstrate that Cascade is secure against our generalized vocab-matching attack for certain choices of sharding along the token dimension. We also show that Cascade is resistant to existing learning-based reversal approaches in the literature (Wan et al., 2024; Morris et al., 2023).
+
+3.
+
+We demonstrate the efficiency and scalability of Cascade. As our scheme does not employ cryptographic primitives like additive-secret-sharing or homomorphic encryption, it is significantly more lightweight than existing schemes, and is able to scale to modern state-of-the-art LLMs.
+
+Figure 1: Schematic representation of our proposed privacy-preserving multi-party inference scheme, Cascade.
+
+2 Setup & Threat Model
+
+We consider the setting where a user UU wants to perform inference with an LLM model MM on some input prompt 𝒙\bm{x}, which can be considered as an ordered sequence of tokens [x1,x2,…,xN][x_{1},x_{2},...,x_{N}]. We denote the size of the hidden state of the LLM by dd, and the sequence length by NN.
+
+As the user UU does not have the resources to perform the inference themselves, they rely on a set of third-parties P1,P2,…,PKP_{1},P_{2},...,P_{K}. The model weights of MM are known to all parties. We consider the setting where each of the parties behaves semi-honestly, a common assumption of past works (Zheng et al., 2024; Luo et al., 2024a; Dong et al., 2023; Yuan et al., 2024). Semi-honest parties will follow the defined protocol faithfully, but may exploit any information that they receive during the execution of the protocol to attempt to recover the user’s data.
+
+Although it is not necessary for the setup and description of Cascade, we further assume that the LLM model MM employs unidirectional self-attention. This can be considered a worst-case assumption in security analysis, as the vocab-matching attack relies on this property to succeed.
+
+3 Related Work
+
+Recent cryptographically-based SMPC schemes aim to alleviate the computational overhead of computing non-linearities in transformer architectures by devising new protocols for SMPC-unfriendly operations. In MPCFormer, Li et al. (2023) replace GeLU by a quadratic approximation and softmax with a normalized quadratic approximation. They employ knowledge distillation to fine-tune the model for downstream tasks, but they still see significant degradation in performance. To avoid the expensive operation of fine-tuning, Puma (Dong et al., 2023) formulates the first SMPC protocol for GeLU using piecewise polynomial fitting. However, this protocol still requires many multiplication and inequality protocol calls, and it is expensive. To improve the efficiency of GeLU, SecFormer (Luo et al., 2024b) replaces GeLU with a Fourier series approximation using segmented polynomials, and incorporates knowledge distillation as in MPCFormer. They are able to achieve similar runtimes as MPCFormer, with better downstream performance.
+
+Most existing statistical schemes that are related to our work are permutation-based. Zheng et al. (2024) introduce the two-party scheme PermLLM, where hidden states are permuted at non-linear components to ‘safely‘ reveal elements to parties. Yuan et al. (2024) also develop STIP, a three-party scheme where the model server carries out inference on the user’s input, without learning the proprietary model weights belonging to the model provider. This is accomplished with random permutations of both hidden states and model weights. In Luo et al. (2024a), the Cenatur scheme follows the same three-party model. However, they now avoid exposing the embedding lookup table and certain unpermuted intermediate results (e.g. attention logits), by incorporating additive-secret-sharing from SMPC at most stages of self-attention. In all of these schemes, permutations of hidden states are exposed to a party performing inference. Thomas et al. (2025) use this observation to break the security of these schemes with their vocab-matching attack.
+
+Later, to analyze the security of our statistical scheme, we will test reconstruction quality of learning-based attacks on exposed shards. The most relevant attacks in our setting are Wan et al. (2024) and Morris et al. (2023). The former work focuses on reversal of hidden states, while the latter emphasizes logit distribution reversal. In both papers, the authors fine-tune a transformer-based architecture to reverse hidden states into their original input tokens. The latter paper does not assume any access by the adversary to model weights, while the former explicitly denotes the case of a model provider performing inference on user provided embeddings, and so is more analogous to our setting.
+
+We will also test the security of our scheme against a generalization of the attack from Thomas et al. (2025), which is able to reverse input tokens from sharded hidden states. We describe this in greater detail in the next section.
+
+4 Generalized Vocab-Matching Attack
+
+Here, we describe the vanilla attack from Thomas et al. (2025), where the adversary receives full layer LL hidden states h1,…,hN∈ℝdh_{1},\ldots,h_{N}\in\mathbb{R}^{d} and attempts to recover the NN-token input prompt. Then, we introduce a variant where the adversary only receives some of these NN hidden states but can perform a search over multiple unknown tokens.
+
+4.1 Vanilla Attack
+
+Suppose an LLM inference provider hosts a unidirectional LLM like Gemma-2-2B-IT and is given the following prompt by a user: "What is currently the most populated city in Spain?". After tokenization, this might be represented as the list [BOS, "What", "is", "currently", "the", "most", "populated", "city", "in", "Spain", "?", EOS], with BOS and EOS denoting the special tokens of begin-of-sequence and end-of-sequence respectively. These 1212 tokens have layer 00 embeddings e1,…,e12∈ℝde_{1},\ldots,e_{12}\in\mathbb{R}^{d}, and these give layer LL embeddings h1,…,h12∈ℝdh_{1},\ldots,h_{12}\in\mathbb{R}^{d}. Denoting the stacked decoder layers in Gemma-2-2B-IT as ϕ1,…,ϕf\phi_{1},\ldots,\phi_{f}, which are all unidirectional, one sees for ϕ≤L=ϕL∘…∘ϕ2∘ϕ1\phi_{\leq L}=\phi_{L}\circ\ldots\circ\phi_{2}\circ\phi_{1} that
+
+ϕ≤L(e1)=[h1]∈ℝ1×d,ϕ≤L(e1,e2)=[h1,h2]∈ℝ2×d,…,ϕ≤L(e1,…,e12)=[h1,…,h12]∈ℝ12×d.\phi_{\leq L}(e_{1})=[h_{1}]\in\mathbb{R}^{1\times d},\;\phi_{\leq L}(e_{1},e_{2})=[h_{1},h_{2}]\in\mathbb{R}^{2\times d},\;\ldots,\;\phi_{\leq L}(e_{1},\ldots,e_{12})=[h_{1},\ldots,h_{12}]\in\mathbb{R}^{12\times d}.
+
+First, the provider takes the Gemma-2-2B-IT vocabulary 𝒱\mathcal{V} with size V=256000V=256000. For each token v∈𝒱v\in\mathcal{V} with embedding ev∈ℝde_{v}\in\mathbb{R}^{d}, they compute ϕ≤L​(ev)∈ℝ1×d\phi_{\leq L}(e_{v})\in\mathbb{R}^{1\times d}, and then set e^1\widehat{e}_{1} as the eve_{v} which minimizes the L1 error ‖ϕ≤L​(ev)1−h1‖1\|\phi_{\leq L}(e_{v})_{1}-h_{1}\|_{1}. Because ϕ≤L​(e1)=h1\phi_{\leq L}(e_{1})=h_{1}, then assuming there are no other collisions ϕ≤L​(ev)=h1\phi_{\leq L}(e_{v})=h_{1}, we will have e^1=e1\widehat{e}_{1}=e_{1}. Next, they compute ϕ≤L​(e^1,ev)∈ℝ2×d\phi_{\leq L}(\widehat{e}_{1},e_{v})\in\mathbb{R}^{2\times d} for each v∈𝒱v\in\mathcal{V}, and set e^2\widehat{e}_{2} as the eve_{v} which minimizes ‖ϕ≤L​(e^1,ev)2−h2‖1\|\phi_{\leq L}(\widehat{e}_{1},e_{v})_{2}-h_{2}\|_{1}. Again, without collisions, we have e^2=e2\widehat{e}_{2}=e_{2}. This continues until finally, they compute ϕ≤L​(e^1,…,e^11,ev)∈ℝ11×d\phi_{\leq L}(\widehat{e}_{1},\ldots,\widehat{e}_{11},e_{v})\in\mathbb{R}^{11\times d}, and set e^12\widehat{e}_{12} as the eve_{v} which minimizes ‖ϕ≤L​(e^1,…,e^11,ev)12−h12‖1\|\phi_{\leq L}(\widehat{e}_{1},\ldots,\widehat{e}_{11},e_{v})_{12}-h_{12}\|_{1}, which will be e12e_{12}. Now, the provider has true input embeddings [e^1,…,e^12]=[e1,…,e12][\widehat{e}_{1},\ldots,\widehat{e}_{12}]=[e_{1},\ldots,e_{12}], which can be reversed into the 1212 input tokens via the lookup table. Here, non-collision is necessary for provable success of the attack, as otherwise we may not have each e^i=ei\widehat{e}_{i}=e_{i}.
+
+4.2 Sharding Generalization
+
+Now, we discuss a generalization of the vanilla attack above, with our psuedocode shown in Algorithm 1. This pertains to settings where the provider does not receive all NN hidden states. For instance, suppose they only receive h3,h5,h10h_{3},h_{5},h_{10}. Can they still recover all input tokens?
+
+The answer is negative. For instance, none of these 33 hidden states are functions of e11,e12e_{11},e_{12}, so one cannot always11 1 One might be able to infer these from previous tokens for certain prompts. For instance, in the example prompt, ”?” and EOS could be inferred from the rest of the prompt. guarantee recovery of tokens 1111 and 1212. Nevertheless, our generalized attack, with sufficiently large computation cost, allows recovery of all tokens that the last hidden state h10h_{10} depends on, meaning the first 1010 tokens.
+
+First, since the provider does not know h1h_{1}, they cannot carry out the first step of the vanilla attack to decipher e1e_{1}. However, if they generalize the first step, they can obtain something stronger from h3h_{3}: all of e1,e2,e3e_{1},e_{2},e_{3}. This is because [h1,h2,h3]=ϕ≤L​(e1,e2,e3)[h_{1},h_{2},h_{3}]=\phi_{\leq L}(e_{1},e_{2},e_{3}), so assuming non-collision22 2 Actually, since we are matching only the last row to h3h_{3}, all that is needed is non-collision of the last row. of the V3V^{3} possible 33-token forward passes {ϕ≤L​(ev1,ev2,ev3)}v1,v2,v3∈𝒱\{\phi_{\leq L}(e_{v_{1}},e_{v_{2}},e_{v_{3}})\}_{v_{1},v_{2},v_{3}\in\mathcal{V}}, the provider can recover e1,e2,e3e_{1},e_{2},e_{3} in at most V3V^{3} forward passes. Next, from [h1,…,h5]=ϕ≤L​(e1,…,e5)[h_{1},\ldots,h_{5}]=\phi_{\leq L}(e_{1},\ldots,e_{5}) and non-collision of the V2V^{2} possible 22-token forward passes {ϕ≤L​(e1,e2,e3,ev4,ev5)}v4,v5∈𝒱\{\phi_{\leq L}(e_{1},e_{2},e_{3},e_{v_{4}},e_{v_{5}})\}_{v_{4},v_{5}\in\mathcal{V}}, the provider can recover e4,e5e_{4},e_{5} in at most V2V^{2} forward passes. Finally, from [h1,…,h10]=ϕ≤L​(e1,…,e10)[h_{1},\ldots,h_{10}]=\phi_{\leq L}(e_{1},\ldots,e_{10}) and non-collision of the V5V^{5} possible 55-token forward passes {ϕ≤L​(e1,…,e5,ev6,…,ev10)}v6,…,v10∈𝒱\{\phi_{\leq L}(e_{1},\ldots,e_{5},e_{v_{6}},\ldots,e_{v_{10}})\}_{v_{6},\ldots,v_{10}\in\mathcal{V}}, the provider can recover e6,…,e10e_{6},\ldots,e_{10} in at most V5V^{5} forward passes.
+
+Now, the provider has recovered the first 1010 tokens in at most V3+V2+V5V^{3}+V^{2}+V^{5} forward passes, where exponents 3,2,53,2,5 correspond to gaps between indices of known hidden states. In general, if the provider gets hi1,…,hikh_{i_{1}},\ldots,h_{i_{k}} with 1≤i1<…<ik≤N1\leq i_{1}<\ldots<i_{k}\leq N, then they can carry out this attack to reverse the first iki_{k} tokens in at most Vi1+Vi2−i1+…+Vik−ik−1V^{i_{1}}+V^{i_{2}-i_{1}}+\ldots+V^{i_{k}-i_{k-1}} forward passes. Although this attack appears powerful, the upper bound on forward passes can be quite large, so it is not always feasible. For instance, the dominating term in V3+V2+V5V^{3}+V^{2}+V^{5} is V5≈1027V^{5}\approx 10^{27} for Gemma-2-2B-IT, which is entirely infeasible to search over for any adversary. In general, as k≤N=o⁡(V)k\leq N=o(V) in practice, the cost bound Vi1+Vi2−i1+…+Vik−ik−1V^{i_{1}}+V^{i_{2}-i_{1}}+\ldots+V^{i_{k}-i_{k-1}} is dominated by the maximum-gap term VgV^{g} with g=maxj⁡(ij+1−ij)g=\max_{j}(i_{j+1}-i_{j}). Thus, if gg is large enough so that the adversary cannot perform VgV^{g} forward passes, we would expect the attack to be infeasible. We define the minimum value of gg satisfying this as the vocab-matching threshold ρ\rho.
+
+Definition 4.1.
+
+Let tmaxt_{\text{max}} be the maximum value of tt for which an adversary has resources to perform VtV^{t} forward passes. Then we define the vocab-matching threshold ρ\rho as ρ:=tmax+1\rho:=t_{\text{max}}+1.
+
+Note that ρ\rho can be set on a case-by-case basis to suit the security demands of the user. Because V∼O⁡(100000)V\sim O(100000) in typical modern LLMs, the vocab-matching threshold of any adversary is likely no more than ρ=3\rho=3 in practice.
+
+Finally, we remark that the generalized attack requires stronger assumptions than the vanilla attack to succeed. For instance, in the vanilla attack, we only require non-collision to hold across VV forward passes at a time. In our example, however, we require it across up to V5V^{5} forward passes, and in general, it is required across up to VgV^{g} forward passes. However, as our generalization of the attack is considered primarily as a theoretical threat, we make the worst-case assumption that non-collision almost always holds in our security analysis.
+
+Algorithm 1 Generalized Vocabulary-Matching Attack
+
+0: Model MM, indices 1≤i1<i2<…<ik≤N1\leq i_{1}<i_{2}<\ldots<i_{k}\leq N, layer ll hidden states [hi1,hi2,…,hik][h_{i_{1}},h_{i_{2}},\ldots,h_{i_{k}}], vocabulary 𝒱\mathcal{V}
+
+0: Nearly decoded token sequence 𝒙^=[x^1,x^2,…,x^ik−1,x^ik]\widehat{\bm{x}}=[\widehat{x}_{1},\widehat{x}_{2},\ldots,\widehat{x}_{i_{k}-1},\widehat{x}_{i_{k}}]
+
+1: Initialize empty sequence 𝒙^←[]\bm{\widehat{x}}\leftarrow[]
+
+2: i0←0i_{0}\leftarrow 0
+
+3: for j=0j=0 to k−1k-1 do
+
+4: gap←ij+1−ij\text{gap}\leftarrow i_{j+1}-i_{j}
+
+5: min_dist←∞\text{min\_dist}\leftarrow\infty
+
+6: best_match←None\text{best\_match}\leftarrow\text{None}
+
+7: for v1,v2,…,vgap∈𝒱v_{1},v_{2},\ldots,v_{\text{gap}}\in\mathcal{V} do
+
+8: g←M≤l​([𝒙^,v1,v2,…,vgap])g\leftarrow M_{\leq l}([\widehat{\bm{x}},v_{1},v_{2},\ldots,v_{\text{gap}}]) {Forward pass up to layer ll}
+
+9: dist←‖g−hij+1‖1\text{dist}\leftarrow\|g-h_{i_{j+1}}\|_{1} {Calculate L1 distance}
+
+10: if dist<min_dist\text{dist}<\text{min\_dist} then
+
+11: min_dist←dist\text{min\_dist}\leftarrow\text{dist}
+
+12: best_match←v\text{best\_match}\leftarrow v
+
+13: end if
+
+14: end for
+
+15: end for
+
+16: return 𝒙^\widehat{\bm{x}}
+
+5 Cascade: Token-Sharded Multi-Party Inference
+
+In Section 4, we reviewed the vocab-matching attack from Thomas et al. (2025) and showed how it could be extended to reverse tokens from token-sharded hidden states. However, we also saw that the cost of the generalized attack scaled exponentially with gaps between the revealed token indices, and so it is likely infeasible for sharded hidden states with sufficiently large token gaps. This motivates our defense to the generalized attack based on token-sharding of hidden states, which leads to a new statistical multi-party inference scheme: Cascade.
+
+Notably, Cascade does not use cryptographic primitives; the computations are nearly unchanged from a standard forward pass, so almost no additional computational overhead is incurred. There is also no degradation of performance, as unlike SMPC schemes, no approximations need to be made to efficiently compute non-linearities. The scheme also does not require any trusted party interaction during inference.
+
+At a high level, Cascade exploits the fact that only the self-attention mechanism in transformers has interaction among tokens in a sequence; for all other parts of the architecture, the tokens are treated like batch dimension elements. Therefore, the CompNodes each receive only a subset of the tokens, and perform the bulk of batch operations in the LLM. Then, self-attention is performed by separate AttnNodes, who each receive Q,K,VQ,K,V-projections of sharded hidden states from the CompNodes. The AttnNodes send partial attention outputs at each layer back to the CompNodes, who can reconstruct shards of the full attention output.
+
+In this section, we formally define the notation and protocols for Cascade, without initializing a specific sharding setup. In Section 6, we will motivate the exact sharding scheme through a careful security analysis.
+
+5.1 Sharding and Notation
+
+In multi-headed attention, we let HH and HK​VH_{KV} be the attention head and key-value head (for grouped-query attention) counts, NN be the token count, de​m​bd_{emb} be the hidden dimension, and dd be the attention hidden dimension. There are three axes of sharding used along the token dimension: (1) the sharding of hidden states 𝒉∈ℝN×de​m​b\bm{h}\in\mathbb{R}^{N\times d_{emb}}, (2) the sharding of query states 𝒒∈ℝH×N×d\bm{q}\in\mathbb{R}^{H\times N\times d}, and (3) the sharding of key and value states 𝒌,𝒗∈ℝHK​V×N×d\bm{k},\bm{v}\in\mathbb{R}^{H_{KV}\times N\times d}. These involve splitting token indices [N]={1,2,…,N}[N]=\{1,2,\ldots,N\} into a union of disjoint subsets {Ri}i=1α\{R_{i}\}_{i=1}^{\alpha} for hiddens, {Sj}j=1β\{S_{j}\}_{j=1}^{\beta} for queries, and {Tk}k=1γ\{T_{k}\}_{k=1}^{\gamma} for keys and values, where α,β,γ\alpha,\beta,\gamma are shard counts. We also shard the positional embeddings 𝒑∈ℝN×de​m​b\bm{p}\in\mathbb{R}^{N\times d_{emb}} and the attention mask 𝒔∈ℝH×N×N\bm{s}\in\mathbb{R}^{H\times N\times N}, which are initialized pre-inference, as well as the masked logits 𝒂∈ℝH×N×N\bm{a}\in\mathbb{R}^{H\times N\times N} and attention output 𝒐∈ℝN×de​m​b\bm{o}\in\mathbb{R}^{N\times d_{emb}}.
+
+In practice, we can symmetrize SS and TT sharding. This arises from a pairwise coverage requirement: as {Sj}j=1β\{S_{j}\}_{j=1}^{\beta} and {Tk}k=1γ\{T_{k}\}_{k=1}^{\gamma} cover [N][N], each index pair (x,y)∈[N]×[N](x,y)\in[N]\times[N] lies in some Sj×TkS_{j}\times T_{k}. Because SS and TT sharding correspond to query and key/value sharding, this means for all such index pairs (x,y)(x,y), there is some AttnNodejk that holds both the xxth query row and the yyth key row. Observe that a node holding these rows has – in the worst case – the same information as if they hold the yyth query and xxth key rows. This is because the query and key matrices are linear projections of the same hidden states. Therefore, we can set SS and TT sharding equal at no loss of security. From here on, we replace TT with SS and γ\gamma with β\beta.
+
+Our symmetrized notation for sharded intermediate LLM states at any layer is in Table 1. Note that the last six rows rely on tensors that are not directly shards of LLM states, but are derived from them, as in Table 2. Here, max, softmax, and expsum are performed row-wise, with expsum​(𝒙):=∑iexp​(xi)\text{expsum}(\bm{x}):=\sum_{i}\text{exp}(x_{i}). Also, 𝒆Sk\bm{e}^{S_{k}} only performs an expsum after subtracting row-wise maximums, as in the numerically stable subtract-max form of softmax.
+
+Tensor Shape Shards Notation
+
+𝒉,𝒑,𝒐\bm{h},\bm{p},\bm{o} (N,de​m​b)(N,d_{emb}) (Ri,∗)(R_{i},*) 𝒉Ri,𝒑Ri,𝒐Ri\bm{h}^{R_{i}},\bm{p}^{R_{i}},\bm{o}^{R_{i}}
+
+𝒒,𝒌,𝒗\bm{q},\bm{k},\bm{v} (H,N,d)(H,N,d) (∗,Ri,∗)(*,R_{i},*) 𝒒Ri,𝒌Ri,𝒗Ri\bm{q}^{R_{i}},\bm{k}^{R_{i}},\bm{v}^{R_{i}}
+
+𝒒,𝒌,𝒗\bm{q},\bm{k},\bm{v} (H,N,d)(H,N,d) (∗,Sj,∗)(*,S_{j},*) 𝒒Sj,𝒌Sj,𝒗Sj\bm{q}^{S_{j}},\bm{k}^{S_{j}},\bm{v}^{S_{j}}
+
+𝒒,𝒌,𝒗\bm{q},\bm{k},\bm{v} (H,N,d)(H,N,d) (∗,Ri∩Sj,∗)(*,R_{i}\cap S_{j},*) 𝒒Ri∩Sj,𝒌Ri∩Sj,𝒗Ri∩Sj\bm{q}^{R_{i}\cap S_{j}},\bm{k}^{R_{i}\cap S_{j}},\bm{v}^{R_{i}\cap S_{j}}
+
+𝒂,𝒔\bm{a},\bm{s} (H,N,N)(H,N,N) (∗,∗,Sk)(*,*,S_{k}) 𝒂Sk,𝒔Sk\bm{a}^{S_{k}},\bm{s}^{S_{k}}
+
+𝒂,𝒔\bm{a},\bm{s} (H,N,N)(H,N,N) (∗,Ri,Sk)(*,R_{i},S_{k}) 𝒂Ri​Sk,𝒔Ri​Sk\bm{a}^{R_{i}S_{k}},\bm{s}^{R_{i}S_{k}}
+
+𝒂,𝒔\bm{a},\bm{s} (H,N,N)(H,N,N) (∗,Sj,Sk)(*,S_{j},S_{k}) 𝒂Sj​Sk,𝒔Sj​Sk\bm{a}^{S_{j}S_{k}},\bm{s}^{S_{j}S_{k}}
+
+𝒂,𝒔\bm{a},\bm{s} (H,N,N)(H,N,N) (∗,Ri∩Sj,Sk)(*,R_{i}\cap S_{j},S_{k}) 𝒂(Ri∩Sj)​Sk,𝒔(Ri∩Sj)​Sk\bm{a}^{(R_{i}\cap S_{j})S_{k}},\bm{s}^{(R_{i}\cap S_{j})S_{k}}
+
+𝒎Sk,𝒆Sk\bm{m}^{S_{k}},\bm{e}^{S_{k}} (H,N,1)(H,N,1) (∗,Ri,∗)(*,R_{i},*) 𝒎Ri​Sk,𝒆Ri​Sk\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}}
+
+𝒎Sk,𝒆Sk\bm{m}^{S_{k}},\bm{e}^{S_{k}} (H,N,1)(H,N,1) (∗,Sj,∗)(*,S_{j},*) 𝒎Sj​Sk,𝒆Sj​Sk\bm{m}^{S_{j}S_{k}},\bm{e}^{S_{j}S_{k}}
+
+𝒎Sk,𝒆Sk\bm{m}^{S_{k}},\bm{e}^{S_{k}} (H,N,1)(H,N,1) (∗,Ri∩Sj,∗)(*,R_{i}\cap S_{j},*) 𝒎(Ri∩Sj)​Sk,𝒆(Ri∩Sj)​Sk\bm{m}^{(R_{i}\cap S_{j})S_{k}},\bm{e}^{(R_{i}\cap S_{j})S_{k}}
+
+𝒖Sk\bm{u}^{S_{k}} (H,N,|Sk|)(H,N,|S_{k}|) (∗,Ri,∗)(*,R_{i},*) 𝒖Ri​Sk\bm{u}^{R_{i}S_{k}}
+
+𝒖Sk\bm{u}^{S_{k}} (H,N,|Sk|)(H,N,|S_{k}|) (∗,Sj,∗)(*,S_{j},*) 𝒖Sj​Sk\bm{u}^{S_{j}S_{k}}
+
+𝒖Sk\bm{u}^{S_{k}} (H,N,|Sk|)(H,N,|S_{k}|) (∗,Ri∩Sj,∗)(*,R_{i}\cap S_{j},*) 𝒖(Ri∩Sj)​Sk\bm{u}^{(R_{i}\cap S_{j})S_{k}}
+
+Table 1: Sharding for intermediate LLM states, where ∗* is a full slice. In slicing notation, 𝒂(Ri∩Sj)​Sk=𝒂[:,Ri∩Sj,Sk]\bm{a}^{(R_{i}\cap S_{j})S_{k}}=\bm{a}[:,R_{i}\cap S_{j},S_{k}] and 𝒎(Ri∩Sj)​Sk=𝒎Sk[:,Ri∩Sj,:]\bm{m}^{(R_{i}\cap S_{j})S_{k}}=\bm{m}^{S_{k}}[:,R_{i}\cap S_{j},:], with 𝒎Sk\bm{m}^{S_{k}} as in Table 2.
+
+Tensor Shape Formula
+
+𝒎Sk\bm{m}^{S_{k}} (H,N,1)(H,N,1) max⁡(𝒂Sk)\max(\bm{a}^{S_{k}})
+
+𝒆Sk\bm{e}^{S_{k}} (H,N,1)(H,N,1) expsum​(𝒂Sk−𝒎Sk)\text{expsum}(\bm{a}^{S_{k}}-\bm{m}^{S_{k}})
+
+𝒖Sk\bm{u}^{S_{k}} (H,N,|Sk|)(H,N,|S_{k}|) softmax​(𝒂Sk)​𝒗Sk\text{softmax}(\bm{a}^{S_{k}})\bm{v}^{S_{k}}
+
+Table 2: Tensors derived from sharded states 𝒂Sk,𝒗Sk\bm{a}^{S_{k}},\bm{v}^{S_{k}} in Table 1.
+
+5.2 Single Layer Pipeline
+
+We now describe how Cascade operates for a single LLM layer. There are two types of nodes which hold our defined sharded states: CompNodes and AttnNodes. We initialize α\alpha CompNodes and β2\beta^{2} AttnNodes, indexed as CompNodei and AttnNodejk for all i∈[α]i\in[\alpha] and j,k∈[β]j,k\in[\beta]. Cascade breaks single layer inference into the pre-pass by CompNodes, attention-pass by AttnNodes, and post-pass by CompNodes. We describe these in Algorithm 3, Algorithm 4, and Algorithm 5 in subsequent subsections. These form a single layer pass in Algorithm 2.
+
+Algorithm 2 Cascade Single Layer Forward Pass
+
+0: 𝒉Ri\bm{h}^{R_{i}} at layer ll from CompNodei for 1≤i≤α1\leq i\leq\alpha
+
+0: 𝒉Ri\bm{h}^{R_{i}} at layer l+1l+1 to CompNodei for 1≤i≤α1\leq i\leq\alpha
+
+1: for i=1i=1 to α\alpha: CompNodei do
+
+2: 𝒒Ri,𝒌Ri,𝒗Ri←pre_pass​(𝒉Ri)\bm{q}^{R_{i}},\bm{k}^{R_{i}},\bm{v}^{R_{i}}\leftarrow\textbf{pre\_pass}(\bm{h}^{R_{i}})
+
+3: for j,k=1j,k=1 to β\beta: AttnNodejk gets
+
+4: 𝒒Ri​Sj,𝒌Ri​Sk,𝒗Ri​Sk\bm{q}^{R_{i}S_{j}},\bm{k}^{R_{i}S_{k}},\bm{v}^{R_{i}S_{k}}
+
+5: end for
+
+6: end for
+
+7: for j,k=1j,k=1 to β\beta: AttnNodejk do
+
+8: 𝒎Sj​Sk,𝒆Sj​Sk,𝒖Sj​Sk←attn_pass​(𝒒Sj,𝒌Sk,𝒗Sk)\bm{m}^{S_{j}S_{k}},\bm{e}^{S_{j}S_{k}},\bm{u}^{S_{j}S_{k}}\leftarrow\textbf{attn\_pass}(\bm{q}^{S_{j}},\bm{k}^{S_{k}},\bm{v}^{S_{k}})
+
+9: for i=1i=1 to α\alpha: CompNodei gets
+
+10: 𝒎(Ri∩Sj)​Sk,𝒆(Ri∩Sj)​Sk,𝒖(Ri∩Sj)​Sk\bm{m}^{(R_{i}\cap S_{j})S_{k}},\bm{e}^{(R_{i}\cap S_{j})S_{k}},\bm{u}^{(R_{i}\cap S_{j})S_{k}}
+
+11: end for
+
+12: end for
+
+13: for i=1i=1 to α\alpha: CompNodei do
+
+14: 𝒐Ri←post_pass​{𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk}k=1β\bm{o}^{R_{i}}\leftarrow\textbf{post\_pass}\{\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}},\bm{u}^{R_{i}S_{k}}\}_{k=1}^{\beta}
+
+15: 𝒉Ri←mlp​(𝒉Ri+𝒐Ri)\bm{h}^{R_{i}}\leftarrow\textbf{mlp}(\bm{h}^{R_{i}}+\bm{o}^{R_{i}}) {Residual and MLP}
+
+16: end for
+
+During Cascade layer ll inference, each CompNodei begins with 𝒉Ri\bm{h}^{R_{i}} at layer ll, and ends with 𝒉Ri\bm{h}^{R_{i}} at layer l+1l+1. This output is the input to CompNodei for layer l+1l+1 inference, so inference for all layers can follow Algorithm 2.
+
+After the last layer, CompNodes apply the LM head to get RiR_{i}-sharded logits, and the CompNode with the last token will use this to generate the next token’s embedding33 3 The logits can also be returned to the user if desired.. This is sent back to the CompNode with the next token index in RiR_{i}. Then, Cascade inference repeats to generate the next token. This can be sped up with KV-caching: see Appendix F.
+
+Now, we describe the pre-pass, attention-pass, and post-pass components of Cascade. All shard-specific slicing and concatenation operations are initialized in the node setup. Furthermore, we assume that all AttnNodes wait until all CompNodes finish the pre-pass to do the attention-pass, and all CompNodes wait until all AttnNodes finish the attention-pass to do the post-pass.
+
+5.2.1 Pre-Pass
+
+At layer ll, each CompNodei starts with the Ri−R_{i}-sharded hidden states 𝒉Ri\bm{h}^{R_{i}}, and applies layer normalization if necessary. Then, it Q,K,VQ,K,V-projects these to get the Ri−R_{i}-sharded query, key and value states 𝒒Ri,𝒌Ri,𝒗Ri\bm{q}^{R_{i}},\bm{k}^{R_{i}},\bm{v}^{R_{i}}. CompNodei then applies rotary or positional embedding to 𝒒Ri,𝒌Ri\bm{q}^{R_{i}},\bm{k}^{R_{i}}, using sharded positional embeddings 𝒑Ri\bm{p}^{R_{i}} (the node can generate these upon setup to avoid any communication overhead, since it only depends on its index set RiR_{i}), and returns all of 𝒒Ri,𝒌Ri,𝒗Ri\bm{q}^{R_{i}},\bm{k}^{R_{i}},\bm{v}^{R_{i}}, as described in Algorithm 3.
+
+Algorithm 3 CompNodei Single Layer Pre-Pass
+
+0: 𝒉Ri,𝒑Ri\bm{h}^{R_{i}},\bm{p}^{R_{i}}
+
+0: 𝒒Ri,𝒌Ri,𝒗Ri\bm{q}^{R_{i}},\bm{k}^{R_{i}},\bm{v}^{R_{i}}
+
+1: 𝒒Ri←q_proj​(𝒉Ri)\bm{q}^{R_{i}}\leftarrow\text{q\_proj}(\bm{h}^{R_{i}})
+
+2: 𝒌Ri←k_proj​(𝒉Ri)\bm{k}^{R_{i}}\leftarrow\text{k\_proj}(\bm{h}^{R_{i}})
+
+3: 𝒗Ri←v_proj​(𝒉Ri)\bm{v}^{R_{i}}\leftarrow\text{v\_proj}(\bm{h}^{R_{i}})
+
+4: 𝒒Ri←rotary_pos_emb​(𝒒Ri,𝒑Ri)\bm{q}^{R_{i}}\leftarrow\text{rotary\_pos\_emb}(\bm{q}^{R_{i}},\bm{p}^{R_{i}})
+
+5: 𝒌Ri←rotary_pos_emb​(𝒌Ri,𝒑Ri)\bm{k}^{R_{i}}\leftarrow\text{rotary\_pos\_emb}(\bm{k}^{R_{i}},\bm{p}^{R_{i}})
+
+6: return 𝒒Ri,𝒌Ri,𝒗Ri\bm{q}^{R_{i}},\bm{k}^{R_{i}},\bm{v}^{R_{i}}
+
+5.2.2 Attention-Pass
+
+After the pre-pass, each AttnNodejk receives shards 𝒒Ri​Sj,𝒌Ri​Sk,𝒗Ri​Sk\bm{q}^{R_{i}S_{j}},\bm{k}^{R_{i}S_{k}},\bm{v}^{R_{i}S_{k}} from CompNodei. By concatenating their rows over 1≤i≤α1\leq i\leq\alpha, AttnNodejk obtains 𝒒Sj,𝒌Sk,𝒗Sk\bm{q}^{S_{j}},\bm{k}^{S_{k}},\bm{v}^{S_{k}}. For example, for 𝒒Sj\bm{q}^{S_{j}}, concatenation is in the order in which one concatenates elements of sorted Ri∩SjR_{i}\cap S_{j} over 1≤i≤α1\leq i\leq\alpha to get sorted SjS_{j}. Then, AttnNodejk computes 𝒂Sj​Sk=𝒒Sj​(𝒌Sk)T+𝒔Sj​Sk\bm{a}^{S_{j}S_{k}}=\bm{q}^{S_{j}}(\bm{k}^{S_{k}})^{T}+\bm{s}^{S_{j}S_{k}}, where matrix multiplication is per-head and we broadcast HK​VH_{KV} to HH. For the post-pass, AttnNodejk also stores row-wise maximums and subtract-max expsums 𝒎Sj​Sk,𝒆Sj​Sk\bm{m}^{S_{j}S_{k}},\bm{e}^{S_{j}S_{k}}. Finally, AttnNodejk takes the row-wise softmax and performs value multiplication to get 𝒖Sj​Sk=softmax​(𝒂Sj​Sk)​𝒗Sk\bm{u}^{S_{j}S_{k}}=\text{softmax}(\bm{a}^{S_{j}S_{k}})\bm{v}^{S_{k}}. All of 𝒎Sj​Sk,𝒆Sj​Sk,𝒖Sj​Sk\bm{m}^{S_{j}S_{k}},\bm{e}^{S_{j}S_{k}},\bm{u}^{S_{j}S_{k}} are returned, as in Algorithm 4.
+
+Algorithm 4 AttnNodejk Single Layer Attention-Pass
+
+0: 𝒒Sj,𝒌Sk,𝒗Sk,𝒔Sj​Sk\bm{q}^{S_{j}},\bm{k}^{S_{k}},\bm{v}^{S_{k}},\bm{s}^{S_{j}S_{k}}
+
+0: 𝒎Sj​Sk,𝒆Sj​Sk,𝒖Sj​Sk\bm{m}^{S_{j}S_{k}},\bm{e}^{S_{j}S_{k}},\bm{u}^{S_{j}S_{k}}
+
+1: 𝒌Sk←repeat_kv​(𝒌Sk)\bm{k}^{S_{k}}\leftarrow\text{repeat\_kv}(\bm{k}^{S_{k}})
+
+2: 𝒗Sk←repeat_kv​(𝒗Sk)\bm{v}^{S_{k}}\leftarrow\text{repeat\_kv}(\bm{v}^{S_{k}})
+
+3: 𝒂Sj​Sk←𝒒Sj​(𝒌Sk)T+𝒔Sj​Sk\bm{a}^{S_{j}S_{k}}\leftarrow\bm{q}^{S_{j}}(\bm{k}^{S_{k}})^{T}+\bm{s}^{S_{j}S_{k}}
+
+4: 𝒎Sj​Sk←row_max​(𝒂Sj​Sk)\bm{m}^{S_{j}S_{k}}\leftarrow\text{row\_max}(\bm{a}^{S_{j}S_{k}})
+
+5: 𝒂Sj​Sk←exp​(𝒂Sj​Sk−𝒎Sj​Sk)\bm{a}^{S_{j}S_{k}}\leftarrow\text{exp}(\bm{a}^{S_{j}S_{k}}-\bm{m}^{S_{j}S_{k}})
+
+6: 𝒆Sj​Sk←row_sum​(𝒂Sj​Sk)\bm{e}^{S_{j}S_{k}}\leftarrow\text{row\_sum}(\bm{a}^{S_{j}S_{k}})
+
+7: 𝒂Sj​Sk←𝒂Sj​Sk/𝒆Sj​Sk\bm{a}^{S_{j}S_{k}}\leftarrow\bm{a}^{S_{j}S_{k}}/\bm{e}^{S_{j}S_{k}}
+
+8: 𝒖Sj​Sk←𝒂Sj​Sk​𝒗Sk\bm{u}^{S_{j}S_{k}}\leftarrow\bm{a}^{S_{j}S_{k}}\bm{v}^{S_{k}}
+
+9: return 𝒎Sj​Sk,𝒆Sj​Sk,𝒖Sj​Sk\bm{m}^{S_{j}S_{k}},\bm{e}^{S_{j}S_{k}},\bm{u}^{S_{j}S_{k}}
+
+5.2.3 Post-Pass
+
+Finally, after the attention-pass, each CompNodei receives 𝒎(Ri∩Sj)​Sk,𝒆(Ri∩Sj)​Sk,𝒖(Ri∩Sj)​Sk\bm{m}^{(R_{i}\cap S_{j})S_{k}},\bm{e}^{(R_{i}\cap S_{j})S_{k}},\bm{u}^{(R_{i}\cap S_{j})S_{k}} from each AttnNodejk, which are slices of its attention-pass outputs 𝒎Sj​Sk,𝒆Sj​Sk,𝒖Sj​Sk\bm{m}^{S_{j}S_{k}},\bm{e}^{S_{j}S_{k}},\bm{u}^{S_{j}S_{k}} along the second-to-last dimensions. Then, for each fixed 1≤k≤β1\leq k\leq\beta, CompNodei concatenates the rows of 𝒎(Ri∩Sj)​Sk,𝒆(Ri∩Sj)​Sk,𝒖(Ri∩Sj)​Sk\bm{m}^{(R_{i}\cap S_{j})S_{k}},\bm{e}^{(R_{i}\cap S_{j})S_{k}},\bm{u}^{(R_{i}\cap S_{j})S_{k}} over all 1≤j≤β1\leq j\leq\beta to obtain 𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}},\bm{u}^{R_{i}S_{k}}. Next, CompNodei aims to combine these results 𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}},\bm{u}^{R_{i}S_{k}} over 1≤k≤β1\leq k\leq\beta into the Ri−R_{i}-sharded (pre OO-proj) output of attention. Using slicing notation, treating matrix multiplication as per-head, and broadcasting HK​VH_{KV} to HH, this is
+
+softmax(𝒂)[:,Ri,:]𝒗=∑k=1βsoftmax(𝒂)[:,Ri,Sk]𝒗[:,:,Sk]∈ℝH×|Ri|×d\text{softmax}(\bm{a})[:,R_{i},:]\bm{v}=\sum_{k=1}^{\beta}\text{softmax}(\bm{a})[:,R_{i},S_{k}]\bm{v}[:,:,S_{k}]\in\mathbb{R}^{H\times|R_{i}|\times d}
+
+by blocked matrix multiplication. The terms in the summation are not known to CompNodei, since slicing here is performed post-softmax. To correct for this, observe that for a row vector 𝒙∈ℝN\bm{x}\in\mathbb{R}^{N} and any 1≤k≤β1\leq k\leq\beta, again with slicing notation,
+
+softmax​(𝒙)​[Sk]=expsum​(𝒙​[Sk])∑lexpsum​(𝒙⁡[Sl])⋅softmax​(𝒙⁡[Sk])∈ℝ|Sk|.\text{softmax}(\bm{x})[S_{k}]=\frac{\text{expsum}(\bm{x}[S_{k}])}{\sum_{l}\text{expsum}(\bm{x}[S_{l}])}\cdot\text{softmax}(\bm{x}[S_{k}])\in\mathbb{R}^{|S_{k}|}.
+
+Thus, the above summation can be simplified as follows, with ⊙\odot denoting elementwise multiplication:
+
+softmax(𝒂)[:,Ri,:]𝒗\displaystyle\text{softmax}(\bm{a})[:,R_{i},:]\bm{v} =∑ksoftmax(𝒂)[:,Ri,Sk]𝒗[:,:,Sk]\displaystyle=\sum_{k}\text{softmax}(\bm{a})[:,R_{i},S_{k}]\bm{v}[:,:,S_{k}]
+
+=∑kexpsum(𝒂[:,Ri,Sk])⊙(softmax(𝒂[:,Ri,Sk])𝒗[:,Sk])∑kexpsum(𝒂[:,Ri,Sk])\displaystyle=\frac{\sum_{k}\text{expsum}(\bm{a}[:,R_{i},S_{k}])\odot(\text{softmax}(\bm{a}[:,R_{i},S_{k}])\bm{v}[:,S_{k}])}{\sum_{k}\text{expsum}(\bm{a}[:,R_{i},S_{k}])}
+
+=∑kexpsum​(𝒂Ri​Sk)⊙(softmax​(𝒂Ri​Sk)​𝒗Sk)∑kexpsum​(𝒂Ri​Sk)\displaystyle=\frac{\sum_{k}\text{expsum}(\bm{a}^{R_{i}S_{k}})\odot(\text{softmax}(\bm{a}^{R_{i}S_{k}})\bm{v}^{S_{k}})}{\sum_{k}\text{expsum}(\bm{a}^{R_{i}S_{k}})}
+
+=∑kexp​(𝒎Ri​Sk)⊙expsum​(𝒂Ri​Sk−𝒎Ri​Sk)⊙(softmax​(𝒂Ri​Sk)​𝒗Sk)∑kexp​(𝒎Ri​Sk)⊙expsum​(𝒂Ri​Sk−𝒎Ri​Sk)\displaystyle=\frac{\sum_{k}\text{exp}(\bm{m}^{R_{i}S_{k}})\odot\text{expsum}(\bm{a}^{R_{i}S_{k}}-\bm{m}^{R_{i}S_{k}})\odot(\text{softmax}(\bm{a}^{R_{i}S_{k}})\bm{v}^{S_{k}})}{\sum_{k}\text{exp}(\bm{m}^{R_{i}S_{k}})\odot\text{expsum}(\bm{a}^{R_{i}S_{k}}-\bm{m}^{R_{i}S_{k}})}
+
+=∑kexp​(𝒎Ri​Sk)⊙𝒆Ri​Sk⊙𝒖Ri​Sk∑kexp​(𝒎Ri​Sk)⊙𝒆Ri​Sk\displaystyle=\frac{\sum_{k}\text{exp}(\bm{m}^{R_{i}S_{k}})\odot\bm{e}^{R_{i}S_{k}}\odot\bm{u}^{R_{i}S_{k}}}{\sum_{k}\text{exp}(\bm{m}^{R_{i}S_{k}})\odot\bm{e}^{R_{i}S_{k}}}
+
+=∑kexp​(𝒎Ri​Sk−𝒏Ri​Sk)⊙𝒆Ri​Sk⊙𝒖Ri​Sk∑kexp​(𝒎Ri​Sk−𝒏Ri​Sk)⊙𝒆Ri​Sk\displaystyle=\frac{\sum_{k}\text{exp}(\bm{m}^{R_{i}S_{k}}-\bm{n}^{R_{i}S_{k}})\odot\bm{e}^{R_{i}S_{k}}\odot\bm{u}^{R_{i}S_{k}}}{\sum_{k}\text{exp}(\bm{m}^{R_{i}S_{k}}-\bm{n}^{R_{i}S_{k}})\odot\bm{e}^{R_{i}S_{k}}}
+
+with 𝒏Ri∈ℝH×|Ri|×1\bm{n}^{R_{i}}\in\mathbb{R}^{H\times|R_{i}|\times 1} being the elementwise maximum of 𝒎Ri​Sk∈ℝH×|Ri|×1\bm{m}^{R_{i}S_{k}}\in\mathbb{R}^{H\times|R_{i}|\times 1} over all 1≤k≤β1\leq k\leq\beta. The fraction is elementwise divison, and expsum is performed row-wise along the last dimension. This expression is numerically stable because each 𝒎Ri​Sk−𝒏Ri​Sk≤0\bm{m}^{R_{i}S_{k}}-\bm{n}^{R_{i}S_{k}}\leq 0 and each 𝒆Ri​Sk≤1\bm{e}^{R_{i}S_{k}}\leq 1. Now, each aggregate term in the numerator and denominator summations is known to the CompNode. In essence, the CompNode is performing a weighted average of concatenated AttnNode 𝒖\bm{u} results, with the weights also coming from AttnNodes 𝒎,𝒆\bm{m},\bm{e} results. To get the final output of attention corresponding to row indices in RiR_{i}, the CompNode finally performs OO-projection. Algorithm 5 implements this.
+
+Algorithm 5 CompNodei Single Layer Post-Pass
+
+0: 𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk{\bm{m}}^{R_{i}S_{k}},{\bm{e}}^{R_{i}S_{k}},{\bm{u}}^{R_{i}S_{k}} for 1≤k≤β1\leq k\leq\beta
+
+0: 𝒐Ri\bm{o}^{R_{i}}
+
+1: Initialize 𝒐Ri\bm{o}^{R_{i}} with zeroes and shape like 𝒖Ri​S1\bm{u}^{R_{i}S_{1}}
+
+2: Initialize 𝒘Ri\bm{w}^{R_{i}} with zeroes and shape like 𝒆Ri​S1\bm{e}^{R_{i}S_{1}}
+
+3: 𝒏Ri←elementwise_max​{𝒎Ri​Sk}k=1β\bm{n}^{R_{i}}\leftarrow\text{elementwise\_max}\{\bm{m}^{R_{i}S_{k}}\}_{k=1}^{\beta}
+
+4: for k=1k=1 to β\beta do
+
+5: 𝒘Ri←𝒘Ri+exp​(𝒎Ri​Sk−𝒏Ri​Sk)⊙𝒆Ri​Sk\bm{w}^{R_{i}}\leftarrow\bm{w}^{R_{i}}+\text{exp}(\bm{m}^{R_{i}S_{k}}-\bm{n}^{R_{i}S_{k}})\odot\bm{e}^{R_{i}S_{k}}
+
+6: 𝒐Ri←𝒐Ri+exp​(𝒎Ri​Sk−𝒏Ri​Sk)⊙𝒆Ri​Sk⊙𝒖Ri​Sk\bm{o}^{R_{i}}\leftarrow\bm{o}^{R_{i}}+\text{exp}(\bm{m}^{R_{i}S_{k}}-\bm{n}^{R_{i}S_{k}})\odot\bm{e}^{R_{i}S_{k}}\odot\bm{u}^{R_{i}S_{k}}
+
+7: end for
+
+8: 𝒐Ri←𝒐Ri/𝒘Ri\bm{o}^{R_{i}}\leftarrow\bm{o}^{R_{i}}/\bm{w}^{R_{i}}
+
+9: 𝒐Ri←o_proj​(𝒐Ri)\bm{o}^{R_{i}}\leftarrow\text{o\_proj}(\bm{o}^{R_{i}})
+
+10: return 𝒐Ri\bm{o}^{R_{i}}
+
+6 Security Analysis
+
+We now examine the security properties of Cascade. Cascade does not employ cryptographic techniques, so we can only elucidate on statistical security. Nevertheless, we examine a wide range of security considerations below. The security of Cascade is a function of its implementation parameters: the number of nodes participating, as well as the sharding strategy used, i.e. {Ri}i=1α\{R_{i}\}_{i=1}^{\alpha} and {Sj}j=1β\{S_{j}\}_{j=1}^{\beta}.
+
+To analyze information leakage, we examine isolated computational stages of nodes. In all stages (pre-pass, attention-pass, or post-pass) of Cascade, no information is received during the computation. Therefore, all input leakage comes from the stage initialization. Thus, any leakage must occur from the following sharded tensors:
+
+CompNodei\displaystyle\text{CompNode}_{i} →𝒉Ri,{𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk}k=1β,\displaystyle\to\bm{h}^{R_{i}},\{\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}},\bm{u}^{R_{i}S_{k}}\}_{k=1}^{\beta},
+
+AttnNodej​k\displaystyle\text{AttnNode}_{jk} →𝒒Sj,𝒌Sk,𝒗Sk.\displaystyle\to\bm{q}^{S_{j}},\bm{k}^{S_{k}},\bm{v}^{S_{k}}.
+
+When more nodes participate, each has access to fewer tokens and hidden states, which makes reversing the full input more difficult. Even holding the node count fixed, the choice of sharding may also affect the difficulty of reversal. For example, is it more secure for a node to have access to [h1,h5,h9,h13][h_{1},h_{5},h_{9},h_{13}] or [h1,h2,h12,h13][h_{1},h_{2},h_{12},h_{13}]?
+
+As the space of sharding strategies is vast, we focus on (𝒄,𝜹)\bm{(c,\delta)}-sharding strategies, where each sharded index set takes the form of a ‘clustered-arithmetic’ or (c,δ)(c,\delta)-sequence.
+
+Definition 6.1.
+
+We say a subset of indices [N][N] is a (c,δ)(c,\delta)-sequence if it takes the following form for some ii:
+
+{\displaystyle\{ i,i+1,…,i+c−1,δ+i,δ+i+1,…,δ+i+c−1,2δ+i,2δ+i+1,…,2δ+i+c−1,…}.\displaystyle i,i+1,\ldots,i+c-1,\delta+i,\delta+i+1,\ldots,\delta+i+c-1,2\delta+i,2\delta+i+1,\ldots,2\delta+i+c-1,\ldots\}.
+
+We focus on these strategies as they fulfill several security desiderata. We emphasize however that other strategies may be preferable to (c,δ)(c,\delta)-sharding depending on the use-case. Note that under (c,δ)(c,\delta)-sharding, the minimum number of CompNodes α\alpha needed to ensure all indices in [N][N] are held by some node is given by α=⌈δ/c⌉\alpha=\lceil\delta/c\rceil.
+
+We will examine leakage to CompNodes from 𝒉Ri\bm{h}^{R_{i}} in Section 6.1 and Section 6.2. We will analyze leakage from all shards to CompNodes in Section 6.3. Finally, we examine leakage from 𝒒Sj,𝒌Sk,𝒗Sk\bm{q}^{S_{j}},\bm{k}^{S_{k}},\bm{v}^{S_{k}} to AttnNodes in Section 6.4.
+
+6.1 Layer 0 CompNode Hidden Security
+
+We first consider the security of CompNodes at layer 0 of the scheme, who each hold some token embeddings of the input prompt 𝒙\bm{x}. As embeddings are immediately reversible to their tokens through the lookup table, we conclude that Cascade should not be used when the security of every token is paramount. If individual token security is imperative, Cascade can be integrated with SMPC as in Appendix A.
+
+Given that a CompNode has access to some of the NN token embeddings, say [en1,en2,…,ent][e_{n_{1}},e_{n_{2}},\ldots,e_{n_{t}}], the possibility of reconstruction of the full prompt xx is theoretically lower bounded by the entropy of the distribution
+
+p⁡({xj:j∈[N]∖{n1,…,nt}}∣xn1,xn2,…,xnt)\displaystyle p(\{x_{j}:j\in[N]\setminus\{n_{1},\ldots,n_{t}\}\}\mid x_{n_{1}},x_{n_{2}},\dots,x_{n_{t}})
+
+The true distribution cannot easily be computed, but we may approximate it using masked token infilling, as in the training of models like BERT (Devlin et al., 2019), RoBERTa (Liu et al., 2019), and ModernBERT (Warner et al., 2024). We use the recently released state-of-the-art ModernBERT-large to probe properties of this distribution under (c,δ)(c,\delta)-sharding. We use 200 samples from FineWeb-Edu to compute the ROUGE-L (Lin, 2004) score over argmax-token generation. Our results are shown in Figure 2. We see that ROUGE-L score diminishes as both cc and α\alpha increase; good security seems to be achieved for c,α≥8c,\alpha\geq 8 and thus δ≥64\delta\geq 64.
+
+Figure 2: ROUGE-L scores for Layer 00 token prediction using ModernBERT-Large, as a function of cc, the number of ‘clusters’ in the sharding scheme, and α\alpha, the number of CompNodes. Higher α\alpha and higher cc tend towards lower ROUGE-L, increasing security.
+
+6.2 Layer >0>0 CompNode Hidden Security
+
+We now turn our attention to CompNode security of 𝒉Ri\bm{h}^{R_{i}} at deeper layers of the LLM. Can we select a sharding strategy that defends against our attack outlined in Section 4? Also, do we remain secure to learning-based attacks as in prior works Wan et al. (2024) and Morris et al. (2023)?
+
+Vocab-Matching Attack Our defense against vocab-matching is to ensure large token gaps in nodes. For a (c,δ)(c,\delta)-sharding scheme, in each shard, the distance from one ‘cluster’ of indices to the next is δ−c+1\delta-c+1. Therefore, when one carries out the generalized vocab-matching attack, the cost scales exponentially with the maximum gap, so it is on the order of Vδ−c+1V^{\delta-c+1}. Note δ−c+1=(α−1)​c+1\delta-c+1=(\alpha-1)c+1, so regardless of the value of the vocab-matching threshold ρ\rho, we can increase α\alpha or cc until δ−c+1≥ρ\delta-c+1\geq\rho to prevent vocab-matching. For ρ=3\rho=3, all α,c≥2\alpha,c\geq 2 satisfy this.
+
+One objection to this line of argument is that if the adversary has a strong prior on the input text distribution, they can eliminate unlikely tokens from forward passes in the generalized attack, essentially only iterating over tokens in 𝒱0⊆𝒱\mathcal{V}_{0}\subseteq\mathcal{V}. However, the cost of this optimized attack is on the order of |𝒱0|δ−c+1|\mathcal{V}_{0}|^{\delta-c+1}, so it still scales exponentially. Thus, even if |𝒱0||\mathcal{V}_{0}| is hundreds of times smaller than |𝒱|∼100000|\mathcal{V}|\sim 100000, large enough ρ\rho ensures that δ−c+1≥ρ\delta-c+1\geq\rho remains secure.
+
+Learning-Based Attacks We now consider learning-based reversal attacks. Although hidden states may not be as easily reversible as token embeddings, it may be the case that as attention propagates information among hidden states, the text-infilling task is easier at deeper layers of the LLM than at the purely textual level. We examine this hypothesis by fine-tuning Gemma-2-2B-IT and Llama-3.1-8B-Instruct on (c,δ)(c,\delta)-masked input sequences from FineWeb-Edu, with the target labels being the full input sequence. Note this is a ‘worst-case’ scenario where the adversary knows the cc and δ\delta parameters. We update both models to use a bidirectional mask, in line with the token-infilling nature of this task. We train until the evaluation loss on a held-out set converges over layer 1 representations from each model, and evaluate on layer 1 hidden states. Our approach is similar to Wan et al. (2024); Morris et al. (2023).
+
+Our ROUGE-L scores for reconstructed Gemma-2-2B-IT prompts are shown in Table 3. When c,α≥8c,\alpha\geq 8, we have a ROUGE-L score less than 0.25, indicating significant reconstruction difficulty. We also tested on c=4,α=16c=4,\alpha=16 and c=8,α=24c=8,\alpha=24 and obtained ROUGE-L scores of 0.173 and 0.144, supporting that security continues to improve by scaling cc and α\alpha.
+
+Table 3: ROUGE-L scores of text reconstruction from the hiddens of layer 1 of Gemma-2-2B-IT for various values of cc and α\alpha under (c,δ)(c,\delta)-sharding. Increasing cc or α\alpha results in worse reconstruction.
+
+α=4\alpha=4 α=8\alpha=8 α=12\alpha=12
+
+c=1c=1 0.701 0.467 0.349
+
+c=4c=4 0.427 0.290 0.230
+
+c=8c=8 0.355 0.222 0.191
+
+We similarly analyze BLEU scores Papineni et al. (2002) in Table 4. We find a similar trend as in Table 3, observing that security improves as cc or α\alpha increases. Here, for c≥4,α=8c\geq 4,\alpha=8, we have a BLEU score between 0.10.1 and 0.20.2, indicating only marginal reconstructionability; and for c≥4,α=12c\geq 4,\alpha=12, the BLEU score lies below 0.10.1, indicating nearly no reconstructionability.
+
+Table 4: BLEU scores of text reconstruction from layer 11 hiddens of Gemma-2-2B-IT for different values of c,αc,\alpha under (c,δ)(c,\delta)-sharding. Increasing cc or α\alpha results in worse reconstruction.
+
+α=4\alpha=4 α=8\alpha=8 α=12\alpha=12
+
+c=1c=1 0.537 0.229 0.130
+
+c=4c=4 0.352 0.133 0.086
+
+c=8c=8 0.246 0.123 0.083
+
+We further examine the choice of hidden layer, and if Llama representations are decoded better, in Appendix B. We find similar or better security across these other parameter choices.
+
+6.3 CompNode Full Security
+
+In Section 6.1 and Section 6.2, we considered leakage to CompNodes from 𝒉Ri\bm{h}^{R_{i}}. Now, we consider how the shards 𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}},\bm{u}^{R_{i}S_{k}} impact security. Our main theorem shows that with this leakage, a scheme like (c,δ)(c,\delta)-sharding is, in some sense, necessary to maintain security against vocab-matching: without sufficiently large gaps between consecutive clusters of indices, a variant of the attack can be carried out at Layer 0 to reveal additional tokens to a node.
+
+Theorem 6.2.
+
+Suppose the attention mask 𝐬\bm{s} is unidirectional. Furthermore, denote the vocab-matching threshold as ρ\rho, as defined in Definition 4.1. Then to prevent the generalized vocab-matching attack, for all i∈[α]i\in[\alpha], each gap between clusters of consecutive indices in RiR_{i} must have size ≥ρ\geq\rho.
+
+Proof.
+
+Fix ii, and denote Ri={r1,r2,…,rm}R_{i}=\{r_{1},r_{2},\ldots,r_{m}\} in ascending order. Consider any k∈[β]k\in[\beta]. Now, since 𝒂Ri​Sk=𝒒Ri​(𝒌Sk)T+𝒔Ri​Sk\bm{a}^{R_{i}S_{k}}=\bm{q}^{R_{i}}(\bm{k}^{S_{k}})^{T}+\bm{s}^{R_{i}S_{k}}, and 𝒔\bm{s} is unidirectional, we see that the llth row of exp​(𝒂Ri​Sk)​𝒗Sk\text{exp}(\bm{a}^{R_{i}S_{k}})\bm{v}^{S_{k}} is exactly f⁡(rl,{s∈Sk:s<rl})f(r_{l},\{s\in S_{k}:s<r_{l}\}), where we denote
+
+f(r,S):=∑s∈Sexp(𝒒[:,r,:](𝒌[:,s,:])T)𝒗[:,s,:].f(r,S):=\sum_{s\in S}\text{exp}\left(\bm{q}[:,r,:](\bm{k}[:,s,:])^{T}\right)\bm{v}[:,s,:].
+
+This llth row is known to CompNodei because we can write it in terms of known shards:
+
+exp​(𝒂Ri​Sk)​𝒗Sk=(softmax​(𝒂Ri​Sk)​𝒗Sk)⊙expsum​(𝒂Ri​Sk)=𝒖Ri​Sk⊙𝒆Ri​Sk⊙exp​(𝒎Ri​Sk).\text{exp}(\bm{a}^{R_{i}S_{k}})\bm{v}^{S_{k}}=(\text{softmax}(\bm{a}^{R_{i}S_{k}})\bm{v}^{S_{k}})\odot\text{expsum}(\bm{a}^{R_{i}S_{k}})=\bm{u}^{R_{i}S_{k}}\odot\bm{e}^{R_{i}S_{k}}\odot\text{exp}(\bm{m}^{R_{i}S_{k}}).
+
+Thus, for each rl∈Rir_{l}\in R_{i} and k∈[β]k\in[\beta], we see that CompNodei knows f⁡(rl,{s∈Sk:s<rl})f(r_{l},\{s\in S_{k}:s<r_{l}\}). At Layer 00, since 𝒒,𝒌,𝒗\bm{q},\bm{k},\bm{v} are linear projections of token embeddings, we see that f⁡(r,S)f(r,S) only depends on tokens with indices in the set {r}∪S\{r\}\cup S. Since CompNodei knows all tokens with indices RiR_{i} from 𝒉Ri\bm{h}^{R_{i}} at layer 0, then each f⁡(rl,{s∈Sk:s<rl})f(r_{l},\{s\in S_{k}:s<r_{l}\}) only depends on unknown tokens at indices {s∈Sk:s<rl}∖Ri\{s\in S_{k}:s<r_{l}\}\setminus R_{i}. Thus, f⁡(rl+1,{s∈Sk:s<rl+1})f(r_{l+1},\{s\in S_{k}:s<r_{l+1}\}) depends on the same unknown tokens as f⁡(rl,{s∈Sk:s<rl})f(r_{l},\{s\in S_{k}:s<r_{l}\}), and extra unknown tokens at {s∈Sk:rl<s<rl+1}\{s\in S_{k}:r_{l}<s<r_{l+1}\}, which we call the (k,l)(k,l)-gap.
+
+If there are <ρ<\rho tokens in a (k,l)(k,l)-gap for some ll, then following the generalized vocab-matching attack in Section 4, CompNodei can perform a forward pass over all V<ρV^{<\rho} candidate sequences of such unknown tokens in the (k,l)(k,l)-gap and compute candidate values for f⁡(rl,{s∈Sk:s<rl})f(r_{l},\{s\in S_{k}:s<r_{l}\}) and f⁡(rl+1,{s∈Sk:s<rl+1})f(r_{l+1},\{s\in S_{k}:s<r_{l+1}\}), and then select the candidate sequence which allows these quantities to match their known values. This would allow them to recover all tokens in the (k,l)(k,l)-gap. Thus, to prevent this vocab-matching attack, we need each (k,l)(k,l)-gap to have size ≥ρ\geq\rho or zero. This forces clusters of consecutive indices in RiR_{i} to have size ≥ρ\geq\rho gaps between them. ∎
+
+Note that (c,δ)(c,\delta)-sharding satisfies the requirement of the theorem if and only if δ−c+1≥ρ+1\delta-c+1\geq\rho+1. Thus, this theorem induces a slightly stronger requirement than δ−c+1≥ρ\delta-c+1\geq\rho from Section 6.2, which only considered leakage from 𝒉iR\bm{h}^{R}_{i}. In Appendix E, we argue further that (c,δ)(c,\delta)-sharding with sufficiently large δ−c+1\delta-c+1 is sufficient for Layer 0 security, by demonstrating a reduction to an intractable linear program.
+
+6.4 AttnNode Full Security
+
+We now turn our attention to the analysis of AttnNode security. Recall that SS and TT sharding are set to be equal by the argument in Section 5.1, and so in the following we discuss only SS sharding with the implication that TT receives the same treatment.
+
+Given a particular RR sharding, there are many possibilities for SS sharding. One option is to set SS and RR sharding equal, and have each AttnNodejk receive the union of query shards from CompNodej and key/value shards from CompNodek. However, this results in each AttnNode having access to twice as many Q,K,VQ,K,V-rows as each CompNode. To reduce such leakage to AttnNodes, we propose a further mm-split of AttnNodes as follows.
+
+To form SS sharding from RR sharding, we can let β=m​α\beta=m\alpha, and partition each RiR_{i} into mm shards Ri,1,…,Ri,mR_{i,1},\ldots,R_{i,m}. Then the SS shards are Sm⁡(i−1)+x=Ri,xS_{m(i-1)+x}=R_{i,x} for all 1≤i≤α1\leq i\leq\alpha and 1≤x≤m1\leq x\leq m. This ensures that pairwise coverage is maintained, but reduces the number of tokens (technically Q,K,VQ,K,V-projections of hidden state rows, but these are reversible to tokens in the worst case at layer 00) that each AttnNode has access to by a factor of mm. Using this split increases the value of β2\beta^{2}, the total number of AttnNodes, by a factor of m2m^{2}.
+
+There still remains a degree of freedom in deciding the exact choice of subdividing RiR_{i} into the subsets Ri,xR_{i,x}. Under the assumption that RiR_{i} follows a (c,δ)(c,\delta)-sharding scheme, we propose that Ri,xR_{i,x} contains the elements of sorted RiR_{i} at indices x,x+δ,…,x+(t−1)​δx,x+\delta,\ldots,x+{(t-1)\delta}, where t=Nc​αt=\frac{N}{c\alpha} and the split factor is m=cm=c.
+
+For example, suppose that α=3\alpha=3, c=2c=2, δ=6\delta=6, and N=18N=18. With a split of m=2m=2, we have β=m​α=6\beta=m\alpha=6. Then,
+
+R1={1,2,7,8,13,14}\displaystyle R_{1}=\{1,2,7,8,13,14\}\quad
+
+R2={3,4,9,10,15,16}\displaystyle R_{2}=\{3,4,9,10,15,16\}\quad
+
+R3={5,6,11,12,17,18}\displaystyle R_{3}=\{5,6,11,12,17,18\}
+
+R1,1={1,7,13}\displaystyle R_{1,1}=\{1,7,13\}\quad
+
+R2,1={3,9,15}\displaystyle R_{2,1}=\{3,9,15\}\quad
+
+R3,1={5,11,17}\displaystyle R_{3,1}=\{5,11,17\}
+
+R1,2={2,8,14}\displaystyle R_{1,2}=\{2,8,14\}\quad
+
+R2,2={4,10,16}\displaystyle R_{2,2}=\{4,10,16\}\quad
+
+R3,2={6,12,18}\displaystyle R_{3,2}=\{6,12,18\}
+
+S1111={1,7,13}\displaystyle S_{1111}=\{1,7,13\}\quad
+
+S1121={1,3,7,9,13,15}\displaystyle S_{1121}=\{1,3,7,9,13,15\}\quad
+
+S1131={1,5,7,11,13,17}\displaystyle S_{1131}=\{1,5,7,11,13,17\}
+
+S1112={1,2,7,8,13,14}\displaystyle S_{1112}=\{1,2,7,8,13,14\}\quad
+
+S1122={1,4,7,10,13,16}\displaystyle S_{1122}=\{1,4,7,10,13,16\}\quad
+
+S1132={1,6,7,12,13,18}\displaystyle S_{1132}=\{1,6,7,12,13,18\}
+
+S2121={3,9,15}\displaystyle S_{2121}=\{3,9,15\}\quad
+
+S2131={3,5,9,11,15,17}\displaystyle S_{2131}=\{3,5,9,11,15,17\}\quad
+
+S2112={2,3,8,9,14,15}\displaystyle S_{2112}=\{2,3,8,9,14,15\}
+
+S2122={3,4,9,10,15,16}\displaystyle S_{2122}=\{3,4,9,10,15,16\}\quad
+
+S2132={3,6,9,12,15,18}\displaystyle S_{2132}=\{3,6,9,12,15,18\}\quad
+
+S3131={5,11,17}\displaystyle S_{3131}=\{5,11,17\}
+
+S3112={2,5,8,11,14,17}\displaystyle S_{3112}=\{2,5,8,11,14,17\}\quad
+
+S3122={4,5,10,11,16,17}\displaystyle S_{3122}=\{4,5,10,11,16,17\}\quad
+
+S3132={5,6,11,12,17,18}\displaystyle S_{3132}=\{5,6,11,12,17,18\}
+
+S1212={2,8,14}\displaystyle S_{1212}=\{2,8,14\}\quad
+
+S1222={2,4,8,10,14,16}\displaystyle S_{1222}=\{2,4,8,10,14,16\}\quad
+
+S1232={2,6,8,12,14,18}\displaystyle S_{1232}=\{2,6,8,12,14,18\}
+
+S2222={4,10,16}\displaystyle S_{2222}=\{4,10,16\}\quad
+
+S2232={4,6,10,12,16,18}\displaystyle S_{2232}=\{4,6,10,12,16,18\}\quad
+
+S3232={6,12,18}\displaystyle S_{3232}=\{6,12,18\}
+
+where we denote Si​x​j​y=Ri,x∪Rj,yS_{ixjy}=R_{i,x}\cup R_{j,y}, which is the set of tokens that AttnNodea,b has access to for a=m⁡(i−1)+x,b=m⁡(j−1)+ya=m(i-1)+x,b=m(j-1)+y. In other words, RiR_{i} above are the sets of token indices that the CompNodes receive, and the Si​x​j​yS_{ixjy} are the sets of token indices that the AttnNodes receive. Note that some Si​x​j​yS_{ixjy} entries are not included above (there are 2121 listed, but β2=36\beta^{2}=36 AttnNodes) because they exactly match a listed entry by Si​x​j​y=Sj​y​i​xS_{ixjy}=S_{jyix}.
+
+Vocab-Matching Attack Sharding SS in this way prevents vocab-matching, like in Section 6.2. Indeed, as each Ri,xR_{i,x} has elements that are separated by δ\delta, and each Si​x​j​yS_{ixjy} combines elements from two different Ri,xR_{i,x}’s, then there cannot be 33 consecutive elements in Si​x​j​yS_{ixjy} if δ>2\delta>2. Also, the largest number of missing tokens between two elements of Si​x​j​yS_{ixjy} (i.e. the largest ‘gap’) is lower bounded by δ2\frac{\delta}{2}. Therefore, for sufficiently large δ\delta, the vocab-matching attack is infeasible.
+
+Learning-Based Attacks To test security against learning-based attacks, we conducted experiments with the above scheme for m={2,3,4}m=\{2,3,4\}, with c=8c=8 and α=8\alpha=8, and the same dataset and setup as in Section 6.2. Due to computational constraints, we focus our experiments on Gemma-2-2B-IT on layer 1; we expect similar trends for Llama-3.1-8B-Instruct and other layers. We train a single model for all shard possibilities that arise from Si​x​j​yS_{ixjy}. Experiments are conducted with the same dataset and model setup as described . Our results are shown in Table 5. We see that although m=2m=2 results in a relatively higher ROUGE-L than that for the CompNodes in Table 3, the score for m=4m=4 is very similar; therefore, we recommend using m≥4m\geq 4 for security.
+
+Table 5: ROUGE-L scores for different values of splitting parameter mm on layer 1 of Gemma-2-2B-IT with c=8,α=8c=8,\alpha=8. We see that the score for m=4m=4 is similar to that of CompNodes in Table 3 for the same cc and α\alpha.
+
+mm ROUGE-L
+
+2 0.3057
+
+3 0.2643
+
+4 0.2376
+
+6.5 Collusion Resistance
+
+Most SMPC schemes break when nodes share information. For example, in two-party additive secret sharing, a private value xx is split into shares ⟨x⟩0,⟨x⟩1\langle x\rangle_{0},\langle x\rangle_{1} held by parties 0,10,1, and they can reconstruct x=⟨x⟩0+⟨x⟩1x=\langle x\rangle_{0}+\langle x\rangle_{1} if they collude. In Appendix G, we similarly analyze the collusion resistance properties of Cascade. We find that colluding CompNodes and AttnNodes gain access to the union of their token shards. Because unions of shards have smaller gaps between consecutive clusters, collusion directly impacts the feasibility of generalized vocab-matching, such as in Theorem 6.2. Thus, although the exact collusion limit depends on security parameters like the vocab-matching threshold ρ\rho and the particular sharding scheme, Cascade generally requires a large number of non-colluding nodes for security.
+
+7 Communication and Computational Costs
+
+We now enumerate communication and computational costs associated with Cascade. As in previous SMPC works (Li et al., 2023; Dong et al., 2023; Li et al., 2024), we assume perfect parallel transport in communication, a homogeneous node-wise bandwidth of BB, and an inter-node latency of τ\tau. We denote FF as the number of bytes per element.
+
+7.1 Theoretical Costs
+
+We first provide theoretical estimates of costs in Cascade.
+
+Computation There is almost no floating point overhead in Cascade relative to vanilla inference: see Appendix C. We provide empirical evidence for this in Section 7.2.
+
+Communication We present single layer communication byte and time overhead formulae, derived in Appendix D:
+
+CommBytes\displaystyle\text{CommBytes} =β​F​(2​d​H+2​d​HK​V+2​H)⋅N\displaystyle=\beta F(2dH+2dH_{KV}+2H)\cdot N
+
+(1)
+
+CommTime\displaystyle\text{CommTime} =2​τ+β​F​d​(H+2​HK​V)B⋅maxi⁡|Ri|\displaystyle=2\tau+\frac{\beta Fd(H+2H_{KV})}{B}\cdot\max_{i}|R_{i}|
+
+(2)
+
++F⁡(d+2)​HB⋅maxj|Sj|.\displaystyle+\frac{F(d+2)H}{B}\cdot\max_{j}|S_{j}|.
+
+Note the only sharding parameter Equation 1 depends on is β\beta, and in fact it scales linearly with β\beta. Thus, byte overhead is minimized when β\beta is minimized, which coincides with minimizing the AttnNode count. Furthermore, communication time is minimized when β​maxi​|Ri|\beta\max_{i}|R_{i}| and maxj⁡|Sj|\max_{j}|S_{j}| are minimal. For fixed α,β\alpha,\beta, since {Ri}i=1α\{R_{i}\}_{i=1}^{\alpha} and {Sj}j=1β\{S_{j}\}_{j=1}^{\beta} partition [N][N], then maxi⁡|Ri|≥⌈N/α⌉\max_{i}|R_{i}|\geq\lceil N/\alpha\rceil and maxj⁡|Sj|≥⌈N/β⌉\max_{j}|S_{j}|\geq\lceil N/\beta\rceil. Here, equality holds when all RiR_{i}, and all SjS_{j}, are around the same size. Thus, (c,δ)(c,\delta)-sharding, which approximately divides tokens between CompNodes in equal quantity, has optimal communication time.
+
+7.2 Performance Experiments
+
+We now evaluate the real-world performance of Cascade through the distributed computing framework Ray (Moritz et al., 2018). We run our experiments on Paperspace machines with 16 vCPU and 64GB RAM, with the CPU model being Intel Xeon Gold 6226R CPU @ 2.90GHz. All machines are colocated in the same region with an average bandwidth of 2 Gbps and latency of 0.38 ms.
+
+We benchmark against two recent SMPC schemes for LLM inference, MPCFormer (Li et al., 2023) and Puma (Dong et al., 2023). For MPCFormer, we modify the Crypten implementation to use public rather than private weights, to match our open-weights setting. Puma data is taken from Dong et al. (2023), as it is built on SPU with its own set of optimizations. We perform inference (a single forward pass) on Bert-Base and Bert-Large with an input prompt of 128 tokens – we repeat this measurement 100 times as there is run-to-run variability in the timing. Our results are shown in Table 6.
+
+We first compare Cascade for α=1\alpha=1 without Ray against vanilla inference, to estimate protocol overhead. The mean runtime is 109ms vs. 91ms for vanilla inference for Bert-Base, and 320ms vs. 273ms for Bert-Large. Profiling shows this minor increase is due to the attention-score compilation step discussed in Appendix C. Nevertheless, the mean runtime is within the 95% confidence interval of vanilla inference in both cases.
+
+Next, we compare the performance of Cascade with α=1\alpha=1 and using Ray. As seen above, this is slower than not using Ray by around a factor of 3×3\times. This slowdown can be attributed to framework-specific overhead, such as serialization. In other words, Cascade is so efficient that the distributed-compute framework overhead now constitutes a significant proportion of its slowdown from vanilla inference, rather than protocol-specific overhead.
+
+Table 6: Total runtime means and 95% confidence intervals in seconds over 100 trials, for a single 128128-token prompt forward pass on Bert-Base and Bert-Large for MPCFormer, Puma, and various settings of Cascade. Higher α\alpha corresponds to increased node counts and security.
+
+Scheme Bert-Base (s) Bert-Large (s)
+
+MPCFormer 55.32 141.22
+
+Puma 33.91 73.72
+
+Cascadeα=1,no Ray{}_{\alpha=1,\text{no Ray}} 0.11 [0.10, 0.13] 0.32 [0.23,1.07]
+
+Cascadeα=1 0.32 [0.31, 0.36] 1.01 [0.97, 1.09]
+
+Cascadeα=4 0.59 [0.51,0.69] 1.57 [1.44, 1.73]
+
+Cascadeα=8 0.74 [0.62, 0.96] 1.58 [1.27, 1.97]
+
+Vanilla 0.09 [0.08,0.12] 0.27 [0.20, 0.99]
+
+We further benchmark Cascade with α=4,8\alpha=4,8, using a (c,δ)(c,\delta)-sharding scheme with c=1c=1 and no mm-splits. We use clusters of 66 and 1818 machines for α=4\alpha=4 and 88. By testing the saturation of parallelization gains, we take an optimal 44 cores per node. Performance in these cases is slower than for α=1\alpha=1, due to communication overhead. Still, Cascade is 90×90\times faster than MPCFormer and 45×45\times faster than Puma for Bert-Large, even in its slowest setting.
+
+Furthermore, although it is difficult to make strong conclusions from 3 data points, we observe that the increase in runtime for both models from α=1\alpha=1 to α=8\alpha=8 appears sublinear, even as the number of distinct machines increases superlinearly. This is expected due to parallel computation and communication across the nodes. Indeed, for Bert-Large, there is no statistically significant increase in runtime from α=4\alpha=4 to α=8\alpha=8, suggesting that it may even be saturating. In future work, we hope to run on even larger values of α\alpha, with potential mm-splitting, to confirm this hypothesis.
+
+To support our theoretical estimates in Section 7.1, we also examined the total communication in the α=1\alpha=1 case using tshark. We found that the total communicated bytes are within 2%2\% of Equation 1. The extra bytes can be attributed to Ray-specific metadata and a slight increase from the raw bytes size due to serialization. We present a comparative table of total communicated bytes for Cascade versus MPCFormer and Puma in Table 7. We see that even in the most expensive α=8\alpha=8 setting, Cascade is ∼160×\sim 160\times more efficient in total bytes transferred than MPCFormer, and ∼140×\sim 140\times more efficient than Puma.
+
+Table 7: Total gigabytes (GB) communicated for a single forward pass on Bert-Base and Bert-Large for MPCFormer, Puma, and Cascade with various settings. A prompt length of 128 is used.
+
+Scheme Bert-Base (GB) Bert-Large (GB)
+
+MPCFormer 12.089 32.577
+
+Puma 10.773 27.246
+
+Cascadeα=1 0.009 0.025
+
+Cascadeα=4 0.038 0.101
+
+Cascadeα=8 0.076 0.203
+
+7.3 Scalability
+
+We also tested the scaling behaviour of Cascade as a function of the model size. We again perform a forward pass with an input prompt of size 128 tokens, setting α=2\alpha=2, and without mm-splitting. We repeat this across 100 runs. Our results are shown in Table 8. We observe that the runtime grows sublinearly with the model size, suggesting Cascade will also scale well to the largest modern LLMs. We also note that Puma reported around 300300 seconds for a full forward pass on Llama-2-7B; Cascade is over 20×20\times faster.
+
+Table 8: Total runtime means and 95% confidence intervals in seconds over 100 trials, for a single 128128-token prompt forward pass on various sizes of LLM models with Cascade, with α=2\alpha=2 and no m-splitting. We observe sublinear increase in mean runtime as the model size grows, indicating that Cascade is well suited to scale to the largest modern LLMs.
+
+Model Name Model Size (Parameters) Mean Runtime (s) 95% Confidence Interval (s)
+
+Bert-Base 110M 0.70 [0.62, 0.74]
+
+Bert-Large 335M 1.33 [1.24, 1.46]
+
+Llama-3.2-1B-Instruct 1B 2.67 [2.33, 2.96]
+
+Llama-2-7B 7B 12.71 [11.07, 14.07]
+
+Llama-2-13B 13B 22.72 [20.58, 25.99]
+
+8 Conclusion & Future Work
+
+We generalized a recent attack for decoding LLM hidden states into their original user text in the setting of sharding in the token dimension. To defend against this, we introduced a novel multi-party scheme, Cascade, that employs token sharding of hidden states. We showed that, under appropriate settings, Cascade is resistant to our attack, as well as existing learning-based attacks in the literature. Finally, we benchmarked Cascade on modern state-of-the-art LLMs, demonstrating significant improvements compared to existing multi-party inference schemes in terms of runtime, total communicated bytes, and scalability.
+
+Future directions of work could examine the security and cost of other sharding strategies, particularly in unreliable network settings. This could include considerations of the asychronous setting, alongside other optimizations in Appendix F. Future work could also precisely optimize the security of Cascade for specific use cases, based on the form and frequency of private user data in prompts. We also encourage investigation into mixing Cascade with other SMPC schemes, such as our proposal in Appendix A, to offer a flexible tradeoff between cryptographic security and efficiency. Such work could aim to prevent direct exposure of tokens to nodes, which is one of the main limitations of Cascade.
+
+References
+
+Akimoto et al. (2023)
+
+Yoshimasa Akimoto, Kazuto Fukuchi, Youhei Akimoto, and Jun Sakuma.
+
+Privformer: Privacy-preserving transformer with mpc.
+
+In 2023 IEEE 8th European Symposium on Security and Privacy (EuroS&P), pages 392–410, 2023.
+
+doi: 10.1109/EuroSP57164.2023.00031.
+
+DeepSeek-AI et al. (2025)
+
+DeepSeek-AI, Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Ruoyu Zhang, Runxin Xu, Qihao Zhu, Shirong Ma, Peiyi Wang, Xiao Bi, Xiaokang Zhang, Xingkai Yu, Yu Wu, Z. F. Wu, Zhibin Gou, Zhihong Shao, Zhuoshu Li, Ziyi Gao, Aixin Liu, Bing Xue, Bingxuan Wang, Bochao Wu, Bei Feng, Chengda Lu, Chenggang Zhao, Chengqi Deng, Chenyu Zhang, Chong Ruan, Damai Dai, Deli Chen, Dongjie Ji, Erhang Li, Fangyun Lin, Fucong Dai, Fuli Luo, Guangbo Hao, Guanting Chen, Guowei Li, H. Zhang, Han Bao, Hanwei Xu, Haocheng Wang, Honghui Ding, Huajian Xin, Huazuo Gao, Hui Qu, Hui Li, Jianzhong Guo, Jiashi Li, Jiawei Wang, Jingchang Chen, Jingyang Yuan, Junjie Qiu, Junlong Li, J. L. Cai, Jiaqi Ni, Jian Liang, Jin Chen, Kai Dong, Kai Hu, Kaige Gao, Kang Guan, Kexin Huang, Kuai Yu, Lean Wang, Lecong Zhang, Liang Zhao, Litong Wang, Liyue Zhang, Lei Xu, Leyi Xia, Mingchuan Zhang, Minghua Zhang, Minghui Tang, Meng Li, Miaojun Wang, Mingming Li, Ning Tian, Panpan Huang, Peng Zhang, Qiancheng Wang, Qinyu Chen, Qiushi Du, Ruiqi Ge, Ruisong Zhang, Ruizhe Pan, Runji Wang, R. J. Chen, R. L. Jin, Ruyi Chen, Shanghao Lu, Shangyan Zhou, Shanhuang Chen, Shengfeng Ye, Shiyu Wang, Shuiping Yu, Shunfeng Zhou, Shuting Pan, S. S. Li, Shuang Zhou, Shaoqing Wu, Shengfeng Ye, Tao Yun, Tian Pei, Tianyu Sun, T. Wang, Wangding Zeng, Wanjia Zhao, Wen Liu, Wenfeng Liang, Wenjun Gao, Wenqin Yu, Wentao Zhang, W. L. Xiao, Wei An, Xiaodong Liu, Xiaohan Wang, Xiaokang Chen, Xiaotao Nie, Xin Cheng, Xin Liu, Xin Xie, Xingchao Liu, Xinyu Yang, Xinyuan Li, Xuecheng Su, Xuheng Lin, X. Q. Li, Xiangyue Jin, Xiaojin Shen, Xiaosha Chen, Xiaowen Sun, Xiaoxiang Wang, Xinnan Song, Xinyi Zhou, Xianzu Wang, Xinxia Shan, Y. K. Li, Y. Q. Wang, Y. X. Wei, Yang Zhang, Yanhong Xu, Yao Li, Yao Zhao, Yaofeng Sun, Yaohui Wang, Yi Yu, Yichao Zhang, Yifan Shi, Yiliang Xiong, Ying He, Yishi Piao, Yisong Wang, Yixuan Tan, Yiyang Ma, Yiyuan Liu, Yongqiang Guo, Yuan Ou, Yuduan Wang, Yue Gong, Yuheng Zou, Yujia He, Yunfan Xiong, Yuxiang Luo, Yuxiang You, Yuxuan Liu, Yuyang Zhou, Y. X. Zhu, Yanhong Xu, Yanping Huang, Yaohui Li, Yi Zheng, Yuchen Zhu, Yunxian Ma, Ying Tang, Yukun Zha, Yuting Yan, Z. Z. Ren, Zehui Ren, Zhangli Sha, Zhe Fu, Zhean Xu, Zhenda Xie, Zhengyan Zhang, Zhewen Hao, Zhicheng Ma, Zhigang Yan, Zhiyu Wu, Zihui Gu, Zijia Zhu, Zijun Liu, Zilin Li, Ziwei Xie, Ziyang Song, Zizheng Pan, Zhen Huang, Zhipeng Xu, Zhongyu Zhang, and Zhen Zhang.
+
+Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning, 2025.
+
+URL https://arxiv.org/abs/2501.12948.
+
+Devlin et al. (2019)
+
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova.
+
+Bert: Pre-training of deep bidirectional transformers for language understanding, 2019.
+
+URL https://arxiv.org/abs/1810.04805.
+
+Dong et al. (2023)
+
+Ye Dong, Wen jie Lu, Yancheng Zheng, Haoqi Wu, Derun Zhao, Jin Tan, Zhicong Huang, Cheng Hong, Tao Wei, and Wenguang Chen.
+
+Puma: Secure inference of llama-7b in five minutes, 2023.
+
+URL https://arxiv.org/abs/2307.12533.
+
+Goldreich et al. (1987)
+
+O. Goldreich, S. Micali, and A. Wigderson.
+
+How to play any mental game.
+
+In Proceedings of the Nineteenth Annual ACM Symposium on Theory of Computing, STOC ’87, page 218–229, New York, NY, USA, 1987. Association for Computing Machinery.
+
+ISBN 0897912217.
+
+doi: 10.1145/28395.28420.
+
+URL https://doi.org/10.1145/28395.28420.
+
+Hao et al. (2022)
+
+Meng Hao, Hongwei Li, Hanxiao Chen, Pengzhi Xing, Guowen Xu, and Tianwei Zhang.
+
+Iron: Private inference on transformers.
+
+In Advances in Neural Information Processing Systems, volume 35, pages 15718–15731, 2022.
+
+Huang et al. (2022)
+
+Zhicong Huang, Wen jie Lu, Cheng Hong, and Jiansheng Ding.
+
+Cheetah: Lean and fast secure two-party deep neural network inference.
+
+In 31st USENIX Security Symposium (USENIX Security 22), pages 809–826, 2022.
+
+Kasneci et al. (2023)
+
+Enkelejda Kasneci, Kathrin Seßler, Stefan Küchemann, Maria Bannert, Daryna Dementieva, Frank Fischer, Urs Gasser, Georg Groh, Stephan Günnemann, Eyke Hüllermeier, Stephan Krusche, Gitta Kutyniok, Tilman Michaeli, Claudia Nerdel, Juergen Pfeffer, Oleksandra Poquet, Michael Sailer, Albrecht Schmidt, Tina Seidel, and Gjergji Kasneci.
+
+Chatgpt for good? on opportunities and challenges of large language models for education.
+
+Learning and Individual Differences, 103:102274, 01 2023.
+
+doi: 10.1016/j.lindif.2023.102274.
+
+Li et al. (2023)
+
+Dacheng Li, Rulin Shao, Hongyi Wang, Han Guo, Eric P. Xing, and Hao Zhang.
+
+Mpcformer: fast, performant and private transformer inference with mpc, 2023.
+
+URL https://arxiv.org/abs/2211.01452.
+
+Li et al. (2024)
+
+Zhengyi Li, Kang Yang, Jin Tan, Wen jie Lu, Haoqi Wu, Xiao Wang, Yu Yu, Derun Zhao, Yancheng Zheng, Minyi Guo, and Jingwen Leng.
+
+Nimbus: Secure and efficient two-party inference for transformers, 2024.
+
+URL https://arxiv.org/abs/2411.15707.
+
+Lin (2004)
+
+Chin-Yew Lin.
+
+ROUGE: A package for automatic evaluation of summaries.
+
+In Text Summarization Branches Out, pages 74–81, Barcelona, Spain, July 2004. Association for Computational Linguistics.
+
+URL https://aclanthology.org/W04-1013/.
+
+Liu et al. (2019)
+
+Yinhan Liu, Myle Ott, Naman Goyal, Jingfei Du, Mandar Joshi, Danqi Chen, Omer Levy, Mike Lewis, Luke Zettlemoyer, and Veselin Stoyanov.
+
+Roberta: A robustly optimized bert pretraining approach, 2019.
+
+URL https://arxiv.org/abs/1907.11692.
+
+Luo et al. (2024a)
+
+Jinglong Luo, Guanzhong Chen, Yehong Zhang, Shiyu Liu, Hui Wang, Yue Yu, Xun Zhou, Yuan Qi, and Zenglin Xu.
+
+Centaur: Bridging the impossible trinity of privacy, efficiency, and performance in privacy-preserving transformer inference, 2024a.
+
+URL https://arxiv.org/abs/2412.10652.
+
+Luo et al. (2024b)
+
+Jinglong Luo, Yehong Zhang, Zhuo Zhang, Jiaqi Zhang, Xin Mu, Hui Wang, Yue Yu, and Zenglin Xu.
+
+Secformer: Towards fast and accurate privacy-preserving inference for large language models.
+
+arXiv preprint arXiv:2401.00793, 2024b.
+
+Moritz et al. (2018)
+
+Philipp Moritz, Robert Nishihara, Stephanie Wang, Alexey Tumanov, Richard Liaw, Eric Liang, Melih Elibol, Zongheng Yang, William Paul, Michael I. Jordan, and Ion Stoica.
+
+Ray: A distributed framework for emerging ai applications, 2018.
+
+URL https://arxiv.org/abs/1712.05889.
+
+Morris et al. (2023)
+
+John X. Morris, Wenting Zhao, Justin T. Chiu, Vitaly Shmatikov, and Alexander M. Rush.
+
+Language model inversion, 2023.
+
+URL https://arxiv.org/abs/2311.13647.
+
+Pang et al. (2023)
+
+Qi Pang, Jinhao Zhu, Helen Möllering, Wenting Zheng, and Thomas Schneider.
+
+BOLT: Privacy-preserving, accurate and efficient inference for transformers.
+
+Cryptology ePrint Archive, Paper 2023/1893, 2023.
+
+URL https://eprint.iacr.org/2023/1893.
+
+Papineni et al. (2002)
+
+Kishore Papineni, Salim Roukos, Todd Ward, and Wei-Jing Zhu.
+
+Bleu: a method for automatic evaluation of machine translation.
+
+In Proceedings of the 40th annual meeting of the Association for Computational Linguistics, pages 311–318, 2002.
+
+Qwen et al. (2025)
+
+Qwen, :, An Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chengyuan Li, Dayiheng Liu, Fei Huang, Haoran Wei, Huan Lin, Jian Yang, Jianhong Tu, Jianwei Zhang, Jianxin Yang, Jiaxi Yang, Jingren Zhou, Junyang Lin, Kai Dang, Keming Lu, Keqin Bao, Kexin Yang, Le Yu, Mei Li, Mingfeng Xue, Pei Zhang, Qin Zhu, Rui Men, Runji Lin, Tianhao Li, Tianyi Tang, Tingyu Xia, Xingzhang Ren, Xuancheng Ren, Yang Fan, Yang Su, Yichang Zhang, Yu Wan, Yuqiong Liu, Zeyu Cui, Zhenru Zhang, and Zihan Qiu.
+
+Qwen2.5 technical report, 2025.
+
+URL https://arxiv.org/abs/2412.15115.
+
+Thirunavukarasu et al. (2023)
+
+Arun James Thirunavukarasu, Darren Shu Jeng Ting, Kabilan Elangovan, Laura Gutierrez, Ting Fang Tan, and Daniel Shu Wei Ting.
+
+Large language models in medicine.
+
+Nature Medicine, 29:1930–1940, 2023.
+
+doi: 10.1038/s41591-023-02459-w.
+
+URL https://www.nature.com/articles/s41591-023-02459-w.
+
+Review Article, Published: 17 July 2023.
+
+Thomas et al. (2025)
+
+Rahul Thomas, Louai Zahran, Erica Choi, Akilesh Potti, Micah Goldblum, and Arka Pal.
+
+An attack to break permutation-based private third-party inference schemes for llms.
+
+arXiv preprint arXiv:2505.18332, 2025.
+
+Wan et al. (2024)
+
+Zhipeng Wan, Anda Cheng, Yinggui Wang, and Lei Wang.
+
+Information leakage from embedding in large language models, 2024.
+
+URL https://arxiv.org/abs/2405.11916.
+
+Warner et al. (2024)
+
+Benjamin Warner, Antoine Chaffin, Benjamin Clavié, Orion Weller, Oskar Hallström, Said Taghadouini, Alexis Gallagher, Raja Biswas, Faisal Ladhak, Tom Aarsen, Nathan Cooper, Griffin Adams, Jeremy Howard, and Iacopo Poli.
+
+Smarter, better, faster, longer: A modern bidirectional encoder for fast, memory efficient, and long context finetuning and inference, 2024.
+
+URL https://arxiv.org/abs/2412.13663.
+
+Xu et al. (2024)
+
+Hengyuan Xu, Liyao Xiang, Hangyu Ye, Dixi Yao, Pengzhi Chu, and Baochun Li.
+
+Permutation equivariance of transformers and its applications, 2024.
+
+URL https://arxiv.org/abs/2304.07735.
+
+Yao (1982)
+
+Andrew C. Yao.
+
+Protocols for secure computations.
+
+In 23rd Annual Symposium on Foundations of Computer Science (sfcs 1982), pages 160–164, 1982.
+
+doi: 10.1109/SFCS.1982.38.
+
+Yuan et al. (2024)
+
+Mu Yuan, Lan Zhang, and Xiang-Yang Li.
+
+Secure transformer inference protocol, 2024.
+
+URL https://arxiv.org/abs/2312.00025.
+
+Zheng et al. (2024)
+
+Fei Zheng, Chaochao Chen, Zhongxuan Han, and Xiaolin Zheng.
+
+Permllm: Private inference of large language models within 3 seconds under wan, 2024.
+
+URL https://arxiv.org/abs/2405.18744.
+
+Zhu et al. (2024)
+
+Wenhao Zhu, Hongyi Liu, Qingxiu Dong, Jingjing Xu, Shujian Huang, Lingpeng Kong, Jiajun Chen, and Lei Li.
+
+Multilingual machine translation with large language models: Empirical results and analysis, 2024.
+
+URL https://arxiv.org/abs/2304.04675.
+
+Appendix A Integrating Cascade with SMPC
+
+In Section 6.1, we concluded that Cascade should only be used when it is safe to reveal some number of tokens, but we mentioned that integration with SMPC could alleviate this requirement. Here, we describe how Cascade can be fused with a number of SMPC schemes to improve token security at the expense of computational and communication cost. The idea is to form an LL-layered Cascade-SMPC split, where a general SMPC scheme is executed on the first LL LLM layers and Cascade is carried out thereafter.
+
+We begin with the SMPC stage for layers ≤L\leq L. Denote the layer 0 input embeddings as 𝒙\bm{x}, and the layer LL hidden states as 𝒉\bm{h}. For the first LL layers, we execute any SMPC protocol Φ\Phi based on additive secret sharing. Suppose Φ\Phi involves tt nodes 𝒩1,…,𝒩t\mathcal{N}_{1},\ldots,\mathcal{N}_{t}. Then Φ\Phi begins by additively splitting 𝒙=∑s=1t𝒙s\bm{x}=\sum_{s=1}^{t}\bm{x}_{s}, with each share 𝒙s\bm{x}_{s} given to 𝒩s\mathcal{N}_{s}. By decomposing LLM layers into SMPC-friendly functions or approximations, Φ\Phi allows each node 𝒩s\mathcal{N}_{s} to compute some additive share 𝒉s\bm{h}_{s} of the layer LL hidden states, such that 𝒉=∑s=1t𝒉s\bm{h}=\sum_{s=1}^{t}\bm{h}_{s}. A key ingredient of SMPC schemes based on additive secret sharing is computational indistinguishability: no node gains any information about 𝒙\bm{x} during the execution of Φ\Phi.
+
+Once each 𝒩s\mathcal{N}_{s} gets 𝒉s\bm{h}_{s}, we aim to execute Cascade for layers >L>L in the LLM. We initialize a Cascade sharding scheme {Ri},{Sj}\{R_{i}\},\{S_{j}\} and nodes {CompNodei},{AttnNodej​k}\{\text{CompNode}_{i}\},\{\text{AttnNode}_{jk}\}, which are some superset of the SMPC nodes44 4 That is, unless there are more SMPC nodes than Cascade nodes. But this is usually never the case in practice, because most SMPC schemes based on additive secret sharing involve 2 or 3 parties.. Then, for each ii, each 𝒩s\mathcal{N}_{s} sends the slice 𝒉sRi=𝒉s[Ri,:]∈ℝ|Ri|×d\bm{h}_{s}^{R_{i}}=\bm{h}_{s}[R_{i},:]\in\mathbb{R}^{|R_{i}|\times d} to CompNodei. Finally, CompNodei adds its received sliced shares to get ∑s=1t𝒉sRi=𝒉Ri\sum_{s=1}^{t}\bm{h}_{s}^{R_{i}}=\bm{h}^{R_{i}}. Since each CompNodei has RiR_{i}-sharded layer LL hidden states, we can execute Cascade for all future layers of the LLM with the Cascade nodes.
+
+In this process, by computational indistiguishability, SMPC nodes gain no information about the input, and thus have no direct token access. Likewise, computational indistiguishability ensures that sliced shares 𝒉sRi\bm{h}_{s}^{R_{i}} give CompNodei no additional information about the input. That is, Cascade nodes no longer have direct access to tokens: information leakage only comes from the usual exposed shards at layers >L>L. Thus, even though the execution of Φ\Phi on the first LL layers may be more expensive than Cascade, token security is improved. To determine the optimal choice of LL, further analysis should be conducted on how information leakage from all exposed Cascade shards varies across layers.
+
+Appendix B CompNode Hidden Reversal Analysis on Layers & Llama
+
+In Section 6.2, we described experiments performed on the hidden states of Gemma-2-2B-IT, where a bidirectional-attention model was trained to reverse the sharded hidden states into the original text prompt. In Table 3, we showed that the hiddens are largely secure to this attack for a suitable choice of cc and α\alpha.
+
+In this section, we first analyze if this is also true for Llama 3.1 8B-Instruct. We run a similar experimental setup as described in Section 6.2, except we use Llama hidden representations, and we also use it as the reversal model; this also therefore tests if increasing the reversal model’s capacity is a suitable method for improving sharded reconstruction. Due to the computational constraints of training with a larger model, we examine this only for c=8,α=8c=8,\alpha=8 and c=8,α=12c=8,\alpha=12. The reconstruction ROUGE-L scores are 0.1718 and 0.1443 respectively, significantly lower than those obtained with the same parameters for Gemma. We leave to future work the interesting question of whether this implies that Llama representations are inherently more resistant to decoding than Gemma representations.
+
+Next, we analyze whether our results hold irrespective of the layer of the model used. We run additional experiments on the hiddens of layers 11 and 21 of Gemma-2-2B-IT. Our results are shown in Table 9. We see that there is no substantial difference in ROUGE-L score as the layer changes.
+
+Table 9: ROUGE-L scores of text reconstruction from the hiddens of various layers of Gemma-2-2B-IT for different (c,δ)(c,\delta)-sharding setups. We see that the reconstruction quality is similar across layers.
+
+Layer c=α=4c=\alpha=4 c=α=8c=\alpha=8
+
+1 0.4268 0.2218
+
+11 0.4627 0.2467
+
+21 0.4021 0.2158
+
+Appendix C Computational Overhead Analysis
+
+In Section 7.1, we claimed that Cascade has little overhead in computational costs compared to vanilla inference. We justify this statement below, by comparing CompNode and AttnNode steps against the vanilla forward pass.
+
+Indeed, most operations performed by CompNodes will treat the (row) token dimension as the batch dimension. In the pre-pass, these are normalization and Q,K,VQ,K,V-projection; and in the post-pass, these are attention value compilation (most of Algorithm 5), OO-projection, residual connection, and the MLP block. Except for attention value compilation, these steps all occur in the vanilla pass, so the CompNodes combined will perform the exact same operations as in vanilla inference: there are no extra computations performed.
+
+The only extra operations thus come from (a) attention value compilation (linear weighting of partial attention outputs) by CompNodes in the post-pass, and (b) AttnNode floating point computations which do not appear in the vanilla pass, i.e. expsums of shards of attention score rows. This is because all other steps of the Cascade self-attention either treat the tokens as batch elements, or involve splitting up matrix multiplication into multiplication of sharded matrices; and the latter is blocked matrix multiplication, which does not inherently change the operations performed.
+
+Now, (a) only involves ∼H​|Ri|​d\sim H|R_{i}|d operations for each CompNodei, since it involves a few steps of elementwise summation and multiplication of H×|Ri|×dH\times|R_{i}|\times d matrices (after broadcasting). Summing this over all 1≤i≤α1\leq i\leq\alpha gives ∼∑iH​|Ri|​d=H​N​d\sim\sum_{i}H|R_{i}|d=HNd extra operations. Also, (b) only involves ∼H​|Sj|​|Sk|\sim H|S_{j}||S_{k}| operations for each AttnNodejk because expsum is done over rows of an H×|Sj|×|Sk|H\times|S_{j}|\times|S_{k}| shard of attention scores. Summing over all 1≤j,k≤β1\leq j,k\leq\beta, we see this requires ∼∑j,kH​|Sj|​|Sk|=H​N2\sim\sum_{j,k}H|S_{j}||S_{k}|=HN^{2} extra operations in total. This means the total AttnNode computation overhead is ∼H​N​(d+N)\sim HN(d+N) operations.
+
+Importantly, this is cheaper than most computation-heavy steps in standard inference. Compared to the ∼H​N2​d\sim HN^{2}d operations from multiplication of H×N×NH\times N\times N attention scores with H×N×dH\times N\times d values, this overhead requires ∼1N+1d\sim\frac{1}{N}+\frac{1}{d} times as many operations. Since dd is often in the hundreds, we can ensure for large NN, say N≥256N\geq 256, that this ratio is quite small. Furthermore, if NN is not large, then the overhead is still limited compared to the ∼H​N​de​m​b​d\sim HNd_{emb}d operations from Q,K,VQ,K,V-projection, since it requires ∼1de​m​b+Nde​m​b\sim\frac{1}{d_{emb}}+\frac{N}{d_{emb}} times as many operations and de​m​bd_{emb} is in the hundreds or thousands. Essentially, the choice of sharding does not significantly affect the total computational overhead, and this overhead is quite modest compared to the computations performed in a vanilla forward pass.
+
+Appendix D Communication Analysis
+
+In Section 7.1, we gave the total communication byte and time overheads for performing a inference on a single layer of an LLM with Cascade. Here, we provide a full justification of these equations. Like in Appendix C, we assume symmetry of SS and TT sharding, so the superscript TT in sharded notation is replaced with SS.
+
+Recall that in each layer, there are two communication stages: (A) the CompNodes send sharded query, key, value matrices to the AttnNodes between pre-pass and attention-pass, and (B) the AttnNodes send sharded attention outputs and expsums to the CompNodes between attention-pass and post-pass. We operate under the assumption that all CompNodes synchronize before (A) and all AttnNodes synchronize before (B), so that we can derive an exact expression for communication cost; this makes our communication cost derivation a worst-case analysis. See Appendix F for optimizations that can be made if this assumption is relaxed.
+
+For single-layer inference, in stage (A), CompNodei must send each of the |Ri||R_{i}| rows of the H×|Ri|×dH\times|R_{i}|\times d query matrix 𝒒Ri\bm{q}^{R_{i}} to some AttnNodes. In particular, for a row index r∈Rir\in R_{i}, it sends the row 𝒒[:,r,:]\bm{q}[:,r,:] of 𝒒Ri\bm{q}^{R_{i}} to all AttnNodesjr​k{}_{j_{r}k} with 1≤k≤β1\leq k\leq\beta, where jrj_{r} is the unique index satisfying r∈Sjrr\in S_{j_{r}}. That is, CompNodei sends each of its |Ri||R_{i}| rows to exactly β\beta AttnNodes. Since each row contains H​dHd elements, then CompNodei must send out β​|Ri|​H​d\beta|R_{i}|Hd elements from sharded query states. A similar analysis shows CompNodei sends out 2​β​|Ri|​HK​V​d2\beta|R_{i}|H_{KV}d elements from sharded key and value states, so it sends out a total of β​|Ri|​d​(H+2​HK​V)\beta|R_{i}|d(H+2H_{KV}) elements. Summing this over all ii and noting ∑i=1α|Ri|=N\sum_{i=1}^{\alpha}|R_{i}|=N gives the total bytes communicated in (A):
+
+CommBytesA=β​F​d​(H+2​HK​V)⋅N.\text{CommBytes}_{A}=\beta Fd(H+2H_{KV})\cdot N.
+
+Assuming perfect parallel transport and uniform bandwidth BB across nodes, i.e. all communication overhead comes from CompNode with the most elements to send (plus latency τ\tau), the communication time in stage (A) is
+
+CommTimeA=τ+β​F​d​(H+2​HK​V)B⋅maxi⁡|Ri|.\text{CommTime}_{A}=\tau+\frac{\beta Fd(H+2H_{KV})}{B}\cdot\max_{i}|R_{i}|.
+
+Next, in stage (B), each AttnNodejk must send each CompNodei some rows of its partial post-value attention outputs 𝒖Sj​Sk\bm{u}^{S_{j}S_{k}}, partial attention score row maximums 𝒎Sj​Sk\bm{m}^{S_{j}S_{k}}, and partial attention score row subtract-max expsums 𝒆Sj​Sk\bm{e}^{S_{j}S_{k}}. These matrices are of shapes H×|Sj|×d,H×|Sj|×1,H×|Sj|×1H\times|S_{j}|\times d,H\times|S_{j}|\times 1,H\times|S_{j}|\times 1, respectively, and CompNodei receives |Ri∩Sj||R_{i}\cap S_{j}| out of the |Sj||S_{j}| rows from each. This means the total number of elements that AttnNodejk sends to all CompNodes is
+
+(d+2)​H⋅∑i=1α|Ri∩Sj|=(d+2)​H⋅|Sj|.(d+2)H\cdot\sum_{i=1}^{\alpha}|R_{i}\cap S_{j}|=(d+2)H\cdot|S_{j}|.
+
+Since ∑j,k=1β|Sj|=β​∑j=1β|Sj|=β​N\sum_{j,k=1}^{\beta}|S_{j}|=\beta\sum_{j=1}^{\beta}|S_{j}|=\beta N, this means the total number of bytes sent by all β2\beta^{2} AttnNodes is
+
+CommBytesB=β​F​(d+2)​H⋅N.\text{CommBytes}_{B}=\beta F(d+2)H\cdot N.
+
+And, again under the parallel transport and uniform bandwidth assumption, the communication time in (B) is
+
+CommTimeB=τ+F⁡(d+2)​HB⋅maxj⁡|Sj|.\text{CommTime}_{B}=\tau+\frac{F(d+2)H}{B}\cdot\max_{j}|S_{j}|.
+
+Combining these costs, we obtain the following total communication byte and time overheads for a single layer:
+
+CommBytes =β​F​(2​d​H+2​d​HK​V+2​H)⋅N,\displaystyle=\beta F(2dH+2dH_{KV}+2H)\cdot N,
+
+CommTime =2​τ+β​F​d​(H+2​HK​V)B⋅maxi⁡|Ri|+F⁡(d+2)​HB⋅maxj⁡|Sj|.\displaystyle=2\tau+\frac{\beta Fd(H+2H_{KV})}{B}\cdot\max_{i}|R_{i}|+\frac{F(d+2)H}{B}\cdot\max_{j}|S_{j}|.
+
+Finally, we compute the number of communication rounds per layer. Stage (A) has each of the α\alpha CompNodes send results to at most β2\beta^{2} AttnNodes, which is at most α​β2\alpha\beta^{2} rounds. Stage (B) has each of the β2\beta^{2} AttnNodes send results to at most α\alpha CompNodes, which is at most α​β2\alpha\beta^{2} rounds. In total, the rounds per layer are bounded above by 2​α​β22\alpha\beta^{2}. This can be quite large, but we can guarantee a tighter upper bound if our scheme involves (c,δ)(c,\delta)-sharding for CompNodes with mm-splitting of AttnNodes. Here, β=m​α\beta=m\alpha since each of the α\alpha shards in {Ri}i=1α\{R_{i}\}_{i=1}^{\alpha} is split into mm pieces to form {Sj}j=1β\{S_{j}\}_{j=1}^{\beta}. Each CompNode sends results to m​βm\beta AttnNodes, and each AttnNode sends results to 11 CompNode, so there are m​α​β+β2=2​β2m\alpha\beta+\beta^{2}=2\beta^{2} rounds. Essentially, the number of rounds scales linearly with the number of AttnNodes.
+
+Appendix E Sufficiency of (c,δ)(c,\delta)-Sharding
+
+Now, we provide an argument that only considering Layer 0 shards, when RR and SS sharding both follow a (c,δ)(c,\delta)-sharding scheme with sufficiently large c,δc,\delta, it is intractable for any CompNode to recover the input.
+
+To do this, we will demonstrate a reduction to a variant of the subset sum problem with vectors, which is NP-complete. Our reduction relies on two assumptions (B1), (B2), which we highlight shortly. We begin by fixing i∈[α]i\in[\alpha], so that Ri={i​c,i​c+1,…,i​c+c−1,i​c+δ,i​c+δ+1,…,i​c+δ+c−1,…}R_{i}=\{ic,ic+1,\ldots,ic+c-1,ic+\delta,ic+\delta+1,\ldots,ic+\delta+c-1,\ldots\}. As we mentioned earlier, CompNodei has access to 𝒎Ri​S1,𝒆Ri​S1,𝒖Ri​S1,…,𝒎Ri​Sβ,𝒆Ri​Sβ,𝒖Ri​Sβ\bm{m}^{R_{i}S_{1}},\bm{e}^{R_{i}S_{1}},\bm{u}^{R_{i}S_{1}},\ldots,\bm{m}^{R_{i}S_{\beta}},\bm{e}^{R_{i}S_{\beta}},\bm{u}^{R_{i}S_{\beta}} and 𝒉Ri\bm{h}^{R_{i}} at Layer 0. Knowledge of the latter is equivalent to knowledge of tokens at indices RiR_{i}, so we consider leakage from the former triples. In fact, at Layer 0, note each triple 𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}},\bm{u}^{R_{i}S_{k}} only depends on tokens with indices in Ri∪SkR_{i}\cup S_{k}. Since all tokens in RiR_{i} are known to CompNodei, then this triple only depends on unknown tokens Sk∖RiS_{k}\setminus R_{i}. Across all kk, these sets are disjoint. Thus, under the following assumption, we can conclude that the reversal problems from the β\beta different triples are independent.
+
+(B1) For any k1≠k2k_{1}\neq k_{2}, CompNodei has independent priors on tokens with indices in Sk1S_{k_{1}} and tokens with indices in Sk2S_{k_{2}}.
+
+Thus, we now only need to consider leakage from one triple 𝒎Ri​Sk,𝒆Ri​Sk,𝒖Ri​Sk\bm{m}^{R_{i}S_{k}},\bm{e}^{R_{i}S_{k}},\bm{u}^{R_{i}S_{k}}. Explicitly, Sk={k​c,k​c+1,…,k​c+c−1,k​c+δ,k​c+δ+1,…,k​c+δ+c−1,…}S_{k}=\{kc,kc+1,\ldots,kc+c-1,kc+\delta,kc+\delta+1,\ldots,kc+\delta+c-1,\ldots\}. So, if k=ik=i and Sk=RiS_{k}=R_{i}, then all these shards are functions only of known tokens at indices RiR_{i}, and no information is leaked to CompNodei. Thus, without of loss of generality, we now assume k<ik<i, as k>ik>i is similar. From now on, when we say a shard depends on tokens, we ignore known tokens.
+
+Recall that exp​(𝒂Ri​Sk)​𝒗Sk=𝒖Ri​Sk⊙𝒆Ri​Sk⊙exp​(𝒎Ri​Sk)\text{exp}(\bm{a}^{R_{i}S_{k}})\bm{v}^{S_{k}}=\bm{u}^{R_{i}S_{k}}\odot\bm{e}^{R_{i}S_{k}}\odot\text{exp}(\bm{m}^{R_{i}S_{k}}), and expsum​(𝒂Ri​Sk)=𝒆Ri​Sk⊙exp​(𝒎Ri​Sk)\text{expsum}(\bm{a}^{R_{i}S_{k}})=\bm{e}^{R_{i}S_{k}}\odot\text{exp}(\bm{m}^{R_{i}S_{k}}) by definition. Thus, this triple reveals the exact same information as the triple 𝒎Ri​Sk,expsum​(𝒂Ri​Sk),exp​(𝒂Ri​Sk)​𝒗Sk\bm{m}^{R_{i}S_{k}},\text{expsum}(\bm{a}^{R_{i}S_{k}}),\text{exp}(\bm{a}^{R_{i}S_{k}})\bm{v}^{S_{k}}, which have shapes (H,|Ri|,1),(H,|Ri|,1),(H,|Ri|,d)(H,|R_{i}|,1),(H,|R_{i}|,1),(H,|R_{i}|,d). We concatenate the last two to form 𝒃Ri​Sk\bm{b}^{R_{i}S_{k}} of shape (H,|Ri|,d+1)(H,|R_{i}|,d+1), so our original triple is equivalent to 𝒎Ri​Sk,𝒃Ri​Sk\bm{m}^{R_{i}S_{k}},\bm{b}^{R_{i}S_{k}}. Now, note that because SS and RR are both (c,δ)(c,\delta)-sharding and the attention mask is unidirectional, the first cc out of |Ri||R_{i}| rows of 𝒂Ri​Sk\bm{a}^{R_{i}S_{k}} will have cc elements followed by all −∞-\infty, with the nonzero cc only depending on tokens at indices k​c,…,k​c+c−1kc,\ldots,kc+c-1, respectively. The next cc rows have 2​c2c elements that depend on tokens at indices k​c,…,k​c+c−1,k​c+δ,k​c+δ+1,…,k​c+δ+c−1kc,\ldots,kc+c-1,kc+\delta,kc+\delta+1,\ldots,kc+\delta+c-1, followed by all −∞-\infty. A similar pattern holds for each next cc rows. Thus, the |Ri||R_{i}| rows of 𝒃Ri​Sk\bm{b}^{R_{i}S_{k}} follow a similar token dependence pattern: the first cc depend on tokens k​c,…,k​c+c−1kc,\ldots,kc+c-1, the next cc depend on tokens k​c,…,k​c+c−1,k​c+δ,k​c+δ+1,…,k​c+δ+c−1kc,\ldots,kc+c-1,kc+\delta,kc+\delta+1,\ldots,kc+\delta+c-1, and so on.
+
+Now, for each position x∈[N]x\in[N], we define a list of VV possible concatenations [kx,vx]∈ℝH×2​d[k_{x},v_{x}]\in\mathbb{R}^{H\times 2d}, where kxk_{x} denotes the xxth row across all heads of the layer 0 query states, and likewise for vxv_{x}. Denote this list as 𝒜x\mathcal{A}_{x}, which is distinct for different values of xx due to the effects of positional embeddings; it is indexed in the same order as the vocabulary. For each r∈Rir\in R_{i} and position x∈[N]x\in[N] with x≤rix\leq r_{i}, we denote ℬr,x\mathcal{B}_{r,x} as the list of (d+1)(d+1)-dimensional vectors whose first entry is exp(𝒒[:,r,:]kxT)\text{exp}(\bm{q}[:,r,:]k_{x}^{T}) and last dd entries are exp(𝒒[:,r,:]kxT)vx\text{exp}\left(\bm{q}[:,r,:]k_{x}^{T}\right)v_{x}, over all [kx,vx]∈𝒜x[k_{x},v_{x}]\in\mathcal{A}_{x}. Note this is also of size VV, and is indexed in the same order as the vocabulary. It is simple for a node to compute ℬr,x\mathcal{B}_{r,x} for all r∈Rir\in R_{i} and x≤rix\leq r_{i}, as they know 𝒒[:,r,:]\bm{q}[:,r,:], and can directly compute and iterate through 𝒜x\mathcal{A}_{x}.
+
+The key point, building on our observation from earlier, is that (d+1)(d+1)-dimensional rows of 𝒃Ri​Sk\bm{b}^{R_{i}S_{k}} are sums of vectors from sets ℬr,x\mathcal{B}_{r,x}. In particular, there are i1,…,ici_{1},\ldots,i_{c} such that for all 1≤r≤c1\leq r\leq c, the rrth row equals ℬr,k​c​[i1]+…+ℬr,k​c+c−1​[ic]\mathcal{B}_{r,kc}[i_{1}]+\ldots+\mathcal{B}_{r,kc+c-1}[i_{c}]. Then, there are ic+1,…,i2​ci_{c+1},\ldots,i_{2c} such that for all c+1≤r≤2​cc+1\leq r\leq 2c, the rrth row equals ℬr,k​c​[i1]+…+ℬr,k​c+c−1​[ic]+ℬr,k​c+δ​[ic+1]+…+ℬr,k​c+δ+c−1​[i2​c]\mathcal{B}_{r,kc}[i_{1}]+\ldots+\mathcal{B}_{r,kc+c-1}[i_{c}]+\mathcal{B}_{r,kc+\delta}[i_{c+1}]+\ldots+\mathcal{B}_{r,kc+\delta+c-1}[i_{2c}]. A similar pattern holds for 2​c+1≤r≤3​c2c+1\leq r\leq 3c, and so on. The final indices i1,i2,…i_{1},i_{2},\ldots correspond to the positions of input tokens in the vocabulary, for all tokens with indices in SkS_{k}.
+
+Therefore, reversal of the input from 𝒃Ri​Sk\bm{b}^{R_{i}S_{k}} alone is at least as difficult as the following problem: given cc different sets, each containing VV vectors derived from token and position embeddings, select some vector from each set so that they sum to a given vector. This is a variant of the subset sum problem for vectors, which is computationally intractable for large enough V,cV,c. Particularly, since VV is in the hundreds of thousands, this is likely already intractable for c≥8c\geq 8.
+
+Finally, we consider additional leakage from 𝒎Ri​Sk\bm{m}^{R_{i}S_{k}}. In the worst case, this reveals at most one of the tokens with indices in SkS_{k} for each kk, as a maximum of a row of 𝒂Ri​Sk\bm{a}^{R_{i}S_{k}} reveals at most one element of the row, with upper bound constraints placed on the other elements. Given the large number of possibilities for these elements, it is unlikely that the upper bound constraints provide much information, which we incorporate in the assumption below. Therefore, leakage from 𝒎Ri​Sk\bm{m}^{R_{i}S_{k}} is at worst equivalent to effectively reducing the parameter cc above by one, since we have one less set to select a vector from. This means if c≥8c\geq 8 was secure for reversal from 𝒃Ri​Sk\bm{b}^{R_{i}S_{k}}, we need c≥9c\geq 9 to ensure security for reversal from 𝒃Ri​Sk,𝒎Ri​Sk\bm{b}^{R_{i}S_{k}},\bm{m}^{R_{i}S_{k}}. Note that the variant of the subset sum problem for reversal from 𝒃Ri​Sk\bm{b}^{R_{i}S_{k}}, together with the inequality constraints from 𝒎Ri​Sk\bm{m}^{R_{i}S_{k}} leakage, form a linear program. So, we have implicitly used the following assumption to claim security.
+
+(B2) The linear program described above is computationally intractable.
+
+Therefore, assuming choices of c,δc,\delta which satisfy (B1) and (B2), we have shown Cascade is completely secure for any CompNode only executing Layer 0. In practice, these assumptions may not always hold. In fact, learning-based attacks attempt to violate the independence assumption of (B1), through token-infilling between gaps of a (c,δ)(c,\delta)-sequence. Furthermore, even as the subset sum problem is NP-complete, this does not mean that the particular choice of sets in our setup are not susceptible to, say, an approximation algorithm. To truly test (B2), future work should explicitly enumerate the linear program and test the efficacy of state-of-the-art solvers on it, perhaps with token-infilling priors integrated. Nevertheless, the above explicit reduction shows that for large enough c,δc,\delta, it is quite likely that (B1) and (B2) nearly hold.
+
+Appendix F Cost Optimizations
+
+In Section 5, we gave a high-level overview of Cascade, and deferred discussions about optimization. Here, we discuss a few cost and communication optimizations.
+
+Caching After a new token is generated in Cascade, the CompNode holding that token will send it back to one of the existing CompNodes, and single-token generation will repeat to get the next token. To speed up generation after the first new token, the CompNodes and AttnNodes can store their partial intermediate states, and only the 11 CompNode and β\beta AttnNodes associated with the most recent token will need to participate in the single-token generation: this means KV-caching naturally extends to Cascade. Formally, suppose nn is the index of the most recently generated token, and it belongs to the hidden shard RiR_{i} and the query shard SjS_{j}. Only CompNodei needs to perform new computation in generating the (n+1)(n+1)st token, along with each AttnNodejk for 1≤k≤β1\leq k\leq\beta: this is because only these AttnNodes require the nnth query row. Furthermore, these β+1\beta+1 nodes, having stored intermediate results from previous forward passes, can avoid repeat computation of attention scores and earlier hidden states. Essentially, this results in token-sharded KV-caching.
+
+Symmetry Reduction We see that AttnNodejk and AttnNodekj actually have the exact same information in the worst-case: they both have access to indices Sj∪SkS_{j}\cup S_{k}. Thus, at no loss of security, we can combine AttnNodejk and AttnNodekj into one node, thereby approximately halving the number of AttnNodes required, and reducing communication byte overhead.
+
+Synchronization A key assumption in our communication analysis from Appendix D was that nodes synchronize between stages. That is, AttnNodes wait until they all finish before sending information to CompNodes in parallel; and likewise for the CompNodes sending information to AttnNodes. But in practice, depending on the sharding scheme, synchronization is not necessary; and relaxing it can allow some nodes to proceed earlier than others. For instance, in a sharding scheme where CompNode1 holds only the first kk tokens, because the first kk logits do not depend at all on tokens k+1,…,nk+1,\ldots,n in a unidirectional model, then CompNode1 can proceed through all its forward passes without waiting for any information from other nodes. Future work could analyze the tradeoff between such synchronization relaxations, which are not possible with schemes like (c,δ)(c,\delta)-sharding, and token security.
+
+Appendix G Collusion Resistance
+
+How many nodes in Cascade must share information to break the security of the scheme? The acceptable level of collusion depends on the sharding scheme and the desired hidden state security. Formally, let 𝒩\mathcal{N} be the set of all α+β2\alpha+\beta^{2} nodes. For each node 𝐧∈𝒩\mathbf{n}\in\mathcal{N}, denote t⁡(𝐧)t(\mathbf{n}) as the set of (sequence dimension) indices of hidden states that 𝐧\mathbf{n} directly has access to. This is explicitly
+
+t⁡(CompNodei)=Ri,t⁡(AttnNodej​k)=Sj∪Tkt(\text{CompNode}_{i})=R_{i},\quad t(\text{AttnNode}_{jk})=S_{j}\cup T_{k}
+
+because CompNodei directly receives hidden states with indices in RiR_{i}, and AttnNodejk directly receives Q,K,VQ,K,V-projections of hidden states with indices in SjS_{j} and TkT_{k}.
+
+When nodes share information, they gain access to the union of their shards. Suppose a subset 𝒮⊆𝒩\mathcal{S}\subseteq\mathcal{N} of nodes jointly colludes. Then they each gain access to hidden states with indices in the set ∪𝐧∈𝒮t(𝐧)\cup_{\mathbf{n}\in\mathcal{S}}t(\mathbf{n}). This can be used to reveal a significant portion of the prompt if 𝒮\mathcal{S} contains many nodes, so in general, Cascade is not fully collusion-resistant. For example, if all α\alpha CompNodes collude, then they gain access to all hidden states with indices in ∪i=1nt(CompNodei)=∪i=1nRi=[N]\cup_{i=1}^{n}t(\text{CompNode}_{i})=\cup_{i=1}^{n}R_{i}=[N], so the entire prompt is revealed by reversing layer 00 hidden states into tokens.
+
+Collusion also raises security concerns in vocab-matching. Recall the generalized vocab-matching attack from Section 4 can be used to break security if gaps between non-consecutive hidden states in each shard are not sufficiently large. From our prior discussion in Section 6.2 and Theorem 6.2, we know that non-consecutive hidden states held by a node must be >ρ>\rho positions apart to prevent the attack, where ρ\rho is the vocab-matching threshold. Thus, it may be the case that much fewer than α\alpha CompNodes need to collude to break security: even though the union set of their shards may be much smaller than [N][N] (i.e. reveal little of the actual prompt), it could contain many pairs of non-consecutive hidden states ≤ρ\leq\rho positions apart, and the vocab-matching attack would reverse many unknown intermediate hidden states. This means the choice of vocab-matching threshold also significantly affects the collusion limit.
+
+Finally, we note a potential solution to security concerns from collusion: further splitting of shards assigned to nodes, akin to mm-splitting of AttnNodes in Section 6.3. By decreasing the number of hidden states each individual node has access to, we increase the number of nodes that need to collude to break security. For instance, in the extreme case where each CompNode has access to 11 token and the prompt contains sufficiently many filler words, a large number of CompNodes could collude and still be unable to extract private user data from the prompt. This is also resistant to the vocab-matching attack as long as CompNodes with tokens within ρ\rho positions of each other do not collude.

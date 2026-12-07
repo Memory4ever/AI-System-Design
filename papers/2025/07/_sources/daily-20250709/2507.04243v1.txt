@@ -1,0 +1,1499 @@
+Domain Generalizable Portrait Style Transfer
+
+Xinbo Wang122footnotemark: 2 and Wenju Xu222footnotemark: 2 and Qing Zhang1,311footnotemark: 1 and Wei-Shi Zheng1,3
+
+1 School of Computer Science and Engineering, Sun Yat-sen University, China 2 AMAZON 3 Key Laboratory of Machine Intelligence and Advanced Computing, Ministry of Education, China wangxb29@mail2.sysu.edu.cn xuwenju123@gmail.com zhangq93@mail.sysu.edu.cn wszheng@ieee.org
+
+Abstract
+
+This paper presents a portrait style transfer method that generalizes well to various different domains while enabling high-quality semantic-aligned stylization on regions including hair, eyes, eyelashes, skins, lips, and background. To this end, we propose to establish dense semantic correspondence between the given input and reference portraits based on a pre-trained model and a semantic adapter, with which we obtain a warped reference semantically aligned with the input. To ensure effective yet controllable style transfer, we devise an AdaIN-Wavelet transform to balance content preservation and stylization by blending low-frequency information of the warped reference with high-frequency information of the input in the latent space. A style adapter is also designed to provide style guidance from the warped reference. With the stylized latent from AdaIN-Wavelet transform, we employ a dual-conditional diffusion model that integrates a ControlNet recording high-frequency information and the style guidance to generate the final result. Extensive experiments demonstrate the superiority of our method. Our code and trained model are available at https://github.com/wangxb29/DGPST.
+
+Figure 1: Domain generalizable portrait style transfer. By training on the CelebAMask-HQ dataset with only 30K portrait photos, our method allows for high-quality semantic-aware style transfer between any two portraits from a wide variety of domains including photo, cartoon, sketch, animation, etc. ††
+
+†Equal contribution.
+
+*Corresponding author.
+
+1 Introduction
+
+Portrait style transfer has gained popularity as an advanced image editing technique, providing an automated way to apply the visual style of a reference portrait to an input portrait. This task is particularly challenging as it requires precise local tone adjustments across different facial regions, such as the skin, lips, eyes, hair, and background, to faithfully replicate the reference style while preserving the portrait identity and facial structure details. As illustrated in Figure 1, this technique is expected to enable a wide range of transformations, such as converting a human portrait into various artistic styles, modernizing old photographs, and adding color to sketch images, allowing casual photographers to effortlessly transform their photos into stunning masterpieces inspired by their favorite artworks.
+
+To enhance the efficiency of portrait style transfer, several prior works [95, 33, 99, 11, 104, 96, 121, 139, 110] have demonstrated compelling results. However, these methods are not easily adaptable for generating portraits across multiple domains. More recently, diffusion models have been leveraged for various applications, including semantic matching [101, 126, 65] and style transfer [20, 135, 111, 106, 107, 47, 27, 19]. While techniques such as those proposed in [95, 96, 11] aim to achieve stylization by aligning semantic regions, they are effective only when the structural differences between the input and reference portraits are minimal. When applied to portraits with significant structural variations, these methods struggle to transfer style effectively between corresponding semantic regions.
+
+In this paper, we propose a novel domain-generalizable diffusion model for portrait style transfer. Our approach first warps the reference portrait using correspondences learned from diffusion models, producing a high-quality warped style reference. To generate realistic and visually coherent portrait, our framework is designed to integrate a dual-conditional diffusion model, leveraging ControlNet to extract high-frequency details from the input image for structural guidance, while an image adapter utilizes the warped reference to provide style guidance.
+
+Unlike previous diffusion-based methods [135, 107, 20, 27, 19], our approach establishes dense semantic-aligned correspondences to enhance the quality of style transfer. Specifically, we introduce a semantic adapter, comprising a frozen diffusion U-Net and a CLIP encoder to extract image features from both the content and style reference images. As naively using these extracted features for correspondence estimation can result in incomplete semantic regions due to misalignment, we introduce mask warping loss and cyclic warping consistency loss for optimizing the semantic adapter to encourage semantic consistency in the extracted features. With this refined representation, our method enables accurate semantic-aware style transfer while ensuring the visual coherence in the generated portraits.
+
+Color tone plays a crucial role in defining artistic style during portrait style transfer. If the generation process starts from the latent representation of the input image, the resulting portrait tends to retain its original color tone, limiting the effectiveness of style transfer. To better integrate structure and style, we propose a novel AdaIN-Wavelet Transform for latent initialization. Specifically, we first compute the latent representation of the warped reference image using DDIM inversion, as initializing from this latent naturally enhances color transfer effect. However, since the warped reference image may lose some fine-scale content details, directly using its latent representation may result in blurred portrait. To mitigate this, we blend the low-frequency information of the warped reference latent with the high-frequency information of the input latent, achieving a balance between stylization and content preservation.
+
+With the above mentioned designs, our model enables effective portrait style transfer across various different domains. Through extensive experiments, we demonstrate the effectiveness of our approach in various artistic styles, modernizing old photographs, and colorizing sketch images. Our key contributions can be summarized as follows:
+
+•
+
+We present a portrait style transfer framework that can robustly process portraits from various different domains by training on a small-scale real-world portrait dataset.
+
+•
+
+We propose to utilize pre-trained diffusion model and also a semantic adapter for robust dense correspondence extraction. In addition, we develop a AdaIN-Wavelet transform to balance stylization and content preservation.
+
+•
+
+Extensive experiments show that our method significantly outperforms previous methods in both visual quality and quantitative metrics.
+
+Figure 2: Framework overview. (Left) Illustration of the proposed portrait style transfer method. We first feed the input and reference portraits into Stable Diffusion and the Semantic Adapter. Next, we extract diffusion features and compute a correlation matrix, which is used to warp the reference portrait. During sampling, we provide structure guidance by extracting the high-frequency information of the input portrait using Discrete Wavelet Transform and feed it into ControlNet. For style guidance, the warped reference is input into the style adapter. To obtain the initial latent, we perform DDIM inversion on both the warped reference and input portraits, followed by applying AdaIN between them. The final initial latent is obtained by combining the low-frequency information of the warped reference latent with the high-frequency information from the input latent after AdaIN.
+
+2 Related Work
+
+Diffusion-based Style Transfer. Diffusion models have been explored for style transfer, with a common approach leveraging cross-attention layers in text-to-image diffusion models. These methods can be broadly categorized into three groups: (i) directly using text prompts [108], (ii) mapping the reference image into textual embeddings [135, 134], and (iii) incorporating an additional cross-attention mechanism with image prompts [122, 106, 88]. Beyond these approaches, training-free methods have also been developed based on pre-trained text-to-image diffusion models. These methods inject features into self-attention layers [20, 27, 71] during the generation process to guide stylization. Additionally, StyleDiffusion [111] fine-tunes a diffusion model for a given reference image using a CLIP-based style disentanglement loss. However, most existing diffusion-based methods are designed for artistic style transfer that does not need to consider semantic correspondence, and thus basically struggle to deal with portrait style transfer involving strong semantic relevance, especially when the portraits are from different domains.
+
+Portrait Style Transfer. Significant progress has recently been made in this field. Shih et al. [95] pioneered photorealistic portrait style transfer by first warping the reference portrait to align with the input portrait, followed by a multiscale local contrast transfer. Concurrently, Shu et al. [96] redefined portrait relighting as a mass transport problem and proposed an algorithm to address it. With the advent of CNN-based neural style transfer [30, 79], specialized methods for portrait style transfer emerged, including photorealistic [34] and artistic styles [93]. Among them, Guo and Jiang [34] enhanced spatial transformations by maximizing the cross-correlation of features within segmented regions between the input and reference images. GAN-based methods have also gained popularity in face stylization due to their ability to generate high-quality, highly detailed images [33, 11, 104]. Notably, some approaches leverage semantic masks to enable style transfer for specific facial regions [104, 33]. Moreover, StyleGAN [51, 52], known for its impressive high-resolution face synthesis and hierarchical style control, has served as a foundation for several recent artistic portrait style transfer methods [121, 97, 120, 139]. However, these methods are unsuitable for our task, as they inevitably alter portrait identity.
+
+3 Preliminary
+
+Diffusion model is a class of generative models consisting of a TT-step forward process and a TT-step reverse process. Here, TT represents the total number of steps in the forward process. At each timestep tt , the forward process adds Gaussian noise to the input according to a predetermined noise schedule αt\alpha_{t}:
+
+zt=αt⋅z0+1−αt⋅ϵ,ϵ∼𝒩⁡(0,I).z_{t}=\sqrt{\alpha_{t}}\cdot z_{0}+\sqrt{1-\alpha_{t}}\cdot\epsilon,\epsilon\sim\mathcal{N}(0,I).
+
+(1)
+
+A corresponding reverse process involves predicting the added noise ϵ\epsilon using a network ϵθ\epsilon_{\theta}, which takes ztz_{t} and timestep tt as input, and then samples zt−1z_{t-1} from ztz_{t} using a formula, such as DDPM [39] and DDIM [98]. The ϵθ\epsilon_{\theta} is usually parameterized as a U-Net for image generation. The added noise is progressively removed, ultimately resulting in a clean image. In this paper, we implement our method using Stable Diffusion (SD) [92], a large-scale pre-trained text-to-image model. The training objective of SD is defined as:
+
+ℒ=𝔼zt,t,y,ϵ∼𝒩⁡(0,1)​[‖ϵ−ϵθ​(zt,t,y)‖22],\mathcal{L}=\mathbb{E}_{z_{t},t,y,\epsilon\sim\mathcal{N}(0,1)}\left[\|\epsilon-\epsilon_{\theta}(z_{t},t,y)\|_{2}^{2}\right],
+
+(2)
+
+where yy is the embedding of text prompts generated by a pre-trained CLIP [90] text encoder.
+
+(a) Reference
+
+(b) Input
+
+(c) Ours
+
+(d) Wang et al.
+
+(e) IP-A+C.N.
+
+(f) Deng et al.
+
+(g) StyleID
+
+(h) InstantStyle+
+
+Figure 3: Qualitative comparison with SOTA portrait style transfer methods.
+
+4 Method
+
+Our method aims to achieve semantically aligned portrait style transfer while preserving content details. Since our focus is on detailing the proposed method within the diffusion process, we denote the content image as z0cz^{c}_{0} and the style image as z0sz^{s}_{0}. As illustrated in Figure 2, our approach first warps the portrait style image using the correspondence learned from diffusion models to obtain a high-quality warped style reference z0s​_​wz^{s\_w}_{0} (Section 4.1). To generate a realistic portrait, our framework incorporates a dual-conditional diffusion model (Section 4.2). This model utilizes the ControlNet ϵθ\epsilon_{\theta}, which extracts high-frequency information from the content image z0cz^{c}_{0} to provide content guidance, while an image adapter leverages the warped reference z0s​_​wz^{s\_w}_{0} to offer style guidance. Additionally, we introduce a latent initialization strategy (Section 4.3) to achieve a better balance between stylization and content preservation.
+
+4.1 Semantic-Aware Style Alignment
+
+Different from previous diffusion-based methods [101, 126] for correspondence extraction, our approach focuses on establishing dense correspondence across portraits to achieve high-quality portrait style transfer. By ensuring style transfer between semantically aligned regions, we enhance both accuracy and visual coherence. This section details our method for constructing robust semantic correspondence to enable precise and effective style alignment.
+
+Correspondence Extraction. We first utilize a semantic adapter and a pre-trained CLIP image encoder to extract image features. Specifically, we obtain features from the penultimate layer of the encoder, which consists of a total of 16×16+1=25616\times 16+1=256 tokens with one class token and 256 tokens corresponding to individual image patches. These tokens are then processed through a projection network and fed into Stable Diffusion U-Net for decoupled cross-attention [122]. Next, we feed z0cz^{c}_{0} and z0sz^{s}_{0} into the Stable Diffusion U-Net and extract features from the third upsampling block of the U-Net, represented as F0c∈ℝH​W×CF_{0}^{c}\in\mathbb{R}^{HW\times C} and F0s∈ℝH​W×CF_{0}^{s}\in\mathbb{R}^{HW\times C} for images z0cz^{c}_{0} and z0sz^{s}_{0} (H and W represent the feature spatial sizes, while C is the number of channels), respectively. Then, the element of it​hi_{th} row and jt​hj_{th} column in the correlation matrix is computed as:
+
+ℳ⁡(i,j)=(​F0c​(i)−μ​F0c​(i))⋅(​F0s​(j)−μ​F0s​(j))‖​F0c​(i)−μ​F0c​(i)‖2​‖F0s​(j)−μ​F0s​(j)‖2,\mathcal{M}(i,j)=\frac{(\emph{F}_{0}^{c}(i)-\mu_{\emph{F}_{0}^{c}(i)})\cdot(\emph{F}_{0}^{s}(j)-\mu_{\emph{F}_{0}^{s}(j)})}{{\|\emph{F}_{0}^{c}(i)-\mu_{\emph{F}_{0}^{c}(i)}\|_{2}\;\|F_{0}^{s}}(j)-\mu_{\emph{F}_{0}^{s}(j)}\|_{2}},
+
+(3)
+
+where μ​F0c∈ℝH​W\mu_{\emph{F}_{0}^{c}}\in\mathbb{R}^{HW} and μ​F0s∈ℝH​W\mu_{\emph{F}_{0}^{s}}\in\mathbb{R}^{HW} are mean vectors of ​F0c\emph{F}_{0}^{c} and ​F0s\emph{F}_{0}^{s} along the channel dimension.
+
+Semantic-Aware Image Warping. With the semantic correspondence, we perform a differentiable warping of the reference portrait z0sz^{s}_{0} toward the input z0cz^{c}_{0}, resulting in z0s​_​wz^{s\_w}_{0}. Each pixel of z0s​_​wz^{s\_w}_{0} is computed as a weighted average of z0sz^{s}_{0}:
+
+z0s​_​w​(i)=∑jsoftmaxj(ℳ⁡(i,j)/τ)⋅z0s​(j),z^{s\_{w}}_{0}(i)=\sum_{j}\mathop{\rm{softmax}}\limits_{j}(\mathcal{M}(i,j)/\tau)\cdot z^{s}_{0}(j),
+
+(4)
+
+where τ\tau is set to 0.01 to make the softmax curve sharper. To further enhance the accuracy of semantic correspondence, we introduce a mask warping loss during training, defined as:
+
+ℒm​a​s​k=‖Mc−Ms​_​w‖1,\mathcal{L}_{mask}=\|M^{c}-M^{s\_w}\|_{1},
+
+(5)
+
+where McM^{c} represents the semantic mask of z0cz^{c}_{0}, and Ms​_​wM^{s\_w} is obtained by warping the mask MsM^{s} of z0sz^{s}_{0} following Equation 4. Besides, we introduce a cyclic warping consistency loss to reinforce style preservation during the warping process:
+
+ℒc​w​c=ℒL​P​I​P​S​(z0s,zs′​_​w),\mathcal{L}_{cwc}=\mathcal{L}_{LPIPS}(z^{s}_{0},z^{s^{\prime}\_w}),
+
+(6)
+
+where zs′​_​wz^{s^{\prime}\_w} is obtained by warping zs​_​wz^{s\_w} using the transposed correlation matrix ℳ⊤\mathcal{M^{\top}}. By incorporating these two losses, the dense correspondence learned from diffusion models is further refined and enhanced. Figure 4 compares the effect of replacing the correspondence in our method with two alternatives [101]. As shown in the warped reference, output, and visualized correspondence map, the correspondence in our method is more accurate. This accuracy enables our method to generate portrait images that faithfully replicate the reference style while preserving the portrait’s identity and facial structure details.
+
+4.2 Dual Conditional Diffusion Model
+
+The proposed dual-conditional diffusion model leverages both structure guidance and style guidance to generate realistic portrait images. This novel architectural design enables the integration of high-frequency structures and semantically aligned style references, enhancing the quality and coherence of the generated images.
+
+Structure Guidance. Unlike the previous method [107], our model utilizes the high-frequency information from the content image z0cz^{c}_{0} through ControlNet to provide style-independent structural guidance. To achieve this, we apply the Haar Discrete Wavelet Transform (DWT) to extract the high-frequency components of the content image. Specifically, the Haar wavelet transform performs a depth-wise convolution with four kernels, {LL⊤ LH⊤ HL⊤ HH⊤}, where L=12​[ 11]⊤\text{L}=\frac{1}{\sqrt{2}}[\,1\quad 1\,]^{\top}, H=12​[−11]⊤.\text{H}=\frac{1}{\sqrt{2}}[\,-1\quad 1\,]^{\top}. Among these, LL⊤ acts as a low-pass filter, while LH⊤, HL⊤, and HH⊤ serve as high-pass filters that capture high-frequency information in the horizontal, vertical, and diagonal directions, respectively. We use the outputs from the three high-pass filters LH⊤, HL⊤ and HH⊤ as the corresponding input to ControlNet, which can be formulated as:
+
+cc​n​t\displaystyle c^{cnt} =[zL​Hc,zH​Lc,zH​Hc]\displaystyle=[z^{c}_{LH},z^{c}_{HL},z^{c}_{HH}]
+
+(7)
+
+=Conv​([LH⊤,HL⊤,HH⊤],z0c).\displaystyle=\text{Conv}([\text{LH}^{\top},\text{HL}^{\top},\text{HH}^{\top}],z^{c}_{0}).
+
+(8)
+
+Note that the original spatial size of cc​n​tc^{cnt} is half that of z0cz^{c}_{0}. Therefore, we upsample cc​n​tc^{cnt} using bilinear interpolation and use the upsampled cc​n​tc^{cnt} as input to the ControlNet.
+
+Figure 4: Effect of our semantic correspondence. For a query point (yellow point in input), the first row shows the similarity map computed by different methods. The second row displays the warped references. The third row shows the outputs generated using these different warped references. As seen, our correspondence achieves higher similarity in the semantic region of the reference, demonstrating its superior accuracy.
+
+Style Guidance. We employ a style adapter consisting of a text encoder and an image encoder [122], integrated into the cross-attention layers for style guidance extraction and injection. The text prompt is fixed as “a photo of a portrait,” while image features is extracted from the penultimate layer of CLIP. The extracted latent representation is then passed through a projection layer to obtain the style guidance cs​t​y=[ct,ci]c^{sty}=[c^{t},c^{i}], where ctc^{t} represents the text feature and cic^{i} represents the image feature. These features are then fused with the main Denoising U-Net. Specifically, we perform decoupled cross-attention operations on both text and image features, injecting them into the corresponding layers of the Denoising U-Net. The decoupled cross-attention mechanism can be illustrated as:
+
+Zn​e​w\displaystyle Z^{new} =softmax⁡(Q​Ktd)​Vt+λ⋅softmax⁡(Q​Kid)​Vi,\displaystyle={\rm softmax}(\frac{QK^{t}}{\sqrt{d}})V^{t}+\lambda\cdot{\rm softmax}(\frac{QK^{i}}{\sqrt{d}})V^{i},
+
+(9)
+
+where λ\lambda is a weight that balances the contributions of text and image prompts. QQ, KtK^{t}, VtV^{t} represent the query, key, and value matrices for text cross-attention, while KiK^{i} and ViV^{i} correspond to image cross-attention. Given the query features ZZ from the main denoising UNet, we define Q=Z​WqQ=ZW_{q}, Ki=ci​WkiK^{i}=c^{i}W^{i}_{k}, Vi=ci​WviV^{i}=c^{i}W_{v}^{i}, Kt=ct​WktK^{t}=c^{t}W^{t}_{k} and Vt=ct​WvtV^{t}=c^{t}W_{v}^{t}, where only WkiW^{i}_{k} and WviW^{i}_{v} are trainable weights.
+
+4.3 Initial Latent AdaIN-Wavelet Transform
+
+In portrait style transfer, color tone plays a crucial role in conveying style information. If sampling begins from the latent zTcz_{T}^{c} of the content image, the generated image will largely retain its original color tone. To achieve an initial latent representation that preserves the structural details of the input image while enhancing local color style transfer, we propose a novel AdaIN-Wavelet transform for latent initialization. First, we compute the latent representation of the warped reference image z0s​_​wz_{0}^{s\_w} using DDIM inversion, denoted as zTs​_​wz_{T}^{s\_w}. Since initiating the denoising process from zTs​_​wz_{T}^{s\_w} strongly enhances color transfer, directly using it may result in a blurred output. To address this, we propose blending the low-frequency components of zTs​_​wz_{T}^{s\_w} with the high-frequency components of the content latent, striking a balance between effective stylization and content detail preservation. We first apply AdaIN between zTs​_​wz_{T}^{s\_w} and zTcz_{T}^{c}, formulated as:
+
+zTc​s′=σ⁡(zTs​_​w)​(zTc−μ⁡(zTc)σ⁡(zTc))+μ⁡(zTs​_​w),z_{T}^{cs^{\prime}}=\sigma(z_{T}^{s\_w})(\frac{z_{T}^{c}-\mu(z_{T}^{c})}{\sigma(z_{T}^{c})})+\mu(z_{T}^{s\_w}),
+
+(10)
+
+where σ⁡()\sigma() and μ⁡()\mu() denote channel-wise mean and standard deviation, respectively. We then apply the wavelet transform to integrate the high-frequency information from zTc​s′z_{T}^{cs^{\prime}} and the low-frequency informatoin from zTs​_​wz_{T}^{s\_w}, which is obtained as:
+
+zTc​s=IDWT​(zT,L​Ls​_​w,zT,L​Hc​s′,zT,H​Lc​s′,zT,H​Hc​s′),z_{T}^{cs}=\text{IDWT}(z_{T,LL}^{s\_w},z_{T,LH}^{cs^{\prime}},z_{T,HL}^{cs^{\prime}},z_{T,HH}^{cs^{\prime}}),
+
+(11)
+
+where IDWT denotes the inverse wavelet transform.
+
+To control the strength of stylization, we introduce a parameter γ\gamma. Since stylization is influenced by both the latent initialization and the style adapter, γ\gamma is applied in two key areas. First, we interpolate between the input latent zTcz_{T}^{c} and stylized latent zTc​sz_{T}^{cs}:
+
+zTc​s=γ×zTc​s+(1−γ)×zTc.z_{T}^{cs}=\gamma\times z_{T}^{cs}+(1-\gamma)\times z_{T}^{c}.
+
+(12)
+
+Similarly, γ\gamma is used in style adapter to interpolate between the feature embeddings of the warped reference image and the input image. In this paper, we set γ=1.0\gamma=1.0 by default for best stylization effects.
+
+(a) Reference
+
+(b) Input
+
+(c) w/o Cont.
+
+(d) Canny Cont.
+
+(e) Input Cont.
+
+(f) w/o style adapter
+
+(g) IP-A.(4 tokens)
+
+(h) Ours
+
+Figure 5: Effect of the ControlNet and style adapter.
+
+(a) Reference
+
+(b) Input
+
+(c) Input latent (zTcz_{T}^{c})
+
+(d) w.r. latent (zTs​_​wz_{T}^{s\_w})
+
+(e) AdaIN (zTc​s′z_{T}^{cs^{\prime}})
+
+(f) Ours (zTc​sz_{T}^{cs})
+
+Figure 6: Effect of the initialization of latent noise. “w.r.” stands for warped reference.
+
+(a) Reference
+
+(b) Input
+
+(c) Hair
+
+(d) face
+
+(e) lips
+
+Figure 7: Controllable region-specific style transfer.
+
+Method Gram loss↓\downarrow LPIPS↓\downarrow ID↓\downarrow
+
+Shih et al. [95] 0.376 0.187 0.093
+
+Chen et al. [11] 0.287 0.156 0.344
+
+Zhou et al. [139] 0.688 0.393 0.657
+
+Wang et al. [110] 0.208 0.181 0.106
+
+IP-A[122] + C.N.[127] 2.835 0.245 0.774
+
+Deng et al. [27] 1.745 0.162 0.393
+
+StyleID[20] 0.505 0.198 0.222
+
+InstantStyle + [107] 0.557 0.294 0.272
+
+Ours 0.274 0.116 0.057
+
+Ours (w/o ControlNet) 0.236 0.333 0.450
+
+Ours (w/o style adapter) 0.548 0.145 0.086
+
+Ours (w/ Init AdaIN) 1.196 0.151 0.062
+
+Table 1: Quantitative comparison on CelebAMask-HQ.
+
+4.4 Training and Implementation Details
+
+We implement our method using Stable Diffusion 1.5 and follow a two-stage training strategy. In the first stage, we train the semantic adapter while freezing the other parameters of the pre-trained diffusion model. To ensure the features encode meaningful information, we incorporate a noise prediction loss during this stage:
+
+ℒs​e​m=𝔼zt,t,Ix,ϵ∼𝒩⁡(0,I)​‖ϵ−ϵθ​(zt,t,Ix)‖22,\mathcal{L}_{sem}=\mathbb{E}_{z_{t},t,I^{x},\epsilon\sim\mathcal{N}(0,I)}\|\epsilon-\epsilon_{\theta}(z_{t},t,I^{x})\|_{2}^{2},
+
+(13)
+
+where IxI^{x} represent the input image. The total loss at this stage is:
+
+ℒ=ℒs​e​m+λc​ℒc​y​c+λm​ℒm​a​s​k,\mathcal{L}=\mathcal{L}_{sem}+\lambda_{c}\mathcal{L}_{cyc}+\lambda_{m}\mathcal{L}_{mask},
+
+(14)
+
+where λc\lambda_{c} and λm\lambda_{m} are set to 1 and 10, respectively.
+
+In the second training stage, the ControlNet becomes trainable. We train the model to generate images conditioned on both the style and content inputs. The loss function at this stage can be formulated as follows:
+
+ℒr​e​c=𝔼zt,t,cc​n​t,cs​t​y,ϵ∼𝒩⁡(0,I)​‖ϵ−ϵθ​(zt,t,cc​n​t,cs​t​y)‖22,\mathcal{L}_{rec}=\mathbb{E}_{z_{t},t,c^{cnt},c^{sty},\epsilon\sim\mathcal{N}(0,I)}\|\epsilon-\epsilon_{\theta}(z_{t},t,c^{cnt},c^{sty})\|_{2}^{2},
+
+(15)
+
+where both cc​n​tc^{cnt} and cs​t​yc^{sty} are extracted from the input image as there are no image pairs available for our tasks.
+
+Our method is implemented in PyTorch [87]. We utilize 2 Nvidia RTX 4090 GPUs with a batch size of 1 per GPU for training. The AdamW [77] optimizer is employed, with a learning rate of 1e-5. The first stage of training runs for 500K iterations, while the second stage is trained for 300K iterations. The training process requires approximately 24GB of memory, and testing necessitates 16GB of memory for images with a resolution of 512 ×\times 512. For testing, we use the DDIM sampler [72] with 10 timesteps for inversion and 30 timesteps for sampling.
+
+(a) Reference
+
+(b) Input
+
+(c) γ=0.25\gamma=0.25
+
+(d) γ=0.50\gamma=0.50
+
+(e) γ=0.75\gamma=0.75
+
+(f) γ=1.0\gamma=1.0
+
+Figure 8: Style interpolation.
+
+Method Gram loss↓\downarrow LPIPS↓\downarrow ID↓\downarrow
+
+Shih et al. [95] 0.802 0.156 0.105
+
+Chen et al. [11] 0.926 0.169 0.316
+
+Zhou et al. [139] 0.827 0.423 0.669
+
+Wang et al. [110] 1.488 0.119 0.096
+
+IP-A[122] + C.N.[127] 4.211 0.375 0.763
+
+Deng et al. [27] 1.493 0.178 0.331
+
+StyleID[20] 1.343 0.149 0.165
+
+InstantStyle+ [107] 0.723 0.192 0.203
+
+Ours 0.657 0.083 0.087
+
+Table 2: Quantitative comparison on a mixed dataset with portraits from multiple domains.
+
+5 Experiments
+
+5.1 Datasets and Evaluation Metrics
+
+Datasets. We evaluate our method on CelebAMask-HQ [58], FFHQ [51], and AAHQ [73]. CelebAMask-HQ contains 30K high-resolution portrait images, each paired with a facial segmentation mask covering 19 facial semantic categories. FFHQ consists of 70K high-quality images depicting a wide range of human faces. AAHQ includes approximately 25K high-quality artistic images with varied painting styles, color tones, and face attributes. To demonstrate the generalization ability of our method, we train it solely on the 28K training images from the CelebAMask-HQ dataset [110].
+
+Metrics. To evaluate the stylization effects for semantically corresponding regions, we follow Wang et al. [110] to compute the Gram loss between the input image and the warped reference. Additionally, we use LPIPS [130] to measure content preservation performance and adopt the Identity Distance (ID) [22], as used in [64, 82], to quantitatively assess identity preservation.
+
+5.2 Comparison with State-of-the-art Methods
+
+Baselines. We compare our method with two types of state-of-the-art style transfer methods: (i) conventional portrait style transfer methods, including Shih et al.[95], Chen et al. [11], Zhou et al. [139], and Wang et al. [110], and (ii) diffusion-based style transfer methods, including IP-Adapter (IP-A) [122] + ControlNet (C.N.) [127], Deng et al. [27], StyleID [20], and InstantStyle-Plus (InstantStyle+) [107]. For learning-based methods, we retrain them on CelebAMask-HQ using the publicly available training code provided by the authors, with the recommended parameter settings. For methods with pre-trained models only, we fine-tune their models on CelebAMask-HQ.
+
+(a) Input
+
+(b) Output
+
+(c) Input
+
+(d) Output
+
+(e) Input
+
+(f) Output
+
+Figure 9: Results of adding color to grays-scale and sketch portraits.
+
+(a) Input
+
+(b) Output
+
+(c) Input
+
+(d) Output
+
+(e) Input
+
+(f) Output
+
+Figure 10: Results of modernizing old photographs.
+
+(a) Reference
+
+(b) Output 1
+
+(c) Output 2
+
+(d) Output 3
+
+Figure 11: Results of transferring real portraits to sketch style.
+
+Quantitative Evaluation. Tables 1 and 2 present the quantitative comparison results on the CelebAMask-HQ dataset and a mixed dataset from multiple domains, including portraits from CelebAMask-HQ, FFHQ, and AAHQ for a more comprehensive evaluation. As shown, on CelebAMask-HQ, the Gram loss of our method is comparable to the state-of-the-art method [110], while our LPIPS and ID scores are significantly better, demonstrating superior content and identity preservation. On the mixed dataset, our method achieves the lowest Gram loss. Furthermore, our method outperforms other style transfer techniques in both LPIPS and ID, highlighting its strong domain generalizability.
+
+Qualitative Evaluation. Figure 3 compares our results with those of previous style transfer methods [110, 122, 127, 27, 20]. Our method achieves more faithful stylization effects by effectively transferring styles across semantically aligned regions, such as skin, lips, hair, and background. Additionally, our method demonstrates superior performance in content preservation, unlike artistic methods [122, 127, 27], which often alter facial identity. Please see the supplementary material for more visual results.
+
+5.3 More Analysis
+
+Ablation Studies. Figure 5 investigates the effects of ControlNet and the style adapter. Our high-frequency ControlNet preserves content details more effectively than using a canny edge detection map or the input image. Moreover, with the style adapter, the accuracy of stylization is further enhanced, surpassing the performance of the common IP-Adapter with 4 tokens. Figure 6 compares results using different initializations of latent noise. Directly using the input latent as the initial tends to preserve the original color style. Performing AdaIN between the input and reference latents [20] improves overall stylization effects but doesn’t ensure local style similarity. Using the latent of the warped reference yields strong stylization effects, but the output becomes blurry. In comparison, our AdaIN-Wavelet initialization strikes a better balance between stylization and content detail preservation. Quantitative results in Table 1 further support this conclusion. More results can be found in the supplementary material.
+
+Controllable Region-specific Style Transfer. As shown in Figure 7, our method generates natural results by transferring the style of specific semantic regions, such as hair, face, or lips. Given the mask of a specific region, we achieve this by simply replacing the corresponding regions in the warped reference with those from the input portrait.
+
+Metric Deng et al. StyleID InstantStyle+ Ours
+
+Time ↓\downarrow (sec) 24.18 9.12 67.40 6.97
+
+Table 3: Comparison on inference time.
+
+Style interpolation. Figure 8 demonstrates that our method supports continuous style interpolation, allowing for control over the stylization strength by adjusting the parameter γ\gamma as described in Section 4.3.
+
+Portrait Style Transfer across Different Domains. Figure 9 demonstrates that our method can colorize grayscale and sketch portraits using reference portraits from different domains. Figure 10 showcases the ability of our method to restore the color of old photos. Finally, Figure 11 illustrates that our method can replicate a sketch style by adjusting the ControlNet conditional scale to 0.4. Please see the supplementary material for more visual results.
+
+Inference Time. Our model processes images at a resolution of 512 ×\times 512 in approximately 6.97 seconds on an NVIDIA RTX 4090 GPU, making it more efficient than other diffusion-based methods, as shown in Table 3.
+
+6 Conclusion
+
+We have presented a portrait style transfer framework that excels in domain generalization and produces high-quality results. By leveraging pre-trained diffusion models and a semantic adapter, we get reliable dense correspondence between portraits, enabling semantically aligned stylization. Besides, we develop an AdaIN-Wavelet transform to balance stylization and content preservation, and also introduce a style adapter as well as a ControlNet to offer style and content guidance. Extensive experiments demonstrate that our method outperforms existing approaches.
+
+Acknowledgement. This work was supported by the National Key Research and Development Program of China (2023YFA1008503), the National Natural Science Foundation of China (62471499), and the Guangdong Basic and Applied Basic Research Foundation (2023A1515030002).
+
+References
+
+[1]
+
+Mahmoud Afifi, Marcus A. Brubaker, and Michael S. Brown.
+
+Histogan: Controlling colors of gan-generated and real images via color histograms.
+
+In CVPR, 2021.
+
+[2]
+
+Jie An, Haoyi Xiong, Jun Huan, and Jiebo Luo.
+
+Ultrafast photorealistic style transfer via neural architecture search.
+
+In AAAI, 2020.
+
+[3]
+
+Mor Avi-Aharon, Assaf Arbelle, and Tammy Riklin Raviv.
+
+Differentiable histogram loss functions for intensity-based image-to-image translation.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 2023.
+
+[4]
+
+Yunpeng Bai, Chao Dong, Zenghao Chai, Andong Wang, Zhengzhuo Xu, and Chun Yuan.
+
+Semantic-sparse colorization network for deep exemplar-based colorization, 2022.
+
+[5]
+
+Alex J Champandard.
+
+Semantic style transfer and turning two-bit doodles into fine artworks.
+
+arXiv preprint arXiv:1603.01768, 2016.
+
+[6]
+
+Caroline Chan, Frédo Durand, and Phillip Isola.
+
+Learning to generate line drawings that convey geometry and semantics.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 7915–7925, 2022.
+
+[7]
+
+Hsin-Yu Chang, Zhixiang Wang, and Yung-Yu Chuang.
+
+Domain-specific mappings for generative adversarial style transfer.
+
+In ECCV, pages 573–589, 2020.
+
+[8]
+
+Haibo Chen, Zhizhong Wang, Huiming Zhang, Zhiwen Zuo, Ailin Li, Wei Xing, Dongming Lu, et al.
+
+Artistic style transfer with internal-external learning and contrastive learning.
+
+NeurIPS, 34:26561–26573, 2021a.
+
+[9]
+
+Haibo Chen, Lei Zhao, Huiming Zhang, Zhizhong Wang, Zhiwen Zuo, Ailin Li, Wei Xing, and Dongming Lu.
+
+Diverse image style transfer via invertible cross-space mapping.
+
+In ICCV, pages 14880–14889, 2021b.
+
+[10]
+
+Haibo Chen, Lei Zhao, Huiming Zhang, Zhizhong Wang, Zhiwen Zuo, Ailin Li, Wei Xing, and Dongming Lu.
+
+Diverse image style transfer via invertible cross-space mapping.
+
+In ICCV, pages 14860–14869, 2021c.
+
+[11]
+
+Shu-Yu Chen, Feng-Lin Liu, Yu-Kun Lai, Paul L Rosin, Chunpeng Li, Hongbo Fu, and Lin Gao.
+
+Deepfaceediting: deep face generation and editing with disentangled geometry and appearance control.
+
+ACM Transactions on Graphics (TOG), 40(4):1–15, 2021d.
+
+[12]
+
+Tian Qi Chen and Mark Schmidt.
+
+Fast patch-based style transfer of arbitrary style.
+
+arXiv preprint arXiv:1612.04337, 2016.
+
+[13]
+
+Xinghao Chen, Yiman Zhang, Yunhe Wang, Han Shu, Chunjing Xu, and Chang Xu.
+
+Optical flow distillation: Towards efficient and stable video style transfer.
+
+In ECCV, pages 614–630, 2020.
+
+[14]
+
+Yaosen Chen, Qi Yuan, Zhiqiang Li, Yuegen Liu, Wei Wang, Chaoping Xie, Xuming Wen, and Qien Yu.
+
+Upst-nerf: Universal photorealistic style transfer of neural radiance fields for 3d scene.
+
+IEEE Transactions on Visualization and Computer Graphics, pages 1–13, 2024.
+
+[15]
+
+Jiaxin Cheng, Ayush Jaiswal, Yue Wu, Pradeep Natarajan, and Prem Natarajan.
+
+Style-aware normalized loss for improving arbitrary style transfer.
+
+In CVPR, pages 134–143, 2021.
+
+[16]
+
+Tai-Yin Chiu and Danna Gurari.
+
+Iterative feature transformation for fast and versatile universal style transfer.
+
+In ECCV, pages 169–184, 2020.
+
+[17]
+
+Tai-Yin Chiu and Danna Gurari.
+
+Pca-based knowledge distillation towards lightweight and content-style balanced photorealistic style transfer models.
+
+In CVPR, pages 7844–7853, 2022a.
+
+[18]
+
+Tai-Yin Chiu and Danna Gurari.
+
+Photowct2: Compact autoencoder for photorealistic style transfer resulting from blockwise training and skip connections of high-frequency residuals.
+
+In WACV, pages 2868–2877, 2022b.
+
+[19]
+
+Hansam Cho, Jonghyun Lee, Seunggyu Chang, and Yonghyun Jeong.
+
+One-shot structure-aware stylized image synthesis.
+
+In CVPR, pages 8302–8311, 2024.
+
+[20]
+
+Jiwoo Chung, Sangeek Hyun, and Jae-Pil Heo.
+
+Style injection in diffusion: A training-free approach for adapting large-scale diffusion models for style transfer.
+
+In CVPR, 2024.
+
+[21]
+
+Han Deng, Chu Han, Hongmin Cai, Guoqiang Han, and Shengfeng He.
+
+Spatially-invariant style-codes controlled makeup transfer.
+
+In CVPR, pages 6549–6557, 2021a.
+
+[22]
+
+Jiankang Deng, Jia Guo, Niannan Xue, and Stefanos Zafeiriou.
+
+Arcface: Additive angular margin loss for deep face recognition.
+
+In CVPR, pages 4690–4699, 2019.
+
+[23]
+
+Yingying Deng, Fan Tang, Weiming Dong, Hanxing Yao, and Bao-Gang Hu.
+
+Style-oriented representative paintings selection.
+
+In SIGGRAPH Asia 2017 Posters, pages 1–2. 2017.
+
+[24]
+
+Yingying Deng, Fan Tang, Weiming Dong, Wen Sun, Feiyue Huang, and Changsheng Xu.
+
+Arbitrary style transfer via multi-adaptation network.
+
+In ACM MM, pages 2719–2727, 2020.
+
+[25]
+
+Yingying Deng, Fan Tang, Weiming Dong, Haibin Huang, Chongyang Ma, and Changsheng Xu.
+
+Arbitrary video style transfer via multi-channel correlation.
+
+In AAAI, pages 1210–1217, 2021b.
+
+[26]
+
+Yingying Deng, Fan Tang, Weiming Dong, Chongyang Ma, Xingjia Pan, Lei Wang, and Changsheng Xu.
+
+Stytr2: Image style transfer with transformers.
+
+In CVPR, pages 11326–11336, 2022.
+
+[27]
+
+Yingying Deng, Xiangyu He, Fan Tang, and Weiming Dong.
+
+z∗z^{*}: Zero-shot style transfer via attention rearrangement.
+
+In CVPR, 2024.
+
+[28]
+
+Jakub Fišer, Ondřej Jamriška, David Simons, Eli Shechtman, Jingwan Lu, Paul Asente, Michal Lukáč, and Daniel Sýkora.
+
+Example-based synthesis of stylized facial animations.
+
+ACM Trans. Graph., 36(4), 2017.
+
+[29]
+
+Oriel Frigo, Neus Sabater, Julie Delon, and Pierre Hellier.
+
+Split and match: Example-based adaptive patch sampling for unsupervised style transfer.
+
+In CVPR, 2016.
+
+[30]
+
+Leon A. Gatys, Alexander S. Ecker, and Matthias Bethge.
+
+Image style transfer using convolutional neural networks.
+
+In CVPR, 2016.
+
+[31]
+
+Ian Goodfellow, Jean Pouget-Abadie, Mehdi Mirza, Bing Xu, David Warde-Farley, Sherjil Ozair, Aaron Courville, and Yoshua Bengio.
+
+Generative adversarial nets.
+
+NeurIPS, 27, 2014.
+
+[32]
+
+Shuyang Gu, Congliang Chen, Jing Liao, and Lu Yuan.
+
+Arbitrary style transfer with deep feature reshuffle.
+
+In CVPR, pages 8222–8231, 2018.
+
+[33]
+
+Shuyang Gu, Jianmin Bao, Hao Yang, Dong Chen, Fang Wen, and Lu Yuan.
+
+Mask-guided portrait editing with conditional gans.
+
+In CVPR, 2019.
+
+[34]
+
+Meiqin Guo and Jianmin Jiang.
+
+A robust deep style transfer for headshot portraits.
+
+Neurocomputing, 361:164–172, 2019.
+
+[35]
+
+Fangzhou Han, Shuquan Ye, Mingming He, Menglei Chai, and Jing Liao.
+
+Exemplar-based 3d portrait stylization.
+
+IEEE Transactions on Visualization and Computer Graphics, 29(2):1371–1383, 2023.
+
+[36]
+
+Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.
+
+Deep residual learning for image recognition.
+
+In CVPR, pages 770–778, 2016.
+
+[37]
+
+Mingming He, Jing Liao, Dongdong Chen, Lu Yuan, and Pedro V. Sander.
+
+Progressive color transfer with dense semantic correspondences.
+
+ACM Trans. Graph., 38(2), 2019.
+
+[38]
+
+Jonathan Ho and Tim Salimans.
+
+Classifier-free diffusion guidance.
+
+arXiv preprint arXiv:2207.12598, 2022.
+
+[39]
+
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+
+Denoising diffusion probabilistic models.
+
+NeuIPS, 33:6840–6851, 2020.
+
+[40]
+
+Man M Ho and Jinjia Zhou.
+
+Deep preset: Blending and retouching photos with color style transfer.
+
+In WACV, pages 2113–2121, 2021.
+
+[41]
+
+Kibeom Hong, Seogkyu Jeon, Huan Yang, Jianlong Fu, and Hyeran Byun.
+
+Domain-aware universal style transfer.
+
+In ICCV, pages 14609–14617, 2021.
+
+[42]
+
+Kibeom Hong, Seogkyu Jeon, Junsoo Lee, Namhyuk Ahn, Kunhee Kim, Pilhyeon Lee, Daesik Kim, Youngjung Uh, and Hyeran Byun.
+
+Aespa-net: Aesthetic pattern-aware style transfer networks.
+
+In ICCV, pages 22758–22767, 2023.
+
+[43]
+
+Nisha Huang, Yuxin Zhang, and Weiming Dong.
+
+Style-a-video: Agile diffusion for arbitrary text-based video style transfer.
+
+IEEE Signal Processing Letters, 2024a.
+
+[44]
+
+Nisha Huang, Yuxin Zhang, Fan Tang, Chongyang Ma, Haibin Huang, Weiming Dong, and Changsheng Xu.
+
+Diffstyler: Controllable dual diffusion for text-driven image stylization.
+
+IEEE Transactions on Neural Networks and Learning Systems, 2024b.
+
+[45]
+
+Xun Huang and Serge Belongie.
+
+Arbitrary style transfer in real-time with adaptive instance normalization.
+
+In ICCV, 2017.
+
+[46]
+
+Ondřej Jamriška, Šárka Sochorová, Ondřej Texler, Michal Lukáč, Jakub Fišer, Jingwan Lu, Eli Shechtman, and Daniel Sýkora.
+
+Stylizing video by example.
+
+ACM Trans. Graph., 38(4), 2019.
+
+[47]
+
+Jaeseok Jeong, Mingi Kwon, and Youngjung Uh.
+
+Training-free content injection using h-space in diffusion models.
+
+In WACV, pages 5151–5161, 2024.
+
+[48]
+
+Wentao Jiang, Si Liu, Chen Gao, Jie Cao, Ran He, Jiashi Feng, and Shuicheng Yan.
+
+Psgan: Pose and expression robust spatial-aware gan for customizable makeup transfer.
+
+In CVPR, pages 5194–5202, 2020.
+
+[49]
+
+Zhiyu Jin, Xuli Shen, Bin Li, and Xiangyang Xue.
+
+Training-free diffusion model adaptation for variable-sized text-to-image synthesis.
+
+NeurIPS, 36, 2024.
+
+[50]
+
+Justin Johnson, Alexandre Alahi, and Li Fei-Fei.
+
+Perceptual losses for real-time style transfer and super-resolution.
+
+In ECCV, pages 694–711, Cham, 2016.
+
+[51]
+
+Tero Karras, Samuli Laine, and Timo Aila.
+
+A style-based generator architecture for generative adversarial networks.
+
+In CVPR, 2019.
+
+[52]
+
+Tero Karras, Samuli Laine, Miika Aittala, Janne Hellsten, Jaakko Lehtinen, and Timo Aila.
+
+Analyzing and improving the image quality of StyleGAN.
+
+In CVPR, 2020.
+
+[53]
+
+Zhanghan Ke, Yuhao Liu, Lei Zhu, Nanxuan Zhao, and Rynson W.H. Lau.
+
+Neural preset for color style transfer.
+
+In CVPR, 2023.
+
+[54]
+
+Sunnie SY Kim, Nicholas Kolkin, Jason Salavon, and Gregory Shakhnarovich.
+
+Deformable style transfer.
+
+In ECCV, pages 246–261, 2020.
+
+[55]
+
+Diederik P. Kingma and Jimmy Ba.
+
+Adam: A method for stochastic optimization.
+
+CoRR, abs/1412.6980, 2014.
+
+[56]
+
+Xiaoyu Kong, Yingying Deng, Fan Tang, Weiming Dong, Chongyang Ma, Yongyong Chen, Zhenyu He, and Changsheng Xu.
+
+Exploring the temporal consistency of arbitrary style transfer: A channelwise perspective.
+
+IEEE Transactions on Neural Networks and Learning Systems, 35(6):8482–8496, 2024.
+
+[57]
+
+Dmytro Kotovenko, Artsiom Sanakoyeu, Pingchuan Ma, Sabine Lang, and Bjorn Ommer.
+
+A content transformation block for image style transfer.
+
+In CVPR, pages 10032–10041, 2019.
+
+[58]
+
+Cheng-Han Lee, Ziwei Liu, Lingyun Wu, and Ping Luo.
+
+Maskgan: Towards diverse and interactive facial image manipulation.
+
+In CVPR, 2020a.
+
+[59]
+
+Junsoo Lee, Eungyeup Kim, Yunsung Lee, Dongjun Kim, Jaehyuk Chang, and Jaegul Choo.
+
+Reference-based sketch image colorization using augmented-self reference and dense semantic correspondence, 2020b.
+
+[60]
+
+Chuan Li and Michael Wand.
+
+Precomputed real-time texture synthesis with markovian generative adversarial networks.
+
+In ECCV, pages 702–716, 2016.
+
+[61]
+
+Daiqing Li, Junlin Yang, Karsten Kreis, Antonio Torralba, and Sanja Fidler.
+
+Semantic segmentation with generative models: Semi-supervised learning and strong out-of-domain generalization.
+
+In CVPR, 2021.
+
+[62]
+
+Senmao Li, Joost van de Weijer, Taihang Hu, Fahad Shahbaz Khan, Qibin Hou, Yaxing Wang, and Jian Yang.
+
+Stylediffusion: Prompt-embedding inversion for text-based editing.
+
+arXiv preprint arXiv:2303.15649, 2023.
+
+[63]
+
+Xueting Li, Sifei Liu, Jan Kautz, and Ming-Hsuan Yang.
+
+Learning linear transformations for fast arbitrary style transfer.
+
+In CVPR, 2019.
+
+[64]
+
+Xiaoming Li, Xinyu Hou, and Chen Change Loy.
+
+When stylegan meets stable diffusion: a 𝒲+\mathcal{W}_{+} adapter for personalized image generation.
+
+In CVPR, 2024a.
+
+[65]
+
+Xinghui Li, Jingyi Lu, Kai Han, and Victor Adrian Prisacariu.
+
+Sd4match: Learning to prompt stable diffusion model for semantic matching.
+
+In CVPR, pages 27558–27568, 2024b.
+
+[66]
+
+Yijun Li, Chen Fang, Jimei Yang, Zhaowen Wang, Xin Lu, and Ming-Hsuan Yang.
+
+Universal style transfer via feature transforms.
+
+In NeurIPS, 2017a.
+
+[67]
+
+Yanghao Li, Naiyan Wang, Jiaying Liu, and Xiaodi Hou.
+
+Demystifying neural style transfer.
+
+arXiv preprint arXiv:1701.01036, 2017b.
+
+[68]
+
+Yijun Li, Ming-Yu Liu, Xueting Li, Ming-Hsuan Yang, and Jan Kautz.
+
+A closed-form solution to photorealistic image stylization.
+
+In ECCV, 2018.
+
+[69]
+
+Jie Liang, Hui Zeng, and Lei Zhang.
+
+High-resolution photorealistic image translation in real-time: A laplacian pyramid translation network.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9392–9400, 2021.
+
+[70]
+
+Jing Liao, Yuan Yao, Lu Yuan, Gang Hua, and Sing Bing Kang.
+
+Visual attribute transfer through deep image analogy.
+
+ACM Trans. Graph., 36(4):120:1–120:15, 2017.
+
+[71]
+
+Kuan Heng Lin, Sicheng Mo, Ben Klingher, Fangzhou Mu, and Bolei Zhou.
+
+Ctrl-x: Controlling structure and appearance for text-to-image generation without guidance.
+
+arXiv preprint arXiv:2406.07540, 2024.
+
+[72]
+
+Luping Liu, Yi Ren, Zhijie Lin, and Zhou Zhao.
+
+Pseudo numerical methods for diffusion models on manifolds.
+
+arXiv preprint arXiv:2202.09778, 2022.
+
+[73]
+
+Mingcong Liu, Qiang Li, Zekui Qin, Guoxin Zhang, Pengfei Wan, and Wen Zheng.
+
+Blendgan: Implicitly gan blending for arbitrary stylized face generation.
+
+In NeurIPS, 2021a.
+
+[74]
+
+Songhua Liu, Tianwei Lin, Dongliang He, Fu Li, Meiling Wang, Xin Li, Zhengxing Sun, Qian Li, and Errui Ding.
+
+Adaattn: Revisit attention mechanism in arbitrary neural style transfer.
+
+In ICCV, pages 6649–6658, 2021b.
+
+[75]
+
+Xiao-Chang Liu, Yu-Chen Wu, and Peter Hall.
+
+Painterly style transfer with learned brush strokes.
+
+IEEE Transactions on Visualization and Computer Graphics, pages 1–12, 2023a.
+
+[76]
+
+Zhian Liu, Maomao Li, Yong Zhang, Cairong Wang, Qi Zhang, Jue Wang, and Yongwei Nie.
+
+Fine-grained face swapping via regional gan inversion.
+
+In CVPR, pages 8578–8587, 2023b.
+
+[77]
+
+I Loshchilov.
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101, 2017.
+
+[78]
+
+Ming Lu, Hao Zhao, Anbang Yao, Yurong Chen, Feng Xu, and Li Zhang.
+
+A closed-form solution to universal style transfer.
+
+In ICCV, pages 5952–5961, 2019.
+
+[79]
+
+Fujun Luan, Sylvain Paris, Eli Shechtman, and Kavita Bala.
+
+Deep photo style transfer.
+
+In CVPR, 2017.
+
+[80]
+
+Xudong Mao, Qing Li, Haoran Xie, Raymond Y.K. Lau, Zhen Wang, and Stephen Paul Smolley.
+
+Least squares generative adversarial networks.
+
+In ICCV, pages 2813–2821, 2017.
+
+[81]
+
+Roey Mechrez, Itamar Talmi, and Lihi Zelnik-Manor.
+
+The contextual loss for image transformation with non-aligned data.
+
+In ECCV, 2018.
+
+[82]
+
+Jiteng Mu, Shalini De Mello, Zhiding Yu, Nuno Vasconcelos, Xiaolong Wang, Jan Kautz, and Sifei Liu.
+
+Coordgan: Self-supervised dense correspondences emerge from gans.
+
+In CVPR, 2022.
+
+[83]
+
+Thao Nguyen, Anh Tuan Tran, and Minh Hoai.
+
+Lipstick ain’t enough: beyond color matching for in-the-wild makeup transfer.
+
+In CVPR, pages 13305–13314, 2021.
+
+[84]
+
+Dae Young Park and Kwang Hee Lee.
+
+Arbitrary style transfer with style-attentional networks.
+
+In CVPR, pages 5873–5881, 2019.
+
+[85]
+
+Taesung Park, Alexei A. Efros, Richard Zhang, and Jun-Yan Zhu.
+
+Contrastive learning for unpaired image-to-image translation.
+
+In ECCV, 2020a.
+
+[86]
+
+Taesung Park, Jun-Yan Zhu, Oliver Wang, Jingwan Lu, Eli Shechtman, Alexei A. Efros, and Richard Zhang.
+
+Swapping autoencoder for deep image manipulation.
+
+In NeurIPS, 2020b.
+
+[87]
+
+Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory Chanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, et al.
+
+Pytorch: An imperative style, high-performance deep learning library.
+
+NeurIPS, 32, 2019.
+
+[88]
+
+Tianhao Qi, Shancheng Fang, Yanze Wu, Hongtao Xie, Jiawei Liu, Lang Chen, Qian He, and Yongdong Zhang.
+
+Deadiff: An efficient stylization diffusion model with disentangled representations.
+
+In CVPR, pages 8693–8702, 2024.
+
+[89]
+
+Ying Qu, Zhenzhou Shao, and Hairong Qi.
+
+Non-local representation based mutual affine-transfer network for photorealistic stylization.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 44(10):7046–7061, 2021.
+
+[90]
+
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, et al.
+
+Learning transferable visual models from natural language supervision.
+
+In ICLR, pages 8748–8763, 2021.
+
+[91]
+
+Eric Risser, Pierre Wilmot, and Connelly Barnes.
+
+Stable and controllable neural texture synthesis and style transfer using histogram losses.
+
+arXiv preprint arXiv:1701.08893, 2017.
+
+[92]
+
+Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer.
+
+High-resolution image synthesis with latent diffusion models.
+
+In CVPR, pages 10684–10695, 2022.
+
+[93]
+
+Ahmed Selim, Mohamed Elgharib, and Linda Doyle.
+
+Painting style transfer for head portraits using convolutional neural networks.
+
+ACM Transactions on Graphics (ToG), 35(4):1–18, 2016.
+
+[94]
+
+Lu Sheng, Ziyi Lin, Jing Shao, and Xiaogang Wang.
+
+Avatar-net: Multi-scale zero-shot style transfer by feature decoration.
+
+In CVPR, pages 1–9, 2018.
+
+[95]
+
+Yichang Shih, Sylvain Paris, Connelly Barnes, William T. Freeman, and Frédo Durand.
+
+Style transfer for headshot portraits.
+
+ACM Transactions on Graphics (TOG), 33:1 – 14, 2014.
+
+[96]
+
+Zhixin Shu, Sunil Hadap, Eli Shechtman, Kalyan Sunkavalli, Sylvain Paris, and Dimitris Samaras.
+
+Portrait lighting transfer using a mass transport approach.
+
+ACM Trans. Graph., 36(4), 2017.
+
+[97]
+
+Guoxian Song, Linjie Luo, Jing Liu, Wan-Chun Ma, Chunpong Lai, Chuanxia Zheng, and Tat-Jen Cham.
+
+Agilegan: Stylizing portraits by inversion-consistent transfer learning.
+
+ACM Trans. Graph., 40(4), 2021.
+
+[98]
+
+Jiaming Song, Chenlin Meng, and Stefano Ermon.
+
+Denoising diffusion implicit models.
+
+arXiv preprint arXiv:2010.02502, 2020.
+
+[99]
+
+Jingxiang Sun, Xuan Wang, Yichun Shi, Lizhen Wang, Jue Wang, and Yebin Liu.
+
+Ide-3d: Interactive disentangled editing for high-resolution 3d-aware portrait synthesis.
+
+ACM Transactions on Graphics (TOG), 41(6):1–10, 2022.
+
+[100]
+
+Zhaoyang Sun, Shengwu Xiong, Yaxiong Chen, and Yi Rong.
+
+Content-style decoupling for unsupervised makeup transfer without generating pseudo ground truth.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 7601–7610, 2024.
+
+[101]
+
+Luming Tang, Menglin Jia, Qianqian Wang, Cheng Perng Phoo, and Bharath Hariharan.
+
+Emergent correspondence from image diffusion.
+
+NeurIPS, 36:1363–1389, 2023.
+
+[102]
+
+Dmitry Ulyanov, Vadim Lebedev, Andrea Vedaldi, and Victor Lempitsky.
+
+Texture networks: Feed-forward synthesis of textures and stylized images.
+
+arXiv preprint arXiv:1603.03417, 2016.
+
+[103]
+
+Jeya Maria Jose Valanarasu, He Zhang, Jianming Zhang, Yilin Wang, Zhe Lin, Jose Echevarria, Yinglan Ma, Zijun Wei, Kalyan Sunkavalli, and Vishal M Patel.
+
+Interactive portrait harmonization.
+
+arXiv preprint arXiv:2203.08216, 2022.
+
+[104]
+
+Cong Wang, Fan Tang, Yong Zhang, Tieru Wu, and Weiming Dong.
+
+Towards harmonized regional style transfer and manipulation for facial images.
+
+Computational Visual Media, 9(2):351–366, 2023a.
+
+[105]
+
+Huan Wang, Yijun Li, Yuehai Wang, Haoji Hu, and Ming-Hsuan Yang.
+
+Collaborative distillation for ultra-resolution universal style transfer.
+
+In CVPR, pages 1860–1869, 2020a.
+
+[106]
+
+Haofan Wang, Qixun Wang, Xu Bai, Zekui Qin, and Anthony Chen.
+
+Instantstyle: Free lunch towards style-preserving in text-to-image generation.
+
+arXiv preprint arXiv:2404.02733, 2024a.
+
+[107]
+
+Haofan Wang, Peng Xing, Renyuan Huang, Hao Ai, Qixun Wang, and Xu Bai.
+
+Instantstyle-plus: Style transfer with content-preserving in text-to-image generation.
+
+arXiv preprint arXiv:2407.00788, 2024b.
+
+[108]
+
+Qixun Wang, Xu Bai, Haofan Wang, Zekui Qin, and Anthony Chen.
+
+Instantid: Zero-shot identity-preserving generation in seconds.
+
+arXiv preprint arXiv:2401.07519, 2024c.
+
+[109]
+
+Wenjing Wang, Shuai Yang, Jizheng Xu, and Jiaying Liu.
+
+Consistent video style transfer via relaxation and regularization.
+
+IEEE Transactions on Image Processing, 29:9125–9139, 2020b.
+
+[110]
+
+Xinbo Wang, Qing Zhang, Yongwei Nie, and Wei-Shi Zheng.
+
+Towards photorealistic portrait style transfer in unconstrained conditions.
+
+IEEE Transactions on Visualization and Computer Graphics, pages 1–14, 2025.
+
+[111]
+
+Zhizhong Wang, Lei Zhao, and Wei Xing.
+
+Stylediffusion: Controllable disentangled style transfer via diffusion models.
+
+In ICCV, pages 7677–7689, 2023b.
+
+[112]
+
+Linfeng Wen, Chengying Gao, and Changqing Zou.
+
+Cap-vstnet: Content affinity preserved versatile style transfer.
+
+In CVPR, pages 18300–18309, 2023.
+
+[113]
+
+Xiaolei Wu, Zhihao Hu, Lu Sheng, and Dong Xu.
+
+Styleformer: Real-time arbitrary style transfer via parametric style composition.
+
+In ICCV, pages 14618–14627, 2021a.
+
+[114]
+
+Yanze Wu, Xintao Wang, Yu Li, Honglun Zhang, Xun Zhao, and Ying Shan.
+
+Towards vivid and diverse image colorization with generative color prior.
+
+In ICCV, pages 14377–14386, 2021b.
+
+[115]
+
+Zijie Wu, Zhen Zhu, Junping Du, and Xiang Bai.
+
+Ccpl: Contrastive coherence preserving loss for versatile style transfer.
+
+In ECCV, pages 189–206, 2022.
+
+[116]
+
+Xide Xia, Meng Zhang, Tianfan Xue, Zheng Sun, Hui Fang, Brian Kulis, and Jiawen Chen.
+
+Joint bilateral learning for real-time universal photorealistic style transfer.
+
+In ECCV, pages 327–342. Springer, 2020.
+
+[117]
+
+Xide Xia, Tianfan Xue, Wei-sheng Lai, Zheng Sun, Abby Chang, Brian Kulis, and Jiawen Chen.
+
+Real-time localized photorealistic video style transfer.
+
+In WACV, pages 1089–1098, 2021.
+
+[118]
+
+Wenju Xu, Chengjiang Long, Ruisheng Wang, and Guanghui Wang.
+
+Drb-gan: A dynamic resblock generative adversarial network for artistic style transfer.
+
+In ICCV, pages 6383–6392, 2021.
+
+[119]
+
+Qixin Yan, Chunle Guo, Jixin Zhao, Yuekun Dai, Chen Change Loy, and Chongyi Li.
+
+Beautyrec: Robust, efficient, and content-preserving makeup transfer.
+
+In CVPRW, 2023.
+
+[120]
+
+Shuai Yang, Liming Jiang, Ziwei Liu, and Chen Change Loy.
+
+Vtoonify: Controllable high-resolution portrait video style transfer.
+
+ACM Trans. Graph., 41(6), 2022a.
+
+[121]
+
+Shuai Yang, Liming Jiang, Ziwei Liu, and Chen Change Loy.
+
+Pastiche master: Exemplar-based high-resolution portrait style transfer.
+
+In CVPR, 2022b.
+
+[122]
+
+Hu Ye, Jun Zhang, Sibo Liu, Xiao Han, and Wei Yang.
+
+Ip-adapter: Text compatible image prompt adapter for text-to-image diffusion models.
+
+arXiv preprint arXiv:2308.06721, 2023.
+
+[123]
+
+Jaejun Yoo, Youngjung Uh, Sanghyuk Chun, Byeongkyu Kang, and Jung-Woo Ha.
+
+Photorealistic style transfer via wavelet transforms.
+
+In ICCV, 2019.
+
+[124]
+
+Fangneng Zhan, Yingchen Yu, Rongliang Wu, Jiahui Zhang, Shijian Lu, and Changgong Zhang.
+
+Marginal contrastive correspondence for guided image generation.
+
+In CVPR, 2022.
+
+[125]
+
+Bo Zhang, Mingming He, Jing Liao, Pedro V Sander, Lu Yuan, Amine Bermak, and Dong Chen.
+
+Deep exemplar-based video colorization.
+
+In CVPR, pages 8052–8061, 2019.
+
+[126]
+
+Junyi Zhang, Charles Herrmann, Junhwa Hur, Luisa Polania Cabrera, Varun Jampani, Deqing Sun, and Ming-Hsuan Yang.
+
+A tale of two features: Stable diffusion complements dino for zero-shot semantic correspondence.
+
+NeurIPS, 36, 2024.
+
+[127]
+
+Lvmin Zhang, Anyi Rao, and Maneesh Agrawala.
+
+Adding conditional control to text-to-image diffusion models.
+
+In ICCV, pages 3836–3847, 2023a.
+
+[128]
+
+Mohan Zhang, Jing Liao, and Jinhui Yu.
+
+Deep exemplar-based color transfer for 3d model.
+
+IEEE Transactions on Visualization and Computer Graphics, 28(8):2926–2937, 2022a.
+
+[129]
+
+Pan Zhang, Bo Zhang, Dong Chen, Lu Yuan, and Fang Wen.
+
+Cross-domain correspondence learning for exemplar-based image translation.
+
+In CVPR, pages 5143–5153, 2020.
+
+[130]
+
+Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shechtman, and Oliver Wang.
+
+The unreasonable effectiveness of deep features as a perceptual metric.
+
+In CVPR, 2018.
+
+[131]
+
+Yong Zhang, Weiming Dong, Chongyang Ma, Xing Mei, Ke Li, Feiyue Huang, Bao-Gang Hu, and Oliver Deussen.
+
+Data-driven synthesis of cartoon faces using different styles.
+
+IEEE Transactions on Image Processing, 26(1):464–478, 2016.
+
+[132]
+
+Yabin Zhang, Minghan Li, Ruihuang Li, Kui Jia, and Lei Zhang.
+
+Exact feature distribution matching for arbitrary style transfer and domain generalization.
+
+In CVPR, pages 8035–8045, 2022b.
+
+[133]
+
+Yuxin Zhang, Fan Tang, Weiming Dong, Haibin Huang, Chongyang Ma, Tong-Yee Lee, and Changsheng Xu.
+
+Domain enhanced arbitrary image style transfer via contrastive learning.
+
+In ACM SIGGRAPH, 2022c.
+
+[134]
+
+Yuxin Zhang, Weiming Dong, Fan Tang, Nisha Huang, Haibin Huang, Chongyang Ma, Tong-Yee Lee, Oliver Deussen, and Changsheng Xu.
+
+Prospect: Prompt spectrum for attribute-aware personalization of diffusion models.
+
+ACM Transactions on Graphics (TOG), 42(6):1–14, 2023b.
+
+[135]
+
+Yuxin Zhang, Nisha Huang, Fan Tang, Haibin Huang, Chongyang Ma, Weiming Dong, and Changsheng Xu.
+
+Inversion-based style transfer with diffusion models.
+
+In CVPR, pages 10146–10156, 2023c.
+
+[136]
+
+Yuxin Zhang, Fan Tang, Weiming Dong, Haibin Huang, Chongyang Ma, Tong-Yee Lee, and Changsheng Xu.
+
+A unified arbitrary style transfer framework via adaptive contrastive learning.
+
+ACM Transactions on Graphics, 42(5):1–16, 2023d.
+
+[137]
+
+Bolei Zhou, Hang Zhao, Xavier Puig, Sanja Fidler, Adela Barriuso, and Antonio Torralba.
+
+Scene parsing through ade20k dataset.
+
+In CVPR, pages 633–641, 2017.
+
+[138]
+
+Xingran Zhou, Bo Zhang, Ting Zhang, Pan Zhang, Jianmin Bao, Dong Chen, Zhongfei Zhang, and Fang Wen.
+
+Cocosnet v2: Full-resolution correspondence learning for image translation.
+
+In CVPR, pages 11465–11475, 2021.
+
+[139]
+
+Yang Zhou, Zichong Chen, and Hui Huang.
+
+Deformable one-shot face stylization via dino semantic guidance.
+
+In CVPR, pages 7787–7796, 2024.
+
+[140]
+
+Jun-Yan Zhu, Taesung Park, Phillip Isola, and Alexei A Efros.
+
+Unpaired image-to-image translation using cycle-consistent adversarial networks.
+
+In ICCV, pages 2223–2232, 2017.

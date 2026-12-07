@@ -1,0 +1,996 @@
+: Dexterous Vision-Language-Grasp Model at Scale
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 3D Part Segmentation
+2.2 Dexterous Grasp Synthesis
+2.3 Vision-Language models for Robotic Action
+3 Notations and Task Specification
+4 DexGraspNet 3.0 Dataset
+4.1 Dataset Statistics
+4.2 Object Preparation and Part Segmentation
+4.3 Part-aware Dexterous Grasp Generation
+4.3.1 Part-Aware Hand Pose Initialization
+4.3.2 Objectives for Gradient-based Optimization
+4.4 Grasp Validation and Captioning
+4.5 Table-top Scene Generation and Rendering
+5 DexVLG Model
+5.1 Point Cloud (PC) Encoder
+5.2 Language Foundation Model
+5.3 Flow Matching-based Grasp Generation
+6 Experiments
+6.1 Training Details
+6.2 Evaluation Metrics
+6.3 Simulation Benchmark Result
+6.3.1 Part-conditioned Grasp Generation
+6.3.2 Contact Mode-conditioned Grasp Generation
+6.4 Real-World Experiments
+6.5 Ablation Study
+7 Limitations and Conclusions
+References
+A Implementation Details of Energy-based Optimization
+A.1 Preliminary: the Force-Closure property of dexterous grasp poses
+A.2 Preliminary: Differentiable Force Closure (DFC)
+A.3 LP-based DFC
+A.4 Regularization Energy
+B Implementation Details of Object Preprocessing
+C Implementation Details of Hand Pose Initialization
+C.1 Oriented Part Bounding Box Generation
+C.2 Aligning Initial Palm Poses With Part Geometry
+C.3 Hand Joint Pose and Collection of Contact Points
+D Camera Views Used to Render the Tabletop Dataset
+E More Experiments
+E.1 Grasp Quality of DexGraspNet 3.0 Dataset
+E.2 More Ablation Experiments
+License: CC BY 4.0
+arXiv:2507.02747v1 [cs.CV] 03 Jul 2025
+: Dexterous Vision-Language-Grasp Model at Scale
+Jiawei He
+Affiliation: BAAI
+Danshi Li
+Xinqiang Yu
+Zekun Qi
+Affiliation: Galbot
+Affiliation: THU
+Wenyao Zhang
+Affiliation: Galbot
+Affiliation: SJTU
+Affiliation: EIT
+Jiayi Chen
+Affiliation: Galbot
+Affiliation: PKU
+Zhaoxiang Zhang
+Affiliation: CASIA
+Zhizheng Zhang
+Affiliation: Galbot
+Li Yi
+Affiliation: THU
+He Wang
+Affiliation: BAAI
+Affiliation: Galbot
+Affiliation: PKU
+*: Equal Contribution
+Corresponding authors
+Project Page: https://jiaweihe.com/dexvlg
+Abstract
+As large models gain traction, vision-language-action (VLA) systems are enabling robots to tackle increasingly complex tasks.
+However, limited by the difficulty of data collection, progress has mainly focused on controlling simple gripper end-effectors. There is little research on functional grasping with large models for human-like dexterous hands.
+In this paper, we introduce DexVLG, a large Vision-Language-Grasp model for Dexterous grasp pose prediction aligned with language instructions using single-view RGBD input. To accomplish this, we generate a dataset of 170 million dexterous grasp poses mapped to semantic parts across 174,000 objects in simulation, paired with detailed part-level captions. This large-scale dataset, named DexGraspNet 3.0, is used to train a VLM and flow-matching-based pose head capable of producing instruction-aligned grasp poses for tabletop objects. To assess DexVLG’s performance, we create benchmarks in physics-based simulations and conduct real-world experiments. Extensive testing demonstrates DexVLG’s strong zero-shot generalization capabilities—achieving over 76% zero-shot execution success rate and state-of-the-art part-grasp accuracy in simulation—and successful part-aligned grasps on physical objects in real-world scenarios.
+Figure 1: Overview. Our main contributions are twofold: First, we constructed a large-scale synthetic dexterous grasping dataset called DexGraspNet3.0, which contains grasp poses with captions describing the grasped part and style. Second, we trained a language-instructed grasp pose prediction model using the DexGraspNet3.0 dataset, called DexVLG. This model can generate language-aligned and generalizable grasping poses for different objects in real-world experiments.
+1 Introduction
+To unleash the potential of intelligent abilities for a robot, recent advances in large vision-language-action (VLA) models [49, 25, 3] have shown a promising way. They have demonstrated strong generalizability on many complex robotic tasks across diverse scenarios in the real world. The key reason for their success is the large model capacity and training dataset: their model typically has billion-level parameters and is trained on billion-level robotic datasets.
+However, those large VLA models are currently limited to parallel grippers and cannot control a dexterous hand. The main reason is the lack of data for dexterous grasping. Some works retarget from human motion [64, 58, 34] and teleoperate a real robot [55, 44] to collect data, but they all require significant human effort. Some works [56, 67, 6] use analytic-based methods to quickly synthesize a large-scale dexterous grasp dataset, but they are semantic-unaware and thus cannot perform functional grasps like we humans do. For example, humans usually hold a hammer by the handle to use it, but may grip the metal part when handing it to someone else. Recent research on functional dexterous grasp [19, 59, 22] can only use datasets with very limited scale, greatly limiting the model capacity and generalizability.
+To address the data challenge, in this work, we propose a large-scale part-aware functional dexterous grasp dataset, named DexGraspNet 3.0. Our dataset contains 170M dexterous grasp poses on 174k objects from the Objaverse [11] dataset. Each grasp pose is validated in a physics-based simulation and paired with captions describing the grasped part name and grasp style. To build this, we follow the DexGraspNet series of works [56, 67] for efficient grasp synthesis, and introduce part-aware energies to make each grasp semantically distinguishable. We also leverage state-of-the-art object part understanding models like SAMesh [47] and GPT-4o for part segmentation and captioning.
+Powered by DexGraspNet 3.0, we developed DexVLG, a large vision-language-grasp model. DexVLG takes a language instruction and a single-view colored point cloud of tabletop objects as input and generates dexterous grasp poses based on the instruction.
+DexVLG leverages multiple pre-trained foundation models to extract vision-language features and employs a flow-matching denoising paradigm to predict grasp poses. With billions of parameters, the model is fine-tuned end-to-end on our large-scale dataset.
+To evaluate the performance of DexVLG, we perform experiments in both simulation and the real world. We first build a benchmark for part-aware dexterous grasping in Isaac Gym [38], with novel metrics that evaluate the part-alignment of dexterous grasp poses. Several baselines are compared to show the superiority of our model. DexVLG outperforms baselines on all benchmarks and achieves over 76% grasp success rate. We also demonstrate successful real-world executions predicted by DexVLG.
+To summarize, our contributions are as follows:
+•
+We introduce DexGraspNet3.0, a large-scale dataset containing 170M part-aligned dexterous grasp poses on 174k objects, each annotated with semantic captions.
+•
+We propose a VLM named DexVLG to generate language-instructed dexterous grasp poses in an end-to-end way.
+•
+We curate benchmarks and conduct extensive experiments to evaluate DexVLG in simulation and the real world.
+Data Source
+Dataset
+Hand
+Object
+Grasp
+Caption
+Simulation Check
+Semantics
+Part
+Real-World
+OakInk [64]
+MANO
+100
+50k
+None
+\surd
+\surd
+DexGYSNet [58]
+Shadow
+1800
+50k
+50k
+\surd
+SemGrasp [28]
+MANO
+1800
+50k
+280k
+\surd
+\surd
+Simulation
+Grasp’D [52]
+Shadow,Allegro
+2408
+1M
+None
+\surd
+DexGraspNet [56]
+Shadow
+5355
+1.32M
+None
+\surd
+DexGraspNet 2.0 [67]
+Leap
+88
+45.04M
+None
+\surd
+BoDex [6]
+Shadow
+2397
+7.17M
+None
+\surd
+Ours
+Shadow
+174k
+170M
+170M
+\surd
+\surd
+\surd
+Table 1: Comparison of DexGraspNet 3.0 with existing dexterous grasping datasets. All of our grasp poses are validated in IsaacGym [38] and paired with part annotation and language captions.
+2 Related Work
+2.1 3D Part Segmentation
+3D part segmentation splits a 3D object into distinct components. Early methods [35, 69] rely on human-annotated small datasets and struggle to generalize beyond the training distribution. The PartSLIP series [32, 72] pioneers the application of 2D VLMs to 3D part segmentation. More recent works [65, 36] pretrain 3D VLMs on the huge Objaverse [11] dataset and demonstrate much stronger generalizability. SAMesh [47] is a zero-shot geometric part segmentation method on mesh, combining traditional shape geometric features and learning-based SAM. In this paper, we utilize the geometric SAMesh method to generate separated parts and VLMs [39, 48] to assign semantics to parts.
+2.2 Dexterous Grasp Synthesis
+Many recent works on dexterous grasping are semantic-unaware. Some analytic-based synthesis works [33, 51, 52, 7, 26, 5, 6] study the efficient generation of grasps by optimizing a differentiable grasp quality metric, given the object mesh. These methods enable the generation of million-level dexterous grasp datasets like DexGraspNet 1.0 [56] and 2.0 [67].Others [24, 8, 62, 61, 68] study to perform supervised learning on grasping datasets, using conditional generative models like CVAE, diffusion model and normalizing flows. Reinforcement learning [53, 66] is another hot topic for dexterous grasping, but up to now, most results are only presented in simulation.
+A few works study semantic-aware dexterous grasping [2, 19, 22, 59, 28, 58], but their studied object instances and categories are limited in scale. Our work, in contrast, introduces the semantic-aware energy to the advanced analytic-based method [67, 5, 6], synthesizing a large-scale functional dexterous grasp dataset.
+2.3 Vision-Language models for Robotic Action
+Using large vision-language models (VLM) to control robot action is an emerging research area. One way to achieve this is to decompose robot manipulation into a series of VQA tasks and execute 6D waypoints planned by a VLM [30, 54]. This is infeasible for dexterous grasping because a 6D end effector pose cannot fully characterize high-dimensional dexterous hand states. Another way is to learn generalizable action priors from large-scale robot trajectory datasets, which produces vision-language-action(VLA) models [49, 25, 4]. Existing dexterous grasp datasets are limited in scale and cannot support learning a VLA. The most relevant work to this paper is MultiGraspLLM [27], which fine-tunes a VLM to predict dexterous hand pose tokens end-to-end. However, the generated grasp poses are not diverse enough.
+3 Notations and Task Specification
+We formulate the task of language-instructed dexterous grasp generation as follows: The input is a single-view colored point cloud P of the object placed on a table, accompanied by a language instruction T that specifies the semantic object part S_{i} to be grasped and the grasping style. The details of language instructions are elaborated in §4.4.
+The output is a dexterous hand pose that correctly grasps the desired object part with the desired grasping style, as described in the input language instructions. A grasp is represented as g=(T,R,\theta) , where T\in\mathbb{R}^{3} and R\in\mathrm{SO}(3) define the wrist pose, and \theta\in\mathbb{R}^{d} specifies the joint angles of the hand. We use the Shadow Hand, for which d=22 .
+4 DexGraspNet 3.0 Dataset
+4.1 Dataset Statistics
+Table 1 summarizes the key characteristics of the DexGraspNet 3.0 dataset. DexGraspNet 3.0 comprises 170 million dexterous grasps across 174k objects, making it the largest dexterous grasp dataset to date in terms of both grasp pose and object number. Each grasp is validated using the physics-based simulator IsaacGym [38] and paired with semantic captions and part-level annotations, resulting in 170M pose-caption pairs designed for training VLG models. The dataset visualization is shown in Fig. 2.
+4.2 Object Preparation and Part Segmentation
+Objects are sourced from the Objaverse [11] dataset and filtered using GPT-4o [1], following [43]. The assets are then processed with ManifoldPlus [21] and CoACD [57] to generate collision meshes, yielding 229K valid objects. For each valid object, GPT-4o [1] estimates a reasonable size, and normalization is performed accordingly (see Appendix Sec. B for details).
+We use SAMesh [47] to perform zero-shot geometry-based part segmentation on colorless collision meshes. Fig. 2 presents visualizations of the segmentation results, providing sufficient functional priors. The part-segmented objects are rendered from multiple views, and part names are automatically labeled using set-of-mark prompting [63] with GPT-4o.
+4.3 Part-aware Dexterous Grasp Generation
+Our grasp synthesis pipeline is shown in Fig. 3. It is built upon the advanced analytic-based method [67, 6], which uses cuRobo [46] to support massive parallelization on GPUs. To adjust the previous semantic-unaware pipeline for us, we propose a part-aware hand pose initialization strategy and several energy functions, as introduced below.
+Figure 2: Visualization of part-aware dexterous grasp poses in DexGraspNet3.0. The left columns visualize sample objects together with part segmentation generated by SAMesh [47] and captioned by GPT-4o [39]. On the right are part-aligned grasp poses generated by our optimization pipeline. Each grasp makes contact with a single object part and naturally aligns with the way humans grasp objects.
+Figure 3: Grasp pose generation pipeline. Given a watertight colorless mesh of an object, we perform part segmentation with SAMesh [47] and fit oriented tight bounding boxes for each part. On each part, we sample grasp points on certain areas and align hand initialization poses with the part by leveraging geometric cues in bounding box parameters and grasp points. We further jitter each initial hand pose and run batched gradient-based optimization, which generates final dexterous grasp poses on each object part.
+4.3.1 Part-Aware Hand Pose Initialization
+The initial hand pose is regarded as greatly affecting the result of gradient-based optimization, as observed in DexGraspNet [56]. Although that work proposes an initialization method, it is not suitable to our scenario, which requires grasping a specific part.
+As shown in Fig. 3, we first generate the oriented bounding boxes (OBB) of object parts and sample grasp points from certain areas on the part surface. Then, we set the palm pose and initial joint angles using rules that rely on the geometric cues indicated by the OBB. The wrist pose is further randomly jittered to obtain a diverse distribution. More details are in the Appendix.
+Figure 4: Pipeline of our DexVLG model. It first uses Uni3D [71] to encode the colored point cloud. Then, Florence-2 [60] is leveraged to reason the projected visual features and the language tokens. Next, a flow-matching denoise head will conditioned on the LLM output embeddings and finally, a pose decoder will output a desired grasp. Note that all of our modules, except the language tokenizer, are fine-tuned end-to-end using our DexGraspNet 3.0 dataset.
+4.3.2 Objectives for Gradient-based Optimization
+In this section, we formulate the physics-based energy functions used for gradient-based optimization.
+LP-based differentiable force closure energy E_{FC} .
+Many recent works [33, 26, 67, 6] propose different kinds of differentiable force closure metrics to evaluate the grasp quality. We adopt the variant proposed in DexGraspNet 2.0 [67] to balance the speed and performance. On the one hand, our LP-based energy uses linear programming (LP) to adjust the contact forces, relaxing the assumption of equal contact force in the original DFC metric [33, 56]. On the other hand, our energy assumes no friction, which avoids the heavy computation of quadratic programming as in BODex [6].
+More details are in the Appendix.
+Part-contact energy
+To encourage a better contact convergence between the hand and the desired part,
+We follow the collision detection algorithm in the IPC simulator [29] and define a truncated barrier function E_{bar} that repulses fingertips from object surfaces outside the target part:
+E_{bar}=\sum\limits_{n=1}^{5}\sum\limits_{j\neq i}b(d(x_{n},p_{j}),d_{thr})
+(1)
+b(d,d_{thr})=\left\{\begin{aligned} &-(d-d_{thr})^{2}ln\left(\frac{d}{d_{thr}}\right),&0<d<d_{thr}\\
+&0,&d\geq d_{thr}\end{aligned}\right.
+(2)
+Where \{x_{n}\}_{n=1}^{5} are the fingertips, p_{j} are point clouds sampled from object surface outside the target part s_{i} . E_{bar} goes to infinity when any of the fingers make contact with an object outside part s_{i} , hence strictly enforces part alignment when the stepsize is small enough.
+Distance energy We minimize the distance between fingertips and the object to ensure contact and encourage the palm contact points to keep a distance d_{0}=1cm from the object.
+E_{dis}=\sum\limits_{i=1}^{n}d(x_{n},O)+\omega_{palm}|d(x_{palm},O)-d_{0}|
+(3)
+Besides, we implement several regularization energies, aggregated as E_{reg} , to prevent hand-object collision, hand self-collision and encourage the contact points to align with the front side of fingers. The complete energy function is
+E=\omega_{FC}E_{FC}+\omega_{bar}E_{bar}+\omega_{dis}E_{dis}+\omega_{reg}E_{reg}
+(4)
+4.4 Grasp Validation and Captioning
+To obtain a high-quality dataset free of undesirable poses after optimization is complete, we validate all the final poses with a physics-based simulator IsaacGym [38]. In particular, we check against a set of 4 criteria and only consider grasp poses that pass all of them as valid: 1. penetration between the hand and object is less than 3mm; 2. The self-penetration distance of the hand is less than 3mm; 3. It counteracts gravity from all six axis-aligned directions in simulation; 4. the part-alignment condition, which indicates that if a hand link is in contact with the object (i.e. the distance to the object is less than 0.2 cm), this hand link should be closer to the desired part than any other parts of the object.
+We caption each grasp pose with the template “Grasp the {part} of the {object} object, with contacts on {fingers}”, where {part} and {object} are the part name and object name inferred by GPT-4o. The part-alignment condition ensures that each grasp pose has a meaningful part name in correspondence.
+{fingers} lists the names of all fingers in contact with the object part, which is checked in simulation. Each caption contains rich semantic and contact information for the model to learn.
+4.5 Table-top Scene Generation and Rendering
+The above grasping poses are generated for floating objects, but the object is often placed on a table in the real world. Therefore, we also need to generate diverse poses for objects being stably placed on a table. Following Open6DOR [12], we uniformly sample N=1000 initial rotations from SO(3) and drop the object from a height of 10cm onto the ground. We simulate for 5 seconds and all stabilized poses are collected and deduplicated. Then we transform the grasp poses using the generated object poses and filter out those grasps that have collisions with the table.
+Each scene is rendered from eight views using a RealSense D415 RGBD camera in Blender. The camera poses are visualized in the Appendix.
+5 DexVLG Model
+We propose a large vision-language-grasp model, called DexVLG, to tackle the task of language-instructed dexterous grasping. As illustrated in Fig. 4, DexVLG tasks a single-view point cloud observation and a language instruction as input, and outputs a grasp pose that satisfies the language instruction.
+5.1 Point Cloud (PC) Encoder
+The PC encoder takes colored point clouds from a single view as input. There are lots of foundational PC encoders [13, 40, 41, 42] from pretraining. We adopt the pretrained Uni3D [71] backbone, which has a ViT [14]-based architecture scaled from small (23M) to large (307M). Uni3D [71] is pretrained to align point cloud features with CLIP [45] features via contrastive learning [71], therefore has the ability to extract semantic information from raw point clouds. The point cloud is downsampled into a fixed number n_{p}=10000 with furthest point sampling before being given to the encoder. The encoded 3D features are then fed into an MLP projector to align the PC features with pretrained large language models.
+5.2 Language Foundation Model
+We adopt the LLM base model and language tokenizer from Florence-2 [60], which varies in model parameter size from Base (232M) to Large (771M).
+We concatenate PC features with language embeddings to create the input for the large language model.
+Following Transfusion [70] and \pi_{0} [3], the LLM will share the cross-attention with the flow-matching-based pose prediction head.
+5.3 Flow Matching-based Grasp Generation
+We use the flow matching-based pose denoising module to generate the dexterous grasp pose, which is learned by minimizing the mean square objective:
+\displaystyle\min_{v}\mathbb{E}_{(t,X_{0},X_{1})\sim\gamma}\mid\mid\frac{\mathrm{d}}{\mathrm{d}t}X_{t}-v(X_{t},t)\mid\mid^{2}
+(5)
+where X_{t}=\phi(X_{0},X_{1},t) is any time-differentiable interpolation between ground truth grasp pose X_{1} and a sample X_{0} from noise distribution,
+with \frac{\mathrm{d}}{\mathrm{d}t}X_{t}=\partial_{t}\phi(X_{0},X_{1},t) . The denoising process is conditioned on the LLM’s hidden states, with the denoise module sharing transformer architecture with the LLM. An MLP serves as the pose decoder, generating the grasp pose by determining the hand base’s translation and rotation along with the joint angles of each finger.
+6 Experiments
+We evaluate DexVLG against baseline models to answer the following questions:
+Does DexVLG zero-shot generate high-quality dexterous grasp poses on a variety of objects and semantic parts?
+How well do DexVLG-predicted grasp poses align with language instructions? We define metrics that evaluate the quality of grasp poses and how well the poses align with language instruction, and test DexVLG in diverse benchmarks in simulation.
+Is it necessary to use large vision-language models to address the task of instruction-aligned dexterous grasp generation? We compare DexVLG against baselines implemented with small model, and analyze the benefits of leveraging large vision-language model.
+6.1 Training Details
+The entire DexVLG model undergoes single-stage full-parameter fine-tuning, with only the language tokenizer frozen and all other modules updated from end-to-end fine-tuning. The learning rate is set to 6\times 10^{-5} , with a warm-up strategy applied for the first 3 epochs. Weight decay is 1\times 10^{-4} . The Adam optimizer is used for training over 230 epochs on 64 NVIDIA RTX 4090 GPUs. Here, we define an epoch as sampling a grasp pose for a single part.
+6.2 Evaluation Metrics
+The following metrics are used to evaluate the quality and instruction alignment accuracy of grasp poses generated by different models in simulation.
+Simulation Success Rate (Suc) represents the percentage of successful grasp executions in simulation, defined as lifting the object up 3cm from the table and holding for 1s. Our implementation follows the protocol in [67].
+Part Touch Accuracy (PTA) represents the percentage of grasp poses that touch the target semantic part, evaluated by checking whether at least one finger in the predicted pose is less than 1cm away from the part and is closer to the desired part than any other part.
+Part Grasp Accuracy (PGA) represents the percentage of grasp poses that form a grasping pose at the target part, evaluated by checking whether at least three fingers in the predicted pose are less than 1cm away from the part and are closer to the desired part than any other part.
+6.3 Simulation Benchmark Result
+We compare DexVLG against DexGraspNet2.0 [56], a diffusion-based small model for dexterous grasp generation in tabletop scenes. We retrain DGN2.0 on DexGraspNet3.0 dataset, dubbed DGN2.0∗. To further equip DGN2.0 with language understanding ability, we concatenate the CLIP [45] embedding of text instructions with point cloud features, and supervise with part-specific ground truth labels. We dub this augmented baseline DGN2.0∗+CLIP.
+Figure 5: Visualization of grasp poses predicted by DexVLG in simulation. The object mesh is drawn only for visualization. The model input is a single-view point cloud, the color present in this figure is painted only for visualization. Each grasp is instructed with ”Grasp the [PART] part of [OBJECT] object”.
+Benchmark
+Metric
+DGN2.0∗
+DGN2.0∗
+Ours
++CLIP
+LVIS-Seen
+Suc \uparrow
+70.8
+67.8
+87.7
+PTA \uparrow
+54.0
+55.2
+70.7
+PGA \uparrow
+38.5
+40.5
+62.1
+Unseen
+Suc \uparrow
+57.7
+56.0
+79.1
+PTA \uparrow
+63.9
+64.7
+68.2
+PGA \uparrow
+25.3
+26.1
+36.3
+SamPart3D
+Suc \uparrow
+56.8
+55.1
+76.3
+PTA \uparrow
+49.2
+50.8
+66.0
+PGA \uparrow
+38.8
+39.4
+52.0
+Table 2: Result on simulation benchmarks.
+Method
+Suc \uparrow
+Part Grasp \uparrow
+CMA \uparrow
+DGN2. 0^{*} +CLIP
+68.2
+35.2
+21.8
++ contact label
+72.3
+33.8
+23.0
+Ours
+73.0
+33.9
+27.0
++ contact label
+76.1
+48.1
+29.8
+Table 3: Result of contact mode learning on LVIS-Seen benchmark in simulation. The contact mode accuracy (CMA) metric refers to contact mode accuracy, which reflects the rate of grasp poses that match the instructed contact mode, allowing differences with at most one finger contact.
+To evaluate the models, we curate three benchmarks in simulation. In each benchmark, we manually select well-segmented objects and filter their poses on table such that the target parts for grasping are not occluded by the table.
+•
+The LVIS-Seen benchmark consists of 40 seen objects in the Objaverse-LVIS split.
+•
+The Unseen benchmark consists of 84 Objaverse objects unseen in the training process.
+•
+The SamPart3D benchmark consists of 56 Objaverse objects segmented and semantically annotated by SamPart3D [65] using methods different from our work.
+6.3.1 Part-conditioned Grasp Generation
+In this experiment, we train and infer with input language instruction “Grasp the {part} part of the {object} object”. The quantitative results are shown in Tab. 2. Our DexVLG outperforms DGN2.0+CLIP in terms of both simulation success rate and part accuracy in all benchmarks, demonstrating superior performance. DexVLG robustly generalizes to grasping unseen objects and retains 79% success rate and 36% part grasp accuracy. It also generalizes with respect to part segmentation methods and retains a 76% success rate and a 52% part grasp accuracy in the SamPart3D benchmark. The qualitative results are shown in Fig. 5.
+It is worth noting that even though the Florence-2 LLM backbone [60] is not pretrained on object part understanding tasks and haven’t learned about the novel part names of objects in Unseen benchmark through finetuning, the DexVLG model still learns to follow instruction of grasping these parts and achieve substantially higher part grasp accuracy than baselines. This result demonstrates the strong generalizability of VLMs in learning language-aligned dexterous grasping tasks.
+Interestingly, we find that augmenting the DGN2.0 baseline with CLIP features enhances its language alignment ability at the cost of harming the quality of generated poses, reflected in a drop in simulation success rate. This trade-off behavior indicates small models are limited in capacity, which hinders them from learning complex tasks such as generating instruction-aligned dexterous grasps. On the other hand, Tab. 4 shows training with language condition enhances the performance of DexVLG, which indicates the large capacity of VLM is necessary for learning instruction-aligned dexterous grasp generation.
+6.3.2 Contact Mode-conditioned Grasp Generation
+In this experiment, we benchmark different models on a more complex instruction following task: inference with language instruction “Grasp the {part} part of the {object} object with contact on {fingers}”, where {fingers} are the names of fingers that we want to make contact with the object. We compare models trained with (dubbed “+contact label”) and without contact mode labels on the LVIS-Seen benchmark. The quantitative results are shown in Tab. 3. Models trained without a contact mode label are confused by this extra instruction and degenerate in performance. On the other hand, when trained with contact mode annotation, DexVLG effectively learn to follow the extra instruction and improves performance. This experiment demonstrates large VLMs are capable of learning more complex instruction-following grasp generation tasks, which small model struggles to learn.
+6.4 Real-World Experiments
+Our real-world experiments utilize a ShadowHand mounted on UR10e robotic arm. An Intel RealSense D415 camera is mounted at the wrist and captures static single-view colored point cloud from a 45-degree lookdown perspective. During the experiment, we prompt DexVLG with language instruction specifying desired parts, such as “grasp the neck of the bottle”. The generated poses are filtered against safety constraints and executed with motion planning. We report Grasp Success Rate as the rate of successfully lifting up, and report Part Accuracy by human examination. DexVLG achieves 80% success rate and 75% part accuracy with these simple objects. Limited by hardware workspace and safety concerns, we do not report real-world results with more complex objects.
+Figure 6: real-world experiment setting.
+6.5 Ablation Study
+We conduct ablation studies on model architecture, data scale, and input information. As shown in Table 5, training data scale plays a crucial role in performance, with a 10% to 100% increase significantly improving success rate (Suc) and part grasp accuracy (PGA) across all datasets. The most substantial gains occur in unseen objects and 3D part recognition, emphasizing the importance of larger datasets for better generalization.
+Our model size study (Table 6) shows that increasing parameters from 255M to 1B provides only marginal improvements in success rate, with inconsistent effects on part accuracy. The 320M model performs best for part accuracy on LVIS-Seen and Unseen, while the 1B model excels in overall success rate, especially for SamPart3D. This suggests that larger models do not always enhance part-level understanding, and a mid-sized model (320M) balances efficiency and performance.
+Our input information study (Table 7) reveals that adding color to point clouds (PC w/ color) significantly improves both success rate and part grasp accuracy. The biggest gains appear in LVIS-Seen (Suc: +27.7, Part G: +23.5) and SamPart3D (Suc: +19.8, Part G: +13.1). These findings highlight the critical role of color in enhancing both object-level and part-level understanding in 3D.
+Data
+LVIS-Seen
+Unseen
+SamPart3D
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+with instruction
+87.7
+62.1
+79.1
+36.3
+76.3
+52.0
+no instruction
+84.4
+–
+64.5
+–
+70.2
+–
+Table 4: Ablation study for input language instruction.
+Data
+LVIS-Seen
+Unseen
+SamPart3D
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+10%
+49.7
+12.5
+32.3
+7.9
+28.4
+11.7
+20%
+75.3
+39.1
+54.0
+18.3
+53.4
+27.0
+100%
+87.7
+62.1
+79.1
+36.6
+76.3
+52.0
+Table 5: Ablation study on training data scaling. We explore the data efficiency from 10% (about 17k objects) to 100%.
+Param
+LVIS-Seen
+Unseen
+SamPart3D
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+255M
+74.8
+35.6
+55.2
+16.4
+47.6
+26.5
+320M
+72.3
+41.6
+53.7
+20.5
+50.0
+22.8
+1B
+75.3
+39.1
+54.0
+18.3
+53.4
+27.0
+Table 6: Ablation study for model size. The 225M model uses Florence-2-base and Uni3D-small, 320M for Florence-2-base and Uni3D-base, and 1B for Florence-2-large and Uni3D-large.
+Input
+LVIS-Seen
+Unseen
+SamPart3D
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+PC w/o color
+47.6
+15.6
+35.0
+10.4
+33.6
+13.9
+PC w/ color
+75.3
+39.1
+54.0
+18.3
+53.4
+27.0
+Table 7: Ablation study on input information. We compare the impact of using colored point clouds.
+7 Limitations and Conclusions
+In this paper, we present DexVLG, an end-to-end language-aligned dexterous grasp generation model that leverages the capacity of large VLMs, trained with our synthesized large-scale DexGraspNet3.0 dataset. DexVLG achieves state-of-the-art performance in both grasp success and part accuracy in simulation, and achieves 80% success rate in grasping simple objects in the real world. Nonetheless, our work has several limitations. As training poses in the DexGraspNet3.0 dataset is synthesized with floating hands without considering the hand-arm workspace, many poses sampled by DexVLG are unsafe to execute in real-world. As another limitation, our method does not support effective ranking of generated grasp poses. Ranking large batches of samples by likelihood score [18], as done in [67], is infeasible for VLM-based models as retaining gradients with respect to VLM parameters costs huge GPU memory. We leave developing effective sample ranking methods as future work.
+References
+[1]
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774, 2023.
+[2]
+Ananye Agarwal, Shagun Uppal, Kenneth Shaw, and Deepak Pathak.
+Dexterous functional grasping.
+In 7th Annual Conference on Robot Learning, 2023.
+[3]
+Kevin Black, Noah Brown, Danny Driess, Adnan Esmail, Michael Equi, Chelsea Finn, Niccolo Fusai, Lachy Groom, Karol Hausman, Brian Ichter, et al.
+\pi_{0} : A vision-language-action flow model for general robot control.
+arXiv preprint arXiv:2410.24164, 2024.
+[4]
+Anthony Brohan, Noah Brown, Justice Carbajal, Yevgen Chebotar, Xi Chen, Krzysztof Choromanski, Tianli Ding, Danny Driess, Avinava Dubey, Chelsea Finn, et al.
+Rt-2: Vision-language-action models transfer web knowledge to robotic control.
+arXiv preprint arXiv:2307.15818, 2023.
+[5]
+Jiayi Chen, Yuxing Chen, Jialiang Zhang, and He Wang.
+Task-oriented dexterous grasp synthesis via differentiable grasp wrench boundary estimator.
+arXiv preprint arXiv:2309.13586, 2023.
+[6]
+Jiayi Chen, Yubin Ke, and He Wang.
+Bodex: Scalable and efficient robotic dexterous grasp synthesis using bilevel optimization.
+arXiv preprint arXiv:2412.16490, 2024a.
+[7]
+Sirui Chen, Jeannette Bohg, and C Karen Liu.
+Springgrasp: An optimization pipeline for robust and compliant dexterous pre-grasp synthesis.
+arXiv preprint arXiv:2404.13532, 2024b.
+[8]
+Zoey Qiuyu Chen, Karl Van Wyk, Yu-Wei Chao, Wei Yang, Arsalan Mousavian, Abhishek Gupta, and Dieter Fox.
+Learning robust real-world dexterous grasping policies via implicit shape augmentation.
+arXiv preprint arXiv:2210.13638, 2022.
+[9]
+Hongkai Dai, Anirudha Majumdar, and Russ Tedrake.
+Synthesis and optimization of force closure grasps via sequential semidefinite programming.
+Robotics Research: Volume 1, pages 285–305, 2018.
+[10]
+Dawson-Haggerty et al.
+trimesh.
+[11]
+Matt Deitke, Dustin Schwenk, Jordi Salvador, Luca Weihs, Oscar Michel, Eli VanderBilt, Ludwig Schmidt, Kiana Ehsani, Aniruddha Kembhavi, and Ali Farhadi.
+Objaverse: A universe of annotated 3d objects.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13142–13153, 2023.
+[12]
+Yufei Ding, Haoran Geng, Chaoyi Xu, Xiaomeng Fang, Jiazhao Zhang, Songlin Wei, Qiyu Dai, Zhizheng Zhang, and He Wang.
+Open6dor: Benchmarking open-instruction 6-dof object rearrangement and a vlm-based approach.
+In 2024 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pages 7359–7366. IEEE, 2024.
+[13]
+Runpei Dong, Zekun Qi, Linfeng Zhang, Junbo Zhang, Jianjian Sun, Zheng Ge, Li Yi, and Kaisheng Ma.
+Autoencoders as cross-modal teachers: Can pretrained 2d image transformers help 3d representation learning?
+In The Eleventh International Conference on Learning Representations, 2023.
+[14]
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby.
+An image is worth 16x16 words: Transformers for image recognition at scale.
+In International Conference on Learning Representations, 2021.
+[15]
+Hao-Shu Fang, Chenxi Wang, Minghao Gou, and Cewu Lu.
+Graspnet-1billion: A large-scale benchmark for general object grasping.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 11444–11453, 2020.
+[16]
+Carlo Ferrari, John F Canny, et al.
+Planning optimal grasps.
+In ICRA, page 6, 1992.
+[17]
+Álvaro González.
+Measurement of areas on a sphere using fibonacci and latitude–longitude lattices.
+Mathematical geosciences, 42:49–64, 2010.
+[18]
+Will Grathwohl, Ricky T. Q. Chen, Jesse Bettencourt, Ilya Sutskever, and David Duvenaud.
+Ffjord: Free-form continuous dynamics for scalable reversible generative models, 2018.
+[19]
+Jinglue Hang, Xiangbo Lin, Tianqiang Zhu, Xuanheng Li, Rina Wu, Xiaohong Ma, and Yi Sun.
+Dexfuncgrasp: A robotic dexterous functional grasp dataset constructed from a cost-effective real-simulation annotation system.
+In Proceedings of the AAAI Conference on Artificial Intelligence, pages 10306–10313, 2024.
+[20]
+Jiawei He, Lue Fan, Yuqi Wang, Yuntao Chen, Zehao Huang, Naiyan Wang, and Zhaoxiang Zhang.
+Tracking objects with 3d representation from videos.
+arXiv preprint arXiv:2306.05416, 2023.
+[21]
+Jingwei Huang, Yichao Zhou, and Leonidas Guibas.
+Manifoldplus: A robust and scalable watertight manifold surface generation method for triangle soups.
+arXiv preprint arXiv:2005.11621, 2020.
+[22]
+Linyi Huang, Hui Zhang, Zijian Wu, Sammy Christen, and Jie Song.
+Fungrasp: Functional grasping for diverse dexterous hands.
+arXiv preprint arXiv:2411.16755, 2024.
+[23]
+Mengdi Jia, Zekun Qi, Shaochen Zhang, Wenyao Zhang, Xinqiang Yu, Jiawei He, He Wang, and Li Yi.
+Omnispatial: Towards comprehensive spatial reasoning benchmark for vision language models.
+arXiv preprint arXiv:2506.03135, 2025.
+[24]
+Hanwen Jiang, Shaowei Liu, Jiashun Wang, and Xiaolong Wang.
+Hand-object contact consistency reasoning for human grasps generation.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 11107–11116, 2021.
+[25]
+Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao, Ashwin Balakrishna, Suraj Nair, Rafael Rafailov, Ethan Foster, Grace Lam, Pannag Sanketi, et al.
+Openvla: An open-source vision-language-action model.
+arXiv preprint arXiv:2406.09246, 2024.
+[26]
+Albert H Li, Preston Culbertson, Joel W Burdick, and Aaron D Ames.
+Frogger: Fast robust grasp generation via the min-weight metric.
+In 2023 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pages 6809–6816. IEEE, 2023.
+[27]
+Haosheng Li, Weixin Mao, Weipeng Deng, Chenyu Meng, Haoqiang Fan, Tiancai Wang, Ping Tan, Hongan Wang, and Xiaoming Deng.
+Multi-graspllm: A multimodal llm for multi-hand semantic guided grasp generation.
+arXiv preprint arXiv:2412.08468, 2024.
+[28]
+Kailin Li, Jingbo Wang, Lixin Yang, Cewu Lu, and Bo Dai.
+Semgrasp: Semantic grasp generation via language aligned discretization.
+In European Conference on Computer Vision, pages 109–127. Springer, 2025.
+[29]
+Minchen Li, Zachary Ferguson, Teseo Schneider, Timothy R Langlois, Denis Zorin, Daniele Panozzo, Chenfanfu Jiang, and Danny M Kaufman.
+Incremental potential contact: intersection-and inversion-free, large-deformation dynamics.
+ACM Trans. Graph., 39(4):49, 2020.
+[30]
+Fangchen Liu, Kuan Fang, Pieter Abbeel, and Sergey Levine.
+Moka: Open-vocabulary robotic manipulation through mark-based visual prompting.
+In First Workshop on Vision-Language Models for Navigation and Manipulation at ICRA 2024, 2024.
+[31]
+Minghua Liu, Ruoxi Shi, Kaiming Kuang, Yinhao Zhu, Xuanlin Li, Shizhong Han, Hong Cai, Fatih Porikli, and Hao Su.
+Openshape: Scaling up 3d shape representation towards open-world understanding.
+Advances in neural information processing systems, 36:44860–44879, 2023a.
+[32]
+Minghua Liu, Yinhao Zhu, Hong Cai, Shizhong Han, Zhan Ling, Fatih Porikli, and Hao Su.
+Partslip: Low-shot part segmentation for 3d point clouds via pretrained image-language models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 21736–21746, 2023b.
+[33]
+Tengyu Liu, Zeyu Liu, Ziyuan Jiao, Yixin Zhu, and Song-Chun Zhu.
+Synthesizing diverse and physically stable grasps with arbitrary hand structures using differentiable force closure estimator.
+IEEE Robotics and Automation Letters, 7(1):470–477, 2021.
+[34]
+Xueyi Liu, Jianibieke Adalibieke, Qianwei Han, Yuzhe Qin, and Li Yi.
+Dextrack: Towards generalizable neural tracking control for dexterous manipulation from human references.
+arXiv preprint arXiv:2502.09614, 2025.
+[35]
+Marios Loizou, Siddhant Garg, Dmitry Petrov, Melinos Averkiou, and Evangelos Kalogerakis.
+Cross-shape attention for part segmentation of 3d point clouds.
+In Computer Graphics Forum, page e14909. Wiley Online Library, 2023.
+[36]
+Ziqi Ma, Yisong Yue, and Georgia Gkioxari.
+Find any part in 3d.
+arXiv preprint arXiv:2411.13550, 2024.
+[37]
+Jeffrey Mahler, Jacky Liang, Sherdil Niyaz, Michael Laskey, Richard Doan, Xinyu Liu, Juan Aparicio Ojea, and Ken Goldberg.
+Dex-net 2.0: Deep learning to plan robust grasps with synthetic point clouds and analytic grasp metrics, 2017.
+[38]
+Viktor Makoviychuk, Lukasz Wawrzyniak, Yunrong Guo, Michelle Lu, Kier Storey, Miles Macklin, David Hoeller, Nikita Rudin, Arthur Allshire, Ankur Handa, and Gavriel State.
+Isaac gym: High performance GPU based physics simulation for robot learning.
+In NeurIPS, 2021.
+[39]
+OpenAI.
+Introducing gpt-4o and more tools to chatgpt free users.
+2024.
+[40]
+Zekun Qi, Runpei Dong, Guofan Fan, Zheng Ge, Xiangyu Zhang, Kaisheng Ma, and Li Yi.
+Contrast with reconstruct: Contrastive 3d representation learning guided by generative pretraining.
+In International Conference on Machine Learning, pages 28223–28243. PMLR, 2023a.
+[41]
+Zekun Qi, Muzhou Yu, Runpei Dong, and Kaisheng Ma.
+Vpp: Efficient conditional 3d generation via voxel-point progressive representation.
+Advances in Neural Information Processing Systems, 36:26744–26763, 2023b.
+[42]
+Zekun Qi, Runpei Dong, Shaochen Zhang, Haoran Geng, Chunrui Han, Zheng Ge, Li Yi, and Kaisheng Ma.
+Shapellm: Universal 3d object understanding for embodied interaction.
+In European Conference on Computer Vision, pages 214–238. Springer, 2025a.
+[43]
+Zekun Qi, Wenyao Zhang, Yufei Ding, Runpei Dong, Xinqiang Yu, Jingwen Li, Lingyun Xu, Baoyu Li, Xialin He, Guofan Fan, Jiazhao Zhang, Jiawei He, Jiayuan Gu, Xin Jin, Kaisheng Ma, Zhizheng Zhang, He Wang, and Li Yi.
+Sofar: Language-grounded orientation bridges spatial reasoning and object manipulation.
+CoRR, abs/2502.13143, 2025b.
+[44]
+Yuzhe Qin, Wei Yang, Binghao Huang, Karl Van Wyk, Hao Su, Xiaolong Wang, Yu-Wei Chao, and Dieter Fox.
+Anyteleop: A general vision-based dexterous robot arm-hand teleoperation system.
+arXiv preprint arXiv:2307.04577, 2023.
+[45]
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, et al.
+Learning transferable visual models from natural language supervision.
+In International conference on machine learning, pages 8748–8763. PmLR, 2021.
+[46]
+Balakumar Sundaralingam, Siva Kumar Sastry Hari, Adam Fishman, Caelan Garrett, Karl Van Wyk, Valts Blukis, Alexander Millane, Helen Oleynikova, Ankur Handa, Fabio Ramos, et al.
+Curobo: Parallelized collision-free robot motion generation.
+In 2023 IEEE International Conference on Robotics and Automation (ICRA), pages 8112–8119. IEEE, 2023.
+[47]
+George Tang, William Zhao, Logan Ford, David Benhaim, and Paul Zhang.
+Segment any mesh: Zero-shot mesh part segmentation via lifting segment anything 2 to 3d.
+arXiv preprint arXiv:2408.13679, 2024.
+[48]
+Gemini Team, Rohan Anil, Sebastian Borgeaud, Jean-Baptiste Alayrac, Jiahui Yu, Radu Soricut, Johan Schalkwyk, Andrew M Dai, Anja Hauth, Katie Millican, et al.
+Gemini: a family of highly capable multimodal models.
+arXiv preprint arXiv:2312.11805, 2023.
+[49]
+Octo Model Team, Dibya Ghosh, Homer Walke, Karl Pertsch, Kevin Black, Oier Mees, Sudeep Dasari, Joey Hejna, Tobias Kreiman, Charles Xu, et al.
+Octo: An open-source generalist robot policy.
+arXiv preprint arXiv:2405.12213, 2024.
+[50]
+Tokuo Tsuji, Kensuke Harada, and Kenji Kaneko.
+Easy and fast evaluation of grasp stability by using ellipsoidal approximation of friction cone.
+In 2009 IEEE/RSJ International Conference on Intelligent Robots and Systems, pages 1830–1837, 2009.
+[51]
+Dylan Turpin, Liquan Wang, Eric Heiden, Yun-Chun Chen, Miles Macklin, Stavros Tsogkas, Sven Dickinson, and Animesh Garg.
+Grasp’d: Differentiable contact-rich grasp synthesis for multi-fingered hands.
+In European Conference on Computer Vision, pages 201–221. Springer, 2022.
+[52]
+Dylan Turpin, Tao Zhong, Shutong Zhang, Guanglei Zhu, Eric Heiden, Miles Macklin, Stavros Tsogkas, Sven Dickinson, and Animesh Garg.
+Fast-grasp’d: Dexterous multi-finger grasp generation through differentiable simulation.
+In 2023 IEEE International Conference on Robotics and Automation (ICRA), pages 8082–8089. IEEE, 2023.
+[53]
+Weikang Wan, Haoran Geng, Yun Liu, Zikang Shan, Yaodong Yang, Li Yi, and He Wang.
+Unidexgrasp++: Improving dexterous grasping policy learning via geometry-aware curriculum and iterative generalist-specialist learning.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 3891–3902, 2023.
+[54]
+Beichen Wang, Juexiao Zhang, Shuwen Dong, Irving Fang, and Chen Feng.
+Vlm see, robot do: Human demo video to robot action plan via vision language model.
+arXiv preprint arXiv:2410.08792, 2024a.
+[55]
+Chen Wang, Haochen Shi, Weizhuo Wang, Ruohan Zhang, Li Fei-Fei, and C Karen Liu.
+Dexcap: Scalable and portable mocap data collection system for dexterous manipulation.
+arXiv preprint arXiv:2403.07788, 2024b.
+[56]
+Ruicheng Wang, Jialiang Zhang, Jiayi Chen, Yinzhen Xu, Puhao Li, Tengyu Liu, and He Wang.
+Dexgraspnet: A large-scale robotic dexterous grasp dataset for general objects based on simulation.
+In 2023 IEEE International Conference on Robotics and Automation (ICRA), pages 11359–11366. IEEE, 2023.
+[57]
+Xinyue Wei, Minghua Liu, Zhan Ling, and Hao Su.
+Approximate convex decomposition for 3d meshes with collision-aware concavity and tree search.
+ACM Transactions on Graphics (TOG), 41(4):1–18, 2022.
+[58]
+Yi-Lin Wei, Jian-Jian Jiang, Chengyi Xing, Xian-Tuo Tan, Xiao-Ming Wu, Hao Li, Mark Cutkosky, and Wei-Shi Zheng.
+Grasp as you say: Language-guided dexterous grasp generation.
+arXiv preprint arXiv:2405.19291, 2024.
+[59]
+Rina Wu, Tianqiang Zhu, Xiangbo Lin, and Yi Sun.
+Cross-category functional grasp transfer.
+IEEE Robotics and Automation Letters, 2024.
+[60]
+Bin Xiao, Haiping Wu, Weijian Xu, Xiyang Dai, Houdong Hu, Yumao Lu, Michael Zeng, Ce Liu, and Lu Yuan.
+Florence-2: Advancing a unified representation for a variety of vision tasks.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 4818–4829, 2024.
+[61]
+Guo-Hao Xu, Yi-Lin Wei, Dian Zheng, Xiao-Ming Wu, and Wei-Shi Zheng.
+Dexterous grasp transformer, 2024.
+[62]
+Yinzhen Xu, Weikang Wan, Jialiang Zhang, Haoran Liu, Zikang Shan, Hao Shen, Ruicheng Wang, Haoran Geng, Yijia Weng, Jiayi Chen, et al.
+Unidexgrasp: Universal robotic dexterous grasping via learning diverse proposal generation and goal-conditioned policy.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 4737–4746, 2023.
+[63]
+Jianwei Yang, Hao Zhang, Feng Li, Xueyan Zou, Chunyuan Li, and Jianfeng Gao.
+Set-of-mark prompting unleashes extraordinary visual grounding in gpt-4v.
+arXiv preprint arXiv:2310.11441, 2023.
+[64]
+Lixin Yang, Kailin Li, Xinyu Zhan, Fei Wu, Anran Xu, Liu Liu, and Cewu Lu.
+Oakink: A large-scale knowledge repository for understanding hand-object interaction.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 20953–20962, 2022.
+[65]
+Yunhan Yang, Yukun Huang, Yuan-Chen Guo, Liangjun Lu, Xiaoyang Wu, Edmund Y Lam, Yan-Pei Cao, and Xihui Liu.
+Sampart3d: Segment any part in 3d objects.
+arXiv preprint arXiv:2411.07184, 2024.
+[66]
+Hui Zhang, Sammy Christen, Zicong Fan, Otmar Hilliges, and Jie Song.
+Graspxl: Generating grasping motions for diverse objects at scale.
+In European Conference on Computer Vision, pages 386–403. Springer, 2024a.
+[67]
+Jialiang Zhang, Haoran Liu, Danshi Li, XinQiang Yu, Haoran Geng, Yufei Ding, Jiayi Chen, and He Wang.
+Dexgraspnet 2.0: Learning generative dexterous grasping in large-scale synthetic cluttered scenes.
+In 8th Annual Conference on Robot Learning, 2024b.
+[68]
+Zhengshen Zhang, Lei Zhou, Chenchen Liu, Zhiyang Liu, Chengran Yuan, Sheng Guo, Ruiteng Zhao, Marcelo H Ang Jr, and Francis EH Tay.
+Dexgrasp-diffusion: Diffusion-based unified functional grasp synthesis method for multi-dexterous robotic hands.
+arXiv preprint arXiv:2407.09899, 2024c.
+[69]
+Hengshuang Zhao, Li Jiang, Jiaya Jia, Philip HS Torr, and Vladlen Koltun.
+Point transformer.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 16259–16268, 2021.
+[70]
+Chunting Zhou, LILI YU, Arun Babu, Kushal Tirumala, Michihiro Yasunaga, Leonid Shamis, Jacob Kahn, Xuezhe Ma, Luke Zettlemoyer, and Omer Levy.
+Transfusion: Predict the next token and diffuse images with one multi-modal model.
+In The Thirteenth International Conference on Learning Representations, 2025.
+[71]
+Junsheng Zhou, Jinsheng Wang, Baorui Ma, Yu-Shen Liu, Tiejun Huang, and Xinlong Wang.
+Uni3d: Exploring unified 3d representation at scale.
+In The Twelfth International Conference on Learning Representations, 2024.
+[72]
+Yuchen Zhou, Jiayuan Gu, Xuanlin Li, Minghua Liu, Yunhao Fang, and Hao Su.
+Partslip++: Enhancing low-shot 3d part segmentation via multi-view instance segmentation and maximum likelihood estimation.
+arXiv preprint arXiv:2312.03015, 2023.
+Appendix A Implementation Details of Energy-based Optimization
+A.1 Preliminary: the Force-Closure property of dexterous grasp poses
+The concept of force closure is first proposed in [16] as a physics-based property desirable for multi-contact grasp poses on objects. Under the assumption of the Coulomb friction model [16], force closure is a binary metric indicating whether a grasp pose can resist external wrenches applied to the object and hold the object in a static status:
+Definition of Force Closure
+If a set of contact points { C_{m} , n_{m} } in a Coulomb friction model is force closure, where C_{m} are the positions of contact and n_{m} are the contact normals pointing to the inside of object, then for any external force F applied on the object, there exists contact forces { f_{m} } that lies within the friction cones correspond to { C_{m} , n_{m} } and cancel out the external force.
+We refer the readers to the paper [16] for a rigorous formulation and more technical details. The concept of force closure offers a handy metric to check whether a dexterous grasp pose is stable. However, it is not clear from the definition how we can optimize a dexterous grasp pose towards forming a force closure grasp. Many existing works explore approximation methods and formulate force closure into objective functions of optimization problems [50, 37, 9]. In this paper, we follow [33] and base our method on the differentiable force closure (DFC).
+A.2 Preliminary: Differentiable Force Closure (DFC)
+[33] first proposes a differentiable force closure estimator (DFC) as an energy term applicable to gradient-based optimization for dexterous grasp synthesis. Given a collection of n contact force vectors, which is approximated by n contact normal vectors c\in\mathbb{R}^{3n} at n positions x\in\mathbb{R}^{3n} , DFC encourages them to form a force closure over the grasped shape. Formally, DFC is expressed as
+E_{fc}=\|Gc\|_{2}
+(6)
+where
+c=\begin{bmatrix}c_{1},...,c_{n}\end{bmatrix}\in\mathbb{R}^{3n}
+(7)
+G=\begin{bmatrix}I_{3\times 3}&...&I_{3\times 3}\\
+[x_{1}]_{\times}&...&[x_{n}]_{\times}\end{bmatrix}\in\mathbb{R}^{6\times 3n}
+(8)
+[x_{i}]_{\times}=\begin{bmatrix}0&-x_{i}^{(z)}&x_{i}^{(y)}\\
+x_{i}^{(z}&0&-x_{i}^{(x)}\\
+-x_{i}^{(y)}&x_{i}^{(x)}&0\end{bmatrix}\in\mathbb{R}^{3\times 3}
+(9)
+x_{i}=(x_{i}^{(x)},x_{i}^{(y)},x_{i}^{(z)})\in\mathbb{R}^{3}
+Intuitively, the matrix G , named the grasp matrix, transforms a set of contact forces in unit magnitude c into net external force and torque applied to the object. As analyzed in [9, 33], a small value of \|Gc\|_{2} indicates the set of contact forces effectively cancel out each other without considering the effect of friction, which suggests the contact force vectors span the entire wrench space and therefore can potentially counteract any external wrench applied to the object. As a result, optimizing with E_{fc} encourages synthesizing force-closure grasp poses.
+By using surface normal vectors to approximate contact forces, DFC assumes equal magnitude contact forces at all contact points. For more details, please refer to [33].
+Figure 7: Visualization of LP-based DFC vs DFC. Left: DFC generates artifacts such as tilted finger and drifted contacts, highlighted in red. Right: LP-based DFC generates more natural poses that are compliant with the geometry of the object, highlighted in green. The grasp poses are optimized from identical initializations and only differ by using DFC or LP-based DFC for optimization.
+A.3 LP-based DFC
+As analyzed in DexGraspNet 2.0 [67], the assumption of equal-magnitude contact force in DFC limits the quality of synthesized grasp poses. To this end, we use linear programming that takes contact force magnitude into account. At each timestep, we first fix the hand pose and solve the optimal contact forces applied to each contact position, such that the net wrench applied to the object is minimized:
+\displaystyle P=
+\displaystyle\min\limits_{\textbf{f}}\|G(\textbf{f}\odot c)\|_{2}
+(10)
+\displaystyle s.t.
+\displaystyle\max\limits_{i}(\textbf{f})_{i}=1
+\displaystyle(\textbf{f})_{i}\geq 0,i=1,2,...,n
+Then we use the net wrench P and corresponding contact forces f as hyperparameters to rescale the DFC energy when the current pose is already stable. Specifically, we check whether the total wrench is small enough and each contact point applies non-trivial force. If the current pose is not stable, we optimize with the original DFC to search for stable poses efficiently. We empirically find that grasps synthesized with LP-based DFC are more natural than those using DFC.
+E_{FC}=\left\{\begin{aligned} &\|G(\textbf{f}\odot c)\|_{2},&\text{if }P<\tau_{FC}\text{and }\min\limits_{i}(\textbf{f})_{i}\geq\tau_{f}\\
+&\|Gc\|_{2},&\text{otherwise\quad\quad\quad\quad\quad\quad\quad\quad}\end{aligned}\right.
+(11)
+A qualitative comparison between LP-based DFC and the original DFC is visualized in Fig. 7. Starting from the same initialization pose, we optimize the grasp poses with DFC and LP-based DFC, respectively, with identical hyperparameters and all other energy functions for optimization unchanged. Grasp poses synthesized with DFC suffer from artifacts of tilted fingertips and broken contacts. Under the assumption that each contact point applies equal contact pose, the DFC energy is not minimized at a natural grasp pose of the thumb opposing the rest 4 fingers. Therefore, minimizing with respect to DFC encourages the hand to drift away from the natural pose in this scenario. On the other hand, the LP-based DFC takes contact magnitude into account and produces grasp poses more natural and compliant to the geometry of the object.
+A.4 Regularization Energy
+We implement several regularization energies to counteract undesirable behaviors in the process of gradient-based optimization.
+First, we would like to avoid both hand-object penetration and hand self-penetration in the optimization process. To this end, we incorporate the built-in implementation of penetration energy (denoted E_{pen} ) and self-penetration energy (denoted E_{spen} ) in the CuRobo [46] robotics library.
+Second, we would like to prevent hand joint angles from going outside the limits. We incorporate the built-in implementation of joint limit energy in CuRobo [46] as well.
+Third, in order to avoid synthesizing dexterous grasps in twisted poses, we encourage the hand-object contact points to align with the front side of the hand meshes. We use a cosine-similarity energy function
+E_{dir}=\sum\limits_{i=0}^{n}(1-c_{i}\cdot N_{i})
+(12)
+where n is the total number of contact points on the hand, c_{i} is the i-th contact normal vector on the object surface pointing inwards into the object, and N_{i} is the normal vector of the front surface of the i-th contact link, pointing outwards from the hand link mesh.
+In summary, the complete regularization energy is formulated as
+E_{reg}=\omega_{limit}E_{limit}+\omega_{pen}E_{pen}+\omega_{spen}E_{spen}+\omega_{dir}E_{dir}
+(13)
+Appendix B Implementation Details of Object Preprocessing
+The object assets in our DexGraspNet 3.0 dataset are preprocessed and filtered from the entire Objaverse [11] dataset, which encompasses over 800k 3D assets covering diverse object categories.
+We first filter the assets by querying GPT-4o [1]. Following SoFar [43], we concatenate images rendered from six orthogonal views of each object, and prompt GPT-4o with true-or-false queries of the following five requirements:
+•
+Whether the object is a scene or a collection of disconnected objects.
+•
+Whether the object has single white or grey colors.
+•
+Whether the object has a ground/tabletop plane.
+•
+Whether the 3D model is a refined, well-constructed mesh without defects.
+•
+Whether the object represents a recognizable and meaningful 3D object.
+The detailed prompt used is identical to Fig.15 in [43]. After filtering out undesired objects, we process the rest objects by extracting .obj meshes using Trimesh [10], and then obtaining a convex-decomposed watertight mesh with ManifoldPlus [21] and CoACD [57](with threshold=0.4). Low-quality objects that fail watertight remeshing, as well as too complex objects that generate more than 200 convex pieces are discarded.
+We use SAMesh [47] to segment the remaining valid meshes into semantically meaningful parts. The segmented meshes are colored with segmentation masks and rendered from 6 orthogonal views. The multi-view images are then concatenated and fed into GPT-4o with Set-of-Marks prompting to obtain the semantic captions of each part. Visualization of sample segmented meshes together with the semantic part label is provided in Fig. 8. The prompt used for part name labeling is given in Fig. 16.
+Finally, we ask GPT-4o to output a reasonable size of each object and rescale the objects accordingly. In order to make sure the semantically meaningful parts of each object are in a graspable size, we clip the diagonal length to the range [20, 50]cm. The prompt used to query object size is given in Fig. 17.
+Figure 8: Visualization of part segmentation and GPT generated part annotations.
+Appendix C Implementation Details of Hand Pose Initialization
+This section provides implementation details of how we align the initial hand poses with the object part geometry. Given an object segmented into semantic parts, we sample a batch of 5000 initial hand poses around each part and perform gradient-based optimization to synthesize grasp poses aligned with the specified part. We first extract oriented bounding boxes of each part(Sec. C.1). The oriented bounding boxes give geometric priors about the size, shape and orientation of object parts. The spatial relation among bounding boxes of different parts gives hints about the entire object’s structure [43, 23]. Leveraging these geometric cues, we align the initial position and orientation of the palm of the hands with object parts. Lastly, to synthesize diverse grasp poses, we jitter the initial palm poses and handcraft two sets of initial hand joint poses together with candidate contact points on the hand in Sec. C.3, resulting in the Ours-Wrap and Ours-Pinch splits of the DexGraspNet 3.0 dataset.
+Figure 9: Visualization of initial hand joint positions and contact candidates.
+Split Name
+Object
+Grasps
+Captions
+Contact Candidates
+Ours-Wrap
+169k
+103M
+103M
+7
+Ours-Pinch
+139k
+67M
+67M
+4
+Total
+174k
+170M
+170M
+-
+Table 8: Statistics of DexGraspNet 3.0 dataset in splits.
+C.1 Oriented Part Bounding Box Generation
+We generate the bounding box of each object part in order to quantify the geometry and orientation of each part. In specific, we sample 256 directions using Fibonacci lattices [17, 15] as the x-axis, and for each direction, compute the in-plane rotation for generating the tightest part bounding box following [20]. We select the minimal volume box among these 256 candidates as the oriented bounding box of the object part.
+We refer to the axis directions of the oriented part bounding box as part principal directions. The part principal directions build a local frame on the object part that indicates its orientation.
+C.2 Aligning Initial Palm Poses With Part Geometry
+Depending on the direction, length and inter-part relation of part principal directions, we classify all object parts in the DexGraspNet 3.0 dataset into 4 categories, which are detailed as follows. For each category, we use specific strategies to sample grasp points on the surface of the part and align initial palm poses with the part’s principal directions. Although our categorization is not rigorous nor exhaustive, we observe that most functional parts of objects are similar in shape and are designed to be grasped in a few specific styles. Moreover, as pointed out in [56], the quality of synthesized grasp poses in gradient-based optimization is very sensitive with respect to initialization poses. By aligning hand initial poses with human-inspired heuristic rules, we inject a strong human-alignment prior into the optimization process, which greatly helps us to synthesize more natural and semantically distinguishable grasp poses. As visualized in Fig. 15, grasp poses synthesized with our meticulously designed initialization are more natural than those initialized in random poses.
+We categorize the object parts into 4 categories: lid-like,disk-like,L-shaped and shaft-like;
+Lid-like part is typical for knobs, lids of containers and some types of handles. We categorize a part as a lid-like part if the following conditions are met:
+•
+At least 4 corners of the part bounding box are inside the bounding box of another part, which indicates the current part is “embedded inside” this other part.
+•
+Any 4 corners at the same end of the longest axis of the part bounding box should not be inside a single part bounding box. This excludes the case that the part is a shaft.
+Figure 10: Lid-like part
+For lid-like parts, we identify the part’s principal direction as the bounding box axis that points outside of the other part it is embedded in. We sample grasp points on the surface area where the surface normal aligns with the principal part direction. We align the palm to retreat from each grasp point and be perpendicular to the part principal direction and jitter by rotating the hand along the part principal direction for 24 uniform angles. One example of initialization with lid-like parts is visualized in Fig. 10.
+Disk-like part is typical for the supporting surfaces of objects, such as base of a lamp, the seat of a chair, and the tabletop surfaces. We categorize a part as a disk-like part if the following conditions are met:
+•
+The second-shortest axis is at least 3 times longer than the shortest axis, which indicates the part is flat.
+•
+None of the corners of the part’s bounding box is inside another part, which indicates the current part is protruding.
+Figure 11: Disk-like part
+For disk-like parts, we identify the shortest axis of its bounding box that points into an adjacent part as the part principal direction. We sample grasp points on the surface area where the surface normal is perpendicular to the part principal direction. We align the palm to retreat from each grasp point with the front face of palm perpendicular to the surface normal of the grasp point and the up direction of palm align with the principal direction. We jitter the palm pose by slightly rotating it sideways, as shown in Fig. 11.
+L-shaped part is typical for thin object parts designed for human-object interaction, such as the headband of headphones, the seats of vehicles and the handle of kettles. We categorize a part as an L-shaped part if any corner section of the part’s bounding box does not intersect with the mesh of the part.
+For the L-shaped part, we identify the part principal direction as the direction pointing from the center of part bounding box to the middle of the bounding box edge corresponding to the missing corner section. We sample grasp points on the surface area where the surface normal is perpendicular to the principal part direction. We align the palm to retreat from each grasp point with the front face of the palm perpendicular to the surface normal of the grasp point and the up direction of the palm aligns with the direction pointing from the grasp point to the center of the part’s bounding box. We jitter the palm pose by slightly rotating it sideways, as shown in Fig. 12.
+Figure 12: L-shaped part
+Shaft-like part is typical for handles of tools and connecting bars of long objects such as lamps and barbells. Object parts that are not categorized into any of other types are categorized as shaft-like parts by default, because we emperically find the initialization strategy for shaft-like part is relatively more robust to uncommon geometries.
+Figure 13: Shaft-like part
+For shaft-like part, we identify the part principal direction as the longest axis of part bounding box aligned with the direction from part bounding box center to object bounding box center. We sample grasp points on the surface area where the surface normal is perpendicular to the part principal direction. We align the palm to retreat from each grasp point with the front face of palm perpendicular to the surface normal of the grasp point and the purlicue direction of palm aligned with the part principal direction. We jitter the palm pose by slightly rotating it sideways, as shown in Fig. 13.
+C.3 Hand Joint Pose and Collection of Contact Points
+Following [67], we handcraft initial joint angles and contact candidates of the hand, as visualized in Fig.3. Contact candidates refer to the labeled points on the hand mesh, with which we calculate the distance energy E_{dis} and encourage these points to make contact with the object. In Ours-Wrap split, we set contact candidates on all 5 fingertips as well as on the palm. Grasp poses synthesized in In Ours-Wrap split usually wrap the object part in the hand. In In Ours-Pinch split we set contact candidates on the thumb, forefinger, middlefinger and palm. Grasp poses synthesized in Ours-Pinch split are dominantly pinch grasps, which are more suitable for grasping tiny object parts. For each part on each object, we generate a batch of 5000 initialization poses for each of Ours-Wrap and Ours-Pinch split, respectively for the optimization process.
+Appendix D Camera Views Used to Render the Tabletop Dataset
+We visualize the camera poses used to render the DexGraspNet 3.0 tabletop dataset in Fig. 14. We place the object to grasp onto the table with stable poses collected from simulation, and manually set the translation in the x and y direction to zero. We evenly sample camera poses in the circle 80cm away from the table frame center and look down at 45 degrees in the yaw, looking at the origin.
+Figure 14: Visualization of camera poses used to render the tabletop dataset. We place the object on the table with translation in the x and y direction zeroed. The red dot represents the place where the object is placed. We sample camera poses evenly in the circle 80cm away from the table frame center and look down with 45 degrees in the yaw, looking at the origin. The camera frame (+x,+y,+z) of each camera pose is visualized.
+Figure 15: Comparison between grasp poses synthesized with random initialization colored in green v.s. our part-aligned initialization colored in red. The part-aligned initialization injects a strong prior about how a natural grasp is likely to be posed. The resulting optimized grasp poses with part-aligned initialization are more natural and semantically distinguishable, facilitating the instruction following training of VLG models.
+Appendix E More Experiments
+E.1 Grasp Quality of DexGraspNet 3.0 Dataset
+Grasp poses in the DexGraspNet 3.0 dataset have less severe penetration and self-penetration, because we performed simulation-based penetration checking and filtered the undesirable poses. The poses in DexgraspNet 3.0 also demonstrate comparable stability quality compared against existing dexterous grasp datasets, with comparable Q1 statistics. Different from existing datasets, DexGraspNet 3.0 addresses the task of part-aligned grasp synthesis that emphasizes semantic alignment. The Q1 stability metric of DexGraspNet 3.0 is not expected to be higher than that in power grasp datasets, in which stability is the only goal of data synthesis.
+Method
+Scale \uparrow
+Pen \downarrow
+SPen \downarrow
+Q1 \uparrow
+DexGraspNet [56]
+1.32M
+13.5
+0.93
+0.114
+DexGYS [58]
+50k
+3.32
+-
+0.074
+SemGrasp [28]
+50k
+1.1
+-
+-
+Multi-GraspLLM[27]
+120k
+7.1
+-
+0.091
+Ours-Wrap
+103M
+1.75
+0.19
+0.085
+Ours-Pinch
+67M
+1.42
+0.22
+0.067
+Table 9: Evaluation of the dataset. Pen-d and SPen-d are in mm.
+E.2 More Ablation Experiments
+As shown in Table 10, we also conduct more ablation experiments on grasp style.
+We find that the wrap grasp consistently outperforms the pinch grasp in both success rate and part graspability across all datasets, indicating greater stability and effectiveness in interacting with object parts. While the pinch grasp offers more flexibility and maneuverability, it struggles with stability, leading to lower performance. Both grasp styles see a drop in performance on unseen objects, highlighting challenges in generalization. This suggests a trade-off between stability and precision, where the wrap grasp is better suited for secure, robust grasps, while the pinch grasp may be preferable for delicate or precision-based tasks.
+As shown in Table 11, the flow-matching paradigm is much better than traditional DDPM and DDIM diffusion-based action denoise modules. The simple flow-matching denoise module facilitates easier learning of pose generation.
+Data
+LVIS-Seen
+Unseen
+SamPart3D
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+Wrap grasp
+87.7
+62.1
+79.1
+36.6
+76.3
+52.0
+Pinch grasp
+71.8
+20.2
+54.8
+15.2
+50.6
+21.3
+Table 10: Ablation study for grasp style .
+Method
+LVIS-Seen
+Unseen
+SamPart3D
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+Suc \uparrow
+PGA \uparrow
+DDPM
+51.9
+7.8
+34.1
+10.9
+40.7
+5.5
+DDIM
+57.7
+12.5
+39.6
+10.4
+35.2
+8.5
+FlowMatching
+75.3
+39.1
+54.0
+18.3
+53.4
+27.0
+Table 11: Ablation study for denoising paradigms used in pose prediction.
+Figure 16: Prompt used to query for part names of objects with GPT-4o. We use Set-of-Marks [63] with images rendered from six views. [NAME] and [DESCRIPTION] are the captions given in the OpenShape [31] dataset.
+Figure 17: Prompt used to query for object sizes with GPT-4o.[NAME] and [DESCRIPTION] are the captions given in the OpenShape [31] dataset.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

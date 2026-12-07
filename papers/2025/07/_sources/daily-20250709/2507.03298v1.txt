@@ -1,0 +1,883 @@
+Äpgjy
+
+Dyn-O: Building Structured World Models with Object-Centric Representations
+
+Zizhao Wang
+
+Affiliation: University of Texas at Austin
+
+Kaixin Wang
+
+Affiliation: Microsoft Research Asia
+
+Li Zhao
+
+Affiliation: Microsoft Research Asia
+
+Peter Stone
+
+Affiliation: University of Texas at Austin
+
+Affiliation: Sony AI
+
+Jiang Bian
+
+Affiliation: Microsoft Research Asia
+
+World models aim to capture the dynamics of the environment, enabling agents to predict and plan for future states. In most scenarios of interest, the dynamics are highly centered on interactions among objects within the environment. This motivates the development of world models that operate on object-centric rather than monolithic representations, with the goal of more effectively capturing environment dynamics and enhancing compositional generalization. However, the development of object-centric world models has largely been explored in environments with limited visual complexity (such as basic geometries). It remains underexplored whether such models can generalize to more complex settings with diverse textures and cluttered scenes. In this paper, we fill this gap by introducing Dyn-O, an enhanced structured world model built upon object-centric representations. Compared to prior work in object-centric representations, Dyn-O improves in both learning representations and modeling dynamics. On the challenging Procgen games, we find that our method can learn object-centric world models directly from pixel observations, outperforming DreamerV3 in rollout prediction accuracy. Furthermore, by decoupling object-centric features into dynamics-agnostic and dynamics-aware components, we enable finer-grained manipulation of these features and generate more diverse imagined trajectories.
+
+Keywords: World Models, Object-Centric Representations
+
+1 Introduction
+
+World models have emerged as powerful tools for simulating environment dynamics, enabling agents to predict and plan for the future [37, 15, 16, 20, 19]. A common design in these models is to map high-dimensional observations (e.g., images) into latent features and then model the environment’s dynamics in this latent space. However, these latent features are typically monolithic, encoding the entire scene as a whole without accounting for its internal compositional structure. Yet, interactions in most environments are inherently object-centric. This observation motivates the development of object-centric world models, which can offer improved efficiency, interpretability, and compositional generalization.
+
+Building object-centric world models involves two key steps: 1) learning object-centric representations and 2) modeling dynamics on top of them, as illustrated in Figure 1. For the former, the goal is to encode features associated with each object present in the observation. For the latter, the dynamics model should account for the different representation space, in contrast to a monolithic representation, the input and the prediction target is a set of object-centric representations. While several prior approaches have explored object-centric world models, they primarily focus on simple environments consisting of basic shapes [12, 30, 40, 2], or rely on externally provided compositional signals such as language [44]. It remains underexplored whether object-centric world models can be learned purely from trajectories to capture complex dynamics in more challenging, complex settings.
+
+As a step toward bridging this gap, we introduce Dyn-O, a novel object-centric world model with improved designs for both object-centric representation learning and dynamics modeling over prior work. To handle complex visual observations, we draw inspiration from prior work on learning object-centric representations from real-world videos (e.g., SOLV [1]) and adopt an autoencoder-style architecture to embed observations into object-associated features, referred to as slots. Specifically, we adopt a pre-trained Cosmos encoder [11], which offers two key advantages compared to the DINO encoder [32] used in SOLV: (1) improved representation quality, and (2) access to a pretrained visual decoder, eliminating the need to train a decoder from scratch for reconstructing pixel observations. To further enhance the quality of the extracted slot features, we incorporate priors from a high-performing pretrained segmentation model, SAM2 [33]. While this incorporation significantly improves performance, it also introduces substantial computational overhead, particularly during inference. To mitigate this issue, we use a scheduling strategy that gradually reduces reliance on the segmentation mask during training, enabling the model to maintain performance at inference time without requiring the mask.
+
+The extracted slot features are modular in nature, with each slot associated with a distinct object. To model transition dynamics in this slot space, we aim for the world model to respect this modular structure. To this end, we adopt a state-space model (SSM) based on the Mamba architecture [14], borrowing the idea from SlotSSM [22]. Unlike SlotSSM, which tightly integrates the slot encoder and decoder within each transformer block of the SSM, we use the pretrained slot representation module introduced above and apply the SSM solely for dynamics modeling. This decoupling of representation learning and dynamics modeling aligns with recent trends in the world model literature [27, 28, 8]. Additionally, we explore disentangling each object’s slot feature into a static component capturing time-invariant properties (e.g., texture) and a dynamic component encoding time-varying properties (e.g., position). This disentanglement enables fine-grained manipulation of slot features. For instance, we can modify the static feature of one object while keeping its dynamics unchanged, allowing for diverse data generation during world model rollouts.
+
+We evaluate Dyn-O in seven Procgen [6] environments. Our experiments indicate that Dyn-O learns high-quality object-centric representations, generalizable world models, and disentangled static and dynamic representations. We summarize our contributions as follows.
+
+•
+
+We propose a novel object-centric representation learning method by leveraging segmentation masks with a dropout schedule, enhancing representation quality while keeping efficient inference.
+
+•
+
+We propose a novel object-centric world model that uses state-space models as backbones and outperforms monolithic models in both rollout quality and generalization.
+
+•
+
+We propose a novel object-centric representation that disentangles each object’s representation into static and dynamic features, allowing the generation of diverse rollouts by altering static attributes while preserving dynamic behavior.
+
+Figure 1: A high-level overview of the object-centric (OC) world model framework. The latent features are not monolithic or patch-based, but instead are bound to the objects present in the scene.
+
+2 Related Work
+
+World Models
+
+Accurately and efficiently modeling the world’s dynamics has been a long-standing topic in reinforcement learning [37]. A learned model of a simulated environment can be used to facilitate planning or generate imagined data for training a policy. In recent years, world models have seen great progress powered by advances in deep neural networks. Ha & Schmidhuber introduce a generative world model where the dynamics is learned entirely in a latent feature space. In a similar fashion, the Dreamer line of work [16, 17, 18] has further advanced the performance of world models. More recently, several works have explored using sequence modeling techniques to train world models within a token representation space [27, 28, 8].
+
+Our works differs in that we build a world model on top of an object-centric representation, while prior work mainly focuses on monolithic representations. Closely related to our work are those that also consider the compositional nature of the world. Specifically, HOWM [43] and Cosmos [34] design object-centric world models to address the compositional generalization problem. DreamWeaver [2] uses a novel Recurrent Block-Slot Unit to discover compositional representations and generate compositional future simulations. However, those approaches mainly focus on small-scale diagnostic environments such as 2D block pushing, without validating in more complicated environments. RoboDreamer [44] learns a compositional world for robot manipulation tasks, but their method relies on language and leverages its natural compositionality. In comparison, our method learns the object-centric world model purely from agent trajectories.
+
+Object-Centric Representations
+
+Object-centric representations have gained increasing attention in recent years [5, 10, 26, 35, 21]. Instead of encoding an image observation as a single monolithic latent vector, object-centric representation learning aims to decompose a scene into objects and to learn different latent representations for each object. A key milestone in this direction was Slot Attention [26], which has since become the foundation for many subsequent methods that learn object-centric features in an unsupervised manner from images [35, 41, 21] or videos [23, 9, 1].
+
+Our work builds on the SOLV framework [1], introducing improvements to enhance the extraction of object-specific latent features. Another closely related approach is the Slot State Space Model (SlotSSM) [22], which uses state-space models to capture long-range temporal dependencies in a structured way. However, it has only been validated on domains with limited complexity, such as basic shapes. Moreover, SlotSSM tightly couples slot representation learning and dynamics modeling, training them jointly. In contrast, we first learn a strong slot feature encoder and then build object-centric world models on top of it.
+
+Disentangling Static and Dynamic Features
+
+The disentanglement between static and dynamic features in sequences has been studied in computer vision [36, 4, 29]. DSVAE [42] divides the latent representation into the static factors and the dynamic factors and learns them jointly with the ELBO objective. However, as formalized by Locatello et al. [25], unsupervised disentanglement is impossible to achieve without inductive biases. C-DSVAE [3] further adds contrastive learning to encourage disentanglement, yet its learned dynamic features highly depend on the chosen data augmentations and can still capture static information. ContextWM [39] incorporates the notion of time-invariant context and time-varying latent variables into world models. However, using the same ELBO objectives as DSVAE, it may still learn entangled representations.
+
+3 Method
+
+From a high level perspective, Dyn-O models the environment’s dynamics in an object-centric manner, enabled by two learning phases (Figure 2).
+
+•
+
+Object-centric representation learning (Section 3.1): Dyn-O learns an object-centric representation in which coherent objects are each encoded into independent features, referred to as slots. This factorized representation, in contrast to a monolithic scene-level encoding, leverages the natural compositionality of objects in the world.
+
+•
+
+Dynamics learning (Section 3.2): Dyn-O adopts a State Space Model (SSM) to predict transitions from the current slots to the next-step slots, conditioned on the action. Each object’s slot feature is further decoupled into static and dynamic components to enable fine-grained manipulation.
+
+Figure 2: Components of Dyn-O: (a) object-centric representation learning; (b) dynamics learning. Modules marked with are fixed, while others are learnable. The "Dyn-O Encoder" in (b) corresponds to the lower half of (a), which maps the image oo to the latent slot feature zz. See Section 3 for details.
+
+3.1 Extracting Object-Centric Representations
+
+In the first learning phase, Dyn-O learns an object-centric representation from image observations. In contrast to a monolithic representation that mixes all objects’ information, this factored representation enables Dyn-O to modify each object independently and generate novel object combinations. Formally, as shown in Figure 2(a), Dyn-O learns an encoder Enc:𝒪→𝒵\texttt{Enc}:\bO\rightarrow\bZ to extract an object-centric representation z∈𝒵z\in\bZ from observations oo, where the representation consists of KK slots, z=[z1,…,zK]z=[z^{1},\dots,z^{K}], each corresponding to an object. Here, KK is a predefined hyperparameter, and when the number of objects in a scene is smaller than KK, some slots may remain unused.
+
+During encoder learning, inspired by SOLV [1], instead of training from scratch with raw pixels, Dyn-O learns on top of the high-quality features extracted by the Cosmos tokenizer [11]. Given an input frame o∈ℝH×W×3o\in\mathbb{R}^{H\times W\times 3}, Dyn-O first applies the Cosmos encoder (CosmosEnc) to extract patch-level features f∈ℝN×dff\in\mathbb{R}^{N\times d_{f}}, where NN denotes the number of patches in the frame. It then initializes KK slots zinit∈ℝK×dzz_{\text{init}}\in\mathbb{R}^{K\times d_{z}} from a set of learnable vectors. These slots compete to bind to objects using iterative Slot Attention [26], producing z=Slot-Attn​(zinit,f)z=\texttt{Slot-Attn}(z_{\text{init}},f). The learning signals for slot extraction arise from reconstructions – a decoder (Slot-Dec) reconstructs features f^\hat{f} from the slots, which are then used to reconstruct the observation via the Cosmos decoder as o^=CosmosDec​(f^)\hat{o}=\texttt{CosmosDec}(\hat{f}). That is,
+
+f\displaystyle f =CosmosEnc​(o),\displaystyle=\texttt{CosmosEnc}(o),
+
+z\displaystyle z =Slot-Attn​(zinit,f),\displaystyle=\texttt{Slot-Attn}(z_{\text{init}},f),
+
+f^\displaystyle\hat{f} =Slot-Dec​(z),\displaystyle=\texttt{Slot-Dec}(z),
+
+o^\displaystyle\hat{o} =CosmosDec​(f^).\displaystyle=\texttt{CosmosDec}(\hat{f}).
+
+The Slot-Attn and Slot-Dec modules are trained jointly by minimizing the reconstruction error as follows, while the Cosmos encoder-decoder remains frozen:
+
+ℒslot=∥f−f^∥2+∥o−o^∥2.\mathcal{L}_{\text{slot}}=\lVert f-\hat{f}\rVert^{2}+\lVert o-\hat{o}\rVert^{2}.
+
+(1)
+
+Empirically, we observe that this fully unsupervised training objective usually results in inaccurate object-slot bindings (see examples in Section 4.1). To improve the quality of object-centric representations, we leverage the prior provided by foundational segmentation models. Specifically, we use a pre-trained SAM2 model [33] to generate a segmentation mask m∈{0,1}H×W×Km\in\{0,1\}^{H\times W\times K} and use it as an attention mask during slot attention, z=Slot-Attn​(zi​n​i​t,f,m)z=\texttt{Slot-Attn}(z_{init},f,m), binding each slot to one segmented object and constraining it to only attend to patches from that object.
+
+While the segmentation mask enhances object-slot binding, it also introduces substantial computational overhead, especially during inference. This dependency could limit the practicality of Dyn-O. For example, when extracting slots for an agent interacting with the environment in an online setting, we would need to run SAM2 inference at every environment step, which would be prohibitively expensive compared to the typical cost per step. To address this issue, during encoder learning, we introduce an annealing schedule that gradually reduces the reliance on the segmentation mask, aiming to eliminate its use by the end of training. Initially, the segmentation mask is always used to guide slot extraction. As training progresses, the probability of not using the mask increases according to a logarithmic schedule w.r.t. the number of network updates, as log⁡(1+# updates)/log⁡(1+# total updates)\log(1+\text{\# updates})/\log(1+\text{\# total updates}). This dropout schedule allows the encoder to achieve the best of both worlds – it learns high-quality representations with the initial guidance of segmentation masks, while enabling efficient inference by phasing out the need for them.
+
+Figure 3: Illustration of (a) the overall design for disentangling slot features in dynamics modeling, and the training procedures for (b) static features and (c) dynamic features. // indicates a stop-gradient operation.
+
+3.2 World Model with Object-Centric Representations
+
+After learning object-centric representations as described above, the next phase of Dyn-O focuses on training a world model to reason about object interactions. Given the history of slots z≤tz_{\leq t} and actions a≤ta_{\leq t}, the world model predicts the next slots, the reward, and whether the episode terminates as z^t+1,r^t,d^t=Dyn​(z≤t,a≤t)\hat{z}_{t+1},\hat{r}_{t},\hat{d}_{t}=\texttt{Dyn}(z_{\leq t},a_{\leq t}).
+
+World Model
+
+For the world model Dyn, we adopt state-space models (SSMs) for their strength at capturing long-range temporal dependencies. Meanwhile, the model needs to account for the permutation equivariance among slots – if the input slots are randomly permuted, the slots’ prediction should follow the same permutation. Therefore, as shown in Figure 2(b), we design Dyn as follows. We first apply self-attention to extract information about object interactions:
+
+utk=Self-Attn​(q=ztk,kv=[zt1,…,ztK,at]),\displaystyle u_{t}^{k}=\texttt{Self-Attn}(\texttt{q}=z_{t}^{k},\texttt{kv}=[z_{t}^{1},\dots,z_{t}^{K},a_{t}]),
+
+where no position encoding is used to maintain permutation invariance. Next, each slot is processed by a shared SSM to update its hidden state, which is then used by Dyn-O to predict the next slots, reward, and whether the episode terminates using separate prediction networks as follow:
+
+ht+1k=SSM​(htk,zkt),z^t+1k=Pred​(ht+1k),\displaystyle h^{k}_{t+1}=\texttt{SSM}(h^{k}_{t},z^{t}_{k}),\quad\hat{z}^{k}_{t+1}=\texttt{Pred}(h^{k}_{t+1}),
+
+r^t=Cross-Attn​(q=rcls,kv=[ht+11,…,ht+1K]),\displaystyle\hat{r}_{t}=\texttt{Cross-Attn}(\texttt{q}=r_{\text{cls}},\texttt{kv}=[h^{1}_{t+1},\dots,h^{K}_{t+1}]),
+
+d^t=Cross-Attn​(q=dcls,kv=[ht+11,…,ht+1K]),\displaystyle\hat{d}_{t}=\texttt{Cross-Attn}(\texttt{q}=d_{\text{cls}},\texttt{kv}=[h^{1}_{t+1},\dots,h^{K}_{t+1}]),
+
+where hkh^{k} is the hidden state of the SSM that tracks past information for the kk-th slot, and rclsr_{\text{cls}} and dclsd_{\text{cls}} learnable query tokens used to extract reward and termination signals from the hidden states. Finally, the world model is optimized by minimizing the following prediction loss (Alg. 1 line 4) :
+
+ℒwm=∑t=1T−1∥z^t+1−zt+1∥2+∑t=1T(∥r^t−rt∥2+CE​(d^t,dt)),\displaystyle\mathcal{L}_{\text{wm}}=\sum_{t=1}^{T-1}\lVert\hat{z}_{t+1}-z_{t+1}\rVert^{2}+\sum_{t=1}^{T}\left(\lVert\hat{r}_{t}-r_{t}\rVert^{2}+\text{CE}(\hat{d}_{t},d_{t})\right),
+
+(2)
+
+where CE stands for cross-entropy loss for binary classification.
+
+Static-Dynamic Disentanglement
+
+The object-centric representation learned in Section 3.1 enables the creation of scenes with novel object combinations. However, when synthesizing data, it is often desirable to only modify object appearance (e.g., colors) while preserving their dynamic properties (e.g., positions). For example, modifying dynamic information could result in invalid scenes, such as a table being moved while the objects originally on it remain suspended in midair.
+
+To this end, as shown in Figure 3(a), Dyn-O disentangles each slot zkz^{k} into two components: static features ck∈ℝdcc^{k}\in\mathbb{R}^{d_{c}} that captures time-invariant properties and dynamic features vk∈ℝdvv^{k}\in\mathbb{R}^{d_{v}} that encodes time-variant properties. This decomposition allows us to modify an object’s static features while keeping its dynamic features unchanged, generating novel scenarios with consistent dynamics. Formally, Dyn-O maps slots to static and dynamic features with two separate neural networks: ck=Mc​(zk)c^{k}=\texttt{M}_{c}(z^{k}) and vk=Mv​(zk)v^{k}=\texttt{M}_{v}(z^{k}). We describe how these features are learned below.
+
+Static features are intended to capture time-invariant properties. Thus, for an object present at timestep tt, its static feature should remain the same across all timesteps. Therefore, a natural training objective is to minimize the difference between static features across all timesep pairs. However, this objective alone admits a degenerate solution where all static features collapse to a constant. To prevent this collapse, Dyn-O incorporates contrastive learning to encourage feature diversity, as illustrated in Figure 3(b): static features should be similar if they belong to the same slot, and distinct otherwise. Dyn-O therefore learns static features by optimizing the following loss (Alg. 1 line 5):
+
+ℒstat=∑k,t≠t′∥ctk−ct′k∥2⏟time invariance+∑k,t−logcos⁡(ctk,ct′k)cos⁡(ctk,ct′k)+∑c~∈C~cos⁡(ctk,c~)⏟contrastive learning,\displaystyle\mathcal{L}_{\text{stat}}=\underbrace{\sum_{k,t\neq t^{\prime}}\lVert c^{k}_{t}-c^{k}_{t^{\prime}}\rVert^{2}}_{\text{time invariance}}+\underbrace{\sum_{k,t}-\log\frac{\cos(c^{k}_{t},c^{k}_{t^{\prime}})}{\cos(c^{k}_{t},c^{k}_{t^{\prime}})+\sum_{\tilde{c}\in\tilde{C}}\cos(c^{k}_{t},\tilde{c})}}_{\text{contrastive learning}},
+
+(3)
+
+where cos\cos denotes cosine similarity, and the second term corresponds to the InfoNCE loss [31]. For each ctkc^{k}_{t}, the positive sample ct′kc^{k}_{t^{\prime}} comes from the same slot at a different timestep, while the negative samples C~\tilde{C} are drawn from other slots in the batch.
+
+On the other hand, Dyn-O learns dynamic features by reconstructing the slot content while ensuring their disentanglement from static features. Specifically, Dyn-O uses a reconstruction network Mz\texttt{M}_{z} to output z^k=Mz​(sg​(ck),vk)\hat{z}^{k}=\texttt{M}_{z}(\texttt{sg}(c^{k}),v^{k}), where sg denotes stop-gradient, preventing the static feature ckc^{k} from being updated by the reconstruction loss. (For simplicity, in this paragraph, we omit the subscript tt in z,cz,c and vv). However, minimizing reconstruction loss alone may lead the dynamic features to encode time-invariant information as well, bypassing the need for ckc^{k}. To avoid this effect, Dyn-O promotes disentanglement by minimizing the mutual information ∑t,kI⁡(ctk,vtk)\sum_{t,k}I(c^{k}_{t},v^{k}_{t}) via adversarial training, as illustrated in Figure 3(c). A discriminator Disc is trained to distinguish whether a pair of static and dynamic features comes from the same slot. While Disc minimizes the discrimination loss, the dynamic feature extractor Mv\texttt{M}_{v} is trained to maximize it, thereby reducing the static information encoded in dynamic features [13]. For stability, we adopt the Wasserstein distance as the discrimination loss and apply LeCam regularization [38] (Alg. 1, lines 6-7):
+
+ℒdyn\displaystyle\mathcal{L}_{\text{dyn}} =∑k∥z^k−zk∥2⏟reconstruction+Disc​(ck,vk)⏟disentanglement,\displaystyle=\sum_{k}\underbrace{\lVert\hat{z}^{k}-z^{k}\rVert^{2}}_{\text{reconstruction}}+\underbrace{\texttt{Disc}(c^{k},v^{k})}_{\text{disentanglement}},
+
+(4)
+
+ℒdisc\displaystyle\mathcal{L}_{\text{disc}} =∑k(−Disc​(ck,vk)+Disc​(ck,dk′))⏟discrimination+LeCam(Disc)⏟regularization,\displaystyle=\sum_{k}\underbrace{\left(-\texttt{Disc}(c^{k},v^{k})+\texttt{Disc}(c^{k},d^{k^{\prime}})\right)}_{\text{discrimination}}+\underbrace{\text{LeCam({Disc})}}_{\text{regularization}},
+
+(5)
+
+where (ck,vk)(c^{k},v^{k}) are from the same slot, and (ck,dk′)(c^{k},d^{k^{\prime}}) are from different slots.
+
+Algorithm 1 Dyn-O World Model Learning
+
+1: Collect a dataset of (ot,at,rt,ot+1)(o_{t},a_{t},r_{t},o_{t+1}). Initialize object-centric encoder (Enc), mappings to static features (Mc\texttt{M}_{c}), dynamic features (Mv\texttt{M}_{v}), and slots (Mz\texttt{M}_{z}), the world model (Dyn), and the discriminator (Disc).
+
+2: Train object-centric encoder Enc with Eq. (1).
+
+3: Train the world model with joint optimization:
+
+4: Update the world model Dyn by minimizing prediction losses in Eq. (2).
+
+5: if learn static-dynamic disentanglement then
+
+6: Update static features from Mc\texttt{M}_{c} by enforcing time-invariance in Eq. (3).
+
+7: Update Disc with Eq. (4) to estimate mutual information.
+
+8: Update dynamic feature from Mv\texttt{M}_{v} via reconstruction Mz\texttt{M}_{z} and disentanglement loss in Eq. (5).
+
+(a) Oracle
+
+(b) Dyn-O (ours)
+
+(c) SOLV
+
+Method FR-ARI (↑\uparrow)
+
+Oracle 0.96
+
+Dyn-O (ours) 0.80
+
+SOLV 0.54
+
+(d) slot-object binding accuracy
+
+Figure 4: Evaluation of the object-centric representation learning in bigfish. (a) Using segmentation masks during inference, Oracle achieves the most accurate slot-object binding, but also suffering from the high computational overhead. (b) By using segmentation masks only during training, Dyn-O learns to accurately assign each fish to one slot (shown as colored patches), which avoiding inference-time overhead. (c) In contrast, learning without the guidance of segmentation masks, SOLV often inaccurately splits a fish into multiple separate slots.
+
+Figure 5: Dyn-O generates more accurate rollouts than Dreamer in bigfish and coinrun. In each environment, the first row displays a trajectory collected in the real environment. The second row depicts the prediction inside the world model by Dyn-O (ours). The third and fourth rows show the prediction of Dreamer and Dyn-O w/o OC respectively. In bigfish, our method keeps consistent prediction for each fish until the 15th step, while baselines lose track of multiple small fish before the 10th step. Similarly, in coinrun, compared to baselines, Dyn-O generates predictions with clearer floor and boxes.
+
+4 Experimental Evaluation
+
+We evaluate Dyn-O to answer the following questions: Q1: Can Dyn-O learn accurate object-centric representations (Sec. 4.1)? Yes. Q2: Can Dyn-O learn accurate world models (Sec. 4.2)? Yes. Q3: Are static and dynamic features learned by Dyn-O truly disentangled (Sec. 4.3)? Yes.
+
+Our experiments are conducted in Procgen [6], a set of procedurally-generated 2D video game environments. We use 7 Procgen environments: bigfish, coinrun, caveflyer, dodgeball, jumper, ninja, and starpilot. In each Procgen environment, a PPG policy [7] is trained and used to collect an offline dataset of 1M transitions from the first 200 levels for the learning of all methods.
+
+Figure 6: Dyn-O generates dynamically consistent rollouts after exchanging static features. In the top two rows, we swap the static features of the avatar (the small agent in the center of the image) between two initial states and generate 30-step rollouts using Dyn-O. The results show that only the avatar’s color changes, while all other objects remain unchanged. In the bottom two rows, we exchange the static features of the floor, and Dyn-O consistently swaps their colors while keeping all other objects intact.
+
+4.1 Evaluating Object-Centric Representation
+
+As Dyn-O’s world model is learned on top of the object-centric representations, the quality of learned representation is critical to its prediction accuracy. We compare Dyn-O’s representation learning against the following ablations:
+
+•
+
+Oracle: our method but always using the segmentation mask during both training and inference.
+
+•
+
+SOLV [1]: the same as our method but does not use segmentation mask for training and inference.
+
+As shown in Fig. 4, compared to SOLV that often splits an object into multiple slots, Dyn-O achieves more accurate object-slot binding, assigning each object to a single slot. We also evaluate the foreground adjusted rand index (FG-ARI) which is a widely used metric in the object-centric literature that measures the similarity of the discovered objects masks to ground-truth masks. Again, Dyn-O outperforms SOLV, suggesting the benefit of using segmentation masks to guide representation learning.
+
+4.2 Evaluating World Model Accuracy
+
+The promise of Dyn-O is to learn accurate and and generalizable world models based on object-centric representations. Therefore, the most critical evaluation of our work focuses on the world model quality, and we compare Dyn-O against the following baselines and ablations:
+
+•
+
+DreamerV3 [18]: one of the state-of-the-art model-based RL methods. In this work, for fair comparison, we use the same frozen Cosmos tokenizer during its world model learning.
+
+•
+
+Dyn-O without object-centric representations (denoted as Dyn-O w/o OC): our method but without object-centric representations. The dynamics model is learned on top of 14x14 patch-level features extracted by Cosmos encoder, where each patch is treated as a "slot".
+
+Table 1: Quantitative results for rollout trajectories, averaged across all environments.
+
+Method LPIPS (↓\downarrow) FVD (↓\downarrow) SSIM (↑\uparrow) PSNR (↑\uparrow)
+
+DreamerV3 0.42 692.5 0.56 15.70
+
+Dyn-O w/o OC 0.41 538.4 0.53 16.10
+
+Dyn-O(ours) 0.33 361.3 0.62 16.34
+
+To evaluate the generalizability of each method, we use the learned world model to generate 20-step rollouts in 500 unseen levels. The evaluation metric covers pixel-level quality (PSNR) as well as temporal and spatial coherence (FVD, LPIPS, and SSIM). The results are shown in Table 1, where we average the evaluation at the last step across all environments. Dyn-O significantly outperforms dreamer which uses a monolithic representation, demonstrating the advantage of predicting in the object-centric representation space. Meanwhile, in contrast to Dyn-O w/o OC whose latent representation consist of 196 patch-level "slots", Dyn-O only uses 31 or 47 object-level slots (where each object-level slot has the same dimension as a patch-level "slot") and achieves higher performance, demonstrating the superior efficiency of object-centric representations. To complement the analysis with qualitative examples, Fig. 5 shows the generated rollouts of Dyn-O and its comparison with baselines.
+
+Table 2: Probing accuracy (↑\uparrow), in percentage (%), on coinrun privilege properties, shown the mean and standard deviation . Static features have much higher prediction accuracy than dynamic features for static properties (i.e., RGB values), while dynamic features have higher accuracy on dynamic properties (i.e., position and area), demonstrating that Dyn-O achieves effective static-dynamic disentanglement
+
+Static Properties Dynamic Properties
+
+R value G value B value x position y position area
+
+slots 83.5 ±\pm 0.0 81.7 ±\pm 0.0 89.3 ±\pm 0.0 91.8 ±\pm 0.0 94.5 ±\pm 0.0 97.1 ±\pm 0.0
+
+dynamic features 47.7 ±\pm 7.3 45.7 ±\pm 7.3 47.0 ±\pm 8.9 78.1 ±\pm 5.1 75.2 ±\pm 6.6 83.3 ±\pm 3.1
+
+static features 67.3 ±\pm 1.4 70.9 ±\pm 1.9 81.7 ±\pm 2.2 34.9 ±\pm 1.2 37.7 ±\pm 2.0 75.3 ±\pm 0.4
+
+random features 25.8 ±\pm 0.0 27.3 ±\pm 0.0 23.2 ±\pm 0.0 29.3 ±\pm 0.0 28.3 ±\pm 0.0 73.3 ±\pm 0.0
+
+4.3 Evaluating Static-Dynamic Disentanglement
+
+To examine whether the static and dynamic features learned by Dyn-O are disentangled, We probe the model with environment-privileged information, evaluating whether static features only capture time-invariant properties and whether dynamic features only capture time-varying properties. Specifically, we use SAM to segment out objects in 10K transitions and extract the following properties for each object as probing targets: area (i.e., the number of pixels), xy positions, and average RGB values across object pixels. Then we compute each object’s slot, static feature, and dynamic feature as probing inputs. During probing, we discretize each property into 10 bins and use a linear classifier to predict the target. To establish a reference point for interpretation, we also perform the same prediction using randomly initialized features, representing the performance expected when no meaningful information is available in the inputs. Table 2 shows the prediction accuracy of all features in the coinrun environment (see results for other environments in the Appendix). Dyn-O shows strong disentanglement results, particularly as the prediction accuracy of static features for position and area is close to that of random features, indicating that static features capture little to no information about dynamic properties.
+
+We further illustrate the disentanglement between static and dynamic features with qualitative examples. Fig. 6 presents rollouts generated after swapping static features between two initial states. As shown, rollouts from the same initial states (the first and third rows) remain nearly identical, except for the color changes in the avatar and floor. The same pattern is observed in the second and fourth rows, demonstrating that Dyn-O preserves dynamics while modifying only static properties.
+
+5 Conclusion
+
+We present Dyn-O, a world modeling method that builds on object-centric representations. By leveraging segmentation masks during training with a schedule, Dyn-O learns high-quality object-centric representations while avoiding the overhead of segmentation computation at inference time. Additionally, Dyn-O disentangles each object feature into static, time-invariant components (e.g., color) and dynamic, time-variant components (e.g., position), allowing it to generate diverse predictions. Dyn-O predicts in latent space, with a pretrained decoder used for visualization. Exploring more sophisticated decoding methods, such as diffusion models, could further enhance the visual quality of generated rollouts.
+
+References
+
+[1]
+
+Aydemir, G., Xie, W., and Güney, F.
+
+Self-supervised Object-centric Learning for Videos.
+
+In Advances in Neural Information Processing Systems, 2023.
+
+[2]
+
+Baek, J., Wu, Y.-F., Singh, G., and Ahn, S.
+
+Dreamweaver: Learning compositional world representations from pixels.
+
+arXiv preprint arXiv: 2501.14174, 2025.
+
+[3]
+
+Bai, J., Wang, W., and Gomes, C. P.
+
+Contrastively disentangled sequential variational autoencoder.
+
+Advances in Neural Information Processing Systems, 34:10105–10118, 2021.
+
+[4]
+
+Berman, N., Naiman, I., Arbiv, I., Fadlon, G., and Azencot, O.
+
+Sequential disentanglement by extracting static information from a single sequence element.
+
+arXiv preprint arXiv:2406.18131, 2024.
+
+[5]
+
+Burgess, C. P., Matthey, L., Watters, N., Kabra, R., Higgins, I., Botvinick, M., and Lerchner, A.
+
+Monet: Unsupervised scene decomposition and representation.
+
+arXiv preprint arXiv: 1901.11390, 2019.
+
+[6]
+
+Cobbe, K., Hesse, C., Hilton, J., and Schulman, J.
+
+Leveraging procedural generation to benchmark reinforcement learning.
+
+arXiv preprint arXiv:1912.01588, 2019.
+
+[7]
+
+Cobbe, K. W., Hilton, J., Klimov, O., and Schulman, J.
+
+Phasic policy gradient.
+
+In International Conference on Machine Learning, pp. 2020–2027. PMLR, 2021.
+
+[8]
+
+Cohen, L., Wang, K., Kang, B., and Mannor, S.
+
+Improving token-based world models with parallel observation prediction.
+
+In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024. OpenReview.net, 2024.
+
+URL https://openreview.net/forum?id=Lfp5Dk1xb6.
+
+[9]
+
+Elsayed, G. F., Mahendran, A., van Steenkiste, S., Greff, K., Mozer, M., and Kipf, T.
+
+Savi++: Towards end-to-end object-centric learning from real-world videos.
+
+Neural Information Processing Systems, 2022.
+
+doi: 10.48550/arXiv.2206.07764.
+
+[10]
+
+Engelcke, M., Kosiorek, A. R., Jones, O. P., and Posner, I.
+
+Genesis: Generative scene inference and sampling with object-centric latent representations.
+
+arXiv preprint arXiv: 1907.13052, 2019.
+
+[11]
+
+et. al., N.
+
+Cosmos world foundation model platform for physical ai.
+
+arXiv preprint arXiv:2501.03575, 2025.
+
+[12]
+
+Ferraro, S., Mazzaglia, P., Verbelen, T., and Dhoedt, B.
+
+Focus: Object-centric world models for robotics manipulation.
+
+arXiv preprint arXiv: 2307.02427, 2023.
+
+[13]
+
+Ganin, Y. and Lempitsky, V.
+
+Unsupervised domain adaptation by backpropagation.
+
+In International conference on machine learning, pp. 1180–1189. PMLR, 2015.
+
+[14]
+
+Gu, A. and Dao, T.
+
+Mamba: Linear-time sequence modeling with selective state spaces.
+
+arXiv preprint arXiv: 2312.00752, 2023.
+
+[15]
+
+Ha, D. and Schmidhuber, J.
+
+Recurrent world models facilitate policy evolution.
+
+In Bengio, S., Wallach, H., Larochelle, H., Grauman, K., Cesa-Bianchi, N., and Garnett, R. (eds.), Advances in Neural Information Processing Systems, volume 31. Curran Associates, Inc., 2018.
+
+URL https://proceedings.neurips.cc/paper_files/paper/2018/file/2de5d16682c3c35007e4e92982f1a2ba-Paper.pdf.
+
+[16]
+
+Hafner, D., Lillicrap, T., Ba, J., and Norouzi, M.
+
+Dream to control: Learning behaviors by latent imagination.
+
+arXiv preprint arXiv: 1912.01603, 2019.
+
+[17]
+
+Hafner, D., Lillicrap, T., Norouzi, M., and Ba, J.
+
+Mastering atari with discrete world models.
+
+International Conference on Learning Representations, 2020.
+
+[18]
+
+Hafner, D., Pasukonis, J., Ba, J., and Lillicrap, T.
+
+Mastering diverse domains through world models.
+
+arXiv preprint arXiv:2301.04104, 2023.
+
+[19]
+
+Hafner, D., Pasukonis, J., Ba, J., and Lillicrap, T.
+
+Mastering diverse control tasks through world models.
+
+Nature, 640(8059):647–653, April 2025.
+
+[20]
+
+Hansen, N., Su, H., and Wang, X.
+
+Td-mpc2: Scalable, robust world models for continuous control.
+
+arXiv preprint arXiv:2310.16828, 2023.
+
+[21]
+
+Jiang, J., Deng, F., Singh, G., and Ahn, S.
+
+Object-centric slot diffusion.
+
+Neural Information Processing Systems, 2023.
+
+doi: 10.48550/arXiv.2303.10834.
+
+[22]
+
+Jiang, J., Deng, F., Singh, G., Lee, M., and Ahn, S.
+
+Slot state space models.
+
+arXiv preprint arXiv: 2406.12272, 2024.
+
+[23]
+
+Kipf, T., Elsayed, G. F., Mahendran, A., Stone, A., Sabour, S., Heigold, G., Jonschkowski, R., Dosovitskiy, A., and Greff, K.
+
+Conditional object-centric learning from video.
+
+arXiv preprint arXiv:2111.12594, 2021.
+
+[24]
+
+Liu, B., Liu, X., Jin, X., Stone, P., and Liu, Q.
+
+Conflict-averse gradient descent for multi-task learning.
+
+Advances in Neural Information Processing Systems, 34, 2021.
+
+[25]
+
+Locatello, F., Bauer, S., Lucic, M., Raetsch, G., Gelly, S., Schölkopf, B., and Bachem, O.
+
+Challenging common assumptions in the unsupervised learning of disentangled representations.
+
+In international conference on machine learning, pp. 4114–4124. PMLR, 2019.
+
+[26]
+
+Locatello, F., Weissenborn, D., Unterthiner, T., Mahendran, A., Heigold, G., Uszkoreit, J., Dosovitskiy, A., and Kipf, T.
+
+Object-centric learning with slot attention, 2020.
+
+[27]
+
+Micheli, V., Alonso, E., and Fleuret, F.
+
+Transformers are sample-efficient world models.
+
+International Conference on Learning Representations, 2022.
+
+doi: 10.48550/arXiv.2209.00588.
+
+[28]
+
+Micheli, V., Alonso, E., and Fleuret, F.
+
+Efficient world models with context-aware tokenization.
+
+In Forty-first International Conference on Machine Learning, 2024.
+
+URL https://openreview.net/forum?id=BiWIERWBFX.
+
+[29]
+
+Miladinović, Đ., Gondal, M. W., Schölkopf, B., Buhmann, J. M., and Bauer, S.
+
+Disentangled state space representations.
+
+arXiv preprint arXiv:1906.03255, 2019.
+
+[30]
+
+Nakano, A., Suzuki, M., and Matsuo, Y.
+
+Interaction-based disentanglement of entities for object-centric world models.
+
+In The Eleventh International Conference on Learning Representations, 2023.
+
+URL https://openreview.net/forum?id=JQc2VowqCzz.
+
+[31]
+
+Oord, A. v. d., Li, Y., and Vinyals, O.
+
+Representation learning with contrastive predictive coding.
+
+arXiv preprint arXiv:1807.03748, 2018.
+
+[32]
+
+Oquab, M., Darcet, T., Moutakanni, T., Vo, H. V., Szafraniec, M., Khalidov, V., Fernandez, P., Haziza, D., Massa, F., El-Nouby, A., Howes, R., Huang, P.-Y., Xu, H., Sharma, V., Li, S.-W., Galuba, W., Rabbat, M., Assran, M., Ballas, N., Synnaeve, G., Misra, I., Jegou, H., Mairal, J., Labatut, P., Joulin, A., and Bojanowski, P.
+
+Dinov2: Learning robust visual features without supervision, 2023.
+
+[33]
+
+Ravi, N., Gabeur, V., Hu, Y.-T., Hu, R., Ryali, C., Ma, T., Khedr, H., Rädle, R., Rolland, C., Gustafson, L., Mintun, E., Pan, J., Alwala, K. V., Carion, N., Wu, C.-Y., Girshick, R., Dollár, P., and Feichtenhofer, C.
+
+Sam 2: Segment anything in images and videos.
+
+arXiv preprint arXiv:2408.00714, 2024.
+
+URL https://arxiv.org/abs/2408.00714.
+
+[34]
+
+Sehgal, A., Grayeli, A., Sun, J. J., and Chaudhuri, S.
+
+Neurosymbolic grounding for compositional world models.
+
+International Conference on Learning Representations, 2023.
+
+doi: 10.48550/arXiv.2310.12690.
+
+[35]
+
+Seitzer, M., Horn, M., Zadaianchuk, A., Zietlow, D., Xiao, T., Simon-Gabriel, C.-J., He, T., Zhang, Z., Schölkopf, B., Brox, T., and Locatello, F.
+
+Bridging the gap to real-world object-centric learning.
+
+arXiv preprint arXiv: 2209.14860, 2022.
+
+[36]
+
+Simon, M. C., Frossard, P., and Vleeschouwer, C. D.
+
+Sequential representation learning via static-dynamic conditional disentanglement.
+
+In European Conference on Computer Vision, pp. 110–126. Springer, 2024.
+
+[37]
+
+Sutton, R. S.
+
+Integrated architectures for learning, planning, and reacting based on approximating dynamic programming.
+
+In Machine learning proceedings 1990, pp. 216–224. Elsevier, 1990.
+
+[38]
+
+Tseng, H.-Y., Jiang, L., Liu, C., Yang, M.-H., and Yang, W.
+
+Regularing generative adversarial networks under limited data.
+
+In CVPR, 2021.
+
+[39]
+
+Wu, J., Ma, H., Deng, C., and Long, M.
+
+Pre-training contextualized world models with in-the-wild videos for reinforcement learning.
+
+Advances in Neural Information Processing Systems, 36, 2024.
+
+[40]
+
+Wu, Z., Dvornik, N., Greff, K., Kipf, T., and Garg, A.
+
+Slotformer: Unsupervised visual dynamics simulation with object-centric models.
+
+International Conference on Learning Representations, 2022.
+
+doi: 10.48550/arXiv.2210.05861.
+
+[41]
+
+Wu, Z., Hu, J., Lu, W., Gilitschenski, I., and Garg, A.
+
+Slotdiffusion: Object-centric generative modeling with diffusion models.
+
+Advances in Neural Information Processing Systems, 36:50932–50958, 2023.
+
+[42]
+
+Yingzhen, L. and Mandt, S.
+
+Disentangled sequential autoencoder.
+
+In International Conference on Machine Learning, pp. 5670–5679. PMLR, 2018.
+
+[43]
+
+Zhao, L., Kong, L., Walters, R., and Wong, L. L.
+
+Toward compositional generalization in object-oriented world modeling.
+
+In Chaudhuri, K., Jegelka, S., Song, L., Szepesvari, C., Niu, G., and Sabato, S. (eds.), Proceedings of the 39th International Conference on Machine Learning, volume 162 of Proceedings of Machine Learning Research, pp. 26841–26864. PMLR, 17–23 Jul 2022.
+
+URL https://proceedings.mlr.press/v162/zhao22b.html.
+
+[44]
+
+Zhou, S., Du, Y., Chen, J., Li, Y., Yeung, D., and Gan, C.
+
+Robodreamer: Learning compositional world models for robot imagination.
+
+In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024. OpenReview.net, 2024.
+
+URL https://openreview.net/forum?id=kHjOmAUfVe.
+
+Appendix A Method Details
+
+A.1 Encoder
+
+The architecture and hyperparameter used during encoder training are shown in Table. 3.
+
+A.2 Dynamics
+
+During dynamic feature training, the slot reconstruction loss and the disentanglement loss may have conflicting gradient and hinder model learning. To mitigate this issue, we leverage gradient modification [24] to enhance the balance between two objectives.
+
+The architecture and hyperparameter used during encoder training are shown in Table. 4.
+
+Table 3: The Architecture and Hyperparameters of Encoder Learning.
+
+Name Value
+
+bigfish caveflyer coinrun dodgeball jumper ninja starpilot
+
+# slots 31 63 31 31 31 47 47
+
+slot dimension 256
+
+# slot attention iterations 3
+
+image size [224, 224, 3]
+
+patch size 16
+
+optimizer Adam
+
+learning rate 4e-4
+
+data size 1M
+
+epoch 15
+
+batch size 64
+
+Cosmos model Cosmos-0.1-Tokenizer-CI16x16
+
+Table 4: The Architecture and Hyperparameters of Dynamics Learning.
+
+Name Value
+
+dynamic feature dimension 256
+
+static feature dimension 256
+
+self-attention # layers 1
+
+self-attention model size 512
+
+self-attention # heads 8
+
+SSM # layers 2
+
+SSM model size 512
+
+SSM dstate\text{d}_{\text{state}} 64
+
+SSM dconv\text{d}_{\text{conv}} 4
+
+optimizer Adam
+
+learning rate 1e-4
+
+batch size 32
+
+Appendix B Experiment Details
+
+B.1 Evaluating Object-Centric Representation
+
+Table 5: slot-object binding accuracy, measured by FR-ARI (↑\uparrow).
+
+Environments Oracle Dyn-O (ours) SOLV
+
+bigfish 0.96 0.80 0.54
+
+coinrun 0.33 0.27 0.10
+
+dogeball 0.79 0.48 0.17
+
+starpilot 0.86 0.47 0.49
+
+average 0.74 0.51 0.33
+
+(a) Oracle
+
+(b) Dyn-O (ours)
+
+(c) SOLV
+
+(d) Oracle
+
+(e) Dyn-O (ours)
+
+(f) SOLV
+
+(g) Oracle
+
+(h) Dyn-O (ours)
+
+(i) SOLV
+
+(j) Oracle
+
+(k) Dyn-O (ours)
+
+(l) SOLV
+
+Figure 7: Qualitative evaluation of the object-centric representation learning in bigfish, coinrun, dodgeball, and starpilot.
+
+The object-centric representation evaluation for 4 procgen environments are shown in Table. 5 and Fig. 7. By leveraging segmentation masks only during training, Dyn-O significantly outperforms SOLV in all environments, in terms of slot-object binding accuracy.
+
+B.2 Evaluating World Model Accuracy
+
+Table 6: Rollout accuracy at 20-th timestamp, measured as mean and standard error.
+
+Environment Metric DreamerV3 Dyn-O w/o OC Dyn-O (ours)
+
+bigfish LPIPS (↓\downarrow) 0.39 ±\pm 0.01 0.36 ±\pm 0.01 0.25 ±\pm 0.01
+
+FVD (↓\downarrow) 567.20 ±\pm 11.18 248.94 ±\pm 16.32 126.88 ±\pm 6.42
+
+SSIM (↑\uparrow) 0.73 ±\pm 0.01 0.68 ±\pm 0.01 0.76 ±\pm 0.01
+
+PSNR (↑\uparrow) 19.34 ±\pm 0.14 20.16 ±\pm 0.27 20.28 ±\pm 0.30
+
+caveflyer LPIPS (↓\downarrow) 0.53 ±\pm 0.01 0.59 ±\pm 0.01 0.61 ±\pm 0.01
+
+FVD (↓\downarrow) 1104.50 ±\pm 18.87 966.07 ±\pm 28.71 877.74 ±\pm 20.99
+
+SSIM (↑\uparrow) 0.44 ±\pm 0.01 0.26 ±\pm 0.01 0.26 ±\pm 0.01
+
+PSNR (↑\uparrow) 11.99 ±\pm 0.12 10.93 ±\pm 0.19 10.82 ±\pm 0.13
+
+coinrun LPIPS (↓\downarrow) 0.34 ±\pm 0.01 0.36 ±\pm 0.01 0.28 ±\pm 0.01
+
+FVD (↓\downarrow) 530.31 ±\pm 10.51 583.11 ±\pm 16.07 266.13 ±\pm 6.16
+
+SSIM (↑\uparrow) 0.60 ±\pm 0.01 0.47 ±\pm 0.01 0.62 ±\pm 0.01
+
+PSNR (↑\uparrow) 14.22 ±\pm 0.25 12.61 ±\pm 0.14 13.56 ±\pm 0.19
+
+dodgeball LPIPS (↓\downarrow) 0.42 ±\pm 0.01 0.15 ±\pm 0.01 0.14 ±\pm 0.01
+
+FVD (↓\downarrow) 903.51 ±\pm 20.44 481.55 ±\pm 20.83 372.50 ±\pm 15.07
+
+SSIM (↑\uparrow) 0.50 ±\pm 0.01 0.72 ±\pm 0.01 0.76 ±\pm 0.01
+
+PSNR (↑\uparrow) 16.10 ±\pm 0.05 20.33 ±\pm 0.12 20.88 ±\pm 0.15
+
+ninja LPIPS (↓\downarrow) 0.48 ±\pm 0.01 0.49 ±\pm 0.01 0.45 ±\pm 0.01
+
+FVD (↓\downarrow) 423.27 ±\pm 14.26 521.32 ±\pm 15.85 313.57 ±\pm 9.73
+
+SSIM (↑\uparrow) 0.45 ±\pm 0.01 0.33 ±\pm 0.01 0.54 ±\pm 0.01
+
+PSNR (↑\uparrow) 12.58 ±\pm 0.17 12.80 ±\pm 0.10 11.95 ±\pm 0.12
+
+starpilot LPIPS (↓\downarrow) 0.37 ±\pm 0.01 0.50 ±\pm 0.01 0.22 ±\pm 0.01
+
+FVD (↓\downarrow) 626.47 ±\pm 14.95 429.36 ±\pm 15.46 211.27 ±\pm 12.70
+
+SSIM (↑\uparrow) 0.69 ±\pm 0.01 0.72 ±\pm 0.01 0.76 ±\pm 0.01
+
+PSNR (↑\uparrow) 19.99 ±\pm 0.08 19.76 ±\pm 0.23 20.55 ±\pm 0.13
+
+The world model accuracy for other procgen environments are shown in Table. 6 and Fig. 8 - Fig. 10. In most environments, Dyn-O significantly outperforms baselines in term of prediction accuracy.
+
+Figure 8: 20-step rollouts in dodgeball. 1st row: ground-truth, 2nd row: Dyn-O (ours), 3rd row: DreamerV3, and 4th row: Dyn-O w/o OC. Dyn-O significantly outperforms dreamer, with sharp player shape and accurate predictions of threw balls.
+
+Figure 9: 20-step rollouts in jumper. 1st row: ground-truth, 2nd row: Dyn-O (ours), 3rd row: DreamerV3, and 4th row: Dyn-O w/o OC. Dyn-O significantly outperforms dreamer, with sharp wall and player trail until 10th timestamp.
+
+Figure 10: 20-step rollouts in ninja. 1st row: ground-truth, 2nd row: Dyn-O (ours), 3rd row: DreamerV3, and 4th row: Dyn-O w/o OC. Dyn-O significantly outperforms dreamer, with sharper wall shape at 15-th timestamp.
+
+B.3 Evaluating Static-Dynamic Disentanglement
+
+The probing accuracy for other procgen environments are shown in Table. 7 - 10. The same privilege information may belong to different properties in different environments, which we label out in the tables. In some environments, the same privilege information can be static properties of some objects and can dynamic for other objects. In such case, we mark such privilege information as "mixed".
+
+Table 7: Probing accuracy (↑\uparrow), in percentage (%), on bigfish privilege properties.
+
+mean R values mean G values mean B values x position y position area
+
+static static static dynamic static static
+
+slots 74.7 ±\pm 0.0 77.9 ±\pm 0.0 83.8 ±\pm 0.0 97.7 ±\pm 0.0 98.3 ±\pm 0.0 100.0 ±\pm 0.0
+
+dynamic features 49.3 ±\pm 3.0 48.4 ±\pm 2.4 47.4 ±\pm 3.7 94.0 ±\pm 1.9 45.2 ±\pm 5.1 95.9 ±\pm 1.2
+
+static features 65.8 ±\pm 4.2 67.6 ±\pm 4.8 77.5 ±\pm 1.2 29.3 ±\pm 0.4 88.8 ±\pm 0.7 100.0 ±\pm 0.0
+
+random features 37.6 ±\pm 0.0 31.8 ±\pm 0.0 37.3 ±\pm 0.0 19.2 ±\pm 0.0 20.8 ±\pm 0.0 88.6 ±\pm 0.0
+
+Table 8: Probing accuracy (↑\uparrow), in percentage (%), on dodgeball privilege properties.
+
+mean R values mean G values mean B values x position y position area
+
+static static static mixed mixed static
+
+slots 90.2 ±\pm 0.0 91.7 ±\pm 0.0 91.2 ±\pm 0.0 98.7 ±\pm 0.0 98.7 ±\pm 0.0 99.8 ±\pm 0.0
+
+dynamic features 66.0 ±\pm 1.6 62.4 ±\pm 1.2 61.1 ±\pm 1.8 55.4 ±\pm 1.8 57.7 ±\pm 2.5 95.3 ±\pm 1.7
+
+static features 73.1 ±\pm 1.2 74.2 ±\pm 1.4 75.5 ±\pm 1.7 74.9 ±\pm 2.4 70.4 ±\pm 2.9 99.3 ±\pm 0.0
+
+random features 53.3 ±\pm 0.0 35.5 ±\pm 0.0 42.9 ±\pm 0.0 20.1 ±\pm 0.0 19.7 ±\pm 0.0 90.1 ±\pm 0.0
+
+Table 9: Probing accuracy (↑\uparrow), in percentage (%), on ninja privilege properties.
+
+mean R values mean G values mean B values x position y position area
+
+static static static dynamic dynamic dynamic
+
+slots 87.1 ±\pm 0.0 80.7 ±\pm 0.0 86.1 ±\pm 0.0 95.0 ±\pm 0.0 96.6 ±\pm 0.0 97.3 ±\pm 0.0
+
+dynamic features 60.7 ±\pm 9.7 51.3 ±\pm 8.2 60.6 ±\pm 9.0 86.3 ±\pm 3.0 88.1 ±\pm 0.3 87.6 ±\pm 2.2
+
+static features 77.6 ±\pm 2.9 62.2 ±\pm 0.4 79.6 ±\pm 0.4 35.9 ±\pm 0.9 37.8 ±\pm 1.1 82.2 ±\pm 1.3
+
+random features 32.9 ±\pm 0.0 25.4 ±\pm 0.0 31.3 ±\pm 0.0 25.0 ±\pm 0.0 19.5 ±\pm 0.0 80.5 ±\pm 0.0
+
+Table 10: Probing accuracy (↑\uparrow), in percentage (%), on starpilot privilege properties.
+
+mean R values mean G values mean B values x position y position area
+
+static static static dynamic static static
+
+slots 71.5 ±\pm 0.0 79.1 ±\pm 0.0 71.0 ±\pm 0.0 97.2 ±\pm 0.0 97.5 ±\pm 0.0 99.5 ±\pm 0.0
+
+dynamic features 55.6 ±\pm 7.2 66.5 ±\pm 6.4 55.3 ±\pm 6.2 94.8 ±\pm 0.9 77.0 ±\pm 14.2 97.9 ±\pm 1.7
+
+static features 55.9 ±\pm 1.1 70.7 ±\pm 1.1 50.5 ±\pm 1.8 26.8 ±\pm 0.7 76.6 ±\pm 3.2 99.2 ±\pm 0.0
+
+random features 35.9 ±\pm 0.0 50.6 ±\pm 0.0 36.3 ±\pm 0.0 18.3 ±\pm 0.0 22.7 ±\pm 0.0 92.0 ±\pm 0.0

@@ -1,0 +1,2531 @@
+Beyond One Shot, Beyond One Perspective: Cross-View and Long-Horizon Distillation for Better LiDAR Representations
+
+Xiang Xu
+
+Lingdong Kong
+
+Song Wang
+
+Affiliation: Nanjing University of Aeronautics and Astronautics National University of Singapore Zhejiang University
+
+Chuanwei Zhou
+
+Qingshan Liu
+
+Affiliation: Nanjing University of Posts and Telecommunications SKL-TI
+
+Code & Project:https://github.com/Xiangxu-0103/LiMA
+
+Abstract
+
+LiDAR representation learning aims to extract rich structural and semantic information from large-scale, readily available datasets, reducing reliance on costly human annotations. However, existing LiDAR representation strategies often overlook the inherent spatiotemporal cues in LiDAR sequences, limiting their effectiveness. In this work, we propose LiMA, a novel long-term image-to-LiDAR Memory Aggregation framework that explicitly captures longer range temporal correlations to enhance LiDAR representation learning. LiMA comprises three key components: 1) a Cross-View Aggregation module that aligns and fuses overlapping regions across neighboring camera views, constructing a more unified and redundancy-free memory bank; 2) a Long-Term Feature Propagation mechanism that efficiently aligns and integrates multi-frame image features, reinforcing temporal coherence during LiDAR representation learning; and 3) a Cross-Sequence Memory Alignment strategy that enforces consistency across driving sequences, improving generalization to unseen environments. LiMA maintains high pretraining efficiency and incurs no additional computational overhead during downstream tasks. Extensive experiments on mainstream LiDAR-based perception benchmarks demonstrate that LiMA significantly improves both LiDAR semantic segmentation and 3D object detection. We hope this work inspires more effective pretraining paradigms for autonomous driving. The code has be made publicly accessible for future research.
+
+†† (∗)(*) Project lead. (🖂)(\textrm{\Letter}) Corresponding author.
+
+1 Introduction
+
+LiDAR sensors provide high-resolution spatial information and are essential for precise environmental perception and safe navigation [73, 36, 3, 42]. However, achieving accurate perception relies on large-scale, densely labeled datasets, which are costly and labor-intensive to acquire, thereby limiting scalability in real-world applications [19, 15, 21, 80].
+
+To mitigate this challenge, recent advances in data representation learning leverage large-scale, easily accessible datasets to explore inherent semantic structures [15, 86, 88, 51]. Among these approaches, image-to-LiDAR pretraining methods [68, 63, 54, 104] utilize rich visual priors from RGB images to improve LiDAR feature learning. However, as illustrated in Fig. 1(a), these methods primarily focus on spatial alignment while overlooking the temporal dynamics in LiDAR sequences. As a result, they struggle to capture motion patterns and scene evolution, which are crucial for robust perception in dynamic environments [27, 45, 90, 22].
+
+Figure 1: Illustrative examples of image-to-LiDAR pretraining paradigms. (a) Spatial Alignment aligns LiDAR features with corresponding image features in the spatial domain without considering temporal consistency. (b) Short-Term methods propagate LiDAR features frame by frame, ensuring feature consistency across neighboring frames, but fail to capture long-term dependencies. (c) Our approach leverages Long-Term image sequences to enrich LiDAR representations, enabling a more comprehensive understanding of long-range dependencies and motion patterns.
+
+Recent works [49, 60, 96] incorporate short-term temporal modeling to mitigate this limitation. As shown in Fig. 1(b), these approaches enforce feature consistency across adjacent frames, capturing local motion cues and ensuring smooth feature transitions. However, they rely primarily on frame-to-frame propagation, which maintains local consistency but lacks the capacity to model long-range dependencies and global scene transformations over extended durations. This limitation hinders the ability to construct stable, high-level representations crucial for understanding long-term motion trends and structural variations.
+
+Since LiDAR-based perception tasks inherently involve sequential data, long-term modeling is essential for capturing stable, high-level features that encode extended motion trajectories and scene transitions [79, 44, 50]. Unlike short-term methods that focus on immediate feature alignment, long-term modeling provides a more comprehensive understanding of dynamic environments [91]. This is particularly beneficial for tasks such as motion forecasting, behavior prediction, and autonomous decision-making [16, 76, 66].
+
+To bridge this gap, we propose long-term image-to-LiDAR Memory Aggregation (LiMA), a simple yet effective pretraining framework that explicitly models temporal structures in driving sequences, as illustrated in Fig. 1(c). LiMA introduces three key components to enhance LiDAR representation learning from long-term image sequences.
+
+•
+
+Cross-View Aggregation. To mitigate redundancy in overlapping camera views, this module identifies and unifies shared regions across multiple viewpoints, reinforcing spatial consistency in LiDAR representations. By aligning and fusing features, it constructs a high-quality memory bank for long-term feature propagation.
+
+•
+
+Long-Term Feature Propagation. To capture long-range dependencies, stored features in the memory bank are transformed into the ego-vehicle coordinate frame, ensuring feature alignment across frames for seamless temporal fusion. This process establishes a temporally coherent image representation, which is distilled into the LiDAR model to encode motion patterns from extended image sequences. The memory bank is dynamically updated in a first-in, first-out (FIFO) manner, enabling continuous temporal propagation across LiDAR frames.
+
+•
+
+Cross-Sequence Memory Alignment. To improve robustness across diverse driving conditions, this strategy synthesizes mixed scenes from distinct sequences, facilitating adaptation to varying environments. By maintaining structural coherence with sequence-specific memory banks, it ensures robust feature alignment and improves generalization across heterogeneous driving scenarios.
+
+By integrating these three components, LiMA effectively captures both spatial and temporal correlations within and across driving sequences. Extensive experiments on multiple 3D perception benchmarks validate its effectiveness, demonstrating substantial performance gains in both LiDAR semantic segmentation and object detection tasks. Notably, Our framework ensures high pretraining efficiency with an increased number of frames, requiring no more than 2020 hours for pretraining. Furthermore, LiMA introduces no additional computational overhead during downstream tasks, ensuring efficient deployment.
+
+To summarize, this work makes contributions as follows:
+
+•
+
+We propose LiMA, a long-term image-to-LiDAR memory aggregation framework that captures extended temporal dependencies to improve LiDAR representations.
+
+•
+
+We introduce three key components: a cross-view aggregation module, a long-term feature propagation module, and a cross-sequence memory alignment strategy, which collectively enhance spatial consistency and temporal robustness across both intra- and inter-sequence domains.
+
+•
+
+Extensive experiments across multiple 3D perception benchmarks demonstrate the effectiveness of our method, achieving significant performance improvements in LiDAR semantic segmentation and object detection tasks.
+
+2 Related Work
+
+LiDAR Scene Understanding. LiDAR sensors provide high-precision 3D environmental representations essential for autonomous driving [9, 35, 8, 41]. However, the sparsity and irregularity of LiDAR point clouds pose challenges for accurate perception. To address this, existing methods transform point clouds into various representations, including raw points [64, 65, 26, 77, 71, 70], bird’s-eye view (BEV) [105, 109, 39, 7], range images [56, 92, 1, 32, 97], sparse voxels [12, 75, 110, 24, 25], and multi-view formats [93, 111, 48, 11, 100, 94, 62]. While these methods achieve strong performance, they rely heavily on large-scale labeled datasets, which are expensive and time-consuming to obtain. To mitigate this challenge, recent studies have explored semi-supervised [34, 38, 40, 82] and weakly-supervised [46, 78, 95, 55, 81] learning strategies to reduce annotation costs while maintaining high performance in LiDAR-based perception tasks.
+
+Image-to-LiDAR Data Pretraining. Pretraining facilitates effective feature learning by leveraging tailored objectives such as mask modeling [61, 103], contrastive learning [89, 69], and reconstruction [28, 107]. However, early methods are limited to single-modal point clouds, limiting their scalability and adaptability in large-scale driving environments. To address this constraint, SLidR [68] introduces a pioneering cross-sensor contrastive learning, aligning pretrained image and corresponding LiDAR features. Building on this foundation, subsequent works have incorporated more advanced techniques, including class balance strategies [54], semantic-coherent superpixels [49, 96, 37, 99], hybrid representations [104, 98], and knowledge distillation [63]. Despite these advancements, existing approaches largely overlook the temporal dynamics within LiDAR sequences, which are crucial for capturing motion patterns.
+
+Temporal Modeling for LiDAR Representation. LiDAR data inherently capture spatiotemporal dynamics, yet early research predominantly focused on object- or human-centric point clouds [10, 47, 29, 57, 83], limiting scalability in the highly dynamic and unstructured environments of autonomous driving. To enhance temporal coherence across consecutive scans, recent works have explored various strategies. TriCC [60] enforces triangle consistency to learn temporal relationships, preserving structural integrity over time. Seal [49] utilizes RANSAC-based object segmentation [17] across LiDAR frames to facilitate contrastive learning. SuperFlow [96] enhances temporal modeling by estimating semantic flow across scans, effectively capturing motion cues. However, these methods primarily operate in a frame-by-frame manner, which limits their ability to model long-term dependencies and global scene evolution. In this work, we propose a novel framework that implicitly incorporates long-range temporal information from image sequences into LiDAR representation learning, enabling a more comprehensive understanding of spatiotemporal relationships beyond local pairwise constraints.
+
+3 Revisit Image-to-LiDAR Data Pretraining
+
+In this section, we revisit common strategies for image-to-LiDAR pretraining, including contrastive learning, knowledge distillation, and temporal modeling.
+
+3.1 Preliminaries
+
+Image-to-LiDAR Calibration. Autonomous driving systems integrate LiDAR and multiple cameras, requiring precise spatial and temporal alignment for effective multimodal perception. Temporal alignment ensures both sensors capture the scene simultaneously, mitigating motion-induced artifacts. Spatial alignment involves estimating extrinsic parameters to transform LiDAR point clouds into the camera frame, enabling accurate feature fusion.
+
+Formally, let 𝒫t∈ℝN×4\mathcal{P}^{t}\in\mathbb{R}^{N\times 4} denote a point cloud with NN points at timestamp tt, where each point 𝐩it\mathbf{p}_{i}^{t} consists of spatial coordinates (xit,yit,zit)(x_{i}^{t},y_{i}^{t},z_{i}^{t}) and intensity ritr_{i}^{t}. The corresponding camera image ℐt∈ℝH×W×3\mathcal{I}^{t}\in\mathbb{R}^{H\times W\times 3} has a resolution of H×WH\times W. Each LiDAR point 𝐩i\mathbf{p}_{i} is projected onto the camera plane (uit,vit)(u_{i}^{t},v_{i}^{t}) via the following formulation:
+
+[uit,vit]T=1zit×ΓKt×ΓCt×[xit,yit,zit]T,\left[u_{i}^{t},v_{i}^{t}\right]^{\text{T}}=\frac{1}{z_{i}^{t}}\times\Gamma_{K}^{t}\times\Gamma_{C}^{t}\times\left[x_{i}^{t},y_{i}^{t},z_{i}^{t}\right]^{\text{T}}~,
+
+(1)
+
+where ΓKt\Gamma_{K}^{t} is the camera intrinsic matrix and ΓCt\Gamma_{C}^{t} is the extrinsic transformation from LiDAR to the camera frame. This process establishes a set of point-pixel correspondences {𝐩i,𝐜i}i=1M\left\{\mathbf{p}_{i},\mathbf{c}_{i}\right\}_{i=1}^{M}, where MM denotes the number of valid projections within the image bounds.
+
+Pretraining Objective. The image network 𝒢θi:ℝH×W×3→ℝH×W×C\mathcal{G}_{\theta_{i}}:\mathbb{R}^{H\times W\times 3}\to\mathbb{R}^{H\times W\times C}, with pretrained parameters θi\theta_{i}, extracts a CC-dimensional feature map ℱit\mathcal{F}_{i}^{t} from ℐt\mathcal{I}^{t}. Similarly, the LiDAR network 𝒢θp:ℝN×4→ℝN×C\mathcal{G}_{\theta_{p}}:\mathbb{R}^{N\times 4}\to\mathbb{R}^{N\times C}, parameterized by θp\theta_{p}, extracts point features ℱpt\mathcal{F}_{p}^{t} from 𝒫t\mathcal{P}^{t}. The pretraining objective optimizes θp\theta_{p} such that ℱpt\mathcal{F}_{p}^{t} aligns with ℱit\mathcal{F}_{i}^{t}, allowing the LiDAR model to inherit semantic priors from the image domain while reducing reliance on labeled datasets.
+
+3.2 Pretraining Methods
+
+Contrastive Learning. Contrastive learning improves cross-modal alignment by constructing positive and negative feature pairs. In image-to-LiDAR learning, contrastive losses can be formulated at the point-pixel [52] or superpoint-superpixel [68, 54, 49, 96] levels:
+
+ℒcont​(ℱit,ℱpt)=1M​∑j=1Mlog⁡e⟨𝐟(i,j)t,𝐟(p,j)t⟩/τ∑k=1Me⟨𝐟(i,k)t,𝐟(p,j)t⟩/τ,\mathcal{L}_{\mathrm{cont}}(\mathcal{F}_{i}^{t},\mathcal{F}_{p}^{t})=\frac{1}{M}\sum_{j=1}^{M}\log\frac{e^{\langle\mathbf{f}_{(i,j)}^{t},\mathbf{f}_{(p,j)}^{t}\rangle/\tau}}{\sum_{k=1}^{M}e^{\langle\mathbf{f}_{(i,k)}^{t},\mathbf{f}_{(p,j)}^{t}\rangle/\tau}}~,
+
+(2)
+
+where ⟨⋅,⋅⟩\langle\cdot,\cdot\rangle denotes the dot product of feature embeddings, and τ>0\tau>0 is a temperature scaling factor. This loss encourages positive feature pairs to be closer while pushing apart negatives, fostering modality-invariant representations.
+
+Knowledge Distillation. Knowledge distillation transfers knowledge from a pretrained image model to a LiDAR model, enforcing feature consistency [63]. A common objective is the ℓ2\ell_{2} loss, directly operating in the feature space:
+
+ℒdist​(ℱit,ℱpt)=1M​∑j=1M‖𝐟(i,j)t−𝐟(p,j)t‖2.\mathcal{L}_{\mathrm{dist}}(\mathcal{F}_{i}^{t},\mathcal{F}_{p}^{t})=\frac{1}{M}\sum\nolimits_{j=1}^{M}\|\mathbf{f}_{(i,j)}^{t}-\mathbf{f}_{(p,j)}^{t}\|_{2}~.
+
+(3)
+
+By minimizing feature discrepancies, this loss aligns image and LiDAR features, allowing the LiDAR model to leverage image priors while maintaining computational efficiency.
+
+Temporal Modeling. Temporal modeling captures dependencies across consecutive LiDAR scans. To enforce feature consistency across frames, objects are first segmented, and temporal contrastive learning is applied [49, 96]:
+
+ℒcont​(ℱpt,ℱpt+1)=1S​∑j=1Slog⁡e⟨𝐟(p,j)t,𝐟(p,j)t+1⟩/τ∑k=1Se⟨𝐟(p,k)t,𝐟(p,j)t+1⟩/τ,\mathcal{L}_{\mathrm{cont}}(\mathcal{F}_{p}^{t},\mathcal{F}_{p}^{t+1})=\frac{1}{S}\sum_{j=1}^{S}\log\frac{e^{\langle\mathbf{f}_{(p,j)}^{t},\mathbf{f}_{(p,j)}^{t+1}\rangle/\tau}}{\sum_{k=1}^{S}e^{\langle\mathbf{f}_{(p,k)}^{t},\mathbf{f}_{(p,j)}^{t+1}\rangle/\tau}}~,
+
+(4)
+
+where SS is the number of segmented objects. By maximizing feature similarity between corresponding objects across frames while contrasting them with non-corresponding ones, this loss enforces temporal coherence, enhancing motion-awareness in LiDAR representations.
+
+Figure 2: Overview of the LiMA framework. At each timestamp tt, multi-view image features are first extracted and unified through the Cross-View Aggregation module, producing ℱut\mathcal{F}_{u}^{t} (Sec. 4.1). A Memory Bank is introduced to maintain unified image features from the past kk frames, enabling temporal feature propagation and fusion with ℱut\mathcal{F}_{u}^{t} to capture Long-Term Motion Patterns ℱdt\mathcal{F}_{d}^{t} (Sec. 4.2). The enriched temporal features are distilled into LiDAR representation ℱpt\mathcal{F}_{p}^{t}, enabling Cross-Modal Learning. The memory bank is continuously updated in a first-in, first-out (FIFO) manner, ensuring effective feature propagation and refinement for future frames.
+
+4 Methodology
+
+As revisited in Sec. 3, existing approaches [68, 63, 49, 96] focus on spatial alignment or short-term feature propagation, neglecting long-term dependencies, which are crucial for modeling stable representations and extended scene transitions. To address these limitations, we introduce long-term image-to-LiDAR Memory Aggregation (LiMA), a simple yet effective framework that distills rich motion patterns from longer sequences into LiDAR representations, enhancing the robustness and generalizability in LiDAR data pretraining. The overall architecture of LiMA is illustrated in Fig. 2. It comprises three key components: cross-view aggregation, which unifies multi-view image features to construct a high-quality memory bank (cf. Sec. 4.1), a long-term feature propagation module, which enforces temporal consistency and propagates long-term motion cues (cf. Sec. 4.2), and a cross-sequence memory alignment mechanism, which improves robustness by aligning long-term features across diverse driving contexts (cf. Sec. 4.3).
+
+4.1 Cross-View Aggregation
+
+Motivation. Autonomous vehicles utilize multiple cameras to achieve a surround-view perception of their environment, ensuring comprehensive scene coverage. However, due to the inherent overlap in neighboring cameras’ fields of view, redundant yet complementary visual information is captured across multiple perspectives. When LiDAR points are projected onto these camera views, they may be mapped to multiple pixel locations, resulting in inconsistent feature representations. This multi-view ambiguity introduces conflicts during feature alignment, leading to optimization instability and degraded learning efficiency.
+
+Cross-View Aggregation. To address this challenge, we propose a cross-view aggregation mechanism that unifies feature representations across different camera perspectives. Specifically, for each LiDAR point appearing in multiple views, we extract the corresponding pixel-aligned features {𝐟(i,j)t}j=1V\{\mathbf{f}^{t}_{(i,j)}\}_{j=1}^{V} from VV cameras and aggregate them with an averaging operation to obtain the unified feature representation ℱut\mathcal{F}^{t}_{u}. This operation produces a unified feature representation that mitigates inconsistencies while preserving complementary information from different perspectives. Compared to alternative fusion strategies, such as max or attention-based aggregation, our mean aggregation provides a balanced fusion of cross-view information while naturally adapting to variations in sensor configurations, ensuring stable and efficient multi-view feature integration.
+
+Role in Our Framework. The cross-view aggregation module enhances the spatial coherence of LiDAR features by unifying multi-view representations, mitigating optimization conflicts, and ensuring stable and efficient training. This strengthens the model’s capacity to learn robust and invariant representations, providing a more consistent and informative feature space for the memory bank.
+
+4.2 Long-Term Feature Propagation
+
+Motivation. Capturing long-range temporal dependencies is crucial for robust autonomous driving perception [44, 79, 50]. However, directly extracting features from historical frames at every timestep incurs significant computational and memory overhead. To tackle this challenge, we propose a long-term feature propagation strategy that efficiently retains and aggregates informative representations from past frames. By ensuring temporal alignment and reducing redundant computations, this approach enables LiDAR features to capture rich motion-aware contextual information while maintaining computational efficiency.
+
+Long-Term Feature Alignment & Propagation. At each timestamp tt, we maintain a structured memory bank that stores compact yet informative unified image features from the past kk frames, denoted as {ℱut−k,…,ℱut−1}\{\mathcal{F}_{u}^{t-k},\dots,\mathcal{F}_{u}^{t-1}\}. To ensure temporal alignment, we first apply ego-motion transformation, warping historical features into the current frame’s coordinate space through temporal calibration [79]. This yields a set of frame-aligned features {ℱ^ut−k,…,ℱ^ut−1}\{\widehat{\mathcal{F}}_{u}^{t-k},\dots,\widehat{\mathcal{F}}_{u}^{t-1}\}, effectively compensating for vehicle motion and viewpoint variations. The aligned features are then efficiently retrieved and aggregated with the current frame’s features ℱut\mathcal{F}_{u}^{t} via average pooling, resulting in a temporally enriched representation ℱdt\mathcal{F}_{d}^{t}. Finally, ℱdt\mathcal{F}_{d}^{t} is distilled into LiDAR representations ℱpt\mathcal{F}_{p}^{t} to facilitate the pretraining objective, as depicted in Eq. 3. To ensure computational efficiency, the memory bank employs a first-in, first-out (FIFO) update strategy, continuously storing the latest ℱut\mathcal{F}_{u}^{t} while discarding obsolete frames, thereby preserving essential long-term information without incurring excessive memory overhead.
+
+Role in Our Framework. Long-term feature propagation serves as a cornerstone of LiMA, enabling the model to capture temporal dynamics efficiently while avoiding redundant computations. By integrating motion-aware contexture information across frames, our approach significantly enhances the spatial-temporal consistency of LiDAR feature learning. Unlike conventional methods that process each frame independently, LiMA exploits historical context to improve generalization within driving sequences.
+
+4.3 Cross-Sequence Memory Alignment
+
+Figure 3: Illustration of cross-sequence memory alignment. Existing mixed strategies [34, 84] are utilized to blend two LiDAR scenes from distinct sequences, generating out-of-distribution variations. This process encourages feature alignment across sequences by leveraging memory banks from the original sequences.
+
+Motivation. While our framework effectively retains historical context within a single driving sequence, its reliance on intra-sequence consistency constrains its ability to generalize across diverse real-world scenarios. Autonomous driving environments undergo substantial variations in weather, illumination, and road structures, necessitating a mechanism that enforces feature alignment not only within a sequence but also across different driving contexts.
+
+Cross-Sequence Adaptation. To address this challenge, we propose a cross-sequence memory alignment strategy designed to enhance feature consistency and improve generalization across diverse driving scenarios. As illustrated in Fig. 3, given two LiDAR point clouds 𝒫1\mathcal{P}_{1} and 𝒫2\mathcal{P}_{2} from distinct sequences, we leverage established mixing strategies, such as LaserMix [34] and PolarMix [84], to generate a synthetic mixed scene 𝒫m\mathcal{P}_{m}. This mixed representation introduces controlled out-of-distribution variations, facilitating alignment across heterogeneous driving conditions. To reinforce feature consistency, the mixed features are optimized to maintain structural coherence with the original sequence memory banks, ensuring robust adaptation across both spatial and temporal domains.
+
+Role in Our Framework. The proposed cross-sequence memory alignment functions as a mixed-training strategy designed to bridge domain gaps across driving sequences, maintain long-term feature coherence, and enhance generalization in dynamic real-world settings. By integrating cross-sequence consistency into the learning process, LiMA significantly improves the robustness and transferability of LiDAR-based representations, enabling more reliable downstream perception across diverse environments.
+
+Table 1: Comparisons of state-of-the-art LiDAR pretraining methods pretrained on nuScenes [5] and fine-tuned on nuScenes [18], SemanticKITTI [2], and Waymo Open [74] datasets, respectively, with specific data portions. LP denotes linear probing with frozen backbones. All scores are given in percentage (%). The Best and 2nd Best scores under each group are highlighted in Green and Red.
+
+Method Venue Backbone Backbone Frames nuScenes
+
+KITTI
+
+Waymo
+
+(2D) (3D)
+
+LP
+
+1%
+
+5%
+
+10%
+
+25%
+
+Full
+
+1%
+
+1%
+
+Random - - - -
+
+8.10{8.10}
+
+30.30{30.30}
+
+47.84{47.84}
+
+56.15{56.15}
+
+65.48{65.48}
+
+74.66{74.66}
+
+39.50{39.50}
+
+39.41{39.41}
+
+SLidR [68] CVPR’22
+
+ResNet-50
+
+[23]
+
+MinkUNet-34
+
+[12]
+
+11
+
+38.8038.80
+
+38.3038.30
+
+52.4952.49
+
+59.8459.84
+
+66.9166.91
+
+74.7974.79
+
+44.6044.60
+
+47.12\mathbf{47.12}
+
+ST-SLidR [54] CVPR’23 11
+
+40.4840.48
+
+40.7540.75
+
+54.6954.69
+
+60.7560.75
+
+67.7067.70
+
+75.1475.14
+
+44.7244.72
+
+44.9344.93
+
+TriCC [60] CVPR’23 22
+
+38.0038.00
+
+41.2041.20
+
+54.1054.10
+
+60.4060.40
+
+67.6067.60
+
+75.6075.60
+
+45.9045.90
+
+-
+
+Seal [49] NeurIPS’23 22
+
+44.95\mathbf{44.95}
+
+45.84\mathbf{45.84}
+
+55.6455.64
+
+62.97\mathbf{62.97}
+
+68.4168.41
+
+75.6075.60
+
+46.6346.63
+
+49.34\mathbf{49.34}
+
+CSC [6] CVPR’24 11
+
+46.00\mathbf{46.00}
+
+47.00\mathbf{47.00}
+
+57.00\mathbf{57.00}
+
+63.30\mathbf{63.30}
+
+68.60\mathbf{68.60}
+
+75.70\mathbf{75.70}
+
+47.20\mathbf{47.20}
+
+-
+
+HVDistill [104] IJCV’24 11
+
+39.5039.50
+
+42.7042.70
+
+56.60\mathbf{56.60}
+
+62.9062.90
+
+69.30\mathbf{69.30}
+
+76.60\mathbf{76.60}
+
+49.70\mathbf{49.70}
+
+-
+
+SLidR [68] CVPR’22
+
+ViT-S
+
+[14]
+
+MinkUNet-34
+
+[12]
+
+11
+
+44.7044.70
+
+41.1641.16
+
+53.6553.65
+
+61.4761.47
+
+66.7166.71
+
+74.2074.20
+
+44.6744.67
+
+47.5747.57
+
+Seal [49] NeurIPS’23 22
+
+45.1645.16
+
+44.2744.27
+
+55.1355.13
+
+62.4662.46
+
+67.6467.64
+
+75.5875.58
+
+46.5146.51
+
+48.6748.67
+
+SuperFlow [96] ECCV’24 33
+
+46.4446.44
+
+47.81\mathbf{47.81}
+
+59.44\mathbf{59.44}
+
+64.47\mathbf{64.47}
+
+69.20\mathbf{69.20}
+
+76.54\mathbf{76.54}
+
+47.97\mathbf{47.97}
+
+49.94\mathbf{49.94}
+
+ScaLR [63] CVPR’24 11
+
+49.66\mathbf{49.66}
+
+45.8945.89
+
+56.5256.52
+
+61.0761.07
+
+65.7965.79
+
+73.3973.39
+
+46.0646.06
+
+47.6747.67
+
+LiMA Ours 66
+
+54.76\mathbf{54.76}
+
+48.75\mathbf{48.75}
+
+60.83\mathbf{60.83}
+
+65.41\mathbf{65.41}
+
+69.31\mathbf{69.31}
+
+76.94\mathbf{76.94}
+
+49.28\mathbf{49.28}
+
+50.23\mathbf{50.23}
+
+SLidR [68] CVPR’22
+
+ViT-B
+
+[14]
+
+MinkUNet-34
+
+[12]
+
+11
+
+45.3545.35
+
+41.6441.64
+
+55.8355.83
+
+62.6862.68
+
+67.6167.61
+
+74.9874.98
+
+45.5045.50
+
+48.3248.32
+
+Seal [49] NeurIPS’23 22
+
+46.5946.59
+
+45.9845.98
+
+57.1557.15
+
+62.7962.79
+
+68.1868.18
+
+75.4175.41
+
+47.2447.24
+
+48.9148.91
+
+SuperFlow [96] ECCV’24 33
+
+47.6647.66
+
+48.0948.09
+
+59.66\mathbf{59.66}
+
+64.52\mathbf{64.52}
+
+69.79\mathbf{69.79}
+
+76.57\mathbf{76.57}
+
+48.40\mathbf{48.40}
+
+50.20\mathbf{50.20}
+
+ScaLR [63] CVPR’24 11
+
+51.90\mathbf{51.90}
+
+48.90\mathbf{48.90}
+
+57.6957.69
+
+62.8862.88
+
+66.8566.85
+
+74.1574.15
+
+47.7747.77
+
+49.3849.38
+
+LiMA Ours 66
+
+56.65\mathbf{56.65}
+
+51.29\mathbf{51.29}
+
+61.11\mathbf{61.11}
+
+65.62\mathbf{65.62}
+
+70.43\mathbf{70.43}
+
+76.91\mathbf{76.91}
+
+50.44\mathbf{50.44}
+
+51.35\mathbf{51.35}
+
+SLidR [68] CVPR’22
+
+ViT-L
+
+[14]
+
+MinkUNet-34
+
+[12]
+
+11
+
+45.7045.70
+
+42.7742.77
+
+57.4557.45
+
+63.2063.20
+
+68.1368.13
+
+75.5175.51
+
+47.0147.01
+
+48.6048.60
+
+Seal [49] NeurIPS’23 22
+
+46.8146.81
+
+46.2746.27
+
+58.1458.14
+
+63.2763.27
+
+68.6768.67
+
+75.6675.66
+
+47.5547.55
+
+50.0250.02
+
+SuperFlow [96] ECCV’24 33
+
+48.0148.01
+
+49.95\mathbf{49.95}
+
+60.72\mathbf{60.72}
+
+65.09\mathbf{65.09}
+
+70.01\mathbf{70.01}
+
+77.19\mathbf{77.19}
+
+49.07\mathbf{49.07}
+
+50.67\mathbf{50.67}
+
+ScaLR [63] CVPR’24 11
+
+51.77\mathbf{51.77}
+
+49.1349.13
+
+58.3658.36
+
+62.7562.75
+
+66.8066.80
+
+74.1674.16
+
+48.6448.64
+
+49.7249.72
+
+LiMA Ours 66
+
+56.67\mathbf{56.67}
+
+53.22\mathbf{53.22}
+
+62.46\mathbf{62.46}
+
+66.00\mathbf{66.00}
+
+70.59\mathbf{70.59}
+
+77.23\mathbf{77.23}
+
+52.29\mathbf{52.29}
+
+51.19\mathbf{51.19}
+
+Table 2: Domain generalization study of different LiDAR pretraining methods pretrained on the nuScenes [5] dataset and fine-tuned on a collection of seven different LiDAR semantic segmentation datasets [78, 30, 59, 87, 85, 31, 67], respectively, with specific data portions. All scores are given in percentage (%). The Best and 2nd Best scores from each metric are highlighted in Green and Red.
+
+Method Venue ScriKITTI Rellis-3D SemPOSS SemSTF SynLiDAR DAPS-3D Synth4D
+
+1% 10% 1% 10% Half Full Half Full 1% 10% Half Full 1% 10%
+
+Random - 23.81{23.81} 47.60{47.60} 38.46{38.46} 53.60{53.60} 46.26{46.26} 54.12{54.12} 48.03{48.03} 48.15{48.15} 19.89{19.89} 44.74{44.74} 74.32{74.32} 79.38{79.38} 20.22{20.22} 66.87{66.87}
+
+SLidR [68] CVPR’22 39.6039.60 50.4550.45 49.7549.75 54.5754.57 51.5651.56 55.3655.36 52.0152.01 54.3554.35 42.0542.05 47.8447.84 81.0081.00 85.4085.40 63.1063.10 62.6762.67
+
+Seal [49] NeurIPS’23 40.6440.64 52.7752.77 51.0951.09 55.0355.03 53.2653.26 56.8956.89 53.4653.46 55.3655.36 43.5843.58 49.2649.26 81.8881.88 85.9085.90 64.5064.50 66.9666.96
+
+SuperFlow [96] ECCV’24 42.70\mathbf{42.70} 54.00\mathbf{54.00} 52.83\mathbf{52.83} 55.71\mathbf{55.71} 54.41\mathbf{54.41} 57.33\mathbf{57.33} 54.72\mathbf{54.72} 56.57\mathbf{56.57} 44.85\mathbf{44.85} 51.3851.38 82.43\mathbf{82.43} 86.21\mathbf{86.21} 65.31\mathbf{65.31} 69.43\mathbf{69.43}
+
+ScaLR [63] CVPR’24 40.6440.64 52.3952.39 52.5352.53 55.5755.57 53.6553.65 56.8656.86 54.0654.06 55.9655.96 44.4244.42 51.96\mathbf{51.96} 81.9281.92 85.5885.58 64.3664.36 67.4467.44
+
+LiMA Ours 45.90\mathbf{45.90} 55.13\mathbf{55.13} 55.62\mathbf{55.62} 57.15\mathbf{57.15} 55.05\mathbf{55.05} 57.81\mathbf{57.81} 55.45\mathbf{55.45} 56.70\mathbf{56.70} 46.66\mathbf{46.66} 52.32\mathbf{52.32} 83.11\mathbf{83.11} 86.63\mathbf{86.63} 66.04\mathbf{66.04} 70.19\mathbf{70.19}
+
+Table 3: Out-of-distribution robustness assessment of LiDAR pretraining methods under corruptions and sensor failures in the nuScenes-C dataset from the Robo3D benchmark [33]. Full denotes fine-tuning with full labels. LP denotes linear probing with frozen backbones. All mCE, mRR, and mIoU scores are given in percentage (%). The Best and 2nd Best scores are highlighted in Green and Red.
+
+# Method Venue
+
+mCE ↓\downarrow
+
+mRR ↑\uparrow
+
+Fog ↑\uparrow
+
+Rain ↑\uparrow
+
+Snow ↑\uparrow
+
+Blur↑\uparrow
+
+Beam ↑\uparrow
+
+Cross ↑\uparrow
+
+Echo ↑\uparrow
+
+Sensor ↑\uparrow Average ↑\uparrow
+
+Full Random -
+
+112.20{112.20}
+
+72.57{72.57}
+
+62.96{62.96}
+
+70.65{70.65}
+
+55.48{55.48}
+
+51.71{51.71}
+
+62.01{62.01}
+
+31.56{31.56}
+
+59.64{59.64}
+
+39.41{39.41} 54.18{54.18}
+
+Full SLidR [68] CVPR’22
+
+106.08106.08
+
+75.9975.99
+
+65.4165.41
+
+72.3172.31
+
+56.0156.01
+
+56.0756.07
+
+62.8762.87
+
+41.9441.94
+
+61.1661.16
+
+38.9038.90 56.8356.83
+
+Seal [49] NeurIPS’23
+
+92.6392.63
+
+83.08\mathbf{83.08}
+
+72.66\mathbf{72.66}
+
+74.31\mathbf{74.31}
+
+66.2266.22
+
+66.14\mathbf{66.14}
+
+65.9665.96
+
+57.44\mathbf{57.44}
+
+59.87\mathbf{59.87}
+
+39.8539.85 62.8162.81
+
+SuperFlow [96] ECCV’24
+
+91.67\mathbf{91.67}
+
+83.17\mathbf{83.17}
+
+70.3270.32
+
+75.77\mathbf{75.77}
+
+65.4165.41
+
+61.0561.05
+
+68.09\mathbf{68.09}
+
+60.02\mathbf{60.02}
+
+58.3658.36
+
+50.41\mathbf{50.41} 63.68\mathbf{63.68}
+
+ScaLR [63] CVPR’24
+
+99.3699.36
+
+80.6780.67
+
+68.4368.43
+
+72.1572.15
+
+66.99\mathbf{66.99}
+
+60.0760.07
+
+67.35\mathbf{67.35}
+
+44.0244.02
+
+58.9858.98
+
+40.5340.53 59.8259.82
+
+LiMA Ours
+
+91.43\mathbf{91.43}
+
+82.5782.57
+
+71.24\mathbf{71.24}
+
+73.3873.38
+
+67.33\mathbf{67.33}
+
+66.73\mathbf{66.73}
+
+66.7166.71
+
+47.6647.66
+
+61.72\mathbf{61.72}
+
+48.65\mathbf{48.65} 62.93\mathbf{62.93}
+
+LP SLidR [68] CVPR’22
+
+179.38179.38
+
+77.1877.18
+
+34.8834.88
+
+38.0938.09
+
+32.6432.64
+
+26.4426.44
+
+33.7333.73
+
+20.8120.81
+
+31.5431.54
+
+21.4421.44 29.9529.95
+
+Seal [49] NeurIPS’23
+
+166.18166.18
+
+75.3875.38
+
+37.3337.33
+
+42.7742.77
+
+29.9329.93
+
+37.7337.73
+
+40.3240.32
+
+20.3120.31
+
+37.7337.73
+
+24.9424.94 33.8833.88
+
+SuperFlow [96] ECCV’24
+
+161.78161.78
+
+75.5275.52
+
+37.5937.59
+
+43.4243.42
+
+37.6037.60
+
+39.5739.57
+
+41.4041.40
+
+23.6423.64
+
+38.0338.03
+
+26.6926.69 35.9935.99
+
+ScaLR [63] CVPR’24
+
+150.45\mathbf{150.45}
+
+78.24\mathbf{78.24}
+
+45.27\mathbf{45.27}
+
+50.42\mathbf{50.42}
+
+41.75\mathbf{41.75}
+
+40.69\mathbf{40.69}
+
+44.53\mathbf{44.53}
+
+29.93\mathbf{29.93}
+
+41.03\mathbf{41.03}
+
+31.22\mathbf{31.22} 40.61\mathbf{40.61}
+
+LiMA Ours
+
+137.23\mathbf{137.23}
+
+79.30\mathbf{79.30}
+
+51.52\mathbf{51.52}
+
+54.90\mathbf{54.90}
+
+45.63\mathbf{45.63}
+
+50.55\mathbf{50.55}
+
+49.67\mathbf{49.67}
+
+27.24\mathbf{27.24}
+
+45.76\mathbf{45.76}
+
+34.09\mathbf{34.09} 44.92\mathbf{44.92}
+
+Table 4: Comparisons of state-of-the-art LiDAR pretraining methods pretrained and fine-tuned on the nuScenes [5] dataset with specific data portions. All detection methods employ CenterPoint [102] or SECOND [101] as the 3D object detection method.
+
+Method Venue nuScenes
+
+5% 10% 20%
+
+mAP NDS mAP NDS mAP NDS
+
+Backbone: VoxelNet [108] + CenterPoint [102]
+
+Random - 38.0{38.0} 44.3{44.3} 46.9{46.9} 55.5{55.5} 50.2{50.2} 59.7{59.7}
+
+PointContrast [89] ECCV’20 39.839.8 45.145.1 47.747.7 56.056.0 - -
+
+GCC-3D [43] ICCV’21 41.141.1 46.846.8 48.448.4 56.756.7 - -
+
+SLidR [68] CVPR’22 43.343.3 52.452.4 47.547.5 56.856.8 50.450.4 59.959.9
+
+TriCC [60] CVPR’23 44.644.6 54.4\mathbf{54.4} 48.948.9 58.158.1 50.950.9 60.360.3
+
+CSC [6] CVPR’24 45.3\mathbf{45.3} 54.254.2 49.3\mathbf{49.3} 58.3\mathbf{58.3} 51.9\mathbf{51.9} 61.3\mathbf{61.3}
+
+ScaLR [63] CVPR’24 44.344.3 53.353.3 48.248.2 57.157.1 50.750.7 60.860.8
+
+LiMA Ours 46.5\mathbf{46.5} 56.4\mathbf{56.4} 50.1\mathbf{50.1} 59.6\mathbf{59.6} 52.3\mathbf{52.3} 62.3\mathbf{62.3}
+
+Backbone: VoxelNet [108] + SECOND [101]
+
+Random - 35.8{35.8} 45.9{45.9} 39.0{39.0} 51.2{51.2} 43.1{43.1} 55.7{55.7}
+
+SLidR [68] CVPR’22 36.636.6 48.148.1 39.839.8 52.152.1 44.244.2 56.356.3
+
+TriCC [60] CVPR’23 37.837.8 50.0\mathbf{50.0} 41.441.4 53.553.5 45.545.5 57.757.7
+
+CSC [6] CVPR’24 38.2\mathbf{38.2} 49.449.4 42.5\mathbf{42.5} 54.8\mathbf{54.8} 45.6\mathbf{45.6} 58.158.1
+
+ScaLR [63] CVPR’24 37.337.3 48.748.7 41.441.4 53.553.5 45.545.5 58.6\mathbf{58.6}
+
+LiMA Ours 39.4\mathbf{39.4} 50.1\mathbf{50.1} 43.2\mathbf{43.2} 55.3\mathbf{55.3} 46.0\mathbf{46.0} 59.5\mathbf{59.5}
+
+5 Experiments
+
+5.1 Experimental Settings
+
+Datasets. Following standard practice [68, 49, 6], we use nuScenes [5] for model pretraining. For downstream evaluation, we evaluate our approach on a diverse set of datasets, including nuScenes [5, 18], SemanticKITTI [2], ScribbleKITTI [78], Waymo Open [74], RELLIS-3D [30], SemanticPOSS [59], SemanticSTF [87], SynLiDAR [85], DAPS-3D [31], Synth4D [67], and nuScenes-C [33].
+
+Implementation Details. Our experiments are conducted using MMDetection3D [13]. We adopt MinkUNet [12] for LiDAR semantic segmentation and VoxelNet [108] for 3D object detection. The 2D backbone is ViT [14] (small, base, large), pretrained with DINOv2 [58]. Pretraining is performed for 5050 epochs on 88 GPUs with a batch size of 22 per GPU, using the AdamW optimizer [53] (initial learning rate 0.010.01) and the OneCycle scheduler [72]. To capture long-term temporal dependencies, we use 66 consecutive frames. During downstream fine-tuning, task-specific heads are trained with a learning rate 10×10\times higher than the backbone. All evaluations are performed without test-time augmentations for fair comparison. We report mean Intersection-over-Union (mIoU) for segmentation, mean Corruption Error (mCE) and mean Resilience Rate (mRR) for robustness, and mean Average Precision (mAP) and nuScenes Detection Score (NDS) for detection.
+
+5.2 Comparative Study
+
+In-Domain Fine-Tuning. We evaluate LiMA against state-of-the-art pretraining methods using both Linear Probing (LP) and few-shot fine-tuning on the nuScenes dataset [18]. As shown in Tab. 1, LiMA demonstrates significant improvements under limited annotation settings (e.g., 1%1\%, 5%5\%, and 10%10\%). Specifically, when distilled from ViT-S to ViT-L, LiMA achieves mIoU scores of 54.76%54.76\%, 56.65%56.65\%, and 56.65%56.65\% in the LP, yielding gains of 5.08%5.08\%, 4.75%4.75\%, and 4.90%4.90\% over the baseline [63]. Moreover, LiMA consistently outperforms prior methods across all fine-tuning settings, achieving a 2%2\% to 3%3\% mIoU improvement. These results underscore the effectiveness of long-term distillation in capturing temporal dynamics and maintaining view consistency, leading to more robust feature representations.
+
+Cross-Domain Generalization. To assess the scalability of LiMA, we conduct a comprehensive evaluation across nine diverse 3D semantic segmentation datasets, each representing distinct driving scenarios. As shown in Tab. 1 and Tab. 2, LiMA consistently outperforms baseline methods across all settings. These results highlight our strong feature representation capabilities, demonstrating its adaptability to varying data distributions and its ability to maintain high performance across heterogeneous environments.
+
+Out-of-Distribution Robustness. Evaluating a model’s resilience to out-of-distribution scenarios is critical for assessing its robustness. As shown in Tab. 3, we conduct a comprehensive robustness evaluation on the nuScenes-C dataset from Robo3D [33]. LiMA consistently outperforms recent pretraining methods across most corruption types, highlighting its enhanced ability to preserve performance under adverse conditions. This robustness is particularly important for real-world applications, where models must adapt to diverse and unpredictable environments.
+
+Fine-Tuning for 3D Object Detection. To evaluate the generalization capability of LiMA, we fine-tune our pretrained model within the SECOND [101] and CenterPoint [102] detection frameworks. As shown in Tab. 4, LiMA yields significant improvements in detection accuracy over state-of-the-art methods. These results demonstrate the effectiveness of LiMA in transferring learned features across different downstream tasks, further validating its robustness and versatility in diverse and challenging scenarios.
+
+Qualitative Results. Fig. 4 visualizes the similarity between a query point and the pretrained 2D image backbone, as well as other LiDAR points. The results demonstrate that long-term information ensures semantic coherence during pretraining, leading to more effective feature learning. Additionally, qualitative segmentation and detection results, presented in Fig. 5 and Fig. 6, respectively, demonstrate that LiMA produces more precise predictions, particularly for challenging object classes and dynamic scenes. By effectively integrating spatial and temporal cues, LiMA mitigates misclassifications and enhances object localization, further validating its robustness in real-world scenarios.
+
+Table 5: Ablation study of each component in LiMA. All variants use ViT-B [14] for distillation. CVA: Cross-view aggregation. LTFP: Long-term feature propagation. CSMA: Cross-sequence memory alignment. All scores are given in percentage (%).
+
+# CVA LTFP CSMA nuScenes KITTI
+
+(Sec. 4.1) (Sec. 4.2) (Sec. 4.3) LP 1% 5% 1%
+
+(a) ✗ ✗ ✗ 51.9051.90 48.9048.90 57.6957.69 47.7747.77
+
+(b) ✓ ✗ ✗ 53.7253.72 49.5249.52 58.3458.34 48.7548.75
+
+(c) ✓ ✓ ✗ 55.2655.26 50.4350.43 60.0360.03 49.3149.31
+
+(d) ✓ ✓ ✓ 56.65\mathbf{56.65} 51.29\mathbf{51.29} 61.11\mathbf{61.11} 50.44\mathbf{50.44}
+
+Figure 4: Cosine similarity between a query point (marked as red dot) and: (1) image features, and (2) LiDAR features projected onto the image. Colors range from red (indicating high similarity) to blue (indicating low similarity). Best viewed in colors.
+
+5.3 Ablation Study
+
+Component Analysis. Tab. 5 presents an ablation study evaluating the three key components of LiMA, each contributing to enhanced LiDAR representation learning. First, cross-view aggregation improves fine-tuning mIoU by 0.8%0.8\% and LP by 1.82%1.82\% by unifying overlapping regions across viewpoints. This ensures consistent point-wise representations and mitigates “optimization conflicts” arising from inconsistent feature learning across views. Second, the long-term feature propagation module facilitates motion pattern learning by leveraging historical image features, leading to an improvement of over 1%1\% in fine-tuning performance and a 1.54%1.54\% gain in LP. This highlights the importance of incorporating past observations to refine feature representations and enhance temporal consistency. Finally, to improve robustness and adaptability in complex, diverse environments, we introduce the cross-sequence memory alignment. This strategy achieves a 0.9%0.9\% mIoU gain in fine-tuning and a 1.39%1.39\% improvement in LP, demonstrating its effectiveness in enabling better generalization across driving scenarios.
+
+Figure 5: Qualitative assessments of state-of-the-art methods, pretrained on nuScenes [5] and fine-tuned on nuScenes [18] with 1%1\% annotations. The error maps depict correct and incorrect predictions in gray and red, respectively. Best viewed in colors.
+
+Figure 6: Visual comparisons from the 3D object detection task, where methods are pretrained on nuScenes [5] and fine-tuned on nuScenes [5] with 5%5\% annotations. Best viewed in colors.
+
+Table 6: Ablation study on aggregation methods in the cross-view aggregation module. All scores are given in percentage (%).
+
+# Aggregation Strategy nuScenes KITTI Waymo
+
+LP 1% 5% 1% 1%
+
+(a) None 54.6454.64 49.3449.34 59.4659.46 48.0248.02 50.7650.76
+
+(b) Maximum 55.9355.93 50.0250.02 60.2360.23 49.4349.43 50.9150.91
+
+(c) Average 56.65\mathbf{56.65} 51.29\mathbf{51.29} 61.11\mathbf{61.11} 50.44\mathbf{50.44} 51.35\mathbf{51.35}
+
+(d) Attention Module 55.0255.02 49.8749.87 59.9259.92 49.3249.32 50.2350.23
+
+Table 7: Ablation study on the effect of varying frames for long-term information aggregation. Training time and memory usage are measured with a batch size of 22 on eight A800 GPUs.
+
+Method Frames Training Time Memory nuScenes KITTI
+
+(Hours) (GB) LP 1% 1%
+
+ScaLR [63] 11 ∼10.1\sim 10.1 12.4312.43 51.9051.90 48.9048.90 47.7747.77
+
+LiMA (Ours) 22 ∼14.7\sim 14.7 18.2318.23 53.3453.34 49.1449.14 48.2748.27
+
+33 ∼15.3\sim 15.3 20.6720.67 54.5254.52 49.7549.75 48.9248.92
+
+44 ∼16.1\sim 16.1 23.1923.19 55.6555.65 50.2950.29 49.4449.44
+
+55 ∼17.0\sim 17.0 26.5926.59 56.0356.03 50.9550.95 50.3250.32
+
+66 ∼17.9\sim 17.9 29.0729.07 56.65\mathbf{56.65} 51.29\mathbf{51.29} 50.4450.44
+
+77 ∼18.7\sim 18.7 33.5533.55 55.3755.37 50.9150.91 51.0051.00
+
+88 ∼19.5\sim 19.5 36.2736.27 54.9754.97 49.3649.36 51.78\mathbf{51.78}
+
+Seal [49] 22 ∼27.3\sim 27.3 20.9220.92 46.5946.59 45.9845.98 47.2447.24
+
+SuperFlow [96] 33 ∼30.7\sim 30.7 23.6523.65 47.6647.66 48.0948.09 48.4048.40
+
+Cross-View Feature Aggregation Strategy. Cross-view feature aggregation is a crucial module for unifying multi-view features. In this ablation study, we evaluate different aggregation methods, including max-pooling, average-pooling, and attention-based approaches as shown in Tab. 6. The results indicate that average-pooling achieves the best performance, as it effectively balances complementary visual features across different views. In contrast, max-pooling captures prominent features but suppresses finer details, leading to suboptimal results. Meanwhile, the attention-based method introduces additional learnable parameters, increasing optimization complexity.
+
+Effects of Memory Bank Frames. We conduct an ablation study to evaluate the impact of memory bank size on long-term information aggregation, as shown in Tab. 7. Increasing the number of stored frames generally improves performance by providing a richer temporal context compared to the spatial alignment baseline [63]. However, beyond an optimal threshold, excessive historical frames introduce feature misalignment due to calibration errors and temporal drift, leading to inconsistencies in the aggregated representations. This underscores a trade-off between leveraging long-term dependencies and maintaining feature coherence, as accumulating too many past frames may introduce noise from moving scenes rather than beneficial information.
+
+Efficacy Analysis. As shown in Tab. 7, we observe the following: (1) Compared to prior temporal contrastive methods [49, 96], LiMA achieves significantly higher pretraining efficiency, requiring no more than 2020 hours even when propagating across 88 frames, whereas prior contrastive methods exceed 2424 hours of computation with limited frames. (2) Despite extended temporal modeling, long-term propagation does not substantially increase pretraining time or memory consumption. This efficiency gain stems from the memory bank mechanism, which efficiently stores and retrieves informative features, effectively eliminating redundant computations and optimizing resource utilization.
+
+(a) nuScenes (11%)
+
+(b) SemanticKITTI (11%)
+
+Figure 7: Ablation study on different backbones for downstream tasks. The backbones are initialized with random weights, ScaLR [63], and LiMA, respectively, and fine-tuned on the nuScenes [18] and SemanticKITTI [2] datasets using 1%1\% annotations.
+
+Representations from 3D Backbones. To evaluate the adaptability of LiMA across different 3D architectures, we replace the 3D backbone with SPVCNN [75] and FRNet [97]. The results in Fig. 7 demonstrate that LiMA consistently outperforms the baseline across diverse representations, underscoring its robustness and flexibility. This highlights LiMA’s ability to effectively integrate with various 3D backbones while maintaining superior performance.
+
+6 Conclusion
+
+This work proposes image-to-LiDAR Memory Aggregation (LiMA), a new data pretraining framework that enhances the robustness and adaptability of LiDAR-based perception systems in dynamic scenarios. LiMA effectively captures temporal dynamics and diversifies training data through three key designs: cross-view aggregation, long-term feature propagation, and cross-sequence memory alignment. These modules enable scalable and effective pretraining. Extensive experiments across various tasks and datasets demonstrate the superiority of LiMA, while evaluations on different 3D backbones highlight its strong generalization capabilities. Our findings position LiMA as a promising approach for developing powerful 3D foundation models.
+
+Acknowledgments
+
+This work was supported in part by the Natural Science Foundation of China under Grants U24B20155 and U21B2044, and the Key Research and Development Program of Jiangsu Province under Grant BE2023016-3. This work was also supported in part by the National Natural Science Foundation of China under Grant 62402245, the Natural Science Foundation of Jiangsu Province under Grant BK20240644, and the Natural Science Foundation of the Jiangsu Higher Education Institutions of China under Grant 24KJB520023.
+
+Appendix
+
+7 Additional Implementation Details
+
+In this section, we provide a comprehensive overview of the datasets, hyperparameter settings, and the training and evaluation protocols employed in our experiments.
+
+7.1 Datasets
+
+In this work, we conduct extensive experiments across varying driving datasets, covering both urban and campus driving environments, various LiDAR sensor configurations, and a wide range of static and dynamic object distributions. Our datasets span real-world and synthetic scenarios, enabling a comprehensive evaluation of model performance across different environmental conditions. Below, we provide a detailed overview of each dataset used in this work:
+
+•
+
+nuScenes [18]: A large-scale, multi-modality dataset designed for autonomous driving, featuring a 32-beam LiDAR and six cameras capturing diverse urban driving scenes. The dataset consists of 1,0001,000 sequences collected in Boston and Singapore, with a standard split of 700700 training, 150150 validation, and 150150 testing scenes. For pretraining, we adopt the SLidR [68] protocol, partitioning the training set into a mini-train/val split (600600 training, 100100 validation). To systematically analyze model performance under different data availability levels, we construct sub-training sets by uniformly sampling 1%1\%, 5%5\%, 10%10\%, 25%25\%, and 100%100\% of the training data for fine-tuning.
+
+•
+
+SemanticKITTI [2]: A large-scale dataset tailored for semantic scene understanding in autonomous driving, featuring high-resolution 3D point clouds captured by a 64-beam LiDAR sensor. It provides dense point-wise annotations for all 2222 sequences from the KITTI Odometry Benchmark [20], covering a diverse range of driving environments, including urban streets, highways, and residential areas. This dataset serves as a benchmark for evaluating semantic segmentation models in real-world autonomous driving scenarios. To systematically assess model performance in data-efficient settings, we construct a 1%1\% sub-training set by uniformly sampling training scans, enabling experiments in low-data regimes.
+
+•
+
+Waymo Open [74]: A large-scale dataset collected from real-world autonomous driving scenarios, comprising 1,1501,150 driving sequences – 798798 for training, 202202 for validation, and 150150 for testing. The dataset is captured using a multi-LiDAR setup, consisting of one mid-range and four short-range LiDAR sensors, enabling the collection of dense and diverse point clouds across different traffic conditions. To assess model performance in data-efficient settings, we construct a 1%1\% sub-training set through uniform sampling of the training scans.
+
+•
+
+ScribbleKITTI [78]: A weakly labeled variant of the SemanticKITTI dataset [2], where annotations are provided as sparse line scribbles instead of dense point-wise labels. This dataset is specifically designed to advance research in weakly supervised learning for semantic segmentation in autonomous driving, reducing the reliance on expensive manual annotations. By leveraging its sparse annotations, models can be trained to learn robust semantic representations with limited supervision. In this work, we construct 1%1\% and 10%10\% sub-training sets through uniform sampling to systematically investigate the effectiveness of weak supervision in data-efficient learning scenarios.
+
+•
+
+RELLIS-3D [30]: A multimodal dataset collected in off-road environments at the Rellis Campus of Texas A&M University, specifically designed to support research in unstructured terrain scenarios. This dataset contains diverse and complex scenes with vegetation, rough surfaces, and varying elevations, posing challenges distinct from structured urban driving. In this work, we construct 1%1\% and 10%10\% sub-training sets to systematically evaluate model generalization in non-urban environments.
+
+•
+
+SemanticPOSS [59]: A small-scale dataset collected in off-road environments at Peking University, designed to evaluate the performance of autonomous perception systems in complex, unstructured scenes. It captures diverse scenarios involving both static and dynamic objects, featuring dense point clouds that pose challenges distinct from structured urban settings. The dataset comprises 66 sequences, providing a compact yet challenging benchmark for semantic segmentation. In this work, we utilize sequences 0000 and 0101 to form a half sub-training set, while sequences 0000 to 0505 (excluding 0202 for validation) constitute the full training set, ensuring a systematic evaluation of model performance in off-road conditions.
+
+•
+
+SemanticSTF [87]: A dataset specifically designed to evaluate the robustness of LiDAR-based perception models under adverse weather conditions. It includes four challenging scenarios: “snowy”, “dense fog”, “light fog”, and “rain”, simulating real-world environmental variations that can significantly impact LiDAR sensor performance. Captured across diverse outdoor settings, this dataset serves as a critical benchmark for assessing the degradation of semantic segmentation models when exposed to extreme weather conditions. To systematically analyze model performance in data-efficient learning settings, we construct both half and full sub-training sets by uniformly sampling training scans.
+
+•
+
+SynLiDAR [85]: A large-scale synthetic dataset generated using Unreal Engine 4, designed to simulate diverse LiDAR perception scenarios in unstructured virtual environments. It consists of 1313 sequences, totaling 198,396198,396 scans, providing high-quality point clouds that closely mimic real-world sensor data while eliminating the need for costly manual annotations. The dataset covers various terrains and object distributions, making it a valuable resource for studying domain adaptation and generalization in LiDAR-based perception models. In this work, we construct 1%1\% and 10%10\% sub-training sets through uniform sampling to systematically evaluate model performance.
+
+•
+
+DAPS-3D [31]: A dataset comprising two subsets: DAPS-1, a semi-synthetic collection featuring large-scale 3D scenes, and DAPS-2, which contains real-world LiDAR scans recorded by a cleaning robot operating in VDNH Park, Moscow. This dataset is specifically designed to facilitate research on domain adaptation and semi-synthetic training paradigms by bridging the gap between synthetic and real-world data. In this work, we extract training scans from the sequence “38-18_7_72_90” within the DAPS-1 subset and construct both half and full sub-training sets to evaluate model performance.
+
+•
+
+Synth4D [67]: A synthetic dataset generated using the CARLA simulator, designed to replicate real-world driving conditions with Velodyne LiDAR sensors. It comprises two subsets: Synth4D-KITTI and Synth4D-nuScenes, each crafted to closely resemble their respective real-world counterparts. In this work, we utilize the Synth4D-nuScenes subset and construct 1%1\% and 10%10\% sub-training sets by uniformly sampling training scans to assess model performance in low-data regimes.
+
+•
+
+nuScenes-C [33]: An extension of the nuScenes dataset [5], designed to evaluate the robustness of LiDAR-based perception models under challenging environmental conditions. The dataset introduces eight types of synthetic corruptions – “fog”, “wet ground”, “snow”, “motion blur”, “beam missing”, “crosstalk”, “implement echo”, and “cross-sensor” – each with three severity levels: easy, moderate, and hard. These corruptions simulate the real-world effects of sensor degradation and environmental disturbances, such as bad weather or sensor malfunctions, that can degrade perception performance. This dataset serves as a benchmark to assess model resilience against these distortions, providing a comprehensive tool to evaluate the reliability and robustness of perception systems, particularly in autonomous driving applications.
+
+7.2 Training Configurations
+
+Image Preprocessing. For image-based inputs, we apply standard data augmentation techniques. Specifically, we apply horizontal flipping with a 50%50\% probability and resize all input images to a fixed resolution of 448×224448\times 224 pixels to ensure consistency across different datasets. Following ScaLR [63], in this work, we do not utilize any Vision Foundation Models (VFMs) to generate superpixels in this work.
+
+Point Cloud Preprocessing. For LiDAR point clouds, we employ a set of geometric transformations to enhance data diversity during training. We apply random rotations around the zz-axis within the range of [−180∘,180∘][-180^{\circ},180^{\circ}], which accounts for minor variations in sensor orientation. Additionally, we randomly flip the point cloud along the xx-axis and yy-axis with a probability of 50%50\% each. To introduce scale invariance, we apply a random scaling factor sampled uniformly from the range [0.95,1.05][0.95,1.05]. Finally, we voxelize the point cloud using a cylindrical partitioning strategy with a voxel resolution of 0.10.1 meters.
+
+Optimization. We employ the AdamW optimizer [53] for training, with an initial learning rate of 0.010.01. To dynamically adjust the learning rate, we adopt the OneCycle learning rate scheduler [72]. The per-GPU batch size is set to 22, resulting in a total batch size of 1616 across 88 GPUs. For downstream fine-tuning, we apply a differentiated learning rate strategy. The backbone network is trained with a lower learning rate, while the task-specific head is updated with a learning rate that is 10×10\times higher to facilitate rapid adaptation to new tasks. Fine-tuning experiments are conducted across multiple data regimes, systematically evaluating model performance under varying levels of data availability.
+
+7.3 Evaluation Configurations
+
+This section outlines the evaluation metrics used to assess model performance in 3D semantic segmentation, robustness evaluation, and 3D object detection. Each metric is designed to quantify different aspects of model effectiveness.
+
+3D Semantic Segmentation. We follow standard evaluation practices by reporting the Intersection-over-Union (IoU) for each category and the mean IoU (mIoU) across all categories. The IoU for a given class ii is defined as:
+
+IoUi=TPiTPi+FPi+FNi,\text{IoU}_{i}=\frac{\text{TP}_{i}}{\text{TP}_{i}+\text{FP}_{i}+\text{FN}_{i}}~,
+
+(5)
+
+where TPi\text{TP}_{i} (True Positives) denotes correctly classified points, FPi\text{FP}_{i} (False Positives) represents incorrectly predicted points, and FNi\text{FN}_{i} (False Negatives) accounts for misclassified ground-truth points. Higher IoU values indicate better segmentation accuracy. The mean IoU (mIoU) is computed as the average IoU across all classes:
+
+mIoU=1|ℂ|​∑i∈ℂIoUi,\text{mIoU}=\frac{1}{|\mathbb{C}|}\sum_{i\in\mathbb{C}}\text{IoU}_{i}~,
+
+(6)
+
+where ℂ\mathbb{C} represents the set of all semantic categories. mIoU provides a holistic measure of overall segmentation quality.
+
+Robustness Evaluation. To evaluate model robustness against real-world perturbations, we adopt the Corruption Error (CE) and Resilience Rate (RR) metrics, following the Robo3D [33] evaluation protocol. These metrics assess performance under various corruption types, including sensor noise, adverse weather conditions, and motion blur.
+
+•
+
+Corruption Error (CE). CE quantifies the model’s performance degradation under corruption type ii, defined as:
+
+CEi=∑j=13(1−IoUi,j)∑j=13(1−IoUi,jbase),\text{CE}_{i}=\frac{\sum_{j=1}^{3}(1-\text{IoU}_{i,j})}{\sum_{j=1}^{3}(1-\text{IoU}_{i,j}^{\text{base}})}~,
+
+(7)
+
+where IoUi,j\text{IoU}_{i,j} represents the mIoU under corruption type ii at severity level jj, and IoUi,jbase\text{IoU}_{i,j}^{\text{base}} is the mIoU of a baseline model under the same conditions. Lower CE values indicate greater robustness, meaning the model maintains performance even under significant corruption.
+
+•
+
+Resilience Rate (RR). RR measures the model’s ability to recover from corruptions, computed as:
+
+RRi=∑j=13IoUi,j3×IoUclean,\text{RR}_{i}=\frac{\sum_{j=1}^{3}\text{IoU}_{i,j}}{3\times\text{IoU}^{\text{clean}}}~,
+
+(8)
+
+where IoUclean\text{IoU}^{\text{clean}} represents the mIoU on the “clean” validation set, which serves as a reference for the model’s performance under ideal conditions. A higher RR signifies greater resilience to external disturbances.
+
+Additionally, we report the mean Corruption Error (mCE) and mean Resilience Rate (mRR) across all corruption types to summarize overall robustness.
+
+3D Object Detection. We evaluate 3D object detection performance using the mean Average Precision (mAP) and the nuScenes Detection Score (NDS), following nuScenes [5].
+
+•
+
+Mean Average Precision (mAP). mAP is computed by averaging the Average Precision (AP) across object classes and distance-based matching thresholds:
+
+mAP=1|ℂ|​|𝔻|​∑c∈ℂ∑d∈𝔻APc,d,\text{mAP}=\frac{1}{|\mathbb{C}||\mathbb{D}|}\sum_{c\in\mathbb{C}}\sum_{d\in\mathbb{D}}\text{AP}_{c,d}~,
+
+(9)
+
+where ℂ\mathbb{C} denotes the set of object categories, and 𝔻={0.5,1,2,4}\mathbb{D}=\{0.5,1,2,4\} represents different distance thresholds used for AP computation. mAP evaluates detection accuracy by considering both localization precision and recall across various object classes and distances.
+
+•
+
+nuScenes Detection Score (NDS). NDS provides a comprehensive evaluation by combining mAP with additional detection quality metrics, computed as:
+
+NDS=110​[5​mAP+∑mTP∈TP(1−min⁡(1,mTP))],\text{NDS}=\frac{1}{10}[5\text{mAP}+\sum_{\text{mTP}\in\text{TP}}(1-\min(1,\text{mTP}))]~,
+
+(10)
+
+where mTP is the mean true positive metric calculated across all object classes, representing the average number of true positives per class:
+
+mTP=1|ℂ|​∑c∈ℂTPc.\text{mTP}=\frac{1}{|\mathbb{C}|}\sum_{c\in\mathbb{C}}\text{TP}_{c}~.
+
+(11)
+
+NDS captures both detection accuracy and localization precision, making it a more holistic metric for evaluating 3D object detection performance.
+
+8 Additional Quantitative Results
+
+In this section, we provide a detailed evaluation of class-wise LiDAR semantic segmentation performance, showing the advantages of our approach over existing methods.
+
+8.1 Class-Wise Linear Probing Results
+
+Tab. 9 presents the class-wise IoU scores for linear probing experiments. To ensure a fair comparison, we reimplemented ScaLR [63] based on the technical details provided in the original paper and publicly available code. The results show that LiMA consistently outperforms prior state-of-the-art methods across most categories, with particularly notable gains in the segmentation of dynamic objects. This improvement highlights LiMA’s capability to capture rich spatiotemporal representations, which are crucial for understanding moving entities in autonomous driving scenarios.
+
+8.2 Class-Wise Fine-Tuning Results
+
+We report the class-wise IoU scores for 1% fine-tuning experiments in Tab. 10. Compared to the baseline [63], LiMA achieves significant performance gains across most categories. These improvements stem from LiMA’s ability to leverage temporal feature distillation, effectively capturing long-term dependencies for enhanced feature learning. However, we observe performance degradation in certain underrepresented categories, likely due to class imbalance. This suggests potential avenues for future work, such as incorporating class-aware optimization strategies or re-weighting schemes to mitigate the impact of data sparsity.
+
+8.3 Knowledge Distillation Strategy
+
+In the main page, knowledge distillation is employed to transfer long-term temporally fused image features ℱd\mathcal{F}_{d} into LiDAR representations ℱp\mathcal{F}_{p}. In this section, we provide a detailed overview of commonly used distillation strategies and analyze their effectiveness in this context.
+
+•
+
+Cosine Similarity enforces alignment between feature representations by measuring their angular difference while being invariant to feature magnitudes. The corresponding loss function is formulated as:
+
+ℒcos​(ℱd,ℱp)=1M​∑i=1M(1−⟨𝐟di,𝐟pi⟩),\mathcal{L}_{\text{cos}}(\mathcal{F}_{d},\mathcal{F}_{p})=\frac{1}{M}\sum_{i=1}^{M}(1-\langle\mathbf{f}_{d}^{i},\mathbf{f}_{p}^{i}\rangle)~,
+
+(12)
+
+where MM denotes the number of corresponding point-pixel pairs, and ⟨⋅,⋅⟩\langle\cdot,\cdot\rangle is the dot product. By minimizing ℒcos\mathcal{L}_{\text{cos}}, the LiDAR representation ℱp\mathcal{F}_{p} is encouraged to learn features with a similar directional alignment to ℱd\mathcal{F}_{d}.
+
+•
+
+ℓ2\ell_{2} distance objective minimizes the Euclidean distance between the teacher and student representations, enforcing consistency while preserving feature magnitudes:
+
+ℒdist​(ℱd,ℱp)=1M​∑i=1M‖𝐟di−𝐟pi‖2.\mathcal{L}_{\text{dist}}(\mathcal{F}_{d},\mathcal{F}_{p})=\frac{1}{M}\sum_{i=1}^{M}\|\mathbf{f}_{d}^{i}-\mathbf{f}_{p}^{i}\|_{2}~.
+
+(13)
+
+This formulation ensures that ℱp\mathcal{F}_{p} closely approximates the fine-grained feature structure of ℱd\mathcal{F}_{d}.
+
+•
+
+Contrastive Learning enhances feature discrimination by bringing positive pairs closer while pushing negative pairs apart. The contrastive loss is formulated as:
+
+ℒcont(ℱd,ℱp)=−1M∑i=1Mloge⟨𝐟di,𝐟pi⟩/τ∑j=1Me⟨𝐟di,𝐟pj⟩/τ,\mathcal{L}_{\text{cont}}(\mathcal{F}_{d},\mathcal{F}_{p})=-\frac{1}{M}\sum_{i=1}^{M}\log\frac{e^{\langle\mathbf{f}_{d}^{i},\mathbf{f}_{p}^{i}\rangle/\tau}}{\sum_{j=1}^{M}e^{\langle\mathbf{f}_{d}^{i},\mathbf{f}_{p}^{j}\rangle/\tau}}~,
+
+(14)
+
+where τ>0\tau>0 is a temperature scale factor. This loss function encourages ℱp\mathcal{F}_{p} to learn meaningful and discriminative features from ℱd\mathcal{F}_{d}. In our implementation, we follow PPKT [52] and randomly sample 40964096 pairs to construct a contrastive objective.
+
+•
+
+Kullback-Leibler (KL) Divergence measures the discrepancy between two probability distributions, aligning the student’s predictive distribution with the teacher’s. The KL divergence loss is defined as:
+
+ℒKL​(ℱd,ℱp)=1M​∑i=1M𝐟di​log⁡𝐟di𝐟pi.\mathcal{L}_{\text{KL}}(\mathcal{F}_{d},\mathcal{F}_{p})=\frac{1}{M}\sum_{i=1}^{M}\mathbf{f}_{d}^{i}\log\frac{\mathbf{f}_{d}^{i}}{\mathbf{f}_{p}^{i}}~.
+
+(15)
+
+By minimizing ℒKL\mathcal{L}_{\text{KL}}, ℱp\mathcal{F}_{p} is encouraged to approximate the predictive distribution of ℱd\mathcal{F}_{d}, leading to improved generalization performance.
+
+Table 8: Comparison of different distillation strategies.
+
+# Distillation nuScenes KITTI Waymo
+
+LP 1% 1% 1%
+
+(a) Cosine Similarity 51.2351.23 48.2348.23 47.3447.34 47.8447.84
+
+(b) ℓ2\ell_{2} Distance 56.65\mathbf{56.65} 51.29\mathbf{51.29} 50.44\mathbf{50.44} 51.35\mathbf{51.35}
+
+(c) Contrastive Learning 54.2354.23 50.3450.34 48.8648.86 50.2350.23
+
+(d) KL Divergence 55.3455.34 49.5349.53 49.4349.43 50.4650.46
+
+Tab. 8 presents a comparative analysis of various distillation strategies. Our results indicate that the ℓ2\ell_{2} distance metric achieves the highest overall performance. The cosine similarity-based approach, which focuses solely on angular alignment, proves inadequate for feature alignment as it disregards magnitude differences – an essential aspect of representation learning. Contrastive learning aims to enhance feature discrimination by pulling positive pairs closer while pushing negatives apart, but this objective may not be optimal for direct feature matching in distillation. KL divergence effectively aligns predictive distributions but is susceptible to data distribution shifts, particularly in low-data regimes. In contrast, ℓ2\ell_{2} distance minimizes Euclidean discrepancy directly, ensuring a more stable and effective optimization objective for knowledge transfer.
+
+9 Additional Qualitative Results
+
+In this section, we present additional qualitative examples to provide a visual comparison of the different approaches discussed in the main body of the paper.
+
+9.1 LiDAR Semantic Segmentation Results
+
+Fig. 8, Fig. 9, and Fig. 10 showcase qualitative LiDAR semantic segmentation results, comparing LiMA with the baseline method [63] on the nuScenes [18], SemanticKITTI [2], and Waymo Open [74] datasets, respectively. The models were pretrained on nuScenes [5] and fine-tuned using 1%1\% of the available annotations from each dataset. As shown, LiMA consistently outperforms the baseline in most categories, especially for dynamic objects such as vehicles.
+
+In particular, LiMA can leverage long-term temporal features and align spatial-temporal information, enabling more accurate segmentation in scenarios where objects exhibit rapid motion or change. The error maps further highlight its superior performance, with fewer misclassifications and better localization of the dynamic objects compared to the baseline, showing the robustness of LiMA to both the dataset’s limited annotations and its inherent complexity.
+
+9.2 3D Object Detection Results
+
+Fig. 11 presents qualitative LiDAR detection results, comparing LiMA with the baseline method [63] on the nuScenes [5] dataset, where models were fine-tuned using 5%5\% of the available annotations. For better visualization, the confidence threshold is set to 0.50.5. As shown, LiMA consistently outperforms the baseline by producing accurate and confident bounding boxes, particularly for small objects.
+
+The long-term memory mechanism effectively propagates and aggregates temporal features, improving object localization and mitigating false positives. In particular, it demonstrates superior performance in detecting dynamic objects such as pedestrians and vehicles, which often suffer from motion-induced distortions. The error analysis highlights LiMA’s ability to maintain spatial-temporal consistency, resulting in fewer missed detections and more stable bounding box predictions.
+
+9.3 Cosine Similarity Results
+
+In Fig. 12, we present additional cosine similarity maps computed during the pretraining phase. These maps provide an intuitive understanding of how well LiMA aligns the image and LiDAR point features within the same semantic space. The cosine similarity score, which measures the angular difference between features, is used to evaluate the consistency and semantic relevance between image and LiDAR data.
+
+As depicted, the query point (indicated by the red dot) exhibits high cosine similarity with both the corresponding image and LiDAR point features projected onto the image plane. This demonstrates our ability to effectively bridge the gap between two sensor modalities – image and LiDAR – by learning a shared feature space that preserves semantic consistency across them. The resulting high similarity scores (represented in red) indicate that LiMA succeeds in aligning the visual and LiDAR representations, enhancing its capacity to transfer knowledge across modalities and improve feature fusion for downstream tasks.
+
+10 Broad Impact & Limitations
+
+In this section, we discuss the broader impact of our proposed LiMA framework, highlighting its contributions to autonomous perception and beyond. Additionally, we outline potential limitations and areas for future improvement.
+
+10.1 Broader Impact
+
+The LiMA framework introduces a novel approach to learning robust LiDAR-based representations through long-term temporal modeling and cross-modal feature alignment. This has several significant implications for both academic research and real-world applications:
+
+Advancing Data-Efficient Perception. By effectively leveraging pretraining with limited labeled data, LiMA reduces reliance on large-scale human annotations, addressing one of the primary bottlenecks in deep learning for 3D perception. This advancement is particularly valuable for safety-critical applications where data collection is expensive or infeasible, such as autonomous driving and robotics.
+
+Improving Robustness in Dynamic Environments. Through explicit modeling of temporal and spatial dependencies, LiMA enhances the ability to segment dynamic objects with high accuracy. This contributes to improved situational awareness and decision-making for autonomous systems in complex and rapidly changing environments.
+
+Facilitating Cross-Modal Learning. The ability to align image and LiDAR features in a shared representation space enhances multi-sensor fusion strategies. This can benefit perception tasks beyond segmentation, including object detection, tracking, and scene understanding, enabling more effective deployment in real-world settings.
+
+Potential for Transfer Learning and Generalization. The insights from LiMA’s pretraining strategies can be applied to a broader range of 3D vision tasks, fostering new research directions in self-supervised learning, domain adaptation, and transfer learning for sparse and multimodal data.
+
+10.2 Potential Limitations
+
+Despite its advantages, LiMA has certain limitations that should be considered for future research:
+
+Sensitivity to Sensor Calibration. The framework assumes well-calibrated LiDAR and camera sensors for effective cross-modal feature alignment. Misalignment in real-world deployments may lead to suboptimal feature fusion. Future work could explore self-calibration mechanisms or uncertainty-aware fusion techniques.
+
+Dependence on Temporal Consistency. LiMA relies on long-term temporal information, which may not be optimal in scenarios where past observations are unreliable due to sensor noise, occlusions, or drastic environmental changes. Investigating adaptive temporal modeling techniques could further enhance robustness.
+
+Table 9: The per-class IoU scores of state-of-the-art pretraining methods pretrained and linear-probed on the nuScenes [5, 18] dataset. All scores are given in percentage (%). The Best and 2nd Best scores under each group are highlighted in Green and Red.
+
+Method
+
+mIoU
+
+■\blacksquare barrier
+
+■\blacksquare bicycle
+
+■\blacksquare bus
+
+■\blacksquare car
+
+■\blacksquare construction vehicle
+
+■\blacksquare motorcycle
+
+■\blacksquare pedestrian
+
+■\blacksquare traffic cone
+
+■\blacksquare trailer
+
+■\blacksquare truck
+
+■\blacksquare driveable surface
+
+■\blacksquare other flat
+
+■\blacksquare sidewalk
+
+■\blacksquare terrain
+
+■\blacksquare manmade
+
+■\blacksquare vegetation
+
+Random 8.1\mathbf{8.1} 0.5\mathbf{0.5} 0.0\mathbf{0.0} 0.0\mathbf{0.0} 3.9\mathbf{3.9} 0.0\mathbf{0.0} 0.0\mathbf{0.0} 0.0\mathbf{0.0} 6.4\mathbf{6.4} 0.0\mathbf{0.0} 3.9\mathbf{3.9} 59.6\mathbf{59.6} 0.0\mathbf{0.0} 0.1\mathbf{0.1} 16.2\mathbf{16.2} 30.6\mathbf{30.6} 12.0\mathbf{12.0}
+
+Distill: None
+
+PointContrast [89] 21.9\mathbf{21.9} - - - - - - - - - - - - - - - -
+
+DepthContrast [106] 22.1\mathbf{22.1} - - - - - - - - - - - - - - - -
+
+ALSO [4] - - - - - - - - - - - - - - - - -
+
+BEVContrast [69] - - - - - - - - - - - - - - - - -
+
+Distill: ResNet-50
+
+PPKT [52] 35.935.9 - - - - - - - - - - - - - - - -
+
+SLidR [68] 39.239.2 44.2\mathbf{44.2} 0.0\mathbf{0.0} 30.8\mathbf{30.8} 60.2\mathbf{60.2} 15.1\mathbf{15.1} 22.4\mathbf{22.4} 47.2\mathbf{47.2} 27.7\mathbf{27.7} 16.3\mathbf{16.3} 34.3\mathbf{34.3} 80.6\mathbf{80.6} 21.8\mathbf{21.8} 35.2\mathbf{35.2} 48.1\mathbf{48.1} 71.0\mathbf{71.0} 71.9\mathbf{71.9}
+
+ST-SLidR [54] 40.540.5 - - - - - - - - - - - - - - - -
+
+TriCC [60] 38.038.0 - - - - - - - - - - - - - - - -
+
+Seal [49] 45.0\mathbf{45.0} 54.7\mathbf{54.7} 5.9\mathbf{5.9} 30.6\mathbf{30.6} 61.7\mathbf{61.7} 18.9\mathbf{18.9} 28.8\mathbf{28.8} 48.1\mathbf{48.1} 31.0\mathbf{31.0} 22.1\mathbf{22.1} 39.5\mathbf{39.5} 83.8\mathbf{83.8} 35.4\mathbf{35.4} 46.7\mathbf{46.7} 56.9\mathbf{56.9} 74.7\mathbf{74.7} 74.7\mathbf{74.7}
+
+CSC [6] 46.0\mathbf{46.0} - - - - - - - - - - - - - - - -
+
+HVDistill [104] 39.539.5 - - - - - - - - - - - - - - - -
+
+Distill: ViT-S
+
+PPKT [52] 38.638.6 43.843.8 0.00.0 31.231.2 53.153.1 15.215.2 0.00.0 42.242.2 16.516.5 18.318.3 33.733.7 79.179.1 37.237.2 45.245.2 52.752.7 75.675.6 74.374.3
+
+SLidR [68] 44.744.7 45.045.0 8.28.2 34.834.8 58.658.6 23.4\mathbf{23.4} 40.2\mathbf{40.2} 43.843.8 19.019.0 22.922.9 40.940.9 82.782.7 38.338.3 47.647.6 53.953.9 77.877.8 77.977.9
+
+Seal [49] 45.245.2 48.948.9 8.4\mathbf{8.4} 30.730.7 68.168.1 17.517.5 37.737.7 57.7\mathbf{57.7} 17.917.9 20.920.9 40.440.4 83.883.8 36.636.6 44.244.2 54.554.5 76.276.2 79.3\mathbf{79.3}
+
+SuperFlow [96] 46.446.4 49.849.8 6.8\mathbf{6.8} 45.945.9 63.463.4 18.518.5 31.031.0 60.3\mathbf{60.3} 28.1\mathbf{28.1} 25.4\mathbf{25.4} 47.4\mathbf{47.4} 86.286.2 38.438.4 47.447.4 56.756.7 74.974.9 77.877.8
+
+ScaLR [63] 49.7\mathbf{49.7} 58.5\mathbf{58.5} 3.23.2 62.4\mathbf{62.4} 68.8\mathbf{68.8} 20.220.2 32.332.3 49.049.0 31.8\mathbf{31.8} 21.721.7 45.945.9 90.0\mathbf{90.0} 39.5\mathbf{39.5} 53.1\mathbf{53.1} 62.1\mathbf{62.1} 78.0\mathbf{78.0} 78.178.1
+
+LiMA 54.8\mathbf{54.8} 61.9\mathbf{61.9} 3.53.5 71.6\mathbf{71.6} 73.3\mathbf{73.3} 29.3\mathbf{29.3} 46.8\mathbf{46.8} 53.953.9 31.8\mathbf{31.8} 27.7\mathbf{27.7} 55.5\mathbf{55.5} 91.9\mathbf{91.9} 43.5\mathbf{43.5} 59.7\mathbf{59.7} 65.8\mathbf{65.8} 80.2\mathbf{80.2} 80.0\mathbf{80.0}
+
+Distill: ViT-B
+
+PPKT [52] 40.040.0 29.629.6 0.00.0 30.730.7 55.855.8 6.36.3 22.422.4 56.756.7 18.118.1 24.3\mathbf{24.3} 42.742.7 82.382.3 33.233.2 45.145.1 53.453.4 71.371.3 75.775.7
+
+SLidR [68] 45.445.4 46.746.7 7.87.8 46.546.5 58.758.7 23.923.9 34.034.0 47.847.8 17.117.1 23.7\mathbf{23.7} 41.741.7 83.483.4 39.439.4 47.047.0 54.654.6 76.676.6 77.877.8
+
+Seal [49] 46.646.6 49.349.3 8.2\mathbf{8.2} 35.135.1 70.870.8 22.122.1 41.741.7 57.4\mathbf{57.4} 15.215.2 21.621.6 42.642.6 84.584.5 38.138.1 46.846.8 55.455.4 77.277.2 79.5\mathbf{79.5}
+
+SuperFlow [96] 47.747.7 45.845.8 12.4\mathbf{12.4} 52.652.6 67.967.9 17.217.2 40.8\mathbf{40.8} 59.5\mathbf{59.5} 25.425.4 21.021.0 47.647.6 85.885.8 37.237.2 48.448.4 56.656.6 76.276.2 78.278.2
+
+ScaLR [63] 51.9\mathbf{51.9} 61.6\mathbf{61.6} 3.13.1 70.2\mathbf{70.2} 70.9\mathbf{70.9} 25.2\mathbf{25.2} 29.529.5 48.348.3 32.8\mathbf{32.8} 22.322.3 49.9\mathbf{49.9} 90.9\mathbf{90.9} 45.3\mathbf{45.3} 57.9\mathbf{57.9} 64.9\mathbf{64.9} 79.2\mathbf{79.2} 78.378.3
+
+LiMA 56.7\mathbf{56.7} 63.4\mathbf{63.4} 4.14.1 73.7\mathbf{73.7} 76.4\mathbf{76.4} 32.8\mathbf{32.8} 43.4\mathbf{43.4} 54.654.6 38.8\mathbf{38.8} 24.3\mathbf{24.3} 57.2\mathbf{57.2} 92.9\mathbf{92.9} 51.3\mathbf{51.3} 63.8\mathbf{63.8} 68.4\mathbf{68.4} 81.0\mathbf{81.0} 80.5\mathbf{80.5}
+
+Distill: ViT-L
+
+PPKT [52] 41.641.6 30.530.5 0.00.0 32.032.0 57.357.3 8.78.7 24.024.0 58.1\mathbf{58.1} 19.519.5 24.9\mathbf{24.9} 44.144.1 83.183.1 34.534.5 45.945.9 55.455.4 72.572.5 76.476.4
+
+SLidR [68] 45.745.7 46.946.9 6.9\mathbf{6.9} 44.944.9 60.860.8 22.722.7 40.640.6 44.744.7 17.417.4 23.023.0 40.440.4 83.683.6 39.939.9 47.847.8 55.255.2 78.178.1 78.378.3
+
+Seal [49] 46.846.8 53.153.1 6.9\mathbf{6.9} 35.035.0 65.065.0 22.022.0 46.1\mathbf{46.1} 59.2\mathbf{59.2} 16.216.2 23.023.0 41.841.8 84.784.7 35.835.8 46.646.6 55.555.5 78.478.4 79.8\mathbf{79.8}
+
+SuperFlow [96] 48.048.0 52.352.3 12.7\mathbf{12.7} 46.546.5 64.764.7 21.421.4 44.944.9 56.256.2 26.726.7 19.919.9 43.243.2 84.284.2 38.138.1 47.447.4 56.956.9 76.076.0 79.279.2
+
+ScaLR [63] 51.8\mathbf{51.8} 61.2\mathbf{61.2} 3.43.4 65.4\mathbf{65.4} 72.4\mathbf{72.4} 25.6\mathbf{25.6} 34.334.3 51.751.7 28.8\mathbf{28.8} 23.623.6 50.4\mathbf{50.4} 90.6\mathbf{90.6} 44.1\mathbf{44.1} 55.6\mathbf{55.6} 64.5\mathbf{64.5} 79.3\mathbf{79.3} 79.579.5
+
+LiMA 56.7\mathbf{56.7} 63.6\mathbf{63.6} 3.53.5 72.4\mathbf{72.4} 75.0\mathbf{75.0} 33.7\mathbf{33.7} 48.5\mathbf{48.5} 55.755.7 37.4\mathbf{37.4} 25.3\mathbf{25.3} 59.0\mathbf{59.0} 92.6\mathbf{92.6} 48.3\mathbf{48.3} 62.0\mathbf{62.0} 68.1\mathbf{68.1} 81.1\mathbf{81.1} 80.6\mathbf{80.6}
+
+Table 10: The per-class IoU scores of state-of-the-art pretraining methods pretrained and fine-tuned on nuScenes [5, 18] dataset with 1%1\% annotations. All scores are given in percentage (%). The Best and 2nd Best scores under each group are highlighted in Green and Red.
+
+Method
+
+mIoU
+
+■\blacksquare barrier
+
+■\blacksquare bicycle
+
+■\blacksquare bus
+
+■\blacksquare car
+
+■\blacksquare construction vehicle
+
+■\blacksquare motorcycle
+
+■\blacksquare pedestrian
+
+■\blacksquare traffic cone
+
+■\blacksquare trailer
+
+■\blacksquare truck
+
+■\blacksquare driveable surface
+
+■\blacksquare other flat
+
+■\blacksquare sidewalk
+
+■\blacksquare terrain
+
+■\blacksquare manmade
+
+■\blacksquare vegetation
+
+Random 30.3\mathbf{30.3} 0.0\mathbf{0.0} 0.0\mathbf{0.0} 8.1\mathbf{8.1} 65.0\mathbf{65.0} 0.1\mathbf{0.1} 6.6\mathbf{6.6} 21.0\mathbf{21.0} 9.0\mathbf{9.0} 9.3\mathbf{9.3} 25.8\mathbf{25.8} 89.5\mathbf{89.5} 14.8\mathbf{14.8} 41.7\mathbf{41.7} 48.7\mathbf{48.7} 72.4\mathbf{72.4} 73.3\mathbf{73.3}
+
+Distill: None
+
+PointContrast [89] 32.532.5 0.0\mathbf{0.0} 1.0\mathbf{1.0} 5.65.6 67.4\mathbf{67.4} 0.00.0 3.3\mathbf{3.3} 31.6\mathbf{31.6} 5.65.6 12.1\mathbf{12.1} 30.8\mathbf{30.8} 91.7\mathbf{91.7} 21.9\mathbf{21.9} 48.4\mathbf{48.4} 50.8\mathbf{50.8} 75.0\mathbf{75.0} 74.6\mathbf{74.6}
+
+DepthContrast [106] 31.731.7 0.0\mathbf{0.0} 0.60.6 6.5\mathbf{6.5} 64.764.7 0.2\mathbf{0.2} 5.1\mathbf{5.1} 29.029.0 9.5\mathbf{9.5} 12.1\mathbf{12.1} 29.929.9 90.3\mathbf{90.3} 17.817.8 44.4\mathbf{44.4} 49.549.5 73.573.5 74.074.0
+
+ALSO [4] 37.737.7 - - - - - - - - - - - - - - - -
+
+BEVContrast [69] 37.9\mathbf{37.9} 0.0\mathbf{0.0} 1.3\mathbf{1.3} 32.6\mathbf{32.6} 74.3\mathbf{74.3} 1.1\mathbf{1.1} 0.90.9 41.3\mathbf{41.3} 8.1\mathbf{8.1} 24.1\mathbf{24.1} 40.9\mathbf{40.9} 89.889.8 36.2\mathbf{36.2} 44.044.0 52.1\mathbf{52.1} 79.9\mathbf{79.9} 79.7\mathbf{79.7}
+
+Distill: ResNet-50
+
+PPKT [52] 37.837.8 0.0\mathbf{0.0} 2.2\mathbf{2.2} 20.720.7 75.4\mathbf{75.4} 1.21.2 13.213.2 45.645.6 8.58.5 17.517.5 38.438.4 92.5\mathbf{92.5} 19.219.2 52.352.3 56.856.8 80.180.1 80.980.9
+
+SLidR [68] 38.838.8 0.0\mathbf{0.0} 1.81.8 15.415.4 73.173.1 1.9\mathbf{1.9} 19.919.9 47.247.2 17.117.1 14.514.5 34.534.5 92.092.0 27.127.1 53.653.6 61.0\mathbf{61.0} 79.879.8 82.382.3
+
+ST-SLidR [54] 40.840.8 - - - - - - - - - - - - - - - -
+
+TriCC [60] 41.241.2 - - - - - - - - - - - - - - - -
+
+Seal [49] 45.8\mathbf{45.8} 0.0\mathbf{0.0} 9.4\mathbf{9.4} 32.6\mathbf{32.6} 77.5\mathbf{77.5} 10.4\mathbf{10.4} 28.0\mathbf{28.0} 53.0\mathbf{53.0} 25.0\mathbf{25.0} 30.9\mathbf{30.9} 49.7\mathbf{49.7} 94.0\mathbf{94.0} 33.7\mathbf{33.7} 60.1\mathbf{60.1} 59.659.6 83.9\mathbf{83.9} 83.4\mathbf{83.4}
+
+CSC [6] 47.0\mathbf{47.0} 0.0\mathbf{0.0} 0.00.0 58.7\mathbf{58.7} 74.074.0 0.10.1 40.9\mathbf{40.9} 58.9\mathbf{58.9} 31.8\mathbf{31.8} 23.7\mathbf{23.7} 45.1\mathbf{45.1} 92.5\mathbf{92.5} 33.0\mathbf{33.0} 56.4\mathbf{56.4} 62.4\mathbf{62.4} 81.6\mathbf{81.6} 84.2\mathbf{84.2}
+
+HVDistill [104] 42.742.7 - - - - - - - - - - - - - - - -
+
+Distill: ViT-S
+
+PPKT [52] 40.640.6 0.00.0 0.00.0 25.225.2 73.573.5 9.19.1 6.96.9 51.451.4 8.68.6 11.311.3 31.131.1 93.293.2 41.7\mathbf{41.7} 58.358.3 64.0\mathbf{64.0} 82.082.0 82.6\mathbf{82.6}
+
+SLidR [68] 41.241.2 0.00.0 0.00.0 26.626.6 72.072.0 12.4\mathbf{12.4} 15.815.8 51.451.4 22.9\mathbf{22.9} 11.711.7 35.335.3 92.992.9 36.336.3 58.758.7 63.663.6 81.281.2 82.382.3
+
+Seal [49] 44.344.3 20.020.0 0.00.0 19.419.4 74.7\mathbf{74.7} 10.610.6 45.7\mathbf{45.7} 60.3\mathbf{60.3} 29.2\mathbf{29.2} 17.4\mathbf{17.4} 38.138.1 93.293.2 26.026.0 58.8\mathbf{58.8} 64.5\mathbf{64.5} 81.981.9 81.981.9
+
+SuperFlow [96] 47.8\mathbf{47.8} 38.2\mathbf{38.2} 1.8\mathbf{1.8} 25.825.8 79.0\mathbf{79.0} 15.3\mathbf{15.3} 43.643.6 60.3\mathbf{60.3} 0.00.0 28.4\mathbf{28.4} 55.4\mathbf{55.4} 93.7\mathbf{93.7} 28.828.8 59.1\mathbf{59.1} 59.959.9 83.5\mathbf{83.5} 83.1\mathbf{83.1}
+
+ScaLR [63] 45.945.9 35.835.8 6.0\mathbf{6.0} 57.0\mathbf{57.0} 72.772.7 0.60.6 42.742.7 47.547.5 3.73.7 8.48.4 55.355.3 92.792.7 28.328.3 56.356.3 62.762.7 83.3\mathbf{83.3} 81.381.3
+
+LiMA 48.8\mathbf{48.8} 42.2\mathbf{42.2} 0.80.8 66.0\mathbf{66.0} 74.474.4 0.00.0 47.3\mathbf{47.3} 54.2\mathbf{54.2} 0.00.0 14.814.8 59.2\mathbf{59.2} 93.8\mathbf{93.8} 42.6\mathbf{42.6} 58.658.6 62.062.0 83.083.0 81.181.1
+
+Distill: ViT-B
+
+PPKT [52] 40.940.9 0.00.0 0.00.0 24.524.5 73.573.5 12.2\mathbf{12.2} 7.07.0 51.051.0 13.5\mathbf{13.5} 15.415.4 36.336.3 93.193.1 40.440.4 59.259.2 63.563.5 81.781.7 82.282.2
+
+SLidR [68] 41.641.6 0.00.0 0.00.0 26.726.7 73.473.4 10.310.3 16.916.9 51.351.3 23.3\mathbf{23.3} 12.712.7 38.138.1 93.093.0 37.737.7 58.858.8 63.463.4 81.681.6 82.7\mathbf{82.7}
+
+Seal [49] 46.046.0 43.043.0 0.00.0 26.726.7 81.3\mathbf{81.3} 9.99.9 41.341.3 56.2\mathbf{56.2} 0.00.0 21.7\mathbf{21.7} 51.651.6 93.693.6 42.3\mathbf{42.3} 62.8\mathbf{62.8} 64.764.7 82.682.6 82.7\mathbf{82.7}
+
+SuperFlow [96] 48.148.1 39.139.1 0.90.9 30.030.0 80.7\mathbf{80.7} 10.310.3 47.1\mathbf{47.1} 59.5\mathbf{59.5} 5.15.1 27.6\mathbf{27.6} 55.455.4 93.793.7 29.129.1 61.161.1 63.563.5 82.782.7 83.6\mathbf{83.6}
+
+ScaLR [63] 48.9\mathbf{48.9} 52.8\mathbf{52.8} 4.1\mathbf{4.1} 66.6\mathbf{66.6} 71.771.7 0.20.2 44.0\mathbf{44.0} 46.546.5 11.111.1 5.85.8 56.1\mathbf{56.1} 93.8\mathbf{93.8} 35.835.8 61.7\mathbf{61.7} 66.8\mathbf{66.8} 83.7\mathbf{83.7} 81.881.8
+
+LiMA 51.3\mathbf{51.3} 53.2\mathbf{53.2} 3.6\mathbf{3.6} 69.0\mathbf{69.0} 78.178.1 11.0\mathbf{11.0} 47.1\mathbf{47.1} 52.452.4 7.57.5 4.94.9 62.2\mathbf{62.2} 94.0\mathbf{94.0} 40.5\mathbf{40.5} 60.360.3 66.0\mathbf{66.0} 85.1\mathbf{85.1} 82.682.6
+
+Distill: ViT-L
+
+PPKT [52] 42.142.1 0.00.0 0.00.0 24.424.4 78.878.8 15.115.1 9.29.2 54.254.2 14.314.3 12.912.9 39.139.1 92.992.9 37.837.8 59.859.8 64.964.9 82.382.3 83.683.6
+
+SLidR [68] 42.842.8 0.00.0 0.00.0 23.923.9 78.878.8 15.215.2 20.920.9 55.055.0 28.0\mathbf{28.0} 17.417.4 41.441.4 92.292.2 41.241.2 58.058.0 64.064.0 81.881.8 82.782.7
+
+Seal [49] 46.346.3 41.841.8 0.00.0 23.823.8 81.4\mathbf{81.4} 17.7\mathbf{17.7} 46.346.3 58.6\mathbf{58.6} 0.00.0 23.4\mathbf{23.4} 54.754.7 93.893.8 41.4\mathbf{41.4} 62.5\mathbf{62.5} 65.065.0 83.883.8 83.8\mathbf{83.8}
+
+SuperFlow [96] 50.0\mathbf{50.0} 44.544.5 0.90.9 22.422.4 80.8\mathbf{80.8} 17.1\mathbf{17.1} 50.2\mathbf{50.2} 60.9\mathbf{60.9} 21.0\mathbf{21.0} 25.1\mathbf{25.1} 55.155.1 93.9\mathbf{93.9} 35.835.8 61.561.5 62.662.6 83.783.7 83.783.7
+
+ScaLR [63] 49.149.1 46.5\mathbf{46.5} 4.9\mathbf{4.9} 70.5\mathbf{70.5} 77.077.0 2.52.5 45.945.9 47.747.7 9.19.1 4.94.9 55.6\mathbf{55.6} 93.893.8 35.435.4 59.459.4 66.2\mathbf{66.2} 84.1\mathbf{84.1} 82.582.5
+
+LiMA 53.2\mathbf{53.2} 54.0\mathbf{54.0} 5.5\mathbf{5.5} 71.3\mathbf{71.3} 76.776.7 11.211.2 59.3\mathbf{59.3} 54.254.2 10.210.2 9.49.4 61.0\mathbf{61.0} 94.7\mathbf{94.7} 43.4\mathbf{43.4} 63.4\mathbf{63.4} 68.9\mathbf{68.9} 84.2\mathbf{84.2} 84.1\mathbf{84.1}
+
+Figure 8: Qualitative assessments of state-of-the-art methods, pretrained on nuScenes [5] and fine-tuned on nuScenes [18] with 1%1\% annotations. The error maps depict correct and incorrect predictions in gray and red, respectively. Best viewed in colors.
+
+Figure 9: Qualitative assessments of state-of-the-art methods, pretrained on nuScenes [5] and fine-tuned on SemanticKITTI [2] with 1%1\% annotations. The error maps depict correct and incorrect predictions in gray and red, respectively. Best viewed in colors.
+
+Figure 10: Qualitative assessments of state-of-the-art methods, pretrained on nuScenes [5] and fine-tuned on Waymo [74] with 1%1\% annotations. The error maps depict correct and incorrect predictions in gray and red, respectively. Best viewed in colors.
+
+Figure 11: Qualitative assessments of object detection, pretrained on nuScenes [5] and fine-tuned on nuScenes [5] with 5%5\% annotations. The groundtruth / predicted results are highlighted with blue / red boxes, respectively. Best viewed in colors.
+
+Figure 12: Cosine similarity between a query point (marked as the red dot) and: (1) image features, and (2) LiDAR point features projected onto the image. Colors range from red (indicating high similarity) to blue (indicating low similarity). Best viewed in colors.
+
+11 Public Resources Used
+
+In this section, we acknowledge the use of the following public resources, during the course of this work.
+
+11.1 Public Codebase Used
+
+We acknowledge the use of the following public codebase, during the course of this work:
+
+•
+
+MMEngine11 1 https://github.com/open-mmlab/mmengine. .Apache License 2.0
+
+•
+
+MMCV22 2 https://github.com/open-mmlab/mmcv. .Apache License 2.0
+
+•
+
+MMDetection33 3 https://github.com/open-mmlab/mmdetection. .Apache License 2.0
+
+•
+
+MMDetection3D44 4 https://github.com/open-mmlab/mmdetection3d. .Apache License 2.0
+
+•
+
+OpenPCSeg55 5 https://github.com/PJLab-ADG/OpenPCSeg. .Apache License 2.0
+
+11.2 Public Datasets Used
+
+We acknowledge the use of the following public datasets, during the course of this work:
+
+•
+
+nuScenes66 6 https://www.nuscenes.org/nuscenes. .CC BY-NC-SA 4.0
+
+•
+
+SemanticKITTI77 7 http://semantic-kitti.org. .CC BY-NC-SA 4.0
+
+•
+
+Waymo Open88 8 https://waymo.com/open. .Waymo Dataset License
+
+•
+
+ScribbleKITTI99 9 https://github.com/ouenal/scribblekitti. .Unknown
+
+•
+
+RELLIS-3D1010 10 https://github.com/unmannedlab/RELLIS-3D. .CC BY-NC-SA 3.0
+
+•
+
+SemanticPOSS1111 11 http://www.poss.pku.edu.cn/semanticposs.html. .CC BY-NC-SA 3.0
+
+•
+
+SemanticSTF1212 12 https://github.com/xiaoaoran/SemanticSTF. .CC BY-NC-SA 4.0
+
+•
+
+SynLiDAR1313 13 https://github.com/xiaoaoran/SynLiDAR. .MIT License
+
+•
+
+DAPS-3D1414 14 https://github.com/subake/DAPS3D. .MIT License
+
+•
+
+Synth4D1515 15 https://github.com/saltoricristiano/gipso-sfouda. .GPL-3.0 License
+
+•
+
+Robo3D1616 16 https://github.com/ldkong1205/Robo3D. .CC BY-NC-SA 4.0
+
+11.3 Public Implementations Used
+
+We acknowledge the use of the following implementations, during the course of this work:
+
+•
+
+nuscenes-devkit1717 17 https://github.com/nutonomy/nuscenes-devkit. .Apache License 2.0
+
+•
+
+semantic-kitti-api1818 18 https://github.com/PRBonn/semantic-kitti-api. .MIT License
+
+•
+
+waymo-open-dataset1919 19 https://github.com/waymo-research/waymo-open-dataset. .Apache License 2.0
+
+•
+
+semantic-poss-api2020 20 https://github.com/Theia-4869/semantic-poss-api. .MIT License
+
+•
+
+SLidR2121 21 https://github.com/valeoai/SLidR. .Apache License 2.0
+
+•
+
+DINOv22222 22 https://github.com/facebookresearch/dinov2. .Apache License 2.0
+
+•
+
+Segment-Any-Point-Cloud2323 23 https://github.com/youquanl/Segment-Any-Point-Cloud. .CC BY-NC-SA 4.0
+
+•
+
+torchsparse2424 24 https://github.com/mit-han-lab/torchsparse. .MIT License
+
+•
+
+ScaLR2525 25 https://github.com/valeoai/ScaLR. .Apache License 2.0
+
+•
+
+SuperFlow2626 26 https://github.com/Xiangxu-0103/SuperFlow .Apache License 2.0
+
+•
+
+FRNet2727 27 https://github.com/Xiangxu-0103/FRNet .Apache License 2.0
+
+References
+
+[1]
+
+Angelika Ando, Spyros Gidaris, Andrei Bursuc, Gilles Puy, Alexandre Boulch, and Renaud Marlet.
+
+Rangevit: Towards vision transformers for 3d semantic segmentation in autonomous driving.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5240–5250, 2023.
+
+[2]
+
+Jens Behley, Martin Garbade, Andres Milioto, Jan Quenzel, Sven Behnke, Cyrill Stachniss, and Jurgen Gall.
+
+Semantickitti: A dataset for semantic scene understanding of lidar sequences.
+
+In IEEE/CVF International Conference on Computer Vision, pages 9297–9307, 2019.
+
+[3]
+
+Hengwei Bian, Lingdong Kong, Haozhe Xie, Liang Pan, Yu Qiao, and Ziwei Liu.
+
+Dynamiccity: Large-scale 4d occupancy generation from dynamic scenes.
+
+In International Conference on Learning Representations, 2025.
+
+[4]
+
+Alexandre Boulch, Corentin Sautier, Björn Michele, Gilles Puy, and Renaud Marlet.
+
+Also: Automotive lidar self-supervision by occupancy estimation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13455–13465, 2023.
+
+[5]
+
+Holger Caesar, Varun Bankiti, Alex H Lang, Sourabh Vora, Venice Erin Liong, Qiang Xu, Anush Krishnan, Yu Pan, Giancarlo Baldan, and Oscar Beijbom.
+
+nuscenes: A multimodal dataset for autonomous driving.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 11621–11631, 2020.
+
+[6]
+
+Haoming Chen, Zhizhong Zhang, Yanyun Qu, Ruixin Zhang, Xin Tan, and Yuan Xie.
+
+Building a strong pre-training baseline for universal 3d large-scale perception.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 19925–19935, 2024.
+
+[7]
+
+Qi Chen, Sourabh Vora, and Oscar Beijbom.
+
+Polarstream: Streaming object detection and segmentation with polar pillars.
+
+In Advances in Neural Information Processing Systems, pages 26871–26883, 2021.
+
+[8]
+
+Runnan Chen, Youquan Liu, Lingdong Kong, Nenglun Chen, Xinge Zhu, Yuexin Ma, Tongliang Liu, and Wenping Wang.
+
+Towards label-free scene understanding by vision foundation models.
+
+In Advances in Neural Information Processing Systems, pages 75896–75910, 2023a.
+
+[9]
+
+Runnan Chen, Youquan Liu, Lingdong Kong, Xinge Zhu, Yuexin Ma, Yikang Li, Yuenan Hou, Yu Qiao, and Wenping Wang.
+
+Clip2scene: Towards label-efficient 3d scene understanding by clip.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 7020–7030, 2023b.
+
+[10]
+
+Yujin Chen, Matthias Nießner, and Angela Dai.
+
+4dcontrast: Contrastive learning with dynamic correspondences for 3d scene understanding.
+
+In European Conference on Computer Vision, pages 543–560, 2022.
+
+[11]
+
+Ran Cheng, Ryan Razani, Ehsan Taghavi, Enxu Li, and Bingbing Liu.
+
+Af2-s3net: Attentive feature fusion with adaptive feature selection for sparse semantic segmentation network.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 12547–12556, 2021.
+
+[12]
+
+Christopher Choy, JunYoung Gwak, and Silvio Savarese.
+
+4d spatio-temporal convnets: Minkowski convolutional neural networks.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 3075–3084, 2019.
+
+[13]
+
+MMDetection3D Contributors.
+
+MMDetection3D: OpenMMLab next-generation platform for general 3D object detection.
+
+https://github.com/open-mmlab/mmdetection3d, 2020.
+
+[14]
+
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby.
+
+An image is worth 16x16 words: Transformers for image recognition at scale.
+
+In International Conference on Learning Representations, 2021.
+
+[15]
+
+Ben Fei, Weidong Yang, Liwen Liu, Tianyue Luo, Rui Zhang, Yixuan Li, and Ying He.
+
+Self-supervised learning for pre-training 3d point clouds: A survey.
+
+arXiv preprint arXiv:2305.04691, 2023.
+
+[16]
+
+Tuo Feng, Wenguan Wang, and Yi Yang.
+
+A survey of world models for autonomous driving.
+
+arXiv preprint arXiv:2501.11260, 2025.
+
+[17]
+
+Martin A Fischler and Robert C Bolles.
+
+Random sample consensus: a paradigm for model fitting with applications to image analysis and automated cartography.
+
+Communications of the ACM, 24(6):381–395, 1981.
+
+[18]
+
+Whye Kit Fong, Rohit Mohan, Juana Valeria Hurtado, Lubing Zhou, Holger Caesar, Oscar Beijbom, and Abhinav Valada.
+
+Panoptic nuscenes: A large-scale benchmark for lidar panoptic segmentation and tracking.
+
+IEEE Robotics and Automation Letters, 7(2):3795–3802, 2022.
+
+[19]
+
+Biao Gao, Yancheng Pan, Chengkun Li, Sibo Geng, and Huijing Zhao.
+
+Are we hungry for 3d lidar data for semantic segmentation? a survey of datasets and methods.
+
+IEEE Transactions on Intelligent Transportation Systems, 23(7):6063–6081, 2021.
+
+[20]
+
+Andreas Geiger, Philip Lenz, and Raquel Urtasun.
+
+Are we ready for autonomous driving? the kitti vision benchmark suite.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 3354–3361, 2012.
+
+[21]
+
+Yulan Guo, Hanyun Wang, Qingyong Hu, Hao Liu, Li Liu, and Mohammed Bennamoun.
+
+Deep learning for 3d point clouds: A survey.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 43(12):4338–4364, 2020.
+
+[22]
+
+Xiaoshuai Hao, Mengchuan Wei, Yifan Yang, Haimei Zhao, Hui Zhang, Yi Zhou, Qiang Wang, Weiming Li, Lingdong Kong, and Jing Zhang.
+
+Is your hd map constructor reliable under sensor corruptions?
+
+In Advances in Neural Information Processing Systems, pages 22441–22482, 2024.
+
+[23]
+
+Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun.
+
+Deep residual learning for image recognition.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 770–778, 2016.
+
+[24]
+
+Fangzhou Hong, Hui Zhou, Xinge Zhu, Hongsheng Li, and Ziwei Liu.
+
+Lidar-based panoptic segmentation via dynamic shifting network.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13090–13099, 2021.
+
+[25]
+
+Fangzhou Hong, Lingdong Kong, Hui Zhou, Xinge Zhu, Hongsheng Li, and Ziwei Liu.
+
+Unified 3d and 4d panoptic segmentation via dynamic shifting networks.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 46(5):3480–3495, 2024.
+
+[26]
+
+Qingyong Hu, Bo Yang, Linhai Xie, Stefano Rosa, Yulan Guo, Zhihua Wang, Niki Trigoni, and Andrew Markham.
+
+Randla-net: Efficient semantic segmentation of large-scale point clouds.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 11108–11117, 2020.
+
+[27]
+
+Shengchao Hu, Li Chen, Penghao Wu, Hongyang Li, Junchi Yan, and Dacheng Tao.
+
+St-p3: End-to-end vision-based autonomous driving via spatial-temporal feature learning.
+
+In European Conference on Computer Vision, pages 533–549, 2022.
+
+[28]
+
+Di Huang, Sida Peng, Tong He, Honghui Yang, Xiaowei Zhou, and Wanli Ouyang.
+
+Ponder: Point cloud pre-training via neural rendering.
+
+In IEEE/CVF International Conference on Computer Vision, pages 16089–16098, 2023.
+
+[29]
+
+Siyuan Huang, Yichen Xie, Song-Chun Zhu, and Yixin Zhu.
+
+Spatio-temporal self-supervised representation learning for 3d point clouds.
+
+In IEEE/CVF International Conference on Computer Vision, pages 6535–6545, 2021.
+
+[30]
+
+Peng Jiang, Philip Osteen, Maggie Wigness, and Srikanth Saripalli.
+
+Rellis-3d dataset: Data, benchmarks and analysis.
+
+In IEEE International Conference on Robotics and Automation, pages 1110–1116, 2021.
+
+[31]
+
+Alexey A Klokov, Di Un Pak, Aleksandr Khorin, Dmitry A Yudin, Leon Kochiev, Vladimir D Luchinskiy, and Vitaly D Bezuglyj.
+
+Daps3d: Domain adaptive projective segmentation of 3d lidar point clouds.
+
+IEEE Access, 11:79341–79356, 2023.
+
+[32]
+
+Lingdong Kong, Youquan Liu, Runnan Chen, Yuexin Ma, Xinge Zhu, Yikang Li, Yuenan Hou, Yu Qiao, and Ziwei Liu.
+
+Rethinking range view representation for lidar segmentation.
+
+In IEEE/CVF International Conference on Computer Vision, pages 228–240, 2023a.
+
+[33]
+
+Lingdong Kong, Youquan Liu, Xin Li, Runnan Chen, Wenwei Zhang, Jiawei Ren, Liang Pan, Kai Chen, and Ziwei Liu.
+
+Robo3d: Towards robust and reliable 3d perception against corruptions.
+
+In IEEE/CVF International Conference on Computer Vision, pages 19994–20006, 2023b.
+
+[34]
+
+Lingdong Kong, Jiawei Ren, Liang Pan, and Ziwei Liu.
+
+Lasermix for semi-supervised lidar semantic segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 21705–21715, 2023c.
+
+[35]
+
+Lingdong Kong, Shaoyuan Xie, Hanjiang Hu, Lai Xing Ng, Benoit Cottereau, and Wei Tsang Ooi.
+
+Robodepth: Robust out-of-distribution depth estimation under corruptions.
+
+In Advances in Neural Information Processing Systems, pages 21298–21342, 2023d.
+
+[36]
+
+Lingdong Kong, Xiang Xu, Jun Cen, Wenwei Zhang, Liang Pan, Kai Chen, and Ziwei Liu.
+
+Calib3d: Calibrating model preferences for reliable 3d scene understanding.
+
+In IEEE/CVF Winter Conference on Applications of Computer Vision, pages 1965–1978, 2025a.
+
+[37]
+
+Lingdong Kong, Xiang Xu, Youquan Liu, Jun Cen, Runnan Chen, Wenwei Zhang, Liang Pan, Kai Chen, and Ziwei Liu.
+
+Largead: Large-scale cross-sensor data pretraining for autonomous driving.
+
+arXiv preprint arXiv:2501.04005, 2025b.
+
+[38]
+
+Lingdong Kong, Xiang Xu, Jiawei Ren, Wenwei Zhang, Liang Pan, Kai Chen, Wei Tsang Ooi, and Ziwei Liu.
+
+Multi-modal data-efficient 3d scene understanding for autonomous driving.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 47(5):3748–3765, 2025c.
+
+[39]
+
+Alex H Lang, Sourabh Vora, Holger Caesar, Lubing Zhou, Jiong Yang, and Oscar Beijbom.
+
+Pointpillars: Fast encoders for object detection from point clouds.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 12697–12705, 2019.
+
+[40]
+
+Li Li, Hubert PH Shum, and Toby P Breckon.
+
+Less is more: Reducing task and model complexity for 3d point cloud semantic segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9361–9371, 2023.
+
+[41]
+
+Rong Li, Shijie Li, Lingdong Kong, Xulei Yang, and Junwei Liang.
+
+Seeground: See and ground for zero-shot open-vocabulary 3d visual grounding.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 3707–3717, 2025.
+
+[42]
+
+Ye Li, Lingdong Kong, Hanjiang Hu, Xiaohao Xu, and Xiaonan Huang.
+
+Is your lidar placement optimized for 3d scene understanding?
+
+In Advances in Neural Information Processing Systems, pages 34980–35017, 2024.
+
+[43]
+
+Hanxue Liang, Chenhan Jiang, Dapeng Feng, Xin Chen, Hang Xu, Xiaodan Liang, Wei Zhang, Zhenguo Li, and Luc Van Gool.
+
+Exploring geometry-aware contrast and clustering harmonization for self-supervised 3d object detection.
+
+In IEEE/CVF International Conference on Computer Vision, pages 3293–3302, 2021.
+
+[44]
+
+Xuewu Lin, Tianwei Lin, Zixiang Pei, Lichao Huang, and Zhizhong Su.
+
+Sparse4d: Multi-view 3d object detection with sparse spatial-temporal fusion.
+
+arXiv preprint arXiv:2211.10581, 2022.
+
+[45]
+
+Xinhao Liu, Moonjun Gong, Qi Fang, Haoyu Xie, Yiming Li, Hang Zhao, and Chen Feng.
+
+Lidar-based 4d occupancy completion and forecasting.
+
+In IEEE/RSJ International Conference on Intelligent Robots and Systems, pages 11102–11109, 2024a.
+
+[46]
+
+Yan Liu, Qingyong Hu, Yinjie Lei, Kai Xu, Jonathan Li, and Yulan Guo.
+
+Box2seg: Learning semantics of 3d point clouds with box-level supervision.
+
+arXiv preprint arXiv:2201.02963, 2022.
+
+[47]
+
+Yunze Liu, Junyu Chen, Zekai Zhang, Jingwei Huang, and Li Yi.
+
+Leaf: Learning frames for 4d point cloud sequence understanding.
+
+In IEEE/CVF International Conference on Computer Vision, pages 604–613, 2023a.
+
+[48]
+
+Youquan Liu, Runnan Chen, Xin Li, Lingdong Kong, Yuchen Yang, Zhaoyang Xia, Yeqi Bai, Xinge Zhu, Yuexin Ma, Yikang Li, et al.
+
+Uniseg: A unified multi-modal lidar segmentation network and the openpcseg codebase.
+
+In IEEE/CVF International Conference on Computer Vision, pages 21662–21673, 2023b.
+
+[49]
+
+Youquan Liu, Lingdong Kong, Jun Cen, Runnan Chen, Wenwei Zhang, Liang Pan, Kai Chen, and Ziwei Liu.
+
+Segment any point cloud sequences by distilling vision foundation models.
+
+In Advances in Neural Information Processing Systems, pages 37193–37229, 2023c.
+
+[50]
+
+Yingfei Liu, Junjie Yan, Fan Jia, Shuailin Li, Aqi Gao, Tiancai Wang, and Xiangyu Zhang.
+
+Petrv2: A unified framework for 3d perception from multi-camera images.
+
+In IEEE/CVF International Conference on Computer Vision, pages 3262–3272, 2023d.
+
+[51]
+
+Youquan Liu, Lingdong Kong, Xiaoyang Wu, Runnan Chen, Xin Li, Liang Pan, Ziwei Liu, and Yuexin Ma.
+
+Multi-space alignments towards universal lidar segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 14648–14661, 2024b.
+
+[52]
+
+Yueh-Cheng Liu, Yu-Kai Huang, Hung-Yueh Chiang, Hung-Ting Su, Zhe-Yu Liu, Chin-Tang Chen, Ching-Yu Tseng, and Winston H Hsu.
+
+Learning from 2d: Contrastive pixel-to-point knowledge transfer for 3d pretraining.
+
+arXiv preprint arXiv:2104.04687, 2021.
+
+[53]
+
+Ilya Loshchilov and Frank Hutter.
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101, 2017.
+
+[54]
+
+Anas Mahmoud, Jordan SK Hu, Tianshu Kuai, Ali Harakeh, Liam Paull, and Steven L Waslander.
+
+Self-supervised image-to-point distillation via semantically tolerant contrastive loss.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 7102–7110, 2023.
+
+[55]
+
+Qinghao Meng, Wenguan Wang, Tianfei Zhou, Jianbing Shen, Yunde Jia, and Luc Van Gool.
+
+Towards a weakly supervised framework for 3d point cloud object detection and annotation.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 44(8):4454–4468, 2021.
+
+[56]
+
+Andres Milioto, Ignacio Vizzo, Jens Behley, and Cyrill Stachniss.
+
+Rangenet++: Fast and accurate lidar semantic segmentation.
+
+In IEEE/RSJ International Conference on Intelligent Robots and Systems, pages 4213–4220, 2019.
+
+[57]
+
+Lucas Nunes, Louis Wiesmann, Rodrigo Marcuzzi, Xieyuanli Chen, Jens Behley, and Cyrill Stachniss.
+
+Temporal consistent 3d lidar representation learning for semantic perception in autonomous driving.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5217–5228, 2023.
+
+[58]
+
+Maxime Oquab, Timothée Darcet, Théo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, et al.
+
+Dinov2: Learning robust visual features without supervision.
+
+arXiv preprint arXiv:2304.07193, 2023.
+
+[59]
+
+Yancheng Pan, Biao Gao, Jilin Mei, Sibo Geng, Chengkun Li, and Huijing Zhao.
+
+Semanticposs: A point cloud dataset with large quantity of dynamic instances.
+
+In IEEE Intelligent Vehicles Symposium, pages 687–693, 2020.
+
+[60]
+
+Bo Pang, Hongchi Xia, and Cewu Lu.
+
+Unsupervised 3d point cloud representation learning by triangle constrained contrast for autonomous driving.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5229–5239, 2023.
+
+[61]
+
+Yatian Pang, Wenxiao Wang, Francis EH Tay, Wei Liu, Yonghong Tian, and Li Yuan.
+
+Masked autoencoders for point cloud self-supervised learning.
+
+In European Conference on Computer Vision, pages 604–621, 2022.
+
+[62]
+
+Xidong Peng, Runnan Chen, Feng Qiao, Lingdong Kong, Youquan Liu, Yujing Sun, Tai Wang, Xinge Zhu, and Yuexin Ma.
+
+Learning to adapt sam for segmenting cross-domain point clouds.
+
+In European Conference on Computer Vision, pages 54–71, 2024.
+
+[63]
+
+Gilles Puy, Spyros Gidaris, Alexandre Boulch, Oriane Siméoni, Corentin Sautier, Patrick Pérez, Andrei Bursuc, and Renaud Marlet.
+
+Three pillars improving vision foundation model distillation for lidar.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 21519–21529, 2024.
+
+[64]
+
+Charles R Qi, Hao Su, Kaichun Mo, and Leonidas J Guibas.
+
+Pointnet: Deep learning on point sets for 3d classification and segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 652–660, 2017a.
+
+[65]
+
+Charles Ruizhongtai Qi, Li Yi, Hao Su, and Leonidas J Guibas.
+
+Pointnet++: Deep hierarchical feature learning on point sets in a metric space.
+
+In Advances in Neural Information Processing Systems, pages 5105–5114, 2017b.
+
+[66]
+
+Andrey Rudenko, Luigi Palmieri, and Kai O Arras.
+
+Joint long-term prediction of human motion using a planning-based social force approach.
+
+In IEEE International Conference on Robotics and Automation, pages 4571–4577, 2018.
+
+[67]
+
+Cristiano Saltori, Evgeny Krivosheev, Stéphane Lathuiliére, Nicu Sebe, Fabio Galasso, Giuseppe Fiameni, Elisa Ricci, and Fabio Poiesi.
+
+Gipso: Geometrically informed propagation for online adaptation in 3d lidar segmentation.
+
+In European Conference on Computer Vision, pages 567–585, 2022.
+
+[68]
+
+Corentin Sautier, Gilles Puy, Spyros Gidaris, Alexandre Boulch, Andrei Bursuc, and Renaud Marlet.
+
+Image-to-lidar self-supervised distillation for autonomous driving data.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9891–9901, 2022.
+
+[69]
+
+Corentin Sautier, Gilles Puy, Alexandre Boulch, Renaud Marlet, and Vincent Lepetit.
+
+Bevcontrast: Self-supervision in bev space for automotive lidar point clouds.
+
+In International Conference on 3D Vision, pages 559–568, 2024.
+
+[70]
+
+Shaoshuai Shi, Xiaogang Wang, and Hongsheng Li.
+
+Pointrcnn: 3d object proposal generation and detection from point cloud.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 770–779, 2019.
+
+[71]
+
+Hui Shuai, Xiang Xu, and Qingshan Liu.
+
+Backward attentive fusing network with local aggregation classifier for 3d point cloud semantic segmentation.
+
+IEEE Transactions on Image Processing, 30:4973–4984, 2021.
+
+[72]
+
+Leslie N Smith and Nicholay Topin.
+
+Super-convergence: Very fast training of neural networks using large learning rates.
+
+In Artificial Intelligence and Machine Learning for Multi-Domain Operations Applications, pages 369–386, 2019.
+
+[73]
+
+Jiahao Sun, Chunmei Qing, Xiang Xu, Lingdong Kong, Youquan Liu, Li Li, Chenming Zhu, Jingwei Zhang, Zeqi Xiao, Runnan Chen, et al.
+
+An empirical study of training state-of-the-art lidar segmentation models.
+
+arXiv preprint arXiv:2405.14870, 2024.
+
+[74]
+
+Pei Sun, Henrik Kretzschmar, Xerxes Dotiwalla, Aurelien Chouard, Vijaysai Patnaik, Paul Tsui, James Guo, Yin Zhou, Yuning Chai, Benjamin Caine, et al.
+
+Scalability in perception for autonomous driving: Waymo open dataset.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 2446–2454, 2020.
+
+[75]
+
+Haotian Tang, Zhijian Liu, Shengyu Zhao, Yujun Lin, Ji Lin, Hanrui Wang, and Song Han.
+
+Searching efficient 3d architectures with sparse point-voxel convolution.
+
+In European Conference on Computer Vision, pages 685–702, 2020.
+
+[76]
+
+Xiaolin Tang, Kai Yang, Hong Wang, Jiahang Wu, Yechen Qin, Wenhao Yu, and Dongpu Cao.
+
+Prediction-uncertainty-aware decision-making for autonomous vehicles.
+
+IEEE Transactions on Intelligent Vehicles, 7(4):849–862, 2022.
+
+[77]
+
+Hugues Thomas, Charles R Qi, Jean-Emmanuel Deschaud, Beatriz Marcotegui, François Goulette, and Leonidas J Guibas.
+
+Kpconv: Flexible and deformable convolution for point clouds.
+
+In IEEE/CVF International Conference on Computer Vision, pages 6411–6420, 2019.
+
+[78]
+
+Ozan Unal, Dengxin Dai, and Luc Van Gool.
+
+Scribble-supervised lidar semantic segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 2697–2707, 2022.
+
+[79]
+
+Shihao Wang, Yingfei Liu, Tiancai Wang, Ying Li, and Xiangyu Zhang.
+
+Exploring object-centric temporal modeling for efficient multi-view 3d object detection.
+
+In IEEE/CVF International Conference on Computer Vision, pages 3621–3631, 2023.
+
+[80]
+
+Song Wang, Xiaolu Liu, Lingdong Kong, Jianyun Xu, Chunyong Hu, Gongfan Fang, Wentong Li, Jianke Zhu, and Xinchao Wang.
+
+Pointlora: Low-rank adaptation with token selection for point cloud learning.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 6605–6615, 2025a.
+
+[81]
+
+Xuzhi Wang, Wei Feng, Lingdong Kong, and Liang Wan.
+
+Nuc-net: Non-uniform cylindrical partition network for efficient lidar semantic segmentation.
+
+IEEE Transactions on Circuits and Systems for Video Technology, 2025b.
+
+[82]
+
+Xiaopei Wu, Liang Peng, Liang Xie, Yuenan Hou, Binbin Lin, Xiaoshui Huang, Haifeng Liu, Deng Cai, and Wanli Ouyang.
+
+Semi-supervised 3d object detection with patchteacher and pillarmix.
+
+In AAAI Conference on Artificial Intelligence, pages 6153–6161, 2024.
+
+[83]
+
+Yanhao Wu, Tong Zhang, Wei Ke, Sabine Süsstrunk, and Mathieu Salzmann.
+
+Spatiotemporal self-supervised learning for point clouds in the wild.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5251–5260, 2023.
+
+[84]
+
+Aoran Xiao, Jiaxing Huang, Dayan Guan, Kaiwen Cui, Shijian Lu, and Ling Shao.
+
+Polarmix: A general data augmentation technique for lidar point clouds.
+
+In Advances in Neural Information Processing Systems, pages 11035–11048, 2022a.
+
+[85]
+
+Aoran Xiao, Jiaxing Huang, Dayan Guan, Fangneng Zhan, and Shijian Lu.
+
+Transfer learning from synthetic to real lidar point cloud for semantic segmentation.
+
+In AAAI Conference on Artificial Intelligence, pages 2795–2803, 2022b.
+
+[86]
+
+Aoran Xiao, Jiaxing Huang, Dayan Guan, Xiaoqin Zhang, Shijian Lu, and Ling Shao.
+
+Unsupervised point cloud representation learning with deep neural networks: A survey.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 45(9):11321–11339, 2023a.
+
+[87]
+
+Aoran Xiao, Jiaxing Huang, Weihao Xuan, Ruijie Ren, Kangcheng Liu, Dayan Guan, Abdulmotaleb El Saddik, Shijian Lu, and Eric P Xing.
+
+3d semantic segmentation in the wild: Learning generalized models for adverse-condition point clouds.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9382–9392, 2023b.
+
+[88]
+
+Aoran Xiao, Xiaoqin Zhang, Ling Shao, and Shijian Lu.
+
+A survey of label-efficient deep learning for 3d point clouds.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 46(12):9139–9160, 2024.
+
+[89]
+
+Saining Xie, Jiatao Gu, Demi Guo, Charles R Qi, Leonidas Guibas, and Or Litany.
+
+Pointcontrast: Unsupervised pre-training for 3d point cloud understanding.
+
+In European Conference on Computer Vision, pages 574–591, 2020.
+
+[90]
+
+Shaoyuan Xie, Lingdong Kong, Yuhao Dong, Chonghao Sima, Wenwei Zhang, Qi Alfred Chen, Ziwei Liu, and Liang Pan.
+
+Are vlms ready for autonomous driving? an empirical study from the reliability, data, and metric perspectives.
+
+arXiv preprint arXiv:2501.04003, 2025a.
+
+[91]
+
+Shaoyuan Xie, Lingdong Kong, Wenwei Zhang, Jiawei Ren, Liang Pan, Kai Chen, and Ziwei Liu.
+
+Benchmarking and improving bird’s eye view perception robustness in autonomous driving.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 47(5):3878–3894, 2025b.
+
+[92]
+
+Chenfeng Xu, Bichen Wu, Zining Wang, Wei Zhan, Peter Vajda, Kurt Keutzer, and Masayoshi Tomizuka.
+
+Squeezesegv3: Spatially-adaptive convolution for efficient point-cloud segmentation.
+
+In European Conference on Computer Vision, pages 1–19, 2020.
+
+[93]
+
+Jianyun Xu, Ruixiang Zhang, Jian Dou, Yushi Zhu, Jie Sun, and Shiliang Pu.
+
+Rpvnet: A deep and efficient range-point-voxel fusion network for lidar point cloud segmentation.
+
+In IEEE/CVF International Conference on Computer Vision, pages 16024–16033, 2021.
+
+[94]
+
+Jingyi Xu, Weidong Yang, Lingdong Kong, Youquan Liu, Rui Zhang, Qingyuan Zhou, and Ben Fei.
+
+Visual foundation models boost cross-modal unsupervised domain adaptation for 3d semantic segmentation.
+
+arXiv preprint arXiv:2403.10001, 2024a.
+
+[95]
+
+Xun Xu and Gim Hee Lee.
+
+Weakly supervised semantic point cloud segmentation: Towards 10x fewer labels.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13706–13715, 2020.
+
+[96]
+
+Xiang Xu, Lingdong Kong, Hui Shuai, Wenwei Zhang, Liang Pan, Kai Chen, Ziwei Liu, and Qingshan Liu.
+
+4d contrastive superflows are dense 3d representation learners.
+
+In European Conference on Computer Vision, pages 58–80, 2024b.
+
+[97]
+
+Xiang Xu, Lingdong Kong, Hui Shuai, and Qingshan Liu.
+
+Frnet: Frustum-range networks for scalable lidar segmentation.
+
+IEEE Transactions on Image Processing, 34:2173–2186, 2025a.
+
+[98]
+
+Xiang Xu, Lingdong Kong, Hui Shuai, Liang Pan, Ziwei Liu, and Qingshan Liu.
+
+Limoe: Mixture of lidar representation learners from automotive scenes.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 27368–27379, 2025b.
+
+[99]
+
+Xiang Xu, Lingdong Kong, Hui Shuai, Wenwei Zhang, Liang Pan, Kai Chen, Ziwei Liu, and Qingshan Liu.
+
+Superflow++: Enhanced spatiotemporal consistency for cross-modal data pretraining.
+
+arXiv preprint arXiv:2503.19912, 2025c.
+
+[100]
+
+Xu Yan, Jiantao Gao, Chaoda Zheng, Chao Zheng, Ruimao Zhang, Shuguang Cui, and Zhen Li.
+
+2dpass: 2d priors assisted semantic segmentation on lidar point clouds.
+
+In European Conference on Computer Vision, pages 677–695, 2022.
+
+[101]
+
+Yan Yan, Yuxing Mao, and Bo Li.
+
+Second: Sparsely embedded convolutional detection.
+
+Sensors, 18(10):3337, 2018.
+
+[102]
+
+Tianwei Yin, Xingyi Zhou, and Philipp Krahenbuhl.
+
+Center-based 3d object detection and tracking.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 11784–11793, 2021.
+
+[103]
+
+Xumin Yu, Lulu Tang, Yongming Rao, Tiejun Huang, Jie Zhou, and Jiwen Lu.
+
+Point-bert: Pre-training 3d point cloud transformers with masked point modeling.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 19313–19322, 2022.
+
+[104]
+
+Sha Zhang, Jiajun Deng, Lei Bai, Houqiang Li, Wanli Ouyang, and Yanyong Zhang.
+
+Hvdistill: Transferring knowledge from images to point clouds via unsupervised hybrid-view distillation.
+
+International Journal of Computer Vision, pages 1–15, 2024.
+
+[105]
+
+Yang Zhang, Zixiang Zhou, Philip David, Xiangyu Yue, Zerong Xi, Boqing Gong, and Hassan Foroosh.
+
+Polarnet: An improved grid representation for online lidar point clouds semantic segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9601–9610, 2020.
+
+[106]
+
+Zaiwei Zhang, Rohit Girdhar, Armand Joulin, and Ishan Misra.
+
+Self-supervised pretraining of 3d features on any point-cloud.
+
+In IEEE/CVF International Conference on Computer Vision, pages 10252–10263, 2021.
+
+[107]
+
+Xiao Zheng, Xiaoshui Huang, Guofeng Mei, Yuenan Hou, Zhaoyang Lyu, Bo Dai, Wanli Ouyang, and Yongshun Gong.
+
+Point cloud pre-training with diffusion models.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 22935–22945, 2024.
+
+[108]
+
+Yin Zhou and Oncel Tuzel.
+
+Voxelnet: End-to-end learning for point cloud based 3d object detection.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 4490–4499, 2018.
+
+[109]
+
+Zixiang Zhou, Yang Zhang, and Hassan Foroosh.
+
+Panoptic-polarnet: Proposal-free lidar point cloud panoptic segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13194–13203, 2021.
+
+[110]
+
+Xinge Zhu, Hui Zhou, Tai Wang, Fangzhou Hong, Yuexin Ma, Wei Li, Hongsheng Li, and Dahua Lin.
+
+Cylindrical and asymmetrical 3d convolution networks for lidar segmentation.
+
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9939–9948, 2021.
+
+[111]
+
+Zhuangwei Zhuang, Rong Li, Kui Jia, Qicheng Wang, Yuanqing Li, and Mingkui Tan.
+
+Perception-aware multi-sensor fusion for 3d lidar semantic segmentation.
+
+In IEEE/CVF International Conference on Computer Vision, pages 16280–16290, 2021.

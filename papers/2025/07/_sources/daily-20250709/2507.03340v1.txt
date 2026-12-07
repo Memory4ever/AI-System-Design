@@ -1,0 +1,983 @@
+Degrees of Freedom for Linear Attention: Distilling Softmax Attention with Optimal Feature Efficiency
+
+Naoki Nishikawa ††thanks: The University of Tokyo, RIKEN AIP. nishikawa-naoki259@g.ecc.u-tokyo.ac.jp, higuchi-rei714@g.ecc.u-tokyo.ac.jp, taiji@mist.i.u-tokyo.ac.jp. Rei Higuchi11footnotemark: 1
+
+Taiji Suzuki11footnotemark: 1
+
+Abstract
+
+Linear attention has attracted interest as a computationally efficient approximation to softmax attention, especially for long sequences. Recent studies have explored distilling softmax attention in pre-trained Transformers into linear attention. However, a critical challenge remains: how to choose the feature dimension that governs the approximation quality. Existing methods fix this dimension uniformly across all attention layers, overlooking the diverse roles and complexities of them. In this paper, we propose a principled method to automatically determine the feature dimension in linear attention using the concept of statistical degrees of freedom, which represent the effective dimensionality of the inputs. We provide a theoretical bound on the approximation error and show that the dimension chosen by our method achieves smaller error under a fixed computational budget. Furthermore, we introduce an efficient layerwise training strategy to learn nonlinear features tailored to each layer. Experiments on multiple pre-trained transformers demonstrate that our method improves the performance of distilled models compared to baselines without increasing the inference cost. Our findings also provide insight into how the complexity of the attention mechanism evolves across layers.
+
+1 Introduction
+
+Transformers have become the standard for sequence modeling across diverse domains such as natural language processing [Vaswani et al., 2017], computer vision [Dosovitskiy, 2020], and speech processing [Dong et al., 2018]. A key factor in their success is the attention mechanism, which effectively aggregates the information from input tokens. However, the standard softmax attention requires computing pairwise interactions between all tokens in a sequence, resulting in quadratic time and memory complexity with respect to sequence length. This scalability issue poses significant challenges for large-scale applications.
+
+To address this limitation, numerous efforts have been made to design more efficient alternatives. One prominent approach is linear attention, which approximates softmax attention by replacing the kernel between queries and keys with an inner product of finite dimensional features. This reduces both time and memory complexity to linear in the sequence length, enabling scalable inference. The idea was initially proposed by Katharopoulos et al. [2020], and has since been extended in subsequent works [Peng et al., 2021, Choromanski et al., 2021, Qin et al., 2022]. Recent architectures based on state space models (SSMs), such as Mamba [Gu and Dao, 2024], are also closely related to linear attention [Wang et al., 2024, Han et al., 2024].
+
+Since linear attention is an approximation of softmax attention, one can directly distill the pre-trained softmax attention into linear attention. Despite prior studies [Chen et al., 2024, Wang et al., 2024] have indeed achieved some success in this approach, a critical challenge remains unresolved:
+
+How should we choose the feature dimension that governs the approximation quality?
+
+Most existing works pre-determine the feature dimensions and fix them across all layers, which ignores the diverse functional roles and input distributions of different attention layers. As observed in prior studies [Arora et al., 2018, Ravichandran et al., 2019, Suzuki et al., 2020, Massaroli et al., 2024], the complexity of the roles played by each layer varies greatly. It is thus reasonable to expect that selecting the feature dimension adaptively, in accordance with each layer’s complexity, can improve the performance of the distilled model.
+
+In this paper, we propose a principled approach to determining the feature dimension in linear attention. We begin by theoretically deriving a bound on the approximation error and show that the number of features required to approximate the original attention kernel is governed by the statistical degrees of freedom (DoF). Based on this insight, we develop a method to automatically select the feature dimension for each layer by estimating its DoF. Because the DoF captures the effective dimensionality of the input distribution, our method enables a data-adaptive and layer-specific allocation of feature dimensions.
+
+Although our theoretical analysis identifies the optimal feature distribution, this distribution is generally intractable to compute. To obtain linear attention that achieves optimal approximation accuracy, we introduce a training strategy for learning nonlinear feature maps. Instead of relying on costly end-to-end training with the pre-training objective, we propose to train each layer independently. This layerwise training approach significantly reduces computational cost while allowing each attention layer to learn features tailored to its input distribution.
+
+We validate our approach through extensive experiments on GPT-2 and Pythia-1B. Our results show that (1) the optimal feature dimension varies substantially across layers, (2) our method improves the accuracy of distilled models over fixed-dimension baselines, and (3) our layerwise feature learning yields competitive performance with significantly reduced training cost.
+
+Figure 1: An overview of our method. We treat exp⁡(x⊤​y/d)\exp(x^\top y / \sqrt{d}), which appears in softmax attention, as a kernel K⁡(x,y)K(x,y), and perform distillation by approximating it with the inner product of nonlinear features. The required feature dimension to achieve a certain error varies depending on the input distribution, and this can be calculated using degrees of freedom derived from the Gram matrix. When the error level λ\lambda is specified, our method can automatically select the feature dimensions for linear attention, resulting in different feature dimensions for each layer.
+
+Our contributions can be summarized as follows:
+
+•
+
+We propose a principled method for automatically selecting the feature dimension of linear attention based on the statistical degrees of freedom, which reflect the complexity of each attention layer. We provide theoretical guarantees on the approximation error under this selection scheme.
+
+•
+
+We introduce an efficient layerwise training strategy to learn nonlinear features tailored to each layer, which substantially reduces the computational cost compared to end-to-end training.
+
+•
+
+We empirically demonstrate that selecting feature dimensions by the proposed method improves performance of the distilled model and yields results comparable to the original models. The experimental results also offer insight into how attention complexity varies across layers.
+
+Other related works.
+
+Some studies aim to distill the attention mechanism in pre-trained Transformers into models based on linear attention. Chen et al. [2024] propose a method to distill softmax attention into linear attention by using a quasi Monte Carlo method, which is more accurate than standard Monte Carlo sampling. Wang et al. [2024] explore a distillation from transformers to Mamba taking into account the similarities between Mamba and linear attention. Furthermore, Bick et al. [2024] and Ralambomihanta et al. [2024] propose methods for distilling Transformers into SSM-based models, and Kasai et al. [2021] develop a method to distill Transformers into RNN-based models. In all of them, methods for selecting feature dimensions based on the complexity of the kernels have not been investigated.
+
+We also refer to the studies of Massaroli et al. [2024] and Sakamoto and Sato [2024] that focus on distilling SSMs into smaller SSMs. These studies consider selecting dimensions of states in the distilled models. However, their methods are highly dependent on the properties of SSMs and cannot be directly applied to distillation from softmax attention to linear attention.
+
+Wang et al. [2020] proposes a method to make softmax attention more efficient, and focus on the fact that attention matrices tend to be low-rank. They propose compressing the keys and the values from L×dL\times d to L′×dL^{\prime}\times d (L′≪LL^{\prime}\ll L), where LL is the sequence length and dd is the head size. Our method is similar in that it focuses on the effective dimension calculated from the Gram matrix of the attention kernel. However, we use it for dimension selection in linear attention instead of compressing the keys and values. Furthermore, our method significantly differs from theirs in that the feature dimension is automatically selected using data and takes different values for each layer.
+
+Notations.
+
+Let μ\mu be a probability measure on ℝd\mathbb{R}^{d}. We define L2​(μ)L_{2}(\mu) as the space of functions f:ℝd→ℝf:\mathbb{R}^{d}\to\mathbb{R} such that ∫f​(z)2​μ​(𝑑z)<∞\int f(z)^{2}\mu(dz)<\infty. We denote ∫f⁡(z)​μ​(𝑑z)\int f(z)\mu(dz) as 𝔼z∼μ​[f​(z)]\mathbb{E}_{z\sim\mu}[f(z)] and ∫f⁡(z)​g​(z)​μ​(𝑑z)\int f(z)g(z)\mu(dz) as ⟨f,g⟩L2​(μ)\expectationvalue{f, g}_{L_{2}(\mu)}. For probability measures μ1\mu_{1} and μ2\mu_{2} on ℝd\mathbb{R}^{d}, we denote the product measure as μ1⊗μ2\mu_{1}\otimes\mu_{2}. For a bounded linear operator A:X→YA:X\to Y, we denote the operator norm as ‖A‖op\norm{A}_{\mathrm{op}}. For m∈ℕm\in\mathbb{N}, we define [m]≔{1,2,…,m}[m]\coloneqq\left\{{1,2,\ldots,m}\right\}.
+
+2 Attention Mechanism and its Linearization
+
+In this section, we first introduce the regular attention mechanism, and then explain linear attention, which is an approximation of the regular one. For simplicity, in this section, we explain only single-head cases, but the description can be easily extended to multi-head cases as well. Moreover, we focus on unidirectional cases, which are commonly used in language models.
+
+Attention mechanism.
+
+Let [x1,x2,…,xL][x_{1},x_{2},\ldots,x_{L}] be a sequence of LL vectors (called tokens), where xi∈ℝdx_{i}\in\mathbb{R}^{d} is the ii-th vector. The attention mechanism computes a new sequence [y1,y2,…,yL][y_{1},y_{2},\ldots,y_{L}] by taking a weighted sum of the projected tokens as follows:
+
+yi=∑j=1iK⁡(qi,kj)∑j′=1iK⁡(qi,kj′)​vj,K⁡(x,y):=exp⁡(x⊤​y/d),y_{i}=\sum_{j=1}^{i}\frac{K(q_{i},k_{j})}{\sum_{j^{\prime}=1}^{i}K(q_{i},k_{j^{\prime}})}v_{j},\quad K(x,y):=\exp(x^\top y / \sqrt{d}),
+
+(1)
+
+where ki:=WK​xi,qi:=WQ​xi,vi:=WV​xi,k_{i}:=W^{K}x_{i},q_{i}:=W^{Q}x_{i},v_{i}:=W^{V}x_{i}, which are called the key, query, and value, respectively, and WK,WQ,WV∈ℝd×dW^{K},W^{Q},W^{V}\in\mathbb{R}^{d\times d} are the learnable parameters. The kernel K⁡(x,y)K(x,y) is referred to as the attention kernel.
+
+The time and memory complexity of the attention mechanism is 𝒪⁡(L2​d)\mathcal{O}(L^{2}d) and 𝒪⁡(L2+L​d)\mathcal{O}(L^{2}+Ld), respectively. Since we need to compute the inner products between every pair of keys and queries, the cost increases quadratically with the sequence length LL. Although the attention mechanism is powerful, this becomes a drawback when dealing with the long sequences typical in language and speech.
+
+Linear attention.
+
+To deal with large computational cost, in linear attention, the computation of (1) is simplified by approximating K⁡(x,y)K(x,y) with a inner product of finite dimensional feature maps. Specifically, we suppose that KK has a form K⁡(x,y)=𝔼z∼τ​[ϕ⁡(x,z)​ϕ​(y,z)]K(x,y)=\mathbb{E}_{z\sim\tau}[\phi(x;z)\phi(y;z)], where τ\tau is a probability measure and ϕ⁡(⋅,z):ℝd→ℝ\phi(\cdot;z):\mathbb{R}^{d}\to\mathbb{R} is a feature map. Then, we can approximate KK using finite i.i.d. samples z1,…,zM∼τz_{1},\ldots,z_{M}\sim\tau, i.e., K⁡(x,y)≈1M​∑m=1Mϕ⁡(x,zm)​ϕ​(y,zm)=Φ​(x)⊤​Φ​(y)K(x,y)\approx\frac{1}{M}\sum_{m=1}^{M}\phi(x;z_{m})\phi(y;z_{m})=\Phi(x)^{\top}\Phi(y), where Φ⁡(x)=1M​[ϕ1​(x),…,ϕM​(x)]⊤\Phi(x)=\frac{1}{\sqrt{M}}[\phi_{1}(x),\ldots,\phi_{M}(x)]^{\top}. Linear attention approximates the output of (1) by replacing K⁡(qi,kj)K(q_{i},k_{j}) with Φ​(qi)⊤​Φ​(kj)\Phi(q_{i})^{\top}\Phi(k_{j}).
+
+This simplification drastically reduces the computational cost. Specifically, we can compute the outputs in the following form:
+
+y^i=∑j=1iΦ​(kj)⊤​Φ​(qi)∑j′=1iΦ​(kj′)⊤​Φ​(qi)​vj=Bi⊤​Φ​(qi)Ai⊤​Φ​(qi),Ai:=∑j=1iΦ⁡(kj),Bi:=∑j=1iΦ⁡(kj)​vj⊤.\hat{y}_{i}=\sum_{j=1}^{i}\frac{\Phi(k_{j})^{\top}\Phi(q_{i})}{\sum_{j^{\prime}=1}^{i}\Phi(k_{j^{\prime}})^{\top}\Phi(q_{i})}v_{j}=\frac{B_{i}^{\top}\Phi(q_{i})}{A_{i}^{\top}\Phi(q_{i})},\quad A_{i}:=\sum_{j=1}^{i}\Phi(k_{j}),\quad B_{i}:=\sum_{j=1}^{i}\Phi(k_{j})v_{j}^{\top}.
+
+Since AiA_{i} and BiB_{i} (i=1,…,Li=1,\ldots,L) can be computed recursively over ii, the computational complexity with respect to input length LL is significantly reduced from quadratic to linear: the time and memory complexities become 𝒪⁡(L​M​d)\mathcal{O}(LMd) and 𝒪⁡(L​M+L​d+M​d)\mathcal{O}(LM+Ld+Md), respectively.
+
+There are multiple options for the feature map Φ\Phi. The simplest approach involves using the decomposition exp⁡(q⊤​kd)=exp⁡(‖q‖22​d)​exp⁡(‖k‖22​d)​exp⁡(−‖q−k‖22​d),\exp(\frac{q^\top k}{\sqrt d})\!=\!\exp(\frac{\|q\|^2}{2\sqrt d})\!\exp(\frac{\|k\|^2}{2\sqrt d})\!\exp(\!-\frac{\|q - k\|^2}{2\sqrt d}\!), and subsequently applying Bochner’s theorem to break down the final component, exp⁡(−‖q−k‖22​d)\exp\quantity(-\frac{\|q - k\|^2}{2\sqrt d}), into random Fourier features. While this method appears convenient, it suffers from learning instability caused by the appearance of negative values in sin\sin and cos\cos functions. To address this issue, Choromanski et al. [2021] propose using the decomposition of exp⁡(q⊤​k/d)=𝔼z∼𝒩⁡(0,𝕀d)​[ϕ⁡(q,z)​ϕ​(k,z)],\exp(q^\top k / \sqrt d)=\mathbb{E}_{z\sim\mathcal{N}(0,\mathbb{I}_{d})}[\phi(q;z)\,\phi(k;z)], where ϕ⁡(x,z)=exp⁡(z⊤​xd1/4−‖x‖22​d).\phi(x;z)=\exp(\frac{z^\top x}{d^{1/4}} - \frac{\norm{x}^2}{2\sqrt d}). This feature map is referred to as the Positive Random Feature (PRF). Because its values are consistently positive, it facilitates more stable learning.
+
+3 Optimal Distillation from Softmax Attention to Linear Attention
+
+In this section, we develop a theoretical framework and a practical algorithm to select feature dimensions for linear attention, followed by a method to train these features efficiently.
+
+3.1 Theoretical Background: Degrees of Freedom for Kernel Approximation
+
+In this subsection, we lay the theoretical groundwork for selecting the optimal feature dimension in linear attention. Our analysis builds on kernel approximation theory and introduces the concept of statistical degrees of freedom (DoF), which quantifies the effective dimensionality required to approximate the attention kernel.
+
+Finite dimensional approximation of kernel.
+
+To discuss generally, we consider a continuous positive definite kernel K:ℝd×ℝd→ℝK:\mathbb{R}^{d}\times\mathbb{R}^{d}\to\mathbb{R}, and suppose that KK admits the representation K⁡(x,y)=𝔼z∼τ​[ϕ⁡(x,z)​ϕ​(y,z)],K(x,y)=\mathbb{E}_{z\sim\tau}[\phi(x;z)\phi(y;z)], where τ\tau is a probability measure on a measurable set 𝒵\mathcal{Z}, and ϕ:ℝd×𝒵→ℝ\phi:\mathbb{R}^{d}\times\mathcal{Z}\to\mathbb{R} is a feature map. We further assume that the function x↦K⁡(x,x)x\mapsto K(x,x) is integrable with respect to ρ\rho, and that the map (x,z)↦ϕ⁡(x,z)(x,z)\mapsto\phi(x;z) is square-integrable with respect to ρ⊗τ\rho\otimes\tau.
+
+The simplest way to approximate KK is use empirical kernel K′​(x,y)=1M​∑m=1Mϕ⁡(x,zm′)​ϕ​(y,zm′),K^{\prime}(x,y)=\frac{1}{M}\sum_{m=1}^{M}\phi(x;z^{\prime}_{m})\phi(y;z^{\prime}_{m}), where z1′,…,zM′z^{\prime}_{1},\ldots,z^{\prime}_{M} are i.i.d. samples from τ\tau. According to the strong law of large numbers, K′K^{\prime} converges to KK almost surely as M→∞M\to\infty for any fixed xx and yy. Rahimi and Recht [2007] show that, for any translation-invariant kernel KK and compact set 𝒵⊂ℝd\mathcal{Z}\subset\mathbb{R}^{d}, K′K^{\prime} uniformly converges to KK at a rate of 𝒪⁡(log⁡M/M)\mathcal{O}(\log M/\sqrt{M}).
+
+Rather than focusing on the global error bound over a compact set, we strive to achieve a more accurate approximation by leveraging the intrinsic structure of the input vectors. In other words, we assume that the input vectors xx and yy are generated from a probability measure ρ\rho on ℝd\mathbb{R}^{d}, and adjust the approximation scheme utilizing the information of ρ\rho. To this end, we consider approximating KK using i.i.d. samples z1,…,zMz_{1},\ldots,z_{M} drawn from a distribution with density qq w.r.t. the measure τ\tau:
+
+K^​(x,y)=1M​∑m=1M1q⁡(zm)​ϕ​(x,zm)​ϕ​(y,zm)=Φ​(x,z)⊤​Φ​(y,z),\widehat{K}(x,y)=\frac{1}{M}\sum_{m=1}^{M}\frac{1}{q(z_{m})}\phi(x;z_{m})\phi(y;z_{m})=\Phi(x;z)^{\top}\Phi(y;z),
+
+where Φ(x;z)=(M⋅q(z))−1/2ϕ(x;z),z=[z1,…,zM]⊤\Phi(x;z)=(M\cdot q(z))^{-1/2}\phi(x;z),z=[z_{1},\ldots,z_{M}]^{\top}. The kernel K^\widehat{K} defines a finite-dimensional Reproducing Kernel Hilbert Space (RKHS) ^​ℋ\widehat{}\mathcal{H}, which is expected to be an approximation of the RKHS ℋ\mathcal{H} defined by KK. Bach [2017] analyze the approximation error between ℋ\mathcal{H} and ^​ℋ\widehat{}\mathcal{H}, and show that it is characterized by the value Nq,λ​(λ>0)N_{q,\lambda}~(\lambda>0) defined as
+
+Nq,λ=supz∈𝒵1q⁡(z)​⟨ϕ⁡(⋅,z),(Σ+λ​I)−1​ϕ​(⋅,z)⟩L2​(dρ),N_{q,\lambda}=\sup_{z\in\mathcal{Z}}\frac{1}{q(z)}\expectationvalue{\phi(\cdot; z), (\Sigma+\lambda I)^{-1}\phi(\cdot; z)}_{L_{2}(\differential\rho)},
+
+where Σ:L2​(ρ)→L2​(ρ)\Sigma:L_{2}(\rho)\to L_{2}(\rho) is an integral operator defined by (Σ​f)​(x)≔⟨K⁡(x,⋅),f⟩L2​(ρ).(\Sigma f)(x)\coloneqq\expectationvalue{K(x, \cdot), f}_{L_{2}(\rho)}. Specifically, they provide the following result.
+
+Proposition 1 (Proposition 1 in Bach [2017]).
+
+Suppose that z1,…,zmz_{1},\ldots,z_{m} are i.i.d. samples from the distribution with density qq. Then, for any δ∈(0,1)\delta\in(0,1), if M≥5​Nq,λ​log⁡16​Nq,λδ,M\geq 5N_{q,\lambda}\log\frac{16N_{q,\lambda}}{\delta}, it holds 1M​∑m=1Mq​(zm)−1​‖ϕ⁡(⋅,zm)‖L2​(dρ)2≤2​tr⁡Σδ\frac{1}{M}\sum_{m=1}^{M}q(z_{m})^{-1}\norm{\phi(\cdot; z_m)}_{L_{2}(\differential\rho)}^{2}\leq\frac{2\tr\Sigma}{\delta} and
+
+supf:‖f‖ℋ≤1inf‖β‖22≤4M‖f−∑m=1Mβmq​(zm)1/2​ϕ​(⋅,zm)‖L2​(ρ)2≤4λ,\!\sup_{f:\norm{f}_{\mathcal{H}}\leq 1}\inf_{\norm{\beta}_{2}^{2}\leq\frac{4}{M}}\norm{f-\sum_{m=1}^M\frac{\beta_m}{q(z_m)^{1/2}}\phi(\cdot; z_m)}_{L^{2}(\rho)}^{2}\!\leq\!4\lambda,
+
+with probability at least 1−δ1-\delta.
+
+This proposition demonstrates that the necessary number of features MM to achieve the approximation error λ\lambda is determined by Nq,λN_{q,\lambda}, which depends on the density qq. In other words, by effectively selecting the density qq, it is possible to achieve an approximation error of λ\lambda with a smaller MM.
+
+One of the essential part of the proof of Proposition 1 is to bound the error between the operators Σ\Sigma (corresponding to KK) and its empirical approximation Σ^:L2​(ρ)→L2​(ρ)\widehat{\Sigma}:L_{2}(\rho)\to L_{2}(\rho) (corresponding to K^\widehat{K}) defined as (Σ^​f)​(x)≔⟨K^​(x,⋅),f⟩L2​(ρ).(\widehat{\Sigma}f)(x)\coloneqq\langle\widehat{K}(x,\cdot),f\rangle_{L_{2}(\rho)}. In the proof of Proposition 1, Bach [2017] analyze the error between Σ\Sigma and Σ^\widehat{\Sigma} as follows.
+
+Lemma 2 (Bach [2017]).
+
+Let Δλ≔(Σ+λI)−1/2(Σ−Σ^)(Σ+λI)−1/2\Delta_{\lambda}\coloneqq(\Sigma+\lambda I)^{-1/2}(\Sigma-\hat{\Sigma})(\Sigma+\lambda I)^{-1/2}. For any λ,t>0\lambda,t>0, it holds
+
+ℙ[‖Δλ‖op>t]≤2Nq,λ(1+6t2​log2​(1+M​tNq,λ))exp(−M​t2/2Nq,λ⋅(1+t3)).\mathbb{P}[\norm{\Delta_\lambda}_{\mathrm{op}}>t]\leq 2N_{q,\lambda}\quantity(1 + \frac{6}{t^2\log^2\qty(1 + \frac{Mt}{N_{q, \lambda}})})\exp\quantity(-\frac{Mt^2/2}{N_{q, \lambda}\cdot(1+\frac t3)}).
+
+This lemma provides the upper bound of the largest difference of eigenvalues between (Σ+λI)−1/2Σ(Σ+λI)−1/2(\Sigma+\lambda I)^{-1/2}\Sigma(\Sigma+\lambda I)^{-1/2} and (Σ+λI)−1/2Σ^(Σ+λI)−1/2(\Sigma+\lambda I)^{-1/2}\widehat{\Sigma}(\Sigma+\lambda I)^{-1/2}, which is controlled by Nq,λN_{q,\lambda}.
+
+Error bound between KK and K^\widehat{K}.
+
+Proposition 1 shows that the elements of ℋ\mathcal{H} can be approximated by those of ^​ℋ\widehat{}\mathcal{H} in terms of the L2​(ρ)L^{2}(\rho) norm. However, for the purpose of distilling softmax attention into linear attention, it is essential to have a error bound between KK and K^\widehat{K} and, ultimately, to ensure that the output of the attention mechanism is well-approximated. To this end, we establish the following theorem using Lemma 2.
+
+Theorem 3.
+
+Let δ∈(0,1),λ>0\delta\in(0,1),\lambda>0, and t∈(0,3]t\in(0,3]. Suppose that M≥4​Nq,λt​log⁡64​Nq,λδ​tM\geq\frac{4N_{q,\lambda}}{t}\log\frac{64N_{q,\lambda}}{\delta t}. Then, the following two items hold:
+
+(i)
+
+It holds
+
+‖K−K^‖L2​(ρ⊗ρ)2≤λ⋅t​δ−1​CK(1)+t2​CK(2),\norm{K - \hat K}_{L^{2}(\rho\otimes\rho)}^{2}\leq\lambda\cdot t\delta^{-1}C_{K}^{(1)}+t^{2}C_{K}^{(2)},
+
+with probability 1−2​δ1-2\delta, where CK(1),CK(2)C_{K}^{(1)},C_{K}^{(2)} are constants depending on KK.
+
+(ii)
+
+Let α∈[0,1/2]\alpha\in[0,1/2] and h∈L2​(ρ)h\in L^{2}(\rho). We define a map v:ℝd→ℝv:\mathbb{R}^{d}\to\mathbb{R} by v=(Σ+λ​I)−α​hv=(\Sigma+\lambda I)^{-\alpha}h. Then, it holds
+
+‖∫v⁡(x)​K^​(x,⋅)​dρ⁡(x)−∫v⁡(x)​K​(x,⋅)​dρ⁡(x)‖L2​(ρ)≤2​(λ1−α+CK(3))⋅t​‖h‖L2​(ρ),\norm{\int v(x) \hat K(x, \cdot) \dd\rho(x) - \int v(x) K(x, \cdot) \dd\rho(x)}_{L^{2}(\rho)}\leq\sqrt{2}\quantity(\lambda^{1-\alpha} + C_K^{(3)})\cdot t\norm{h}_{L^{2}(\rho)},
+
+with probability 1−δ1-\delta, where CK(3)C_{K}^{(3)} is a constant depending on KK.
+
+The proof can be found in Appendix A. Item (i) provides a bound on the L2​(ρ⊗ρ)L^{2}(\rho\otimes\rho) norm of the difference between the kernels KK and K^\widehat{K}, indicating that the approximation error is governed by Nq,λN_{q,\lambda}. This suggests that a careful choice of the sampling density qq efficiently reduce the approximation error. Item (ii) bounds the error in kernel-based integration against an arbitrary function vv. Notably, the integral ∫v⁡(x)​K​(x,y)​dρ⁡(x)\int v(x)K(x,y)\differential\rho(x) corresponds to the attention-weighted sum in (1)11 1 This correspondence becomes exact when WKW^{K} is invertible. Letting ρ′:=W#K​ρ\rho^{\prime}:=W^{K}_{\#}\rho denote the pushforward measure of ρ\rho by WKW^{K}, the attention-weighted sum of values is represented as ∫v⁡(k)​K​(k,y)​dρ′​(k)\int v(k)K(k,y)\differential\rho^{\prime}(k) with k=WK​x,v⁡(k)=WV​(WK)−1​kk=W^{K}x,~v(k)=W^{V}(W^{K})^{-1}k. . Thus, this result guarantees that the required feature dimension MM for accurately approximating attention outputs is effectively controlled by Nq,λN_{q,\lambda}. Finally, we remark that the space {(Σ+λ​I)−α​h∣h∈L2​(ρ)}\{(\Sigma+\lambda I)^{-\alpha}h\mid h\in L^{2}(\rho)\} strictly contains L2​(ρ)L^{2}(\rho) when α>0\alpha>0, implying that our bound applies to a broader class of value functions, including those that may not be square-integrable under ρ\rho.
+
+Degrees of freedom and their optimality.
+
+Next, we aim to optimally reducing the required value of Nq,λN_{q,\lambda} for a fixed λ\lambda. Specifically, we consider the density qλq_{\lambda} defined as follows:
+
+qλ​(z)=1tr⁡Σ​(Σ+λ​I)−1​⟨ϕ⁡(⋅,z),(Σ+λ​I)−1​ϕ​(⋅,z)⟩L2​(ρ).q_{\lambda}(z)=\frac{1}{\tr\Sigma(\Sigma+\lambda I)^{-1}}\expectationvalue{\phi(\cdot; z), (\Sigma+\lambda I)^{-1}\phi(\cdot; z)}_{L_{2}(\rho)}.
+
+By setting q=qλq=q_{\lambda}, we can see that Nqλ,λ=Nλ∗≔tr⁡Σ​(Σ+λ​I)−1.N_{q_{\lambda},\lambda}=N^{\ast}_{\lambda}\coloneqq\tr\Sigma(\Sigma+\lambda I)^{-1}. The value Nλ∗N^{\ast}_{\lambda} is called the degrees of freedom (DoF).
+
+When we use the i.i.d. samples z1,…,zMz_{1},\ldots,z_{M} drawn from a distribution with the density qλq_{\lambda}, the required number of samples MM in Proposition 1 and Theorem 3 is proportional to Nλ∗​log⁡Nλ∗N^{\ast}_{\lambda}\log N^{\ast}_{\lambda}, which is known to be the optimal (Bach [2017], Proposition 3). In particular, the degrees of freedom are always smaller than N1,λN_{1,\lambda}. This suggests that the approximation error can be reduced by choosing the distribution qq depending on the input distribution ρ\rho compared to the case we obtain the random samples from the distribution τ\tau.
+
+The findings above can be summarized as follows:
+
+•
+
+The feature dimension MM should be set proportional to the degrees of freedom Nλ∗=tr⁡(Σ​(Σ+λ​I)−1)N^{\ast}_{\lambda}=\mathrm{tr}(\Sigma(\Sigma+\lambda I)^{-1}), up to a logarithmic factor.
+
+•
+
+The degrees of freedom Nλ∗N^{\ast}_{\lambda} depend on the input distribution ρ\rho, implying that the optimal feature dimension MM varies across layers.
+
+•
+
+Optimal feature efficiency can be achieved by sampling z1,…,zMz_{1},\ldots,z_{M} from q​d​τq\,d\tau, rather than from τ\tau. The density qq also depends on the input distribution ρ\rho.
+
+3.2 Feature Dimension Selection via Degrees of Freedom
+
+Given that the degrees of freedom Nλ∗N_{\lambda}^{\ast} determines the minimal required number of features, we now return to the attention kernel K⁡(x,y)=exp⁡(x⊤​yd)K(x,y)=\exp\quantity(\frac{x^\top y}{\sqrt{d}}) and present a practical procedure to estimate it from data and use it to allocate layerwise dimensions. The overview of our method is presented in Algorithm 1.
+
+Since Nλ∗N_{\lambda}^{\ast} is defined as the expectation over the data distribution, it cannot be computed in practice. Therefore, we approximate it using finite samples. Specifically, we define N~λ\widetilde{N}_{\lambda} as an approximation of Nλ∗N_{\lambda}^{\ast}, given by N~λ=tr⁡Σ~​(Σ~+λ​I)−1,\widetilde{N}_{\lambda}=\tr\widetilde{\Sigma}(\widetilde{\Sigma}+\lambda I)^{-1}, where Σ~:ℝJ→ℝJ​(J∈ℕ)\widetilde{\Sigma}:\mathbb{R}^{J}\to\mathbb{R}^{J}~(J\in\mathbb{N}) is a gram matrix of KK, i.e., Σ~=[K⁡(xi,xj)]i∈[J],j∈[J]\widetilde{\Sigma}=\quantity[K(x_i, x_j)]_{i\in[J],j\in[J]}, which is the approximation of Σ\Sigma based on finite samples x1,…,xJ∼ρx_{1},\ldots,x_{J}\sim\rho.
+
+For the attention kernel, the inputs are the queries and keys of the attention layers. Therefore, we compute the approximated degrees of freedom N~λ\widetilde{N}_{\lambda} for each layer as follows:
+
+1.
+
+Prepare TT sequences of length LL, and compute queries and keys for all sequences and tokens, resulting in L​TLT queries and L​TLT keys, respectively.
+
+2.
+
+From the collected 2​L​T2LT queries and keys, randomly sample JJ elements x1,…,xJx_{1},\ldots,x_{J}.
+
+3.
+
+Compute approximated degrees of freedom N~λ\widetilde{N}_{\lambda} defined above.
+
+The degrees of freedom obtained through this procedure vary across heads and layers, as shown in Section 4. In typical Transformer implementations, the heads within the same layer are processed using a shared tensor, so it is desirable that the feature dimensions be identical as well. Hence, we define the degrees of freedom N~λ(s)\widetilde{N}_{\lambda}^{(s)} of the ss-th layer as the maximum degrees of freedom among the heads.
+
+According to the results of Theorem 3 (excluding the logarithm), we set the feature dimension of the ss-th layer to M(s)=t−1​N~λ(s)M^{(s)}=t^{-1}\widetilde{N}_{\lambda}^{(s)} for some t>0t>0. Then, the computational cost of inference matches that of linear attention with a fixed feature dimension given by 1S∑s=1SM(s)=t−1⋅1S∑s=1SN~λ(s)\frac{1}{S}\sum_{s=1}^{S}M^{(s)}=t^{-1}\cdot\frac{1}{S}\sum_{s=1}^{S}\widetilde{N}_{\lambda}^{(s)}. In our experiments, we fixed λ\lambda in advance. Given a computational cost CC, we determine the constant tt such that the inference cost of the model matches the computational cost when we the feature dimension is uniformly set to CC across all layers, which leads t−1=C⋅(1S​∑s=1SN~λ(s))−1t^{-1}=C\cdot\quantity(\frac{1}{S} \sum_{s=1}^S \widetilde{N}_\lambda^{(s)})^{-1}.
+
+Algorithm 1 Selecting the Feature Dimension
+
+Input: Set 𝒳\mathcal{X} of TT sequences with length LL, sample size J∈ℕJ\in\mathbb{N}, tolerance λ>0\lambda>0, cost C∈ℕC\in\mathbb{N},
+
+original Transformer with SS layers and HH heads.
+
+Fed the sequences in 𝒳\mathcal{X} into the pre-trained Transformer and collect the queries Qs,hQ_{s,h} and keys Ks,hK_{s,h} of all layers s∈[S]s\in[S] and heads h∈[H]h\in[H].
+
+for s=1s=1 to SS do
+
+for h=1h=1 to HH do
+
+Randomly sample x1,…,xJx_{1},\ldots,x_{J} from Qs,h∪Ks,hQ_{s,h}\cup K_{s,h} and compute the Gram matrix Σ~s,h∈ℝJ×J\widetilde{\Sigma}_{s,h}\in\mathbb{R}^{J\times J}.
+
+Compute N~λ(s,h)=tr⁡Σ~s,h​(Σ~s,h+λ​I)−1\widetilde{N}_{\lambda}^{(s,h)}=\tr\widetilde{\Sigma}_{s,h}(\widetilde{\Sigma}_{s,h}+\lambda I)^{-1}.
+
+end for
+
+Obtain N~λ(s)=maxh∈[H]⁡N~λ(s,h)\widetilde{N}_{\lambda}^{(s)}=\max_{h\in[H]}\widetilde{N}_{\lambda}^{(s,h)}.
+
+end for
+
+Set t−1=C⋅(S−1​∑s=1SN~λ(s))−1t^{-1}=C\cdot\quantity(S^{-1} \sum_{s=1}^S\widetilde{N}_\lambda^{(s)})^{-1}.
+
+Return: Feature dimension Ms=round⁡(t−1​N~λ(s))M_{s}=\mathrm{round}(t^{-1}\widetilde{N}_{\lambda}^{(s)}) for layers s=1,…,Ss=1,\ldots,S.
+
+3.3 Layerwise Training of Features for Kernel Approximation
+
+Theorem 3 guarantees that we can attain the optimal error between KK and K^\widehat{K} by choosing the density qq appropriately, However, it is difficult to obtain such a density in practice. To obtain features ziz_{i} and q(zi)−1(=:αi)q(z_{i})^{-1}(=:\alpha_{i}) (i∈[M]i\in[M]) that approximate the attention kernel as accurately as our theoretical bound, we propose to learn them from the training data.
+
+One possible strategy is to train the features using the same loss function as the one used in the standard pre-training of Transformers. That said, this approach is computationally expensive, as it requires computing gradients across all layers simultaneously. Instead, we propose to train the features in a layerwise manner. Specifically, we consider two types of loss functions: (i) L2L^{2} loss and (ii) softmax loss. To describe the details, let us assume that the set of queries 𝒬t=(qt,1,…,qt,L)\mathcal{Q}_{t}=(q_{t,1},\ldots,q_{t,L}) and keys 𝒦t=(kt,1,…,kt,L)\mathcal{K}_{t}=(k_{t,1},\ldots,k_{t,L}) of TT sequences, each of length LL, are given.
+
+(i) L2L^{2} loss.
+
+This loss function tries to minimize the error between the attention kernel KK and its approximation K^\widehat{K} in terms of the L2L^{2} norm. That is, the features z=(z1,…,zM)z=(z_{1},\ldots,z_{M}) are trained using the loss function defined as
+
+ℓ⁡(z)=1L​T​∑t∈[T],l∈[L],l′∈[L](K⁡(qt,l,kt,l′)−K^​(qt,l,kt,l′,z,α))2.\ell(z)=\frac{1}{LT}\sum_{t\in[T],l\in[L],l^{\prime}\in[L]}\quantity(K(q_{t,l}, k_{t,l'}) - \widehat K(q_{t,l}, k_{t,l'}; z, \alpha))^{2}.
+
+(ii) Softmax loss.
+
+We train the features to make the attention matrix and its approximation closer in terms of the cross entropy loss. In other words, we train the features z=(z1,…,zM)z=(z_{1},\ldots,z_{M}) defined as
+
+ℓ(z)=−1L​T∑t∈[T],l∈[L],l′∈[L]pl′(qt,l,𝒦t)logp^l′(qt,l,𝒦t;z,α),\ell(z)=-\frac{1}{LT}\sum_{t\in[T],l\in[L],l^{\prime}\in[L]}p_{l^{\prime}}(q_{t,l},\mathcal{K}_{t})\log\widehat{p}_{l^{\prime}}(q_{t,l},\mathcal{K}_{t};z,\alpha),
+
+where pl′​(qt,l,𝒦t)=exp⁡(qt,l⊤​kt,l′)∑j=1Lexp⁡(qt,l⊤​kt,j),p^l′​(qt,l,𝒦t,z,α)=K^​(qt,l,kt,l′,z,α)∑j=1LK^​(qt,l,kt,j,z,α)p_{l^{\prime}}(q_{t,l},\mathcal{K}_{t})=\frac{\exp(q_{t,l}^\top k_{t,l'})}{\sum_{j=1}^{L}\exp(q_{t,l}^\top k_{t,j})},~\widehat{p}_{l^{\prime}}(q_{t,l},\mathcal{K}_{t};z,\alpha)=\frac{\widehat{K}(q_{t,l},k_{t,l^{\prime}};z,\alpha)}{\sum_{j=1}^{L}\widehat{K}(q_{t,l},k_{t,j};z,\alpha)}.
+
+In general, L2L^{2} loss is more efficient than Softmax loss because it does not require additional nonlinear operations such as exp\exp or normalization. In Section 4, we compare the performance of the two losses (i) and (ii) with the case where the features are directly learned using the pre-training task. Then, we demonstrate that learning with our proposed loss is as effective as training using pre-training loss.
+
+Table 1: The dimension of features selected by our method. The feature dimensions of each layer are determined to match the average cost. For each row, the top three largest dimensions are highlighted in bold, and dimensions smaller than the top three are emphasized with underlines.
+
+Model Cost 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+
+GPT-2 64 130 182 35 44 42 65 92 33 28 34 46 39 - - - -
+
+Pythia-1B 128 277 138 275 132 204 167 115 142 231 64 96 73 40 52 34 9
+
+4 Experiments
+
+To evaluate the effectiveness of our method, we conduct experiments on two types of pre-trained Transformers: GPT-2 [Radford et al., 2019] and Pythia-1B [Biderman et al., 2023]. As non-linear features for the linear attention, we use PRF [Choromanski et al., 2021], which we describe in Section 2. For dimension selection and training of features, we utilize the Wikipedia dataset22 2 The dataset can be accessed through the Hugging Face library: https://huggingface.co/datasets/legacy-datasets/wikipedia .
+
+4.1 Optimal Feature Dimensions Vary across Layers and Heads
+
+Table 2: DoF with λ=2−8\lambda=2^{-8} of each head. The row and column represent the layer and head, respectively. The maximum value of each layer is highlighted in bold.
+
+Layer 1 2 3 4 5 6 7 8 9 10 11 12
+
+1 4.7 8.1 4.5 2.0 3.6 16.2 4.5 2.6 4.1 6.4 5.0 150.0
+
+2 10.5 28.5 155.1 44.6 173.8 51.1 9.9 16.5 17.5 8.1 88.9 19.5
+
+3 9.9 8.1 1.8 2.7 3.4 2.5 24.5 5.8 2.8 2.6 12.1 6.4
+
+4 15.1 3.0 1.4 1.7 39.8 12.1 1.6 1.5 1.5 2.5 12.6 1.9
+
+5 1.8 1.8 11.3 1.8 42.1 2.3 4.0 7.1 22.6 3.3 31.6 1.1
+
+6 8.9 3.1 3.7 3.5 3.7 3.0 6.9 7.5 4.7 52.4 21.4 66.6
+
+7 3.3 6.9 68.9 14.4 43.5 17.2 107.4 6.0 4.3 1.8 32.2 3.0
+
+8 3.6 11.9 3.1 12.3 7.6 17.5 33.0 9.1 4.9 5.1 2.3 12.6
+
+9 24.9 6.5 19.6 9.3 5.5 3.2 10.2 3.1 5.7 16.7 22.4 3.9
+
+10 18.5 13.1 15.9 3.3 22.7 29.9 14.1 6.4 20.2 5.1 3.9 6.2
+
+11 7.9 6.6 26.1 19.8 18.2 3.3 8.7 6.7 43.2 2.3 17.1 13.5
+
+12 5.1 21.8 22.5 10.6 30.0 39.8 27.2 31.3 5.0 20.0 2.8 2.6
+
+First, we apply Algorithm 1 to the two pre-trained models and determine the feature dimensions for each layer. We set the cost CC to be the same as the head size (64 for GPT-2 and 128 for Pythia-1B), following prior work that sets the feature dimension of each layer to match the head size. Furthermore, we set λ=2−4\lambda=2^{-4} for GPT-2 and λ=2−8\lambda=2^{-8} for Pythia-1B. We present the feature dimensions selected by our method in Table 1. We summarize the key findings from these results below.
+
+The evolution of effective dimensionality across layers.
+
+The result indicates that the effective dimensionality varies significantly across layers. This emphasizes the difference of the complexity of the roles played by each layer. Taking a closer look at the results, we observe that the feature dimensions selected by our method are generally larger in the early and middle layers, and small in the latter layers. This shows that Transformers engage in complex token interactions from the shallow layers to the middle layers, and relatively simple processing in the later layers. This observation aligns with the insights obtained in previous studies on fully-connected/convolutional neural networks [Arora et al., 2018, Ravichandran et al., 2019, Suzuki et al., 2020]. Furthermore, it is worth noting that, between the early layers and the middle layers, there are several layers with relatively small dimensions.
+
+Comparison of DoF across heads in the same layer.
+
+We also show the estimated DoF for each head in GPT-2 in Table 2. We observe that the degrees of freedom are largely different across heads as well. Interestingly, most of the heads have much smaller degrees of freedom than the maximum of each layer. This indicates that the heads performing complex processing are limited to a few within a single layer.
+
+4.2 Dimension Selection with Layerwise Training Enhances the Performance
+
+We now evaluate the effectiveness of our method in distillation from softmax attention for two pre-trained models. In these experiments, we examine the following two claims: (i) selecting feature dimensions using our DoF-based method improve performance compared to using fixed dimensions, and (ii) our efficient layerwise training match the performance of full end-to-end training.
+
+We consider three types of dimension selection strategies: Fix is the method that sets the feature dimensions to the same value across all layers, which is conventionally used in existing works. DoF is the method that selects the feature dimensions using Algorithm 1. We also consider DoF + Clip, in which we clamp the feature dimensions to be at most the head size. This strategy is expected to maintain the performance of Fix, while reducing the computational cost
+
+For training the feature maps during distillation, we consider three types of loss functions: the first is direct loss, which we refer to the cross-entropy loss for next-token prediction, which provides the best performance in the pre-training task but requires full end-to-end training. the remaining two are softmax loss and L2L^{2} loss, which are the layerwise losses introduced in Section 3.3, and more efficient and allow independent training per layer. We will show that the layerwise training achieves performance comparable to the direct loss, while significantly reducing training cost.
+
+As comparison baselines, we evaluate against Performer[Choromanski et al., 2021] and DiJiang[Chen et al., 2024]. Both methods employ PRF for linear attention but do not incorporate any data-driven dimension selection. DiJiang additionally utilizes quasi Monte Carlo sampling of features. The learnable parameters of DiJiang are trained on the same dataset used in distillation.
+
+To assess downstream performance, we fine-tune all distilled models (as well as the original Transformers) on a suite of seven tasks: PiQA [Bisk et al., 2020], logiQA [Liu et al., 2020], ARC-Easy/Challenge [Clark et al., 2018], Winogrande [Sakaguchi et al., 2019], WSC [Levesque et al., 2011], and MMLU [Hendrycks et al., 2021]. Further details on the training settings and datasets are provided in Appendix C.
+
+Table 3: The results of distillation for GPT-2. Fix, DoF and DoF + Clip in the first column imply the strategies of dimension selection. For all downstream tasks, the evaluation metric is accuracy. The top three highest-performing are highlighted in bold.
+
+Strategy Method PiQA logiQA ARC-E ARC-C Winogrande MMLU WSC Average
+
+Original GPT-2 0.5985 0.3103 0.3325 0.3003 0.5122 0.2789 0.6538 0.4266
+
+— DiJiang 0.5065 0.2550 0.2113 0.2244 0.4846 0.2639 0.4615 0.3409
+
+Performer 0.5468 0.2934 0.3039 0.2747 0.4996 0.2517 0.5962 0.3952
+
+Fix direct 0.5832 0.3195 0.2921 0.2995 0.5335 0.2552 0.6154 0.4141
+
+softmax 0.5718 0.2673 0.2479 0.3029 0.5020 0.2634 0.6154 0.3958
+
+L2L^{2} 0.5822 0.3195 0.2483 0.2773 0.5107 0.2520 0.5962 0.3980
+
+DoF direct 0.5669 0.3011 0.3241 0.3012 0.5280 0.2712 0.6346 0.4182
+
+softmax 0.5751 0.3026 0.3224 0.2995 0.5328 0.2564 0.6442 0.4190
+
+L2L^{2} 0.5664 0.3088 0.2736 0.2824 0.4972 0.2608 0.5865 0.3965
+
+DoF + Clip direct 0.5892 0.3164 0.3136 0.2952 0.5075 0.2993 0.6346 0.4223
+
+softmax 0.5860 0.3026 0.3401 0.2816 0.4996 0.2832 0.6346 0.4182
+
+L2L^{2} 0.5822 0.3164 0.2942 0.3063 0.5091 0.2799 0.5673 0.4079
+
+Results for GPT-2.
+
+We first show the experimental results for GPT-2 in Table 3. We outline the noteworthy four observations below.
+
+•
+
+Enhanced performance through dimension selection: Distilled models using feature dimensions selected by Algorithm 1 (DoF) achieve higher or near-equal performance compared to those using fixed dimensions (Fix). In particular, in the average performance across all tasks (see rightmost column of Table 3), when using direct or softmax loss, the distilled models with DoF significantly outperforms the ones with Fix. This indicates that our method effectively captures the varying complexity of each layer, leading to improved accuracy across downstream tasks.
+
+•
+
+Effectiveness of DoF + Clip for efficiency: The DoF + Clip strategy, which caps feature dimensions at the head size, achieves comparable or better performance than the fixed-dimension approach. Notably, it also yields faster inference (Table 5), showing that selectively reducing feature dimensions based on DoF makes the model efficient without compromising performance.
+
+•
+
+Stronger results compared to prior baselines: Our distilled models surpass both Performer and DiJiang, which use fixed-dimension linear attention and (quasi) Monte Carlo feature sampling. Additionally, the average performace our distilled model is comparable to (and sometimes win) the original GPT-2 model. This shows that our data-adaptive, layer-specific dimension selection combined with learned features yields a more accurate approximation of softmax attention.
+
+•
+
+Efficient and effective layerwise feature training: Using the softmax loss, distilled models perform comparably to those trained end-to-end with the standard pre-training loss (direct). As shown in Table 5, layerwise training is more efficient than direct training. Although the L2 loss yields slightly lower performance than both direct and softmax losses, it still outperforms prior baselines while offering notable training efficiency gains.
+
+Results for Pythia-1B.
+
+We also carried out experiments on distilling Pythia-1B. In this experiment, the model was distilled using the softmax loss. The results are presented in Table 6. The distilled model with feature dimensions selected by our method performs better than the model with fixed dimension on average, and become comparable to the original Pythia-1B. This result indicates the efficacy of our dimension selection and layerwise training when distilling large models.
+
+Table 4: Comparison of the inference time per sequence with 1,000 tokens for different feature dimensions.
+
+Fix DoF DoF + Clip
+
+Speed (sec/sequence) 15.589 15.579 14.662
+
+Table 5: Comparison of the consuming time per each sample during training for different loss types.
+
+Type of loss direct softmax L2L^{2}
+
+Speed (ms/sample) 109.4 90.4 60.6
+
+Table 6: The downstream accuracy for Pythia-1B. We use softmax loss for distillation.
+
+Method PiQA logiQA ARC-E ARC-C Winogrande MMLU WSC Average
+
+Original Pythia-1B 0.6213 0.2995 0.3295 0.3072 0.5146 0.2883 0.6346 0.4279
+
+Fix 0.5691 0.2965 0.2849 0.2679 0.5051 0.2903 0.5962 0.4014
+
+DoF 0.5860 0.3026 0.3110 0.3106 0.4949 0.2811 0.5962 0.4118
+
+5 Conclusion
+
+We proposed a principled method for selecting feature dimensions in linear attention, grounded in statistical theory on finite-dimensional kernel approximation, and demonstrated its effectiveness in distilling softmax attention. Our approach adaptively assigns dimensions to each layer based on the statistical degrees of freedom of attention kernel, and trains nonlinear features in a layerwise manner to reduce computation. Experiments on GPT-2 and Pythia-1B show that our method improves performance without increasing inference cost, highlighting the importance of layer-specific design for efficient linear attention models.
+
+Limitation and Future Work.
+
+While our method assigns feature dimensions adaptively per layer, we use a shared dimension across all heads within a layer to maintain implementation efficiency. Interestingly, our analysis revealed that the DoFs vary significantly even among heads in the same layer. Exploiting this head-level variability—for instance, through head pruning or sparse feature allocation—could further enhance performance and efficiency. In addition, although our experiments focus on moderate-scale language models, applying our approach to larger models and models for other modalities remain an important direction to validate its scalability.
+
+Acknowledgements
+
+NN was partially supported by JST ACT-X (JPMJAX24CK) and JST BOOST (JPMJBS2418). RH was partially supported by JST CREST (JPMJCR2115). TS was partially supported by JSPS KAKENHI (24K02905) and JST CREST (JPMJCR2015). This research is supported by the National Research Foundation, Singapore and the Ministry of Digital Development and Information under the AI Visiting Professorship Programme (award number AIVP-2024-004). Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not reflect the views of National Research Foundation, Singapore and the Ministry of Digital Development and Information.
+
+References
+
+Arora et al. [2018]
+
+S. Arora, R. Ge, B. Neyshabur, and Y. Zhang.
+
+Stronger generalization bounds for deep nets via a compression approach.
+
+In International conference on machine learning, pages 254–263. PMLR, 2018.
+
+Bach [2017]
+
+F. Bach.
+
+On the equivalence between kernel quadrature rules and random feature expansions.
+
+Journal of machine learning research, 18(21):1–38, 2017.
+
+Bick et al. [2024]
+
+A. Bick, K. Li, E. P. Xing, J. Z. Kolter, and A. Gu.
+
+Transformers to ssms: Distilling quadratic knowledge to subquadratic models.
+
+Advances in neural information processing systems, 38, 2024.
+
+Biderman et al. [2023]
+
+S. Biderman, H. Schoelkopf, Q. G. Anthony, H. Bradley, K. O’Brien, E. Hallahan, M. A. Khan, S. Purohit, U. S. Prashanth, E. Raff, et al.
+
+Pythia: A suite for analyzing large language models across training and scaling.
+
+In International Conference on Machine Learning, pages 2397–2430. PMLR, 2023.
+
+Bisk et al. [2020]
+
+Y. Bisk, R. Zellers, R. L. Bras, J. Gao, and Y. Choi.
+
+Piqa: Reasoning about physical commonsense in natural language.
+
+In Thirty-Fourth AAAI Conference on Artificial Intelligence, 2020.
+
+Chen et al. [2024]
+
+H. Chen, Z. Liu, X. Wang, Y. Tian, and Y. Wang.
+
+Dijiang: Efficient large language models through compact kernelization.
+
+arXiv preprint arXiv:2403.19928, 2024.
+
+Choromanski et al. [2021]
+
+K. M. Choromanski, V. Likhosherstov, D. Dohan, X. Song, A. Gane, T. Sarlos, P. Hawkins, J. Q. Davis, A. Mohiuddin, L. Kaiser, et al.
+
+Rethinking attention with performers.
+
+In International Conference on Learning Representations, 2021.
+
+Clark et al. [2018]
+
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord.
+
+Think you have solved question answering? try arc, the ai2 reasoning challenge.
+
+arXiv:1803.05457v1, 2018.
+
+Dong et al. [2018]
+
+L. Dong, S. Xu, and B. Xu.
+
+Speech-transformer: a no-recurrence sequence-to-sequence model for speech recognition.
+
+In 2018 IEEE international conference on acoustics, speech and signal processing (ICASSP), pages 5884–5888. IEEE, 2018.
+
+Dosovitskiy [2020]
+
+A. Dosovitskiy.
+
+An image is worth 16x16 words: Transformers for image recognition at scale.
+
+arXiv preprint arXiv:2010.11929, 2020.
+
+Gu and Dao [2024]
+
+A. Gu and T. Dao.
+
+Mamba: Linear-time sequence modeling with selective state spaces.
+
+In First Conference on Language Modeling, 2024.
+
+Han et al. [2024]
+
+D. Han, Z. Wang, Z. Xia, Y. Han, Y. Pu, C. Ge, J. Song, S. Song, B. Zheng, and G. Huang.
+
+Demystify mamba in vision: A linear attention perspective.
+
+Advances in neural information processing systems, 38, 2024.
+
+Hendrycks et al. [2021]
+
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt.
+
+Measuring massive multitask language understanding.
+
+Proceedings of the International Conference on Learning Representations, 2021.
+
+Kasai et al. [2021]
+
+J. Kasai, H. Peng, Y. Zhang, D. Yogatama, G. Ilharco, N. Pappas, Y. Mao, W. Chen, and N. A. Smith.
+
+Finetuning pretrained transformers into rnns.
+
+In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing, pages 10630–10643, 2021.
+
+Katharopoulos et al. [2020]
+
+A. Katharopoulos, A. Vyas, N. Pappas, and F. Fleuret.
+
+Transformers are rnns: Fast autoregressive transformers with linear attention.
+
+In International conference on machine learning, pages 5156–5165. PMLR, 2020.
+
+Levesque et al. [2011]
+
+H. J. Levesque, E. Davis, and L. Morgenstern.
+
+The Winograd schema challenge.
+
+In AAAI Spring Symposium: Logical Formalizations of Commonsense Reasoning, volume 46, page 47, 2011.
+
+Liu et al. [2020]
+
+J. Liu, L. Cui, H. Liu, D. Huang, Y. Wang, and Y. Zhang.
+
+Logiqa: A challenge dataset for machine reading comprehension with logical reasoning.
+
+arXiv preprint arXiv:2007.08124, 2020.
+
+Massaroli et al. [2024]
+
+S. Massaroli, M. Poli, D. Fu, H. Kumbong, R. Parnichkun, D. Romero, A. Timalsina, Q. McIntyre, B. Chen, A. Rudra, et al.
+
+Laughing hyena distillery: Extracting compact recurrences from convolutions.
+
+Advances in Neural Information Processing Systems, 36, 2024.
+
+Peng et al. [2021]
+
+H. Peng, N. Pappas, D. Yogatama, R. Schwartz, N. A. Smith, and L. Kong.
+
+Random feature attention.
+
+2021.
+
+Qin et al. [2022]
+
+Z. Qin, W. Sun, H. Deng, D. Li, Y. Wei, B. Lv, J. Yan, L. Kong, and Y. Zhong.
+
+cosformer: Rethinking softmax in attention.
+
+In International Conference on Learning Representations, 2022.
+
+Radford et al. [2019]
+
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever, et al.
+
+Language models are unsupervised multitask learners.
+
+OpenAI blog, 1(8):9, 2019.
+
+Rahimi and Recht [2007]
+
+A. Rahimi and B. Recht.
+
+Random features for large-scale kernel machines.
+
+Advances in neural information processing systems, 20, 2007.
+
+Ralambomihanta et al. [2024]
+
+T. R. Ralambomihanta, S. Mohammadzadeh, M. S. N. Islam, W. Jabbour, and L. Liang.
+
+Scavenging hyena: Distilling transformers into long convolution models.
+
+arXiv preprint arXiv:2401.17574, 2024.
+
+Ravichandran et al. [2019]
+
+K. Ravichandran, A. Jain, and A. Rakhlin.
+
+Using effective dimension to analyze feature transformations in deep neural networks.
+
+In ICML 2019 Workshop on Identifying and Understanding Deep Learning Phenomena, 2019.
+
+Sakaguchi et al. [2019]
+
+K. Sakaguchi, L. B. Ronan, B. Chandra, and C. Yejin.
+
+Winogrande: An adversarial winograd schema challenge at scale.
+
+2019.
+
+Sakamoto and Sato [2024]
+
+H. Sakamoto and K. Sato.
+
+Data-driven h2 model reduction for linear discrete-time systems.
+
+arXiv preprint arXiv:2401.05774, 2024.
+
+Suzuki et al. [2020]
+
+T. Suzuki, H. Abe, T. Murata, S. Horiuchi, K. Ito, T. Wachi, S. Hirai, M. Yukishima, and T. Nishimura.
+
+Spectral pruning: Compressing deep neural networks via spectral analysis and its generalization error.
+
+International Joint Conferences on Artificial Intelligence, 2020.
+
+Vaswani et al. [2017]
+
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. Gomez, L. Kaiser, and I. Polosukhin.
+
+Attention is all you need.
+
+Advances in neural information processing systems, 2017.
+
+Wang et al. [2024]
+
+J. Wang, D. Paliotta, A. May, A. M. Rush, and T. Dao.
+
+The mamba in the llama: Distilling and accelerating hybrid models.
+
+arXiv preprint arXiv:2408.15237, 2024.
+
+Wang et al. [2020]
+
+S. Wang, B. Z. Li, M. Khabsa, H. Fang, and H. Ma.
+
+Linformer: Self-attention with linear complexity.
+
+arXiv preprint arXiv:2006.04768, 2020.
+
+—— Appendix ——
+
+Appendix A Proof of Theorem 3
+
+We begin by recalling the definitions of some symbols used in the proof.
+
+•
+
+K:ℝd×ℝd→ℝK:\mathbb{R}^{d}\times\mathbb{R}^{d}\to\mathbb{R} is the positive definite kernel given by K⁡(x,y)=𝔼z∼τ​[ϕ⁡(x,z)​ϕ​(y,z)]K(x,y)=\mathbb{E}_{z\sim\tau}[\phi(x;z)\phi(y;z)], where τ\tau is a probability measure on a measurable set 𝒵\mathcal{Z}, and ϕ:ℝd×𝒵→ℝ\phi:\mathbb{R}^{d}\times\mathcal{Z}\to\mathbb{R} is a feature map.
+
+•
+
+Σ:L2​(ρ)→L2​(ρ)\Sigma:L_{2}(\rho)\to L_{2}(\rho) is an integral operator defined by (Σ​f)​(x)≔⟨K⁡(x,⋅),f⟩L2​(ρ)(\Sigma f)(x)\coloneqq\expectationvalue{K(x, \cdot), f}_{L_{2}(\rho)}.
+
+•
+
+K^:ℝd×ℝd→ℝ\widehat{K}:\mathbb{R}^{d}\times\mathbb{R}^{d}\to\mathbb{R} is the approximation of KK, defined as K^​(x,y)=1M​∑m=1Mϕ⁡(x,zm)​ϕ​(y,zm)\widehat{K}(x,y)=\frac{1}{M}\sum_{m=1}^{M}\phi(x;z_{m})\phi(y;z_{m}), where z1,…,zMz_{1},\ldots,z_{M} are i.i.d. samples drawn from a distribution with density qq w.r.t. the measure τ\tau.
+
+•
+
+Σ^:L2​(ρ)→L2​(ρ)\widehat{\Sigma}:L_{2}(\rho)\to L_{2}(\rho) is the empirical approximation of Σ\Sigma, defined as (Σ^​f)​(x)≔⟨K^​(x,⋅),f⟩L2​(ρ)(\widehat{\Sigma}f)(x)\coloneqq\expectationvalue{\widehat K(x, \cdot), f }_{L_{2}(\rho)}.
+
+•
+
+Nq,λ​(λ>0)N_{q,\lambda}~(\lambda>0) is the value defined as Nq,λ≔supz∈𝒵1q⁡(z)​⟨ϕ⁡(⋅,z),(Σ+λ​I)−1​ϕ​(⋅,z)⟩L2​(dρ)N_{q,\lambda}\coloneqq\sup_{z\in\mathcal{Z}}\frac{1}{q(z)}\expectationvalue{\phi(\cdot; z), (\Sigma+\lambda I)^{-1}\phi(\cdot; z)}_{L_{2}(\differential\rho)}.
+
+We restate Lemma 2, which can be found in the proof of Proposition 1 in Bach [2017].
+
+Lemma 4.
+
+Let Δλ≔(Σ+λI)−1/2(Σ−Σ^)(Σ+λI)−1/2\Delta_{\lambda}\coloneqq(\Sigma+\lambda I)^{-1/2}(\Sigma-\hat{\Sigma})(\Sigma+\lambda I)^{-1/2}. For any λ,t>0\lambda,t>0, it holds
+
+ℙ[‖Δλ‖op>t]≤2Nq,λ(1+6t2​log2⁡(1+M​t/Nq,λ))exp(−M​t2/2Nq,λ​(1+t/3)).\mathbb{P}[\norm{\Delta_\lambda}_{\mathrm{op}}>t]\leq 2N_{q,\lambda}\quantity(1+\frac{6}{t^2\log^2(1+Mt/N_{q,\lambda})})\exp\quantity(-\frac{Mt^2/2}{N_{q,\lambda}(1+t/3)}).
+
+This lemma produces the following high probability bound.
+
+Lemma 5.
+
+For any λ,δ∈(0,1)\lambda,\delta\in(0,1), if
+
+M≥4​Nq,λt2​log⁡64​Nq,λδ​t2,M\geq\frac{4N_{q,\lambda}}{t^{2}}\log\frac{64N_{q,\lambda}}{\delta t^{2}},
+
+it holds
+
+‖Δλ‖op≤t,and equivalently, −t⁡(Σ+λ​I)⪯Σ−Σ^⪯t⁡(Σ+λ​I)\norm{\Delta_\lambda}_{\mathrm{op}}\leq t,\quad\text{and equivalently, }\quad-t(\Sigma+\lambda I)\preceq\Sigma-\hat{\Sigma}\preceq t(\Sigma+\lambda I)
+
+with probability at least 1−δ1-\delta.
+
+Proof.
+
+We first note that
+
+2​Nq,λ​(1+6t2​log2⁡(1+M​t/Nq,λ))​exp⁡(−M​t2/2Nq,λ​(1+t/3))\displaystyle 2N_{q,\lambda}\quantity(1+\frac{6}{t^2\log^2(1+Mt/N_{q,\lambda})})\exp\quantity(-\frac{Mt^2/2}{N_{q,\lambda}(1+t/3)})
+
+≤2​Nq,λt2​(t2+6log2⁡(1+M​t/Nq,λ))⏟(a)​exp⁡(−M​t2/2Nq,λ​(1+t/3))⏟(b)\displaystyle\hskip 50.0pt\leq\frac{2N_{q,\lambda}}{t^{2}}\underbrace{\quantity(t^2+\frac{6}{\log^2(1+Mt/N_{q,\lambda})})}_{\text{(a)}}\underbrace{\exp\quantity(-\frac{Mt^2/2}{N_{q,\lambda}(1+t/3)})}_{\text{(b)}}
+
+Let us consider
+
+M≥B​Nq,λt2​log⁡C​Nq,λδ​t2,M\geq B\frac{N_{q,\lambda}}{t^{2}}\log\frac{CN_{q,\lambda}}{\delta t^{2}},
+
+for some constants B,C>0B,C>0 which will be determined later. First, we consider the factor (b). Then, for any t∈(0,3]t\in(0,3], we have
+
+(b)≤exp⁡(−B/21+t/3​log⁡C​Nq,λδ​t2)≤(δ​t2C​Nq,λ)B/21+t/3≤(δ​t2C​Nq,λ)B/b†,\text{(b)}\leq\exp\quantity(-\frac{B/2}{1+t/3}\log\frac{CN_{q,\lambda}}{\delta t^2})\leq\quantity(\frac{\delta t^2}{CN_{q,\lambda}})^{\frac{B/2}{1+t/3}}\leq\quantity(\frac{\delta t^2}{CN_{q,\lambda}})^{B/b^{\dagger}},
+
+where
+
+b†={4if ​δ​t2/C​Nq,λ≤1,2if ​δ​t2/C​Nq,λ>1.b^{\dagger}=\begin{cases}4&\text{if }\delta t^{2}/CN_{q,\lambda}\leq 1,\\ 2&\text{if }\delta t^{2}/CN_{q,\lambda}>1.\end{cases}
+
+Next, we consider the factor (a). Let D∈[3/C,∞)D\in[3/C,\infty) be a constant to be determined later. Then, if Nq,λ/t≥DN_{q,\lambda}/t\geq D, we have
+
+M​tNq,λ≥Bt​log⁡C​Nq,λδ​t2≥Bt​log⁡C​Dδ​t≥Bt​log​C​D3≥B3​log​C​D3,\frac{Mt}{N_{q,\lambda}}\geq\frac{B}{t}\log\frac{CN_{q,\lambda}}{\delta t^{2}}\geq\frac{B}{t}\log\frac{CD}{\delta t}\geq\frac{B}{t}\log\frac{CD}{3}\geq\frac{B}{3}\log\frac{CD}{3},
+
+which implies
+
+(a)≤9+6log2​(1+B3​log⁡C​D3).\text{(a)}\leq 9+\frac{6}{\log^{2}\quantity(1+\frac{B}{3} \log\frac{CD}{3})}.
+
+On the other hand, if Nq,λ/t≤DN_{q,\lambda}/t\leq D, then M​t/Nq,λ≥1/DMt/N_{q,\lambda}\geq 1/D since M≥1M\geq 1, which yields
+
+(a)≤9+6log2​(1+1D).\text{(a)}\leq 9+\frac{6}{\log^{2}\quantity(1+\frac{1}{D})}.
+
+Finally, we choose B,C,D>0B,C,D>0. If we set B=b†B=b^{\dagger}, we obtain the upper bound of the probability as
+
+2​Nq,λt2⋅(a)⋅δ​t2C​Nq,λ=2​δC⋅(a).\frac{2N_{q,\lambda}}{t^{2}}\cdot\text{(a)}\cdot\frac{\delta t^{2}}{CN_{q,\lambda}}=\frac{2\delta}{C}\cdot\text{(a)}.
+
+Moreover, we have
+
+(a)≤max⁡{9+6log2​(1+b†3​log⁡C​D3),9+6log2​(1+1D)}≤9+6log2​(min⁡{1+23​log⁡C​D3,1+1D}).\text{(a)}\leq\max\quantity{9 + \frac{6}{\log^2\qty(1+\frac{b^\dagger}{3} \log\frac{CD}{3})}, 9 + \frac{6}{\log^2\qty(1+\frac{1}{D})}}\leq 9+\frac{6}{\log^{2}\quantity(\min\qty{1+\frac{2}{3} \log\frac{CD}{3},1+\frac{1}{D}})}.
+
+(2)
+
+If we set C=64,D=1/2C=64,D=1/2, then it holds D∈[3/C,∞)D\in[3/C,\infty), and the right-hand side of (2) is smaller than 3232, which implies (a)<32\text{(a)}<32. Thus, if we set
+
+M≥4​Nq,λt2​log⁡64​Nq,λδ​t2≥b†​Nq,λt2​log⁡64​Nq,λδ​t2,M\geq\frac{4N_{q,\lambda}}{t^{2}}\log\frac{64N_{q,\lambda}}{\delta t^{2}}\geq\frac{b^{\dagger}N_{q,\lambda}}{t^{2}}\log\frac{64N_{q,\lambda}}{\delta t^{2}},
+
+we have ‖Δλ‖op≤t\norm{\Delta_\lambda}_{\mathrm{op}}\leq t with probability at least 1−δ1-\delta.
+
+The result ‖Δλ‖op≤t\norm{\Delta_\lambda}_{\mathrm{op}}\leq t implies that
+
+−tI⪯(Σ+λI)−1/2(Σ−Σ^)(Σ+λI)−1/2⪯tI.-tI\preceq(\Sigma+\lambda I)^{-1/2}(\Sigma-\hat{\Sigma})(\Sigma+\lambda I)^{-1/2}\preceq tI.
+
+From the right-hand side inequality, we have
+
+Σ−Σ^⪯t⁡(Σ+λ​I).\Sigma-\hat{\Sigma}\preceq t(\Sigma+\lambda I).
+
+Indeed, for any f∈L2​(dρ)f\in L_{2}(\differential\rho), we have
+
+⟨f,(t⁡(Σ+λ​I)−(Σ−Σ^))​f⟩L2​(dρ)\displaystyle\expectationvalue{f, (t(\Sigma+ \lambda I) - (\Sigma- \hat\Sigma))f}_{L_{2}(\differential\rho)}
+
+=⟨f,(Σ+λI)1/2(tI−(Σ+λI)−1/2(Σ−Σ^)(Σ+λI)−1/2)(Σ+λI)1/2f⟩L2​(dρ)\displaystyle=\expectationvalue{f, (\Sigma+ \lambda I)^{1/2} (tI - (\Sigma+ \lambda I)^{-1/2}(\Sigma- \hat\Sigma)(\Sigma+ \lambda I)^{-1/2}) (\Sigma+ \lambda I)^{1/2}f}_{L_{2}(\differential\rho)}
+
+=⟨(Σ+λI)1/2f,(tI−(Σ+λI)−1/2(Σ−Σ^)(Σ+λI)−1/2)(Σ+λI)1/2f⟩L2​(dρ)\displaystyle=\expectationvalue{(\Sigma+ \lambda I)^{1/2}f, (tI - (\Sigma+ \lambda I)^{-1/2}(\Sigma- \hat\Sigma)(\Sigma+ \lambda I)^{-1/2}) (\Sigma+ \lambda I)^{1/2}f}_{L_{2}(\differential\rho)}
+
+≥0.\displaystyle\geq 0.
+
+since (Σ+λ​I)1/2(\Sigma+\lambda I)^{1/2} is self-adjoint. Similarly, we have Σ−Σ^⪰−t⁡(Σ+λ​I)\Sigma-\hat{\Sigma}\succeq-t(\Sigma+\lambda I). This completes the proof. ∎
+
+Below, we provide the proofs of Theorem 3 by dividing it into items (i) and (ii).
+
+Theorem 6.
+
+Let δ∈(0,1),λ>0\delta\in(0,1),\lambda>0 and t>0t>0. If
+
+M≥4​Nq,λt2​log⁡64​Nq,λδ​t2,M\geq\frac{4N_{q,\lambda}}{t^{2}}\log\frac{64N_{q,\lambda}}{\delta t^{2}},
+
+then, it holds
+
+‖K−K^‖L2​(ρ)≤λ⋅t​δ−1​CK(1)+t2​CK(2),\norm{K - \hat K}_{L^{2}(\rho)}\leq\lambda\cdot t\delta^{-1}C_{K}^{(1)}+t^{2}C_{K}^{(2)},
+
+with probability 1−2​δ1-2\delta, where CK(1),CK(2)C_{K}^{(1)},C_{K}^{(2)} are constants depending on KK.
+
+Proof.
+
+Using Lemma 5, we have
+
+‖K−K^‖L2​(ρ⊗ρ)2\displaystyle\norm{K - \hat K}_{L^{2}(\rho\otimes\rho)}^{2} =‖Σ−Σ^‖H​S2=tr⁡[(Σ−Σ^)2]\displaystyle=\norm{\Sigma- \widehat\Sigma}_{HS}^{2}=\tr\quantity[(\Sigma- \widehat\Sigma)^2]
+
+≤t⋅tr⁡[(Σ+λ​I)​(Σ−Σ^)]\displaystyle\leq t\cdot\tr\quantity[(\Sigma+ \lambda I)(\Sigma- \widehat\Sigma)]
+
+=t⋅(tr⁡[Σ⁡(Σ−Σ^)]+λ​tr⁡[Σ+Σ^])\displaystyle=t\cdot\quantity(\tr\qty[\Sigma(\Sigma- \widehat\Sigma)] + \lambda\tr\qty[\Sigma+ \widehat\Sigma])
+
+≤t⋅(tr⁡[Σ]​‖Σ−Σ^‖op+λ​tr⁡[Σ+Σ^]),\displaystyle\leq t\cdot\quantity(\tr\qty[\Sigma]\norm{\Sigma- \widehat\Sigma}_\mathrm{op} + \lambda\tr\qty[\Sigma+ \widehat\Sigma]),
+
+with probability 1−δ1-\delta. Lemma 5 implies that ‖Σ−Σ^‖op≤t⋅‖Σ+λ​I‖op\norm{\Sigma- \widehat\Sigma}_{\mathrm{op}}\leq t\cdot\norm{\Sigma+ \lambda I}_{\mathrm{op}}, which yields
+
+‖K−K^‖L2​(ρ⊗ρ)2\displaystyle\norm{K - \hat K}_{L^{2}(\rho\otimes\rho)}^{2} ≤t⋅(t⋅tr⁡[Σ]​‖Σ+λ​I‖op+λ​tr⁡[Σ+Σ^])\displaystyle\leq t\cdot\quantity(t\cdot\tr\qty[\Sigma]\norm{\Sigma+ \lambda I}_\mathrm{op} + \lambda\tr\qty[\Sigma+ \widehat\Sigma])
+
+≤t⋅(t⋅tr⁡[Σ]​‖Σ‖op+(1+t)​λ​tr⁡[Σ]+λ​tr⁡[Σ^])\displaystyle\leq t\cdot\quantity(t\cdot\tr\qty[\Sigma]\norm{\Sigma}_\mathrm{op} + (1+t)\lambda\tr\qty[\Sigma] + \lambda\tr[\widehat\Sigma])
+
+≤λ⋅t​(4​tr⁡[Σ]+tr⁡[Σ^])+t2⋅tr⁡[Σ]​‖Σ‖op.\displaystyle\leq\lambda\cdot t\quantity(4\tr\qty[\Sigma] + \tr[\widehat\Sigma])+t^{2}\cdot\tr\quantity[\Sigma]\norm{\Sigma}_{\mathrm{op}}.
+
+Now, tr⁡[Σ]\tr[\Sigma] is bounded. Indeed, if the Mercer decomposition of KK is given by K⁡(x,y)=∑j=1∞μj​ψj​(x)​ψj​(y)K(x,y)=\sum_{j=1}^{\infty}\mu_{j}\psi_{j}(x)\psi_{j}(y), then we have
+
+tr⁡[Σ]=∑j=1∞μj=∫(∑j=1∞μj​ψj​(x)​ψj​(x))​dρ⁡(x)=∫K⁡(x,x)​dρ⁡(x)<∞,\tr[\Sigma]=\sum_{j=1}^{\infty}\mu_{j}=\int\quantity(\sum_{j=1}^\infty\mu_j \psi_j(x) \psi_j(x))\differential\rho(x)=\int K(x,x)\differential\rho(x)<\infty,
+
+since x↦K⁡(x,x)x\mapsto K(x,x) is integrable with respect to ρ\rho. Moreover, from the Markov inequality, we have
+
+ℙ​(tr⁡[Σ^]≥tr⁡[Σ]δ)≤δtr⁡[Σ]⋅𝔼z1,…,zM​[tr⁡Σ^]=δtr⁡[Σ]⋅tr⁡[Σ]=δ.\mathbb{P}\quantity(\tr[\hat{\Sigma}] \geq\frac{\tr[\Sigma]}\delta)\leq\frac{\delta}{\tr[\Sigma]}\cdot\mathbb{E}_{z_{1},\ldots,z_{M}}\quantity[\tr\hat{\Sigma}]=\frac{\delta}{\tr[\Sigma]}\cdot\tr[\Sigma]=\delta.
+
+Therefore, it holds
+
+‖K−K^‖L2​(ρ⊗ρ)2≤λ⋅t​(4+1δ)​tr⁡[Σ]+t2⋅tr⁡[Σ]​‖Σ‖op≤λ⋅t​δ−1​CK(1)+t2​CK(2),\norm{K - \hat K}_{L^{2}(\rho\otimes\rho)}^{2}\leq\lambda\cdot t\quantity(4+\frac 1\delta)\tr\quantity[\Sigma]+t^{2}\cdot\tr\quantity[\Sigma]\norm{\Sigma}_{\mathrm{op}}\leq\lambda\cdot t\delta^{-1}C_{K}^{(1)}+t^{2}C_{K}^{(2)},
+
+with probability 1−2​δ1-2\delta, where CK(1)=5​tr⁡[Σ]C_{K}^{(1)}=5\tr[\Sigma] and CK(2)=tr⁡[Σ]​‖Σ‖opC_{K}^{(2)}=\tr\quantity[\Sigma]\norm{\Sigma}_{\mathrm{op}}. This completes the proof. ∎
+
+Theorem 7.
+
+Let δ∈(0,1),λ>0,t>0\delta\in(0,1),\lambda>0,t>0 and α∈[0,1/2]\alpha\in[0,1/2]. If
+
+M≥4​Nq,λt2​log⁡64​Nq,λδ​t2,M\geq\frac{4N_{q,\lambda}}{t^{2}}\log\frac{64N_{q,\lambda}}{\delta t^{2}},
+
+then, for any v:ℝd→ℝv:\mathbb{R}^{d}\to\mathbb{R} with ‖(Σ+λ​I)α​v‖L2​(ρ)<∞\norm{(\Sigma+ \lambda I)^\alpha v}_{L^{2}(\rho)}<\infty, it holds
+
+‖∫v⁡(x)​K^​(x,⋅)​dρ⁡(x)−∫v⁡(x)​K​(x,⋅)​dρ⁡(x)‖L2​(ρ)≤2​(CK,α+λ1−α)⋅t​‖(Σ+λ​I)α​v‖L2​(ρ),\norm{\int v(x) \hat K(x, \cdot) \dd\rho(x) - \int v(x) K(x, \cdot) \dd\rho(x)}_{L^{2}(\rho)}\leq\sqrt{2}\quantity(C_{K,\alpha} + \lambda^{1-\alpha})\cdot t\norm{(\Sigma+\lambda I)^\alpha v}_{L^{2}(\rho)},
+
+with probability 1−δ1-\delta, where CK(3)C_{K}^{(3)} is a constant depending on KK.
+
+Proof.
+
+The left-hand side can be bounded as
+
+‖∫v⁡(x)​K^​(x,⋅)​dρ⁡(x)−∫v⁡(x)​K​(x,⋅)​dρ⁡(x)‖L2​(ρ)=‖Σ^​v−Σ​v‖L2​(ρ)=‖(Σ^−Σ)​v‖L2​(ρ).\norm{\int v(x) \hat K(x, \cdot) \dd\rho(x) - \int v(x) K(x, \cdot) \dd\rho(x)}_{L^{2}(\rho)}=\norm{\hat\Sigma v - \Sigma v}_{L^{2}(\rho)}=\norm{\qty(\hat\Sigma- \Sigma) v}_{L^{2}(\rho)}.
+
+Since Σ^−Σ\hat{\Sigma}-\Sigma is a self-adjoint operator, we have
+
+‖(Σ^−Σ)​v‖L2​(ρ)2\displaystyle\norm{\qty(\hat\Sigma- \Sigma) v}_{L^{2}(\rho)}^{2} =⟨v,(Σ^−Σ)†​(Σ^−Σ)​v⟩\displaystyle=\expectationvalue{ v, \qty(\hat\Sigma- \Sigma)^\dagger(\hat\Sigma- \Sigma) v }
+
+=⟨v,(Σ^−Σ)2​v⟩\displaystyle=\expectationvalue{v, (\hat\Sigma- \Sigma)^2 v}
+
+=⟨(Σ+λ​I)α​v,((Σ+λ​I)−α​(Σ^−Σ)2​(Σ+λ​I)−α)​(Σ+λ​I)α​v⟩\displaystyle=\expectationvalue{ (\Sigma+ \lambda I)^\alpha v, \qty((\Sigma+ \lambda I)^{-\alpha} (\hat\Sigma- \Sigma)^2 (\Sigma+ \lambda I)^{-\alpha}) (\Sigma+ \lambda I)^\alpha v }
+
+≤‖(Σ+λ​I)−α​(Σ^−Σ)2​(Σ+λ​I)−α‖op​‖(Σ+λ​I)α​v‖L2​(ρ)2.\displaystyle\leq\norm{(\Sigma+ \lambda I)^{-\alpha} (\hat\Sigma- \Sigma)^2 (\Sigma+ \lambda I)^{-\alpha}}_{\mathrm{op}}\norm{(\Sigma+ \lambda I)^\alpha v}_{L^{2}(\rho)}^{2}.
+
+Now, let us bound ‖(Σ+λ​I)−α​(Σ^−Σ)2​(Σ+λ​I)−α‖op\norm{(\Sigma+ \lambda I)^{-\alpha} (\hat\Sigma- \Sigma)^2 (\Sigma+ \lambda I)^{-\alpha}}_{\mathrm{op}}. Let A=Σ−Σ^A=\Sigma-\hat{\Sigma} and B=Σ+λ​IB=\Sigma+\lambda I. Then, Lemma 5 implies that ‖B−1/2AB−1/2‖op≤t\norm{B^{-1/2}AB^{-1/2}}_{\mathrm{op}}\leq t with probability 1−δ1-\delta. Thus, we have
+
+‖(Σ+λ​I)−α​(Σ^−Σ)2​(Σ+λ​I)−α‖op\displaystyle\norm{(\Sigma+ \lambda I)^{-\alpha} (\hat\Sigma- \Sigma)^2 (\Sigma+ \lambda I)^{-\alpha}}_{\mathrm{op}} =‖B−α​A2​B−α‖op\displaystyle=\norm{B^{-\alpha} A^2 B^{-\alpha}}_{\mathrm{op}}
+
+=‖B1/2−α​(B−1/2A2B−1/2)​B​(B−1/2A2B−1/2)​B1/2−α‖op\displaystyle=\norm{B^{1/2-\alpha}\qty(B^{-1/2} A^2 B^{-1/2})B\qty(B^{-1/2} A^2 B^{-1/2})B^{1/2-\alpha}}_{\mathrm{op}}
+
+≤‖B1/2−α‖op2​‖B‖op​‖B−1/2A2B−1/2‖op\displaystyle\leq\norm{B^{1/2-\alpha}}_{\mathrm{op}}^{2}\norm{B}_{\mathrm{op}}\norm{B^{-1/2} A^2 B^{-1/2}}_{\mathrm{op}}
+
+≤t2​‖B‖op2​(1−α),\displaystyle\leq t^{2}\norm{B}_{\mathrm{op}}^{2(1-\alpha)},
+
+with probability 1−δ1-\delta. Moreover, since 2​(1−α)≥12(1-\alpha)\geq 1, we have
+
+‖B‖op2​(1−α)\displaystyle\norm{B}_{\mathrm{op}}^{2(1-\alpha)} =‖Σ+λ​I‖op2​(1−α)≤(‖Σ‖op+λ)2​(1−α)\displaystyle=\norm{\Sigma+ \lambda I}_{\mathrm{op}}^{2(1-\alpha)}\leq\quantity(\norm{\Sigma}_\rmop+ \lambda)^{2(1-\alpha)}
+
+≤22​(1−α)−1​(‖Σ‖op2​(1−α)+λ2​(1−α)).\displaystyle\leq 2^{2(1-\alpha)-1}\quantity(\norm{\Sigma}_\rmop^{2(1-\alpha)} + \lambda^{2(1-\alpha)}).
+
+Therefore, we conclude that
+
+‖∫v⁡(x)​K^​(x,⋅)​dρ⁡(x)−∫v⁡(x)​K​(x,⋅)​dρ⁡(x)‖L2​(dρ)\displaystyle\norm{\int v(x) \hat K(x, \cdot) \dd\rho(x) - \int v(x) K(x, \cdot) \dd\rho(x)}_{L^{2}(\differential\rho)}
+
+≤‖(Σ^−Σ)​v‖L2​(ρ)\displaystyle\hskip 40.0pt\leq\norm{\qty(\hat\Sigma- \Sigma) v}_{L^{2}(\rho)}
+
+≤‖(Σ+λ​I)−α​(Σ^−Σ)2​(Σ+λ​I)−α‖op​‖(Σ+λ​I)α​v‖L2​(ρ)\displaystyle\hskip 40.0pt\leq\sqrt{\norm{(\Sigma+ \lambda I)^{-\alpha} (\hat\Sigma- \Sigma)^2 (\Sigma+ \lambda I)^{-\alpha}}_{\mathrm{op}}}\norm{(\Sigma+ \lambda I)^\alpha v}_{L^{2}(\rho)}
+
+≤t​‖B‖op2​(1−α)​‖(Σ+λ​I)α​v‖L2​(ρ)\displaystyle\hskip 40.0pt\leq t\sqrt{\norm{B}_{\mathrm{op}}^{2(1-\alpha)}}\norm{(\Sigma+ \lambda I)^\alpha v}_{L^{2}(\rho)}
+
+≤21/2−α​‖Σ‖op2​(1−α)+λ2​(1−α)⋅t​‖(Σ+λ​I)α​v‖L2​(ρ)\displaystyle\hskip 40.0pt\leq 2^{1/2-\alpha}\sqrt{\norm{\Sigma}_{\mathrm{op}}^{2(1-\alpha)}+\lambda^{2(1-\alpha)}}\cdot t\norm{(\Sigma+ \lambda I)^\alpha v}_{L^{2}(\rho)}
+
+≤2​(‖Σ‖op1−α+λ1−α)⋅t​‖(Σ+λ​I)α​v‖L2​(ρ)\displaystyle\hskip 40.0pt\leq\sqrt{2}\quantity(\norm{\Sigma}_\rmop^{1-\alpha} + \lambda^{1-\alpha})\cdot t\norm{(\Sigma+ \lambda I)^\alpha v}_{L^{2}(\rho)}
+
+≤2​(max⁡{‖Σ‖op,‖Σ‖op1/2}+λ1−α)⋅t​‖(Σ+λ​I)α​v‖L2​(ρ).\displaystyle\hskip 40.0pt\leq\sqrt{2}\quantity(\max\{\norm{\Sigma}_\rmop,\norm{\Sigma}_\rmop^{1/2}\} + \lambda^{1-\alpha})\cdot t\norm{(\Sigma+ \lambda I)^\alpha v}_{L^{2}(\rho)}.
+
+This completes the proof. ∎
+
+Appendix B The Experimental Results on Next-Token Prediction
+
+In this section, we report the performance of next-token prediction for the distilled models in Section 4. The results are presented in Table 7. Here, we highlight the following two key observations:
+
+•
+
+Among the three types of loss, the layerwise losses sometimes underperform compared to the “direct” loss. This is natural because the cross entropy loss for next-token prediction is used in “direct”, while L2L^{2} loss (Softmax loss) just aims to make the attention kernel (attention weights) and its approximation close. As we reported in Section 4, for the downstream tasks, the models distilled with layerwise loss have comparable performance to the models distilled with “direct” loss.
+
+•
+
+We observe that the models distilled using (layerwise) softmax loss outperform DiJiang, in which the learnable parameters are directly trained using next-token prediction loss. This result emphasizes the validity of our approach in training the features in linear attention.
+
+Table 7: The performance of next-token prediction for the models distilled from GPT-2.
+
+direct softmax L2L^{2}
+
+Fix 3.9657 5.4082 6.2453
+
+DoF 5.2651 4.0170 6.6802
+
+DoF + Clip 5.4547 4.0355 6.2378
+
+Baseline method Loss
+
+DiJiang 5.5965
+
+Performer 8.1586
+
+Original GPT-2 3.3558
+
+Appendix C Details of the Experiment
+
+C.1 Computational Resources and Hyperparameters
+
+We provide the details of the experimental settings as follows:
+
+•
+
+Experiments for GPT-2 are conducted on four devices of A100 40GB. Experiments for Pythia-1B are conducted on four devices of A100 80GB.
+
+•
+
+For Wikipedia dataset, we randomly sample 10% segment, and use it as one dataset.
+
+•
+
+The context lengths for GPT-2 and Pythia-1B were set to 1024 and 2048, respectively.
+
+•
+
+Training for distillation (learning features in proposed method / learning parameters in DiJiang) is conducted over 11 epoch. This consumes about 0.5 day for GPT-2 and 1 day for Pythia-1B.
+
+•
+
+For the downstream tasks except for MMLU. training is conducted over three epochs for the tasks except for MMLU, and the best accuracy among three epochs is reported. For MMLU, we train the model for one epoch, and the accuracy for the last checkpoint is reported.
+
+•
+
+As for the learning rates of distillation,
+
+–
+
+when using DiJiang, we set 0.02.
+
+–
+
+when training feature maps, we set 0.02 for z1,…,zMz_{1},\ldots,z_{M} and 0.2 for α1,…,αM\alpha_{1},\ldots,\alpha_{M}.
+
+•
+
+The learning rates of downstream task are chosen to maximize the accuracy when we fine-tune the original model with softmax attention, and the same learning rates are used for the distilled model. The choices of learning rates are 1e-6, 5e-6, 1e-5, 5e-5, 1e-4, 5e-4 for GPT-2, and 1e-7, 5e-7, 1e-6, 5e-6, 1e-5, 5e-5 for Pythia-1B. The selected learning rates are summarized in Table 8.
+
+•
+
+The batch sizes are summarized in Table 9. When out-of-memory error occurs, we utilized gradient accumulation.
+
+Table 8: Summary of learning rates.
+
+Model PiQA logiQA ARC-E ARC-C Winogrande MMLU WSC
+
+GPT-2 1e-4 5e-5 1e-4 1e-5 5e-4 1e-6 1e-6
+
+Pythia-1B 1e-5 5e-5 5e-5 5e-5 5e-5 5e-6 5e-5
+
+Table 9: Summary of batch sizes.
+
+Model Distillation PiQA logiQA ARC-E ARC-C Winogrande MMLU WSC
+
+GPT-2 128 128 64 64 64 128 64 128
+
+Pythia-1B 64 64 32 32 32 64 32 64
+
+C.2 Datasets
+
+All the datasets used in this paper are publicly available from HuggingFace Datasets library. The dataset URLs and licenses are summarized in Table 10.
+
+Table 10: Summary of datasets.
+
+Dataset URL License
+
+Wikipedia https://huggingface.co/datasets/legacy-datasets/wikipedia CC BY-SA 3.0
+
+PiQA https://huggingface.co/datasets/piqa AFL-3.0
+
+logiQA https://huggingface.co/datasets/EleutherAI/logiqa Apache License, Version 2.0
+
+ARC-E https://huggingface.co/datasets/allenai/ai2_arc CC BY-SA 4.0
+
+ARC-C https://huggingface.co/datasets/allenai/ai2_arc CC BY-SA 4.0
+
+Winogrande https://huggingface.co/datasets/allenai/winogrande Apache License, Version 2.0
+
+MMLU https://huggingface.co/datasets/mmlu MIT
+
+WSC https://huggingface.co/datasets/wsc CC BY 4.0

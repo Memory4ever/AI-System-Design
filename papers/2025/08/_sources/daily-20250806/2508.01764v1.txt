@@ -1,0 +1,2666 @@
+
+
+
+A Trainable Optimizer
+
+
+
+
+
+
+
+
+
+
+
+
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      
+Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+
+
+
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+
+
+
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+
+2.1 Learning to Optimize
+
+2.2 Variance Reduction
+
+
+3 Trainable Optimizer with Pseudo-linear Approximation
+
+
+3.1 The Pseudo-linear TO Algorithm
+
+3.2 Analyses
+
+3.3 Simplified Variants of Pseudo-linear TO
+
+
+4 Experiments
+
+
+4.1 Datasets and Implementations
+
+4.2 Convex Experiments
+
+4.3 Nonconvex Experiments
+
+
+5 Conclusion
+
+References
+
+A Proofs
+
+
+A.1 Technical Lemmas
+
+A.2 Proof to Proposition 
+
+A.3 Proof to Proposition 
+
+A.4 Proof to Theorem 
+
+
+B Experimental Details
+
+
+B.1 Values of λ\lambda
+
+B.2 Network Architectures
+
+B.3 Additional Results
+
+
+
+
+
+  
+    License: CC BY 4.0
+  
+  
+arXiv:2508.01764v1 [cs.LG] 03 Aug 2025
+
+
+
+A Trainable Optimizer
+
+
+Ruiqi Wang        Diego Klabjan
+
+
+Abstract
+    
+
+The concept of learning to optimize involves utilizing a trainable optimization strategy rather than relying on manually defined full gradient estimations such as ADAM. We present a framework that jointly trains the full gradient estimator and the trainable weights of the model. Specifically, we prove that pseudo-linear TO (Trainable Optimizer), a linear approximation of the full gradient, matches SGD’s convergence rate while effectively reducing variance. Pseudo-linear TO incurs negligible computational overhead, requiring only minimal additional tensor multiplications. To further improve computational efficiency, we introduce two simplified variants of Pseudo-linear TO. Experiments demonstrate that TO methods converge faster than benchmark algorithms (e.g., ADAM) in both strongly convex and non-convex settings, and fine tuning of an LLM.
+  
+
+
+    
+
+
+IEMS, Northwestern University
+
+2145 Sheridan Road, Evanston, IL 60208, USA
+
+  
+
+
+
+1 Introduction
+
+
+
+Gradient-based stochastic optimization methods are fundamental to solving many machine learning problems. Given a set of loss functions {fn​(w)}n=1N\{f_{n}(w)\}_{n=1}^{N} where w∈ℝdw\in\mathbb{R}^{d}, the full loss is defined as F⁡(w)=1N​∑i=1Nfn​(w)F(w)=\frac{1}{N}\sum_{i=1}^{N}f_{n}(w). For a subset ℬ⊂{1,…,N}\mathcal{B}\subset\{1,\ldots,N\}, the mini-batch loss is given by Fℬ​(w):=1|ℬ|​∑n∈ℬfn​(w)F^{\mathcal{B}}(w):=\frac{1}{|\mathcal{B}|}\sum_{n\in\mathcal{B}}f_{n}(w). Let w∗w^{*} be the global minimum of F⁡(w)F(w). Popular approaches, such as Stochastic Gradient Descent (SGD), RMSProp (Hinton, Srivastava, and Swersky 2012), Adagrad (Duchi, Hazan, and Singer 2011), and ADAM (Kingma and Ba 2015), can be unified under a general framework. In such a framework, the update direction depends on past iterations w1,…,wtw_{1},\ldots,w_{t}, past stochastic gradients g1,…,gtg_{1},\ldots,g_{t} and the optimizer’s variables θt\theta_{t}, following the update rule
+
+
+
+
+
+wt+1=wt−γt​G^t,\displaystyle w_{t+1}=w_{t}-\gamma_{t}\widehat{G}_{t},
+
+
+
+where γt\gamma_{t} is the learning rate and G^t\widehat{G}_{t} denotes the update direction.
+
+
+
+We list the examples of functions G^t\widehat{G}_{t} in Table 1.
+
+
+
+
+
+
+Algorithm
+G^t\widehat{G}_{t}
+
+
+
+
+SGD
+gtg_{t}
+
+
+Momentum
+(1−β1)​∑k=1tβ1t−k​gk(1-\beta_{1})\sum_{k=1}^{t}\beta_{1}^{t-k}g_{k}
+
+
+Adagrad
+gt∑k=1tgk⊙gk/t+ϵ\frac{g_{t}}{\sqrt{\sum_{k=1}^{t}g_{k}\odot g_{k}/t+\epsilon}}
+
+
+RMSProp
+gt(1−β)​∑k=1tβt−k​gk⊙gk+ϵ\frac{g_{t}}{\sqrt{(1-\beta)\sum_{k=1}^{t}\beta^{t-k}g_{k}\odot g_{k}+\epsilon}}
+
+
+ADAM
+(1−β1)​∑j=1tβ1t−j​gj(1−β2)​∑k=1tβ2t−k​gk⊙gk+ϵ\frac{(1-\beta_{1})\sum_{j=1}^{t}\beta_{1}^{t-j}g_{j}}{\sqrt{(1-\beta_{2})\sum_{k=1}^{t}\beta_{2}^{t-k}g_{k}\odot g_{k}+\epsilon}}
+
+
+Table 1: Examples of G^t\widehat{G}_{t}
+
+
+
+Learning to Optimize (L2O) automates the development of optimization strategies by replacing traditional, manually designed G^t\widehat{G}_{t} functions with learned counterparts (Chen et al. 2022). The core premise of L2O is to employ machine learning models, typically neural networks, to discover task-specific optimization policies that outperform conventional handcrafted rules. Unlike classical optimizers with fixed update rules and hyperparameters, L2O models are meta-trained across diverse problems to generalize to unseen tasks, making them particularly effective for complex, high-dimensional spaces such as neural architecture search and scientific computing. L2O models contain an offline procedure, where the learnable optimizer is trained on a set of similar tasks, and an online procedure, where the trained optimizer optimizes a new unseen task from the same task distribution.
+
+
+
+Generally, an L2O approach parameterizes the update direction G^t\widehat{G}_{t} as a function of past values w1,…,wtw_{1},\ldots,w_{t} of trainable model weights and past gradients g1,…,gtg_{1},\ldots,g_{t} with optimizer variable θ\theta being fixed. For a given task, θ\theta is updated at the end of the optimization procedure, based on the performance of the optimizer on that task. With a learned θ\theta, an unseen task is further handled with the following update rule for the model weights
+
+
+
+
+
+wt+1=wt−γt​G^t​(w1,…,wt,g1,…,gt,θ).\displaystyle w_{t+1}=w_{t}-\gamma_{t}\widehat{G}_{t}(w_{1},\ldots,w_{t};g_{1},\ldots,g_{t},\theta).
+
+
+
+
+
+Practically, for a given new task, similar tasks are not necessarily available, which makes the offline procedure of L2O not possible. We propose a departure from standard L2O methods—which train G^t\widehat{G}_{t} across broad problem distributions—by instead co-training the optimizer and weights of the model for a single task. Our new approach replaces the fixed multidimensional optimizer variable θ∈ℝd¯\theta\in\mathbb{R}^{\bar{d}} with θt\theta_{t}, which is updated along with wtw_{t} simultaneously at each iteration. The trainable weights of the model are updated as
+
+
+
+
+
+wt+1=wt−γt​G^t​(w1,…,wt,g1,…,gt,θt).\displaystyle w_{t+1}=w_{t}-\gamma_{t}\widehat{G}_{t}(w_{1},\ldots,w_{t};g_{1},\ldots,g_{t};\theta_{t}).
+
+(1)
+
+
+It is easy to see that (1) captures all optimizers listed in Table 1. Optimizer variable θt\theta_{t} is updated based on the gradient of an approximation loss function
+
+
+
+
+
+l⁡(θt,w1,…,wt,g1,…,gt),l(\theta_{t};w_{1},\ldots,w_{t};g_{1},\ldots,g_{t}),
+
+
+
+following the update rule:
+
+
+
+
+
+θt+1=θt−βt​∇θtl​(θt,w1,…,wt,g1,…,gt).\displaystyle\theta_{t+1}=\theta_{t}-\beta_{t}\nabla_{\theta_{t}}l(\theta_{t};w_{1},\ldots,w_{t};g_{1},\ldots,g_{t}).
+
+(2)
+
+
+
+
+Despite L2O’s empirical success in accelerating convergence, its theoretical guarantees remain unstudied. We establish that for specific parameterizations of G^t\widehat{G}_{t} and setting of ll to be an L2L_{2} error with the ground truth being the gradient of FF,
+
+
+
+
+
+l⁡(θt,w1,…,wt,g1​…,gt)\displaystyle l(\theta_{t};w_{1},\ldots,w_{t};g_{1}\ldots,g_{t})
+
+
+
+
+=12​‖gt−G^t​(w1,…,wt,g1,…,gt,θt)‖22,\displaystyle=\frac{1}{2}\left\|g_{t}-\widehat{G}_{t}(w_{1},\ldots,w_{t};g_{1},\ldots,g_{t},\theta_{t})\right\|_{2}^{2},
+
+
+
+both the gradient approximation error ‖G^t−∇F​(wt)‖\left\|\widehat{G}_{t}-\nabla F(w_{t})\right\| and the optimality gap ‖wt−w∗‖\|w_{t}-w^{*}\| converge to zero simultaneously.
+
+
+
+The relationship between convergence and variance reduction in gradient-based methods has been well-studied. (Johnson and Zhang 2013a) proposed SVRG, achieving variance reduction through snapshot gradients and bias correction via full-batch gradients, guaranteeing exponential convergence for strongly convex losses. (Zaheer et al. 2018) proved ADAM’s convergence under growing mini-batch sizes, while (Qian and Klabjan 2020) and (Wang and Klabjan 2025) further established a crucial link between variance reduction and convergence. A fundamental criterion for analyzing stochastic optimization methods involves verifying whether the estimation variance vanishes as t→∞t\to\infty. Our framework inherently satisfies this property, constituting a trainable variance reduction algorithm.
+
+
+
+In this work, we focus on pseudo-linear approximations, where G^t\widehat{G}_{t} is formulated as a linear function with regards to wtw_{t}, i.e., G^t=At​wt+bt\widehat{G}_{t}=A_{t}w_{t}+b_{t} with optimizer variables At∈ℝd×dA_{t}\in\mathbb{R}^{d\times d}, bt∈ℝdb_{t}\in\mathbb{R}^{d}, and θt=(At,bt)\theta_{t}=(A_{t},b_{t}). We call it pseudo since AtA_{t} and btb_{t} are functions of w1,…,wt−1w_{1},\ldots,w_{t-1} and g1,…,gt−1g_{1},\ldots,g_{t-1}. This pseudo-linear parameterization is motivated by two key considerations. First, it draws inspiration from Taylor expansion principles where lower-order terms often provide effective approximations. Second, it enables efficient computation, as the gradient of the approximation loss can be calculated explicitly by simple tensor multiplications, which requires negligible additional computational time.
+
+
+
+Our theoretical analysis establishes that for strongly convex loss functions, the parameters wtw_{t} under the pseudo-linearly approximated gradients converge to the optimal point w∗w^{*} at the rate 𝔼⁡[‖wt−w∗‖22]≤𝒪⁡(1/t)\mathbb{E}\left[\left\|w_{t}-w^{*}\right\|_{2}^{2}\right]\leq\mathcal{O}(1/t). Furthermore, we show that the approximation variance 𝔼⁡[‖G^t−∇F​(wt)‖22]\mathbb{E}\left[\left\|\widehat{G}_{t}-\nabla F(w_{t})\right\|_{2}^{2}\right] also converges to zero at the same 𝒪⁡(1/t)\mathcal{O}(1/t) rate. Comparing with the variance of SGD and ADAM, which does not converge to zero as t→∞t\to\infty, these results confirm that our trained optimizer functions as an effective variance reduction algorithm, which we name Trainable Optimizer (TO).
+
+
+
+To address computational concerns, we propose two simplified variants of pseudo-linear TO:
+
+
+• 
+
+
+Diagonal TO restricts AtA_{t} to diagonal matrices,
+
+
+• 
+
+
+RankOne TO uses rank-one matrices for AtA_{t}.
+
+
+
+The two variants significantly reduce the number of variables in the optimizer, which are more suitable with the practical cases with limited memory. Notably, we prove that momentum-based SGD emerges as a special case of pseudo-linear TO when appropriate learning rates and initializations A0A_{0} and b0b_{0} are selected.
+
+
+
+Our comprehensive experimental evaluation compares three TO variants (Pseudo-linear (full), Diagonal, RankOne) across diverse machine learning tasks spanning three categories:
+
+
+• 
+
+
+Strongly Convex losses (e.g., L2L_{2}-regularized logistic regression),
+
+
+• 
+
+
+Convex but not strongly convex losses (e.g., logistic regression without regularization),
+
+
+• 
+
+
+Non-convex losses (e.g., ResNet classification, Llama fine-tuning).
+
+
+
+The results demonstrate that TO significantly outperforms ADAM in both strongly convex and complex non-convex settings, while matching ADAM’s performance on standard convex tasks.
+
+
+
+Our main contributions are as follows.
+
+
+• 
+
+
+We propose a new framework that updates the optimizer variables simultaneously with trainable weights of the model, based on (1) and (2).
+
+
+• 
+
+
+We show the 𝒪⁡(1/t)\mathcal{O}(1/t) convergence of Pseudo-linear TO for strongly convex losses.
+
+
+• 
+
+
+We propose two variants of pseudo-linear TO: Diagonal TO and RankOne TO. They reduce the memory requirement of pseudo-linear TO and are better suitable for large models.
+
+
+• 
+
+
+We show by means of experiments that TO outperforms ADAM on strongly convex problems and complex non-convex problems.
+
+
+
+
+
+In Section 2, we review related work on trainable optimizers and variance-reduction optimization methods. Section 3 presents the TO framework with linear approximation and demonstrates the convergence of model parameters to the optimal point while reducing the approximation variance to zero. This section also introduces two simplified versions—Diagonal TO and RankOne TO. In Section 4, we present numerical experiments illustrating the improved convergence rates of the proposed methods.
+
+
+
+
+2 Related Work
+
+
+
+2.1 Learning to Optimize
+
+
+
+The L2O paradigm represents a significant shift from traditional optimization methods, replacing theoretically-derived update rules with data-driven approaches that leverage machine learning. Pioneering work by (Andrychowicz et al. 2016) demonstrated that recurrent neural networks (RNNs) can learn effective optimization strategies that outperform conventional methods like SGD. Subsequent advances incorporated reinforcement learning (RL) frameworks (Li and Malik 2017; Bello et al. 2017), enabling the discovery of specialized optimization algorithms for diverse applications ranging from neural architecture search to black-box optimization. Our work extends these foundations while introducing several key innovations. First, unlike standard L2O approaches that solely optimize the target model’s parameters, our framework simultaneously optimizes both the model parameters and the optimization strategy itself. This co-optimization enables dynamic adaptation to problem-specific characteristics. Second, while most L2O methods lack theoretical guarantees, we provide rigorous convergence proofs showing simultaneous convergence of both trainable weights of the model and the gradient approximation error. By employing a carefully designed linear approximation, our approach achieves both computational efficiency and theoretical soundness.
+
+
+
+
+2.2 Variance Reduction
+
+
+
+Variance reduction has emerged as a fundamental technique for improving stability and the convergence rate of stochastic optimization methods. One particularly influential method is Stochastic Variance Reduced Gradient (SVRG), originally introduced by (Johnson and Zhang 2013b). SVRG operates by maintaining a snapshot model to effectively correct the noisy estimates obtained from stochastic gradients, thereby making the entire optimization process both faster and more numerically stable. Another important approach is SAGA, proposed by (Defazio, Bach, and Lacoste-Julien 2014), which builds upon SVRG’s foundation while streamlining the process through an efficient history of gradients, making it more practical for large-scale implementations. Recent work includes the introduction of Variance Reduced Adam (VRADAM) by (Wang and Klabjan 2025), which combines variance reduction techniques with ADAM. This hybrid approach successfully resolves ADAM’s well-known divergence issues while carefully preserving its advantages in training speed and the convergence rate for challenging deep learning tasks. While other recent works, such as (Huang, Li, and Huang 2022) and (Cutkosky and Orabona 2019), have demonstrated various approaches combining variance reduction techniques with modern optimization algorithms, our work makes distinct contributions by specifically focusing on utilizing the idea of trainable optimizers for variance reduction. We provide theoretical and empirical evidence showing that the gradient variance can be systematically reduced through the optimization process itself as the trainable optimizer variables are progressively refined during training.
+
+
+
+
+
+3 Trainable Optimizer with Pseudo-linear Approximation
+
+
+
+3.1 The Pseudo-linear TO Algorithm
+
+
+
+In this section, we present our approach for approximating the full gradient with a trainable pseudo-linear function. Consider a stationary point w∗w^{*} of FF, where we assume that FF is second-order differentiable at w∗w^{*}. Drawing inspiration from the Taylor expansion of ∇F​(w)\nabla F(w) centered at w∗w^{*}, we have
+
+
+
+
+
+∇F​(w)\displaystyle\nabla F(w)
+≈\displaystyle\approx
+∇F​(w∗)+∇2F​(w∗)​(w−w∗)\displaystyle\nabla F(w^{*})+\nabla^{2}F(w^{*})(w-w^{*})
+
+
+
+
+
+=\displaystyle=
+∇2F​(w∗)​(w−w∗),\displaystyle\nabla^{2}F(w^{*})(w-w^{*}),
+
+
+
+which yields a linear function of ww. We formulate the approximated gradient as G^t=At​wt+bt\widehat{G}_{t}=A_{t}w_{t}+b_{t}, where AtA_{t} and btb_{t} represent the variables of the optimizer. The corresponding approximation loss is defined by
+
+
+
+
+
+l⁡((At,bt),wt,gt):=12​‖gt−At​wt−bt‖22,\displaystyle l((A_{t},b_{t});w_{t};g_{t}):=\frac{1}{2}\left\|g_{t}-A_{t}w_{t}-b_{t}\right\|_{2}^{2},
+
+
+
+with gradients computed as
+
+
+
+
+
+∇Atl​((At,bt),wt,gt)\displaystyle\nabla_{A_{t}}l((A_{t},b_{t});w_{t};g_{t})
+=\displaystyle=
+−(gt−At​wt−bt)​wt⊤\displaystyle-(g_{t}-A_{t}w_{t}-b_{t})w_{t}^{\top}
+
+
+
+
+∇btl​((At,bt),wt,gt)\displaystyle\nabla_{b_{t}}l((A_{t},b_{t});w_{t};g_{t})
+=\displaystyle=
+−(gt−At​wt−bt).\displaystyle-(g_{t}-A_{t}w_{t}-b_{t}).
+
+
+
+
+
+We introduced the Trainable Optimizer (TO) with pseudo-linear approximation in Algorithm 1. Notably, lines 5 and 6 of the algorithm implement updates to the parameters AA and bb through the gradient descent on the loss function l⁡((At,bt),wt,gt)l((A_{t},b_{t});w_{t};g_{t}).
+
+
+
+The pseudo-linear TO framework admits an important interpretation as a generalized momentum-based SGD algorithm. This connection becomes exact under specific initialization conditions: when we set A0=0A_{0}=0, b0=0b_{0}=0, αt=0\alpha_{t}=0 and maintain a constant βt=β\beta_{t}=\beta for some 0<β<10<\beta<1, the update rules in Algorithm 1 are simplified to
+
+
+
+
+
+At=0,bt=β​gt+(1−β)​bt−1,G^t=bt,\displaystyle A_{t}=0,b_{t}=\beta g_{t}+(1-\beta)b_{t-1},\widehat{G}_{t}=b_{t},
+
+
+
+which recovers precisely the standard momentum-based SGD formulation. The initialization of parameters A0A_{0} and b0b_{0} presents practical challenges. However, based on our theoretical analysis and empirical observations, we strongly recommend initializing both to zero, as this initialization strategy provides effective practical performance during the initial training phase.
+
+
+
+Algorithm 1  Pseudo-linear TO
+
+
+Input: Learning rates αt\alpha_{t}, βt\beta_{t}, γt\gamma_{t}.
+
+
+              1:
+              
+             Initialize w1w_{1}, A0A_{0} and b0b_{0}.
+
+
+
+              2:
+              
+             for t=1,…,Tt=1,\ldots,T do
+
+
+
+
+
+              3:
+              
+              Sample ℬt⊂{1,…,N}\mathcal{B}_{t}\subset\{1,\ldots,N\} such that |ℬt|=b|\mathcal{B}_{t}|=b
+
+
+
+              4:
+              
+              gt←∇Fℬt​(wt)g_{t}\leftarrow\nabla F^{\mathcal{B}_{t}}(w_{t})
+
+
+
+              5:
+              
+              At←At−1+αt​(gt−At−1​wt−bt−1)​wt⊤A_{t}\leftarrow A_{t-1}+\alpha_{t}(g_{t}-A_{t-1}w_{t}-b_{t-1})w_{t}^{\top}
+
+
+
+              6:
+              
+              bt←bt−1+βt​(gt−At−1​wt−bt−1)b_{t}\leftarrow b_{t-1}+\beta_{t}(g_{t}-A_{t-1}w_{t}-b_{t-1})
+
+
+
+              7:
+              
+              G^t←At​wt+bt\widehat{G}_{t}\leftarrow A_{t}w_{t}+b_{t}
+
+
+
+              8:
+              
+              wt+1←wt−γt​G^tw_{t+1}\leftarrow w_{t}-\gamma_{t}\widehat{G}_{t}
+
+
+
+              9:
+              
+             end for
+
+
+
+
+
+
+3.2 Analyses
+
+
+
+In this section we theoretically prove the convergence of Pseudo-linear TO under strongly convex loss. Theoretical analyses of gradient-based algorithms often rely on assumptions of bounded iterates and gradients. To this end, we modify Algorithm 1 by changing line 8 to
+
+
+
+
+
+wt+1←Πℱ​(wt−γt​G^t).\displaystyle w_{t+1}\leftarrow\Pi_{\mathcal{F}}(w_{t}-\gamma_{t}\widehat{G}_{t}).
+
+
+
+The projection operator Πℱ​(w)\Pi_{\mathcal{F}}(w), which maps vectors to the bounded feasible set ℱ\mathcal{F}, is mathematically defined as
+
+
+
+
+
+Πℱ​(w):=arg⁡minw′∈ℱ⁡‖w−w′‖2.\displaystyle\Pi_{\mathcal{F}}(w):=\arg\min_{w^{\prime}\in\mathcal{F}}\|w-w^{\prime}\|_{2}.
+
+
+
+Let Dw=supw∈ℱ‖w‖2<∞D_{w}=\sup_{w\in\mathcal{F}}\|w\|_{2}<\infty. In our context, we include additional optimizer variables AtA_{t} and btb_{t}. In this section, we first show that under our arrangement of the algorithm, the trajectory of gradients are uniformly bounded. Then, we show that AtA_{t} and btb_{t} are also bounded. All proofs are in the appendix.
+
+
+
+For the theoretical analysis, we make the following assumptions. We assume that ℱ\mathcal{F} is closed convex. This implies that wt+1w_{t+1} is a unique minimizer. Let ℱ¯\bar{\mathcal{F}} be any open set that contains ℱ\mathcal{F}. Since ℱ¯\bar{\mathcal{F}} is open, the derivatives on ℱ\mathcal{F} can be appropriately defined.
+
+
+Assumption.
+
+
+The full loss FF and minibatch losses FℬF^{\mathcal{B}} for all ℬ\mathcal{B} satisfy the following conditions.
+
+
+1. 
+
+
+Feasibility set ℱ\mathcal{F} must be such that w∗∈ℱw^{*}\in\mathcal{F}, where w∗w^{*} is an optimal solution to the unconstrained problem.
+
+
+2. 
+
+
+F⁡(w)F(w) is a cc strongly convex twice differentiable function.
+
+
+3. 
+
+
+For all ℬ⊂{1,…,N}\mathcal{B}\subset\{1,\ldots,N\} with |ℬ|=b|\mathcal{B}|=b, ∇Fℬ​(w)\nabla F^{\mathcal{B}}(w) is Lipschitz continuous on ℱ¯\bar{\mathcal{F}}, i.e., there exists L>0L>0 such that for all w,w′∈ℱ¯w,w^{\prime}\in\bar{\mathcal{F}}, we have ‖∇Fℬ​(w)−∇Fℬ​(w′)‖≤L​‖w−w′‖2\left\|\nabla F^{\mathcal{B}}(w)-\nabla F^{\mathcal{B}}(w^{\prime})\right\|\leq L\left\|w-w^{\prime}\right\|_{2}.
+
+
+4. 
+
+
+There exists 0<DV<+∞0<D_{V}<+\infty such that for all w∈ℱ¯w\in\bar{\mathcal{F}}, 𝔼ℬ​[‖∇Fℬ​(w)−∇F​(w)‖22]≤DV,\mathbb{E}_{\mathcal{B}}\left[\left\|\nabla F^{\mathcal{B}}(w)-\nabla F(w)\right\|_{2}^{2}\right]\leq D_{V}, where ℬ\mathcal{B} is a random subset of {1,…,N}\{1,\ldots,N\} with |ℬ|=b|\mathcal{B}|=b.
+
+
+
+
+
+
+The conditions are commonly made when analyzing convergence of gradient based optimization methods. Remarkably, we avoid making the uniform bounded gradient assumption, which contradicts strongly convexity. However, given the Assumption and the bound for the trajectory wtw_{t}, i.e., ‖wt‖2≤Dw\|w_{t}\|_{2}\leq D_{w} for all tt, the stochastic gradients gtg_{t} in each iterate are also uniformly bounded for each tt, as shown in the following proposition.
+
+
+Proposition 1.
+
+
+There exists 0<DG<+∞0<D_{G}<+\infty such that for all tt, ‖gt‖2≤DG\|g_{t}\|_{2}\leq D_{G}.
+
+
+
+
+Furthermore, under specific requirements on learning rates, the optimizer variables AtA_{t} and btb_{t} are also bounded. In what follows, all matrix norms are spectral.
+
+
+Proposition 2.
+
+
+Let Sα:=∑s=1∞αs<1/Dw2<∞S_{\alpha}:=\sum_{s=1}^{\infty}\alpha_{s}<1/D_{w}^{2}<\infty and let βt≤1\beta_{t}\leq 1 for all tt. There exist DAD_{A} and DbD_{b} independent on tt, such that ‖At‖2≤DA\|A_{t}\|_{2}\leq D_{A} and ‖bt‖2≤Db\|b_{t}\|_{2}\leq D_{b} for all tt.
+
+
+
+
+The requirement ∑t=1∞αs<∞\sum_{t=1}^{\infty}\alpha_{s}<\infty can be simply satisfied by αs=6/π2​Dw2​s2\alpha_{s}=6/\pi^{2}D_{w}^{2}s^{2}. We prove this proposition by properly applying triangle inequalities and the principle of induction.
+
+
+
+Since F(w)=1(Nb)∑ℬ:|ℬ|=bFℬ(w)F(w)=\frac{1}{\binom{N}{b}}\sum_{\mathcal{B}:|\mathcal{B}|=b}F^{\mathcal{B}}(w), Item 3 in Assumption naturally implies that
+
+
+
+
+
+‖∇F​(w)−∇F​(w′)‖2\displaystyle\|\nabla F(w)-\nabla F(w^{\prime})\|_{2}
+≤\displaystyle\leq
+1(Nb)∑ℬ:|ℬ|=b∥∇Fℬ(w)−∇Fℬ(w′)∥2\displaystyle\frac{1}{\dbinom{N}{b}}\sum_{\mathcal{B}:|\mathcal{B}|=b}\|\nabla F^{\mathcal{B}}(w)-\nabla F^{\mathcal{B}}(w^{\prime})\|_{2}
+
+
+
+
+
+≤\displaystyle\leq
+L​‖w−w′‖2,\displaystyle L\|w-w^{\prime}\|_{2},
+
+
+
+i.e., ∇F\nabla F is also Lipchitz continuous. Therefore we have ‖∇F​(wt)‖2≤L⁡‖wt−w∗‖≤2​L​Dw<DG\left\|\nabla F(w_{t})\right\|_{2}\leq L\left\|w_{t}-w^{*}\right\|\leq 2LD_{w}<D_{G} and we have max⁡{‖∇F​(wt)‖2,‖G^t‖2}≤DG\max\left\{\left\|\nabla F(w_{t})\right\|_{2},\left\|\widehat{G}_{t}\right\|_{2}\right\}\leq D_{G}. Using the previously defined constants L,DAL,D_{A} and DGD_{G}, we present the convergence result of Pseudo-linear TO.
+
+
+Theorem 1.
+
+
+Given Assumption, setting γt=γ/(t+μ)\gamma_{t}=\gamma/(t+\mu) and βt=β/(t−1+μ)\beta_{t}=\beta/(t-1+\mu), where γ\gamma and β\beta satisfy
+
+
+
+
+
+γ\displaystyle\gamma
+>\displaystyle>
+1c\displaystyle\frac{1}{c}
+
+
+
+
+β\displaystyle\beta
+>\displaystyle>
+1+4​γ2​L2​DA2+L2c⁡(γ​c−1)+2​γ​DA2+L2,\displaystyle 1+\frac{4\gamma^{2}L^{2}\sqrt{D_{A}^{2}+L^{2}}}{c(\gamma c-1)}+2\gamma\sqrt{D_{A}^{2}+L^{2}},
+
+
+
+and αt=α/(t−1+μ)2\alpha_{t}=\alpha/(t-1+\mu)^{2} with ∑s=1∞αs<1/Dw2\sum_{s=1}^{\infty}\alpha_{s}<1/D_{w}^{2}, and μ\mu to be large enough such that α1<1,β1<1\alpha_{1}<1,\beta_{1}<1, γ1<1\gamma_{1}<1, and α​Dw2/μ+β<μ\alpha D_{w}^{2}/\mu+\beta<\mu, there exist M1,M2>0M_{1},M_{2}>0 such that for all tt, we have
+
+
+
+
+
+𝔼⁡[‖wt−w∗‖22]\displaystyle\mathbb{E}\left[\left\|w_{t}-w^{*}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+M1t+μ\displaystyle\frac{M_{1}}{t+\mu}
+
+
+
+
+𝔼⁡[‖G^t−∇F​(wt)‖22]\displaystyle\mathbb{E}\left[\left\|\widehat{G}_{t}-\nabla F(w_{t})\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+M2t+μ.\displaystyle\frac{M_{2}}{t+\mu}.
+
+
+
+
+
+
+To prove the theorem, we jointly bound 𝔼⁡[‖wt−w∗‖22]\mathbb{E}\left[\left\|w_{t}-w^{*}\right\|_{2}^{2}\right] and 𝔼⁡[‖G^t−∇F​(wt)‖22]\mathbb{E}\left[\left\|\widehat{G}_{t}-\nabla F(w_{t})\right\|_{2}^{2}\right] recurrently and apply induction. The expectations are over history up to tt. Theorem 1 shows that for strongly convex losses, Pseudo-linear TO achieves an 𝒪⁡(1/t)\mathcal{O}(1/t) convergence rate, matching the rates of SGD and Momentum. Comparing to ADAM, which has strongly convex examples with non-convergent variance (Wang and Klabjan 2025), namely
+
+
+
+
+
+𝔼⁡[‖G^t(ADAM)−∇F​(wt)‖2]↛0,\displaystyle\mathbb{E}\left[\|\widehat{G}_{t}^{\mathrm{(ADAM)}}-\nabla F(w_{t})\|^{2}\right]\not\to 0,
+
+
+
+the convergence result for Pseudo-linear TO automatically achieves the reduction of variance.
+
+
+
+
+3.3 Simplified Variants of Pseudo-linear TO
+
+
+
+A notable limitation of Pseudo-linear TO lies in its requirement of memory. For model weights w∈ℝdw\in\mathbb{R}^{d}, the optimizer variables AA and bb introduce d2+dd^{2}+d new parameters, which is impractical for large models, when dd is large. To address this challenge, we propose two memory-efficient variants of Pseudo-linear TO.
+
+
+• 
+
+
+Diagonal TO (Algorithm 2) enforces At=diag⁡{at}A_{t}=\mathrm{diag}\{a_{t}\}, where at∈ℝda_{t}\in\mathbb{R}^{d}, reducing the parameter count to 𝒪⁡(d)\mathcal{O}(d). Here, ⊙\odot denotes element-wise vector multiplication.
+
+
+• 
+
+
+RankOne TO (Algorithm 3) employs factorization At=at​ct⊤A_{t}=a_{t}c_{t}^{\top} with at,ct∈ℝda_{t},c_{t}\in\mathbb{R}^{d}, similarly achieving memory complexity 𝒪⁡(d)\mathcal{O}(d) while maintaining a richer parameter interaction.
+
+
+
+The gradient update rules in both algorithms (Lines 5-6 of Algorithm 2 and Lines 5-7 of Algorithm 3) are derived from the corresponding structured gradient computations for each parameterization. These modifications enlarge the scale of problems that are suitable under the Pseudo-linear TO framework. It is easy to extend the proof of Theorem 1 and show the convergence of Diagonal TO and RankOne TO.
+
+
+
+Algorithm 2  Diagonal TO
+
+
+Input: Learning rates αt,βt\alpha_{t},\beta_{t}, γt\gamma_{t}.
+
+
+              1:
+              
+             Initialize w1,a0w_{1},a_{0} and b0b_{0}.
+
+
+
+              2:
+              
+             for t=1,…,Tt=1,\ldots,T do
+
+
+
+
+
+              3:
+              
+              Sample ℬt⊂{1,…,N}\mathcal{B}_{t}\subset\{1,\ldots,N\} such that |ℬt|=b|\mathcal{B}_{t}|=b
+
+
+
+              4:
+              
+              gt←∇Fℬt​(wt)g_{t}\leftarrow\nabla F^{\mathcal{B}_{t}}(w_{t})
+
+
+
+              5:
+              
+              at←at−1+αt​(gt−at−1⊙wt−bt−1)⊙wta_{t}\leftarrow a_{t-1}+\alpha_{t}(g_{t}-a_{t-1}\odot w_{t}-b_{t-1})\odot w_{t}
+
+
+
+              6:
+              
+              bt←bt−1+βt​(gt−at−1⊙wt−bt−1)b_{t}\leftarrow b_{t-1}+\beta_{t}(g_{t}-a_{t-1}\odot w_{t}-b_{t-1})
+
+
+
+              7:
+              
+              G^t←at⊙wt+bt\widehat{G}_{t}\leftarrow a_{t}\odot w_{t}+b_{t}
+
+
+
+              8:
+              
+              wt+1←wt−γt​G^tw_{t+1}\leftarrow w_{t}-\gamma_{t}\widehat{G}_{t}
+
+
+
+              9:
+              
+             end for
+
+
+
+
+
+Algorithm 3  RankOne TO
+
+
+Input: Learning rates αt,βt\alpha_{t},\beta_{t}, γt\gamma_{t}.
+
+
+              1:
+              
+             Initialize w1,a0,c0w_{1},a_{0},c_{0} and b0b_{0}.
+
+
+
+              2:
+              
+             for t=1,…,Tt=1,\ldots,T do
+
+
+
+
+
+              3:
+              
+              Sample ℬt⊂{1,…,N}\mathcal{B}_{t}\subset\{1,\ldots,N\} such that |ℬt|=b|\mathcal{B}_{t}|=b
+
+
+
+              4:
+              
+              gt←∇Fℬt​(wt)g_{t}\leftarrow\nabla F^{\mathcal{B}_{t}}(w_{t})
+
+
+
+              5:
+              
+              at←at−1+αt​(gt−at−1​ct−1⊤​wt−bt−1)​ct−1⊤​wta_{t}\leftarrow a_{t-1}+\alpha_{t}(g_{t}-a_{t-1}c_{t-1}^{\top}w_{t}-b_{t-1})c_{t-1}^{\top}w_{t}
+
+
+
+              6:
+              
+              ct←ct−1+αt​(gt−at−1​ct−1⊤​wt−bt−1)⊤​at−1​wtc_{t}\leftarrow c_{t-1}+\alpha_{t}(g_{t}-a_{t-1}c_{t-1}^{\top}w_{t}-b_{t-1})^{\top}a_{t-1}w_{t}
+
+
+
+              7:
+              
+              bt←bt−1+βt​(gt−at−1​ct−1⊤​wt−bt−1)b_{t}\leftarrow b_{t-1}+\beta_{t}(g_{t}-a_{t-1}c_{t-1}^{\top}w_{t}-b_{t-1})
+
+
+
+              8:
+              
+              G^t←at​ct⊤​wt+bt\widehat{G}_{t}\leftarrow a_{t}c_{t}^{\top}w_{t}+b_{t}
+
+
+
+              9:
+              
+              wt+1←wt−γt​G^tw_{t+1}\leftarrow w_{t}-\gamma_{t}\widehat{G}_{t}
+
+
+
+              10:
+              
+             end for
+
+
+
+
+
+
+
+4 Experiments
+
+
+
+4.1 Datasets and Implementations
+
+
+
+We conduct comprehensive empirical evaluations comparing various TO implementations against ADAM and Momentum across multiple real-world datasets.
+
+
+
+
+• 
+
+
+MNIST (Deng 2012): A handwritten digit dataset comprising of 60,000 grayscale images (28×28 pixels)
+
+
+• 
+
+
+News20 (Lang 1995): Approximately 18,000 newsgroup posts across 20 topics
+
+
+• 
+
+
+CovType (Blackard, Dean, and Anderson 1998): Forest cover type prediction dataset with 581,012 samples and 54 features across 7 classes
+
+
+• 
+
+
+SmallNorb (LeCun, Huang, and Bottou 2004): 3D object recognition dataset containing images of 50 toys from 5 categories
+
+
+• 
+
+
+KDD (Tavallaee et al. 2009): Network intrusion detection subset from KDD CUP 99
+
+
+• 
+
+
+CIFAR-10 (Krizhevsky and Hinton 2009): 60,000 color images across 10 object classes
+
+
+• 
+
+
+Alpaca (Taori et al. 2023): 52,000 instruction-following demonstrations generated by text-davinci-003
+
+
+
+
+
+The models employed are logistic regressions or deep neural networks. The architectures are described later in the appendix. The last dataset corresponds to fine-tuning of an LLM. The experiments span strongly convex, convex, non-convex and LLM tasks.
+
+
+
+Given the negligible computational overhead beyond gradient computation, we focus on convergence speed measured in epochs. For each experiment, we perform extensive hyperparameter tuning:
+
+
+• 
+
+
+ADAM learning rates: γ∈[10−5, 2×10−5, 5×10−5, 10−4, 2×10−4, 5×10−4, 10−3, 2×10−3, 5×10−3]\gamma\in[10^{-5},\;2\times 10^{-5},\;5\times 10^{-5},\;10^{-4},\;2\times 10^{-4},\;5\times 10^{-4},\;10^{-3},\;2\times 10^{-3},\;5\times 10^{-3}],
+
+
+• 
+
+
+TO methods: γ∈[10−3, 2×10−3, 5×10−3, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5]\gamma\in[10^{-3},\;2\times 10^{-3},\;5\times 10^{-3},\;0.01,\;0.02,\;0.05,\;0.1,\;0.2,\;0.5],
+
+
+• 
+
+
+TO-specific parameters: α,β∈\alpha,\beta\in [0.0, 0.01, 0.1, 0.5, 1.0].
+
+
+
+All the hyperparameters are tested under constant and exponentially decaying scheme. The exponential decay rates are selected among [0.6, 0.8, 0.95][0.6,\;0.8,\;0.95]. The trainable weights of logistic regression and FFN are initialized from standard normal sampling. The mini-batch size is set to be 64.
+
+
+
+We use the full training loss as our primary evaluation metric. To ensure statistical reliability, we repeat each experiment five times with different random seeds. Using ADAM as our baseline, we calculate the relative performance difference ρ\rho for each method. Let lossk\text{loss}_{k} be the training loss of a considered algorithm in epoch kk. The relative difference is defined as
+
+
+
+
+
+ρ=avg​(min1≤k≤T⁡{ADAM lossk}−min1≤k≤T⁡{lossk}min1≤k≤T⁡{ADAM lossk}),\displaystyle\rho=\text{avg}\left(\frac{\min_{1\leq k\leq T}\{\text{ADAM loss}_{k}\}-\min_{1\leq k\leq T}\{\text{loss}_{k}\}}{\min_{1\leq k\leq T}\{\text{ADAM loss}_{k}\}}\right),
+
+
+
+where TT is the number of epochs and the average is taken across multiple runs. Metric ρ>0\rho>0 indicates superior performance to ADAM in terms of achieved minimum loss. We complement this with two-sided Wald tests on the relative differences, reporting significance levels ss. Our statistical analysis follows these conventions:
+
+
+• 
+
+
+s<0.05s<0.05: Significantly better than ADAM
+
+
+• 
+
+
+s>0.95s>0.95: Significantly worse than ADAM
+
+
+• 
+
+
+0.05≤s≤0.950.05\leq s\leq 0.95: No significant difference from ADAM.
+
+
+
+
+
+Our theoretical analyses show that pseudo-linear and other variants of TO achieve an 𝒪⁡(1/t)\mathcal{O}(1/t) convergence rate for strongly convex losses, and a convergence of the approximate variance with the same convergence rate. This suggests the expectation of TO’s advantage on strongly convex task and noisy and complex tasks.
+
+
+
+
+4.2 Convex Experiments
+
+
+
+For convex losses, we train logistic regression models on five of the previously mentioned datasets. Since our theoretical analyses primarily address strongly convex losses, we emphasize results using logistic regression with cross-entropy loss and L2 regularization. Our experimental protocol involves three key validation steps to determine the optimal regularization parameter λ\lambda. First, we randomly partition each dataset into training and validation sets. Second, we train models using ADAM with λ\lambda values from the discrete set [0, 5×10−4, 10−3, 5×10−3, 0.01, 0.05][0,\;5\times 10^{-4},\;10^{-3},\;5\times 10^{-3},\;0.01,\;0.05], selecting the λ\lambda yielding best validation performance with ADAM. When the optimal λ\lambda equals zero, we conduct additional evaluations by randomly sampling five normally distributed λ\lambda values with mean being 0 and standard deviation of 1, and filter the negative values, in order to thoroughly compare TO variants against ADAM on strongly convex losses. The final selected λ\lambda values for each dataset appear in the appendix.
+
+
+
+
+
+
+Dataset
+λ\lambda
+Full TO
+Diagonal TO
+RankOne TO
+
+
+SmallNorb
+λ∗\lambda^{*}
+N/A
+18.0​(+)\mathbf{18.0}\;(+)
+13.0​(+)13.0\;(+)
+
+
+CovType
+λ∗\lambda^{*}
+3.3​(∼)\mathbf{3.3}\;(\sim)
+−2.0​(∼)-2.0\;(\sim)
+−2.1​(∼)-2.1\;(\sim)
+
+
+KDD
+λ1\lambda_{1}
+15.0​(+)15.0\;(+)
+16.0​(+)\mathbf{16.0}\;(+)
+14.0​(+)14.0\;(+)
+
+
+λ2\lambda_{2}
+6.0​(+)6.0\;(+)
+5.8​(+)\mathbf{5.8}\;(+)
+−3.0​(∼)-3.0\;(\sim)
+
+
+λ3\lambda_{3}
+10.0​(+)10.0\;(+)
+10.0​(+){10.0\;(+)}
+10.2​(+)\mathbf{10.2}\;(+)
+
+
+λ4\lambda_{4}
+9.0​(+)\textbf{9.0}\;(+)
+7.6​(+)7.6\;(+)
+−6.0​(∼)-6.0\;(\sim)
+
+
+λ5\lambda_{5}
+11.0​(+)11.0\;(+)
+11.2​(+)\mathbf{11.2}\;(+)
+8.7​(+)8.7\;(+)
+
+
+News20
+λ1\lambda_{1}
+N/A
+0.4​(+)\mathbf{0.4}\;(+)
+0.4​(+)0.4\;(+)
+
+
+λ2\lambda_{2}
+N/A
+0.2​(+)\mathbf{0.2}\;(+)
+0.2​(+)0.2\;(+)
+
+
+λ3\lambda_{3}
+N/A
+4.4​(+)\mathbf{4.4}\;(+)
+4.3​(+)4.3\;(+)
+
+
+λ4\lambda_{4}
+N/A
+4.8​(+)\mathbf{4.8}\;(+)
+4.8​(+)4.8\;(+)
+
+
+λ5\lambda_{5}
+N/A
+16.8​(+)\mathbf{16.8}\;(+)
+16.7​(+)16.7\;(+)
+
+
+MNIST
+λ1\lambda_{1}
+4.2​(+)\mathbf{4.2}\;(+)
+3.9​(+)3.9\;(+)
+−1.1​(−)-1.1\;(-)
+
+
+λ2\lambda_{2}
+4.4​(+)\mathbf{4.4}\;(+)
+3.9​(+)3.9\;(+)
+−1.0​(−)-1.0\;(-)
+
+
+λ3\lambda_{3}
+−7.1​(−)-7.1\;(-)
+0.7​(+)\mathbf{0.7}\;(+)
+0.7​(+)\mathbf{0.7}\;(+)
+
+
+λ4\lambda_{4}
+0.3​(+)\mathbf{0.3}\;(+)
+0.2​(+)0.2\;(+)
+0.2​(+)0.2\;(+)
+
+
+λ5\lambda_{5}
+0.7​(+)\mathbf{0.7}\;(+)
+0.6​(+)0.6\;(+)
+−3.4​(−)-3.4\;(-)
+
+
+Table 2: Values of ρ\rho for strongly convex tasks (all values ×10−3\times 10^{-3}). Full TO denotes for full version of pseudo-linear TO in Algorithm 1. ‘+’, ‘∼\sim’ and ‘-’ denote for s<0.05s<0.05, 0.05≤s≤0.950.05\leq s\leq 0.95, and s>0.95s>0.95, respectively.
+
+
+
+
+
+(a) CovType
+
+
+(b) KDD
+
+
+(c) MNIST
+
+Figure 1: Training loss curves for logistic regression (λ=0\lambda=0) on different datasets
+
+
+
+Table 2 presents the values of ρ\rho and significance for all strongly convex experiments. Due to memory constraints, we exclude pseudo-linear TO results for SmallNorb and News20 datasets. Our analysis of 17 strongly convex experiments reveals that TO variants significantly outperform ADAM in 16 cases. TO variants also outperform Momentum in 15 cases. The complete values of ρ\rho including Momentum are in the appendix.
+
+
+
+To investigate performance on convex but non-strongly-convex losses, we conduct parallel experiments without regularization λ=0\lambda=0 on the same datasets. In Figure 1, we plot the curve of training loss of the λ=0\lambda=0 experiments for the three datasets where Full TO could be evaluated (CovType, MNIST and KKD) and find that pseudo-linear TO exceeds ADAM’s performance. Additional results, such as training losses for different additional datasets, and the standard deviation of the train loss among different random seeds can be found in the appendix.
+
+
+
+Our empirical findings suggest initializing with α≈0.01\alpha\approx 0.01 while β≈1\beta\approx 1. Exponential decaying of α\alpha and β\beta also plays crucial rules practically. These settings provide robust performance across different datasets.
+
+
+
+
+4.3 Nonconvex Experiments
+
+
+
+
+
+(a) ResNet18-CIFAR10
+
+
+(b) ResNet50-CIFAR10
+
+
+(c) Llama7b-Alpaca
+
+Figure 2: Training loss curves for non-convex tasks
+
+
+
+For non-convex optimization tasks, we conduct three experimental evaluations. First, we train FFNs on both the CovType and KDD datasets. Second, we train ResNets of varying depths (18 and 50 layers) on the CIFAR-10 classification task. Third, we perform fine-tuning of a selected subset of pretrained weights from the Llama-7b model using the Alpaca dataset.
+
+
+
+
+
+
+Model
+Dataset
+Full TO
+Diagonal TO
+RankOne TO
+
+
+FFN
+CovType
+−1.3×10−4-1.3\times 10^{-4}
+−1.8×10−4-1.8\times 10^{-4}
+−2.0×10−4-2.0\times 10^{-4}
+
+
+KDD
+−1.1×10−3-1.1\times 10^{-3}
+−3.2×10−3-3.2\times 10^{-3}
+−2.1×10−3-2.1\times 10^{-3}
+
+
+ResNet18
+CIFAR10
+N/A
+0.5\mathbf{0.5}
+8.2×10−38.2\times 10^{-3}
+
+
+ResNet50
+N/A
+0.9\mathbf{0.9}
+0.9\mathbf{0.9}
+
+
+Llama-7b
+Alpaca
+N/A
+2.1×𝟏𝟎−𝟑\mathbf{2.1\times 10^{-3}}
+−9.2×10−4-9.2\times 10^{-4}
+
+
+Table 3: Values of ρ\rho for non-convex tasks
+
+
+
+The relative performance differences are reported in Table 3. Figure 2 shows the curves of training loss for the tasks of training CIFAR10 with ResNet and finetuning Llama. These experiments demonstrate TO’s superior performance on challenging non-convex problems. For the Llama fine-tuning task, TO achieves faster initial convergence compared to ADAM. In the ResNet classification tasks, TO consistently discovers solutions with better final optimality. The training curves for FFN are in the appendix, which show comparable performance between TO and ADAM, with no statistically significant difference observed.
+
+
+
+
+
+5 Conclusion
+
+
+
+This paper introduces Trainable Optimizer (TO), a novel optimization framework that jointly learns model parameters and optimization dynamics through a trainable linear gradient approximation, with theoretical guarantees showing simultaneous convergence of both parameters and approximate error. We develop memory-efficient Diagonal and RankOne TO variants that maintain 𝒪⁡(d)\mathcal{O}(d) complexity while preserving convergence properties. Experiments across convex and non-convex tasks on seven datasets demonstrate TO’s advantages: superior performance to ADAM in 16/17 strongly convex cases, faster convergence and better solutions for ResNet training and Llama fine-tuning, and comparable performance on simpler non-convex tasks.
+
+
+
+
+References
+
+
+      
+
+Andrychowicz et al. (2016)
+
+Andrychowicz, M.; Denil, M.; Gómez, S.; Hoffman, M. W.; Pfau, D.; Schaul, T.; Shillingford, B.; and de Freitas, N. 2016.
+
+
+Learning to learn by gradient descent by gradient descent.
+
+
+In Lee, D.; Sugiyama, M.; Luxburg, U.; Guyon, I.; and Garnett, R., eds., Advances in Neural Information Processing Systems, volume 29. Curran Associates, Inc.
+
+
+      
+
+Bello et al. (2017)
+
+Bello, I.; Zoph, B.; Vasudevan, V.; and Le, Q. V. 2017.
+
+
+Neural optimizer search with reinforcement learning.
+
+
+In International Conference on Machine Learning, volume 70 of Proceedings of Machine Learning Research, 459–468. International Convention Centre, Sydney, Australia: PMLR.
+
+
+      
+
+Blackard, Dean, and Anderson (1998)
+
+Blackard, J. A.; Dean, D. J.; and Anderson, C. W. 1998.
+
+
+UCI Machine Learning Repository: Covertype Data Set.
+
+
+https://archive.ics.uci.edu/ml/datasets/covertype.
+
+
+      
+
+Chen et al. (2022)
+
+Chen, T.; Chen, X.; Chen, W.; Heaton, H.; Liu, J.; Wang, Z.; and Yin, W. 2022.
+
+
+Learning to Optimize: A Primer and A Benchmark.
+
+
+Journal of Machine Learning Research, 23(189): 1–59.
+
+
+      
+
+Cutkosky and Orabona (2019)
+
+Cutkosky, A.; and Orabona, F. 2019.
+
+
+Momentum-based Variance Reduction in Non-Convex SGD.
+
+
+In Advances in Neural Information Processing Systems (NeurIPS), 15210–15219.
+
+
+      
+
+Defazio, Bach, and Lacoste-Julien (2014)
+
+Defazio, A.; Bach, F.; and Lacoste-Julien, S. 2014.
+
+
+SAGA: A Fast Incremental Gradient Method With Support for Non-Strongly Convex Composite Objectives.
+
+
+In Ghahramani, Z.; Welling, M.; Cortes, C.; Lawrence, N.; and Weinberger, K., eds., Advances in Neural Information Processing Systems, volume 27. Curran Associates, Inc.
+
+
+      
+
+Deng (2012)
+
+Deng, L. 2012.
+
+
+The MNIST database of handwritten digit images for machine learning research.
+
+
+IEEE Signal Processing Magazine, 29(6): 141–142.
+
+
+      
+
+Duchi, Hazan, and Singer (2011)
+
+Duchi, J.; Hazan, E.; and Singer, Y. 2011.
+
+
+Adaptive subgradient methods for online learning and stochastic optimization.
+
+
+Journal of Machine Learning Research, 12(7).
+
+
+      
+
+Hinton, Srivastava, and Swersky (2012)
+
+Hinton, G.; Srivastava, N.; and Swersky, K. 2012.
+
+
+Neural networks for machine learning: lecture 6a overview of mini-batch gradient descent.
+
+
+https://www.cs.toronto.edu/˜tijmen/csc321/slides/lecture˙slides˙lec6.pdf.
+
+
+      
+
+Huang, Li, and Huang (2022)
+
+Huang, F.; Li, J.; and Huang, H. 2022.
+
+
+SUPER-ADAM: Faster and Universal Framework of Adaptive Gradients.
+
+
+arXiv:2106.08208.
+
+
+      
+
+Johnson and Zhang (2013a)
+
+Johnson, R.; and Zhang, T. 2013a.
+
+
+Accelerating stochastic gradient descent using predictive variance reduction.
+
+
+Advances in Neural Information Processing Systems.
+
+
+      
+
+Johnson and Zhang (2013b)
+
+Johnson, R.; and Zhang, T. 2013b.
+
+
+Accelerating Stochastic Gradient Descent using Predictive Variance Reduction.
+
+
+In Burges, C.; Bottou, L.; Welling, M.; Ghahramani, Z.; and Weinberger, K., eds., Advances in Neural Information Processing Systems, volume 26. Curran Associates, Inc.
+
+
+      
+
+Kingma and Ba (2015)
+
+Kingma, D. P.; and Ba, J. 2015.
+
+
+ADAM: A method for stochastic optimization.
+
+
+International Conference on Learning Representations.
+
+
+      
+
+Krizhevsky and Hinton (2009)
+
+Krizhevsky, A.; and Hinton, G. 2009.
+
+
+Learning multiple layers of features from tiny images.
+
+
+https://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.222.9220&rep=rep1&type=pdf.
+
+
+      
+
+Lang (1995)
+
+Lang, K. 1995.
+
+
+Newsweeder: Learning to filter netnews.
+
+
+In Proceedings of the Twelfth International Conference on Machine Learning, 331–339.
+
+
+      
+
+LeCun, Huang, and Bottou (2004)
+
+LeCun, Y.; Huang, F. J.; and Bottou, L. 2004.
+
+
+Learning methods for generic object recognition with invariance to pose and lighting.
+
+
+Proceedings of the 2004 IEEE Computer Society Conference on Computer Vision and Pattern Recognition, 2: II–104 Vol.2.
+
+
+      
+
+Li and Malik (2017)
+
+Li, K.; and Malik, J. 2017.
+
+
+Learning to optimize.
+
+
+In International Conference on Learning Representations (ICLR).
+
+
+      
+
+Qian and Klabjan (2020)
+
+Qian, X.; and Klabjan, D. 2020.
+
+
+The impact of the mini-batch size on the variance of gradients in stochastic gradient descent.
+
+
+arXiv preprint arXiv:2004.13146.
+
+
+      
+
+Reddi, Kale, and Kumar (2018)
+
+Reddi, S. J.; Kale, S.; and Kumar, S. 2018.
+
+
+On the convergence of ADAM and beyond.
+
+
+International Conference on Learning Representations.
+
+
+      
+
+Taori et al. (2023)
+
+Taori, R.; Gulrajani, I.; Zhang, T.; Dubois, Y.; Li, X.; Guestrin, C.; Liang, P.; and Hashimoto, T. B. 2023.
+
+
+Stanford Alpaca: An Instruction-following LLaMA model.
+
+
+https://github.com/tatsu-lab/stanford˙alpaca.
+
+
+      
+
+Tavallaee et al. (2009)
+
+Tavallaee, M.; Bagheri, E.; Lu, W.; and Ghorbani, A. A. 2009.
+
+
+A detailed analysis of the KDD CUP 99 data set.
+
+
+In 2009 IEEE symposium on Computational Intelligence for Security and Defense Applications.
+
+
+      
+
+Wang and Klabjan (2025)
+
+Wang, R.; and Klabjan, D. 2025.
+
+
+Divergence Results and Convergence of a Variance Reduced Version of ADAM.
+
+
+arXiv:2210.05607.
+
+
+      
+
+Zaheer et al. (2018)
+
+Zaheer, M.; Reddi, S.; Sachan, D.; Kale, S.; and Kumar, S. 2018.
+
+
+Adaptive methods for nonconvex optimization.
+
+
+Advances in Neural Information Processing Systems.
+
+
+    
+
+
+
+
+A Trainable Optimizer: Supplementary Materials
+
+
+
+
+Appendix A Proofs
+
+
+
+A.1 Technical Lemmas
+
+
+Lemma 1.
+
+
+For all tt, ‖wt+1−wt‖2≤γt​‖G^t‖2\left\|w_{t+1}-w_{t}\right\|_{2}\leq\gamma_{t}\left\|\widehat{G}_{t}\right\|_{2}.
+
+
+
+Proof.
+
+
+(Reddi, Kale, and Kumar 2018) shows that for all uu and u′u^{\prime}, ‖Πℱ​(u)−Πℱ​(u′)‖2≤‖u−u′‖2\|\Pi_{\mathcal{F}}(u)-\Pi_{\mathcal{F}}(u^{\prime})\|_{2}\leq\|u-u^{\prime}\|_{2}. In our case, we have wt∈ℱw_{t}\in\mathcal{F}, therefore ‖wt+1−wt‖2=‖Πℱ​(wt−γt​G^t)−Πℱ​(wt)‖2≤‖γt​G^t‖2.\|w_{t+1}-w_{t}\|_{2}=\|\Pi_{\mathcal{F}}(w_{t}-\gamma_{t}\widehat{G}_{t})-\Pi_{\mathcal{F}}(w_{t})\|_{2}\leq\|\gamma_{t}\widehat{G}_{t}\|_{2}.
+∎
+
+
+
+Lemma 2.
+
+
+Let 0<k2<k10<k_{2}<k_{1} and b1<0<b2b_{1}<0<b_{2}, for any x0x_{0} and y0y_{0}. There exists x≥x0x\geq x_{0} and y≥y0y\geq y_{0} such that k2​x+b2≤y≤k1​x+b1k_{2}x+b_{2}\leq y\leq k_{1}x+b_{1}.
+
+
+
+Proof.
+
+
+Let x∗=b2−b1k1−k2x^{*}=\frac{b_{2}-b_{1}}{k_{1}-k_{2}}, y∗=k1​b2−k2​b1k1−k2y^{*}=\frac{k_{1}b_{2}-k_{2}b_{1}}{k_{1}-k_{2}}, and let xn=x∗+nx_{n}=x^{*}+n, yn=y∗+k1+k22​ny_{n}=y^{*}+\frac{k_{1}+k_{2}}{2}n. It is easy to check that k2​xn+b2≤yn≤k1​xn+b1k_{2}x_{n}+b_{2}\leq y_{n}\leq k_{1}x_{n}+b_{1} for all n>0n>0. We can pick nn large enough such that xn≥x0x_{n}\geq x_{0} and yn≥y0y_{n}\geq y_{0}.
+∎
+
+
+
+
+
+A.2 Proof to Proposition 1
+
+
+Proof.
+
+
+By definition gtg_{t} reads
+
+
+
+
+
+‖gt‖2\displaystyle\|g_{t}\|_{2}
+=\displaystyle=
+‖∇Fℬt​(wt)‖2\displaystyle\|\nabla F^{\mathcal{B}_{t}}(w_{t})\|_{2}
+
+
+
+
+
+≤\displaystyle\leq
+‖∇Fℬt​(wt)−∇Fℬt​(w∗)‖2+‖∇Fℬt​(w∗)‖2\displaystyle\|\nabla F^{\mathcal{B}_{t}}(w_{t})-\nabla F^{\mathcal{B}_{t}}(w^{*})\|_{2}+\|\nabla F^{\mathcal{B}_{t}}(w^{*})\|_{2}
+
+
+
+
+
+≤\displaystyle\leq
+L​‖wt−w∗‖+maxℬ⁡‖∇Fℬ​(w∗)‖2\displaystyle L\|w_{t}-w^{*}\|+\max_{\mathcal{B}}\|\nabla F^{\mathcal{B}}(w^{*})\|_{2}
+
+
+
+
+
+≤\displaystyle\leq
+2​L​Dw+maxℬ⁡‖∇Fℬ​(w∗)‖2,\displaystyle 2LD_{w}+\max_{\mathcal{B}}\|\nabla F^{\mathcal{B}}(w^{*})\|_{2},
+
+
+
+where the inequalities hold according to Assumption. The proposition is proved by letting DG=2​L​Dw+maxℬ⁡‖∇Fℬ​(w∗)‖2D_{G}=2LD_{w}+\max_{\mathcal{B}}\|\nabla F^{\mathcal{B}}(w^{*})\|_{2}.
+∎
+
+
+
+
+
+A.3 Proof to Proposition 2
+
+
+Proof.
+
+
+Consider
+
+
+
+
+
+Db\displaystyle D_{b}
+=\displaystyle=
+max⁡{‖b0‖2,11−Sα​Dw2​(DG​(1+Sα​Dw2)+‖A0‖2​Dw)}\displaystyle\max\left\{\left\|b_{0}\right\|_{2},\frac{1}{1-S_{\alpha}D_{w}^{2}}\left(D_{G}(1+S_{\alpha}D_{w}^{2})+\left\|A_{0}\right\|_{2}D_{w}\right)\right\}
+
+
+
+
+DA\displaystyle D_{A}
+=\displaystyle=
+‖A0‖2+Sα​Dw​(Db+DG).\displaystyle\left\|A_{0}\right\|_{2}+S_{\alpha}D_{w}(D_{b}+D_{G}).
+
+
+
+
+
+Apparently ‖b0‖2≤Db\|b_{0}\|_{2}\leq D_{b}. We assume that for all 0≤t≤T−10\leq t\leq T-1, ‖bt‖≤Db\|b_{t}\|\leq D_{b}. Reformulate the updating rule for AtA_{t} yields
+
+
+
+
+
+At\displaystyle A_{t}
+=\displaystyle=
+At−1+αt​(gt−At−1​wt−bt−1)​wt⊤\displaystyle A_{t-1}+\alpha_{t}(g_{t}-A_{t-1}w_{t}-b_{t-1})w_{t}^{\top}
+
+
+
+
+
+=\displaystyle=
+At−1​(Id−αt​wt​wt⊤)+αt​(gt−bt)​wt⊤.\displaystyle A_{t-1}(I_{d}-\alpha_{t}w_{t}w_{t}^{\top})+\alpha_{t}(g_{t}-b_{t})w_{t}^{\top}.
+
+
+
+Then, for all 1≤t≤T−11\leq t\leq T-1,
+
+
+
+
+
+‖At‖2\displaystyle\left\|A_{t}\right\|_{2}
+=\displaystyle=
+‖At−1​(Id−αt​wt​wt⊤)+αt​(gt−bt)​wt⊤‖2\displaystyle\left\|A_{t-1}(I_{d}-\alpha_{t}w_{t}w_{t}^{\top})+\alpha_{t}(g_{t}-b_{t})w_{t}^{\top}\right\|_{2}
+
+
+
+
+
+≤\displaystyle\leq
+‖Id−αt​wt​wt⊤‖2​‖At−1‖2+αt​‖gt−bt‖2​‖wt‖2\displaystyle\left\|I_{d}-\alpha_{t}w_{t}w_{t}^{\top}\right\|_{2}\left\|A_{t-1}\right\|_{2}+\alpha_{t}\left\|g_{t}-b_{t}\right\|_{2}\left\|w_{t}\right\|_{2}
+
+
+
+
+
+≤\displaystyle\leq
+‖At−1‖2+αt​(Db+DG)​Dw,\displaystyle\left\|A_{t-1}\right\|_{2}+\alpha_{t}(D_{b}+D_{G})D_{w},
+
+
+
+where the last inequality holds because ‖gt‖≤DG\|g_{t}\|\leq D_{G}. We recursively obtain
+
+
+
+
+
+‖At‖2\displaystyle\left\|A_{t}\right\|_{2}
+≤\displaystyle\leq
+‖A0‖2+∑s=1tαs​(Db+DG)​Dw\displaystyle\left\|A_{0}\right\|_{2}+\sum_{s=1}^{t}\alpha_{s}(D_{b}+D_{G})D_{w}
+
+
+
+
+
+<\displaystyle<
+‖A0‖2+Sα​(Db+DG)​Dw=DA.\displaystyle\left\|A_{0}\right\|_{2}+S_{\alpha}(D_{b}+D_{G})D_{w}=D_{A}.
+
+
+
+
+
+Furthermore, we have
+
+
+
+
+
+‖bT‖2\displaystyle\left\|b_{T}\right\|_{2}
+=\displaystyle=
+‖(1−βT)​bT−1+βT​(gT−AT−1​wT)‖2\displaystyle\left\|(1-\beta_{T})b_{T-1}+\beta_{T}(g_{T}-A_{T-1}w_{T})\right\|_{2}
+
+
+
+
+
+≤\displaystyle\leq
+(1−βT)​‖bT−1‖2+βT​(‖gT‖2+‖AT−1‖2​‖wT‖2)\displaystyle(1-\beta_{T})\|b_{T-1}\|_{2}+\beta_{T}(\|g_{T}\|_{2}+\|A_{T-1}\|_{2}\|w_{T}\|_{2})
+
+
+
+
+
+≤\displaystyle\leq
+(1−βT)​Db+βT​(DG+DA​Dw)\displaystyle(1-\beta_{T})D_{b}+\beta_{T}(D_{G}+D_{A}D_{w})
+
+
+
+
+
+≤\displaystyle\leq
+Db.\displaystyle D_{b}.
+
+
+
+The last inequality holds because
+
+
+
+
+
+Db\displaystyle D_{b}
+=\displaystyle=
+max⁡{‖b0‖2,11−Sα​Dw2​(DG​(1+Sα​Dw2)+‖A0‖2​Dw)}\displaystyle\max\left\{\left\|b_{0}\right\|_{2},\frac{1}{1-S_{\alpha}D_{w}^{2}}\left(D_{G}(1+S_{\alpha}D_{w}^{2})+\left\|A_{0}\right\|_{2}D_{w}\right)\right\}
+
+
+
+
+
+≥\displaystyle\geq
+11−Sα​Dw2​(DG​(1+Sα​Dw2)+‖A0‖2​Dw),\displaystyle\frac{1}{1-S_{\alpha}D_{w}^{2}}\left(D_{G}(1+S_{\alpha}D_{w}^{2})+\left\|A_{0}\right\|_{2}D_{w}\right),
+
+
+
+which implies that
+
+
+
+
+
+(1−Sα​Dw2)​Db\displaystyle(1-S_{\alpha}D_{w}^{2})D_{b}
+≥\displaystyle\geq
+DG​(1+Sα​Dw2)+‖A0‖2​Dw,\displaystyle D_{G}(1+S_{\alpha}D_{w}^{2})+\left\|A_{0}\right\|_{2}D_{w},
+
+
+
+and therefore
+
+
+
+
+
+Db\displaystyle D_{b}
+≥\displaystyle\geq
+Db​Sα​Dw2+DG​(1+Sα​Dw2)+‖A0‖2​Dw\displaystyle D_{b}S_{\alpha}D_{w}^{2}+D_{G}(1+S_{\alpha}D_{w}^{2})+\left\|A_{0}\right\|_{2}D_{w}
+
+
+
+
+
+=\displaystyle=
+DG+Dw​(‖A0‖2+Sα​Dw​(DG+Db))=DG+Dw​DA.\displaystyle D_{G}+D_{w}(\|A_{0}\|_{2}+S_{\alpha}D_{w}(D_{G}+D_{b}))=D_{G}+D_{w}D_{A}.
+
+
+
+According to the principle of induction, this finishes the proof.
+∎
+
+
+
+
+
+A.4 Proof to Theorem 1
+
+
+Proof.
+
+
+We start with bounding the approximation loss of the full gradient. Letting Gt=∇F​(wt)G_{t}=\nabla F(w_{t}), the approximation error reads
+
+
+
+
+
+G^t−Gt\displaystyle\widehat{G}_{t}-G_{t}
+=\displaystyle=
+At​wt+bt−Gt\displaystyle A_{t}w_{t}+b_{t}-G_{t}
+
+
+
+
+
+=\displaystyle=
+(At−1+αt​(gt−At−1​wt−bt−1)​wt⊤)​wt+bt−1+βt​(gt−At−1​wt−bt−1)−Gt\displaystyle\left(A_{t-1}+\alpha_{t}\left(g_{t}-A_{t-1}w_{t}-b_{t-1}\right)w_{t}^{\top}\right)w_{t}+b_{t-1}+\beta_{t}\left(g_{t}-A_{t-1}w_{t}-b_{t-1}\right)-G_{t}
+
+
+
+
+
+=\displaystyle=
+At−1​wt+bt−1+(αt​‖wt‖22+βt)​(gt−At−1​wt−bt−1)−Gt\displaystyle A_{t-1}w_{t}+b_{t-1}+(\alpha_{t}\|w_{t}\|_{2}^{2}+\beta_{t})\left(g_{t}-A_{t-1}w_{t}-b_{t-1}\right)-G_{t}
+
+
+
+
+
+=\displaystyle=
+(1−δt)​(At−1​wt+bt−1−Gt)+δt​(gt−Gt),\displaystyle(1-\delta_{t})\left(A_{t-1}w_{t}+b_{t-1}-G_{t}\right)+\delta_{t}\left(g_{t}-G_{t}\right),
+
+
+
+where δt=αt​‖wt‖22+βt\delta_{t}=\alpha_{t}\left\|w_{t}\right\|_{2}^{2}+\beta_{t}. Letting δ=α​Dw2/μ+β\delta=\alpha D_{w}^{2}/\mu+\beta, apparently we have δt=(α​‖wt‖22/(t−1+μ)+β)/(t−1+μ)<δ/(t−1+μ)\delta_{t}=(\alpha\|w_{t}\|_{2}^{2}/(t-1+\mu)+\beta)/(t-1+\mu)<\delta/(t-1+\mu). Taking the square norm of the approximation error yields
+
+
+
+
+
+‖G^t−Gt‖22\displaystyle\left\|\widehat{G}_{t}-G_{t}\right\|_{2}^{2}
+=\displaystyle=
+(1−δt)2​‖At−1​wt+bt−1−Gt‖22+δt2​‖gt−Gt‖22\displaystyle(1-\delta_{t})^{2}\left\|A_{t-1}w_{t}+b_{t-1}-G_{t}\right\|_{2}^{2}+\delta_{t}^{2}\left\|g_{t}-G_{t}\right\|_{2}^{2}
+
+
+
+
+
+
++2​(1−δt)​δt​(At−1​wt+bt−1−Gt)⊤​(gt−Gt).\displaystyle+2(1-\delta_{t})\delta_{t}\left(A_{t-1}w_{t}+b_{t-1}-G_{t}\right)^{\top}(g_{t}-G_{t}).
+
+
+
+Letting 𝔼t[⋅]=𝔼[⋅|ℬ1,⋯,ℬt−1]\mathbb{E}_{t}[\cdot]=\mathbb{E}\left[\cdot\left|\mathcal{B}_{1},\cdots,\mathcal{B}_{t-1}\right.\right], we notice that At−1,bt−1,GtA_{t-1},b_{t-1},G_{t} and wtw_{t} are known given ℬ1,⋯,ℬt−1\mathcal{B}_{1},\cdots,\mathcal{B}_{t-1}. Then, we have
+
+
+
+
+
+
+
+𝔼t​[‖G^t−Gt‖22]\displaystyle\mathbb{E}_{t}\left[\left\|\widehat{G}_{t}-G_{t}\right\|_{2}^{2}\right]
+=\displaystyle=
+(1−δt)2​‖At−1​wt+bt−1−Gt‖22+δt2​𝔼t​[‖gt−Gt‖22]\displaystyle(1-\delta_{t})^{2}\left\|A_{t-1}w_{t}+b_{t-1}-G_{t}\right\|_{2}^{2}+\delta_{t}^{2}\mathbb{E}_{t}\left[\left\|g_{t}-G_{t}\right\|_{2}^{2}\right]
+
+
+
+
+
+
++2​(1−δt)​δt​(At−1​wt+bt−1−Gt)⊤​𝔼t​[gt−Gt]\displaystyle+2(1-\delta_{t})\delta_{t}\left(A_{t-1}w_{t}+b_{t-1}-G_{t}\right)^{\top}\mathbb{E}_{t}\left[g_{t}-G_{t}\right]
+
+
+
+
+
+=\displaystyle=
+(1−δt)2​‖At−1​wt+bt−1−Gt‖22+δt2​𝔼t​[‖gt−Gt‖22]\displaystyle(1-\delta_{t})^{2}\left\|A_{t-1}w_{t}+b_{t-1}-G_{t}\right\|_{2}^{2}+\delta_{t}^{2}\mathbb{E}_{t}\left[\left\|g_{t}-G_{t}\right\|_{2}^{2}\right]
+
+
+
+
+
+≤\displaystyle\leq
+(1−δt)2​‖At−1​wt+bt−1−Gt‖22+DV​δ2(t−1+μ)2\displaystyle(1-\delta_{t})^{2}\left\|A_{t-1}w_{t}+b_{t-1}-G_{t}\right\|_{2}^{2}+D_{V}\frac{\delta^{2}}{(t-1+\mu)^{2}}
+
+
+
+
+
+=\displaystyle=
+(1−δt)2​‖G^t−1−Gt−1+At−1​(wt−wt−1)−(Gt−Gt−1)‖22⏟T1+DV​δ2(t−1+μ)2,\displaystyle(1-\delta_{t})^{2}\underbrace{\left\|\widehat{G}_{t-1}-G_{t-1}+A_{t-1}(w_{t}-w_{t-1})-\left(G_{t}-G_{t-1}\right)\right\|_{2}^{2}}_{T_{1}}+D_{V}\frac{\delta^{2}}{(t-1+\mu)^{2}},
+
+
+
+where the second equality holds because 𝔼t​gt=Gt\mathbb{E}_{t}g_{t}=G_{t}.
+
+
+
+For three arbitrary vectors a1,a2,a3a_{1},a_{2},a_{3}, the Cauchy inequality implies that for any λ>0\lambda>0,
+
+
+
+
+
+‖a1+a2+a3‖22\displaystyle\|a_{1}+a_{2}+a_{3}\|_{2}^{2}
+=\displaystyle=
+‖a1‖22+‖a2‖22+‖a3‖22+2​a1⊤​a2+2​a2⊤​a3+2​a3⊤​a1\displaystyle\|a_{1}\|_{2}^{2}+\|a_{2}\|_{2}^{2}+\|a_{3}\|_{2}^{2}+2a_{1}^{\top}a_{2}+2a_{2}^{\top}a_{3}+2a_{3}^{\top}a_{1}
+
+
+
+
+
+≤\displaystyle\leq
+‖a1‖22+‖a2‖22+‖a3‖22+12​λ​‖a1‖22+2​λ​‖a2‖22+12​λ​‖a1‖22+2​λ​‖a3‖22+‖a2‖22+‖a3‖22\displaystyle\|a_{1}\|_{2}^{2}+\|a_{2}\|_{2}^{2}+\|a_{3}\|_{2}^{2}+\frac{1}{2\lambda}\|a_{1}\|^{2}_{2}+2\lambda\|a_{2}\|_{2}^{2}+\frac{1}{2\lambda}\|a_{1}\|^{2}_{2}+2\lambda\|a_{3}\|_{2}^{2}+\|a_{2}\|_{2}^{2}+\|a_{3}\|_{2}^{2}
+
+
+
+
+
+=\displaystyle=
+(1+1λ)​‖a1‖22+(2+2​λ)​‖a2‖22+(2+2​λ)​‖a3‖22.\displaystyle(1+\frac{1}{\lambda})\|a_{1}\|_{2}^{2}+(2+2\lambda)\|a_{2}\|_{2}^{2}+(2+2\lambda)\|a_{3}\|_{2}^{2}.
+
+
+
+Applying this inequality to T1T_{1} and replacing λ\lambda with λ/(t−1+μ)\lambda/(t-1+\mu), we have
+
+
+
+
+
+T1\displaystyle T_{1}
+≤\displaystyle\leq
+(1+λt−1+μ)​‖G^t−1−Gt−1‖22+2​(1+t−1+μλ)​(‖At−1​(wt−wt−1)‖22+‖Gt−Gt−1‖22)\displaystyle\left(1+\frac{\lambda}{t-1+\mu}\right)\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+2\left(1+\frac{t-1+\mu}{\lambda}\right)\left(\|A_{t-1}(w_{t}-w_{t-1})\|_{2}^{2}+\left\|G_{t}-G_{t-1}\right\|_{2}^{2}\right)
+
+
+
+
+
+≤\displaystyle\leq
+(1+λt−1+μ)​‖G^t−1−Gt−1‖22+2​(1+t−1+μλ)​(DA2+L2)​‖wt−wt−1‖22\displaystyle\left(1+\frac{\lambda}{t-1+\mu}\right)\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+2\left(1+\frac{t-1+\mu}{\lambda}\right)\left(D_{A}^{2}+L^{2}\right)\|w_{t}-w_{t-1}\|_{2}^{2}
+
+
+
+
+
+≤\displaystyle\leq
+(1+λt−1+μ)​‖G^t−1−Gt−1‖22+2​(1+t−1+μλ)​(DA2+L2)​γt−12​‖G^t−1‖22\displaystyle\left(1+\frac{\lambda}{t-1+\mu}\right)\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+2\left(1+\frac{t-1+\mu}{\lambda}\right)\left(D_{A}^{2}+L^{2}\right)\gamma_{t-1}^{2}\|\widehat{G}_{t-1}\|_{2}^{2}
+
+
+
+
+
+≤\displaystyle\leq
+(1+λt−1+μ)​‖G^t−1−Gt−1‖22+4​(1+t−1+μλ)​(DA2+L2)​γt−12​(‖G^t−1−Gt−1‖22+‖Gt−1‖22)\displaystyle\left(1+\frac{\lambda}{t-1+\mu}\right)\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+4\left(1+\frac{t-1+\mu}{\lambda}\right)\left(D_{A}^{2}+L^{2}\right)\gamma_{t-1}^{2}(\|\widehat{G}_{t-1}-G_{t-1}\|_{2}^{2}+\|G_{t-1}\|_{2}^{2})
+
+
+
+
+
+=\displaystyle=
+(1+λt−1+μ+4​(1+t−1+μλ)​(DA2+L2)​γt−12)​‖G^t−1−Gt−1‖22\displaystyle\left(1+\frac{\lambda}{t-1+\mu}+4\left(1+\frac{t-1+\mu}{\lambda}\right)\left(D_{A}^{2}+L^{2}\right)\gamma_{t-1}^{2}\right)\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}
+
+
+
+
+
+
++4​(1+t−1+μλ)​(DA2+L2)​γt−12​‖Gt−1‖22,\displaystyle+4\left(1+\frac{t-1+\mu}{\lambda}\right)\left(D_{A}^{2}+L^{2}\right)\gamma_{t-1}^{2}\|G_{t-1}\|_{2}^{2},
+
+
+
+where the second inequality applies Proposition 2 and Lipschitz continuity of ∇F\nabla F, the third inequality applies Lemma 1 and the forth inequality further applies the Cauchy inequality. We let λ=2​γ​DA2+L2\lambda=2\gamma\sqrt{D_{A}^{2}+L^{2}}. The upper bound is simplified to
+
+
+
+
+
+T1\displaystyle T_{1}
+≤\displaystyle\leq
+(1+4​γ​DA2+L2t−1+μ+4​γ2​(DA2+L2)(t−1+μ)2)​‖G^t−1−Gt−1‖22+4​(1+t−1+μ2​γ​DA2+L2)​γ2​(DA2+L2)(t−1+μ)2​‖Gt−1‖22\displaystyle\left(1+\frac{4\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}+\frac{4\gamma^{2}(D_{A}^{2}+L^{2})}{(t-1+\mu)^{2}}\right)\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+4\left(1+\frac{t-1+\mu}{2\gamma\sqrt{D_{A}^{2}+L^{2}}}\right)\frac{\gamma^{2}(D_{A}^{2}+L^{2})}{(t-1+\mu)^{2}}\|G_{t-1}\|_{2}^{2}
+
+
+
+
+
+=\displaystyle=
+(1+2​γ​DA2+L2t−1+μ)2​‖G^t−1−Gt−1‖22+4​(1+t−1+μ2​γ​DA2+L2)​γ2​(DA2+L2)(t−1+μ)2​‖Gt−1‖22\displaystyle\left(1+\frac{2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\right)^{2}\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+4\left(1+\frac{t-1+\mu}{2\gamma\sqrt{D_{A}^{2}+L^{2}}}\right)\frac{\gamma^{2}(D_{A}^{2}+L^{2})}{(t-1+\mu)^{2}}\|G_{t-1}\|_{2}^{2}
+
+
+
+
+
+≤\displaystyle\leq
+(1+2​γ​DA2+L2t−1+μ)2​‖G^t−1−Gt−1‖22+4​(1+t−1+μ2​γ​DA2+L2)​γ2​L2​(DA2+L2)(t−1+μ)2​‖wt−1−w∗‖22\displaystyle\left(1+\frac{2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\right)^{2}\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+4\left(1+\frac{t-1+\mu}{2\gamma\sqrt{D_{A}^{2}+L^{2}}}\right)\frac{\gamma^{2}L^{2}(D_{A}^{2}+L^{2})}{(t-1+\mu)^{2}}\|w_{t-1}-w^{*}\|_{2}^{2}
+
+
+
+
+
+≤\displaystyle\leq
+(1+2​γ​DA2+L2t−1+μ)2​‖G^t−1−Gt−1‖22+4​γ​L2​DA2+L2t−1+μ​‖wt−1−w∗‖22,\displaystyle\left(1+\frac{2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\right)^{2}\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+\frac{4\gamma L^{2}\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\|w_{t-1}-w^{*}\|_{2}^{2},
+
+
+
+where the second inequality further applies the Lipschitz continuity of ∇F\nabla F. The last inequality holds because μ\mu is large enough such that
+
+
+
+
+
+1t−1+μ≤1β<12​γ​DA2+L2,\frac{1}{t-1+\mu}\leq\frac{1}{\beta}<\frac{1}{2\gamma\sqrt{D_{A}^{2}+L^{2}}},
+
+
+
+and thus
+
+
+
+
+
+1t−1+μ​(1+t−1+μ2​γ​DA2+L2)<1γ​DA2+L2.\frac{1}{t-1+\mu}\left(1+\frac{t-1+\mu}{2\gamma\sqrt{D_{A}^{2}+L^{2}}}\right)<\frac{1}{\gamma\sqrt{D_{A}^{2}+L^{2}}}.
+
+
+
+
+
+The expectation 𝔼t​[‖G^t−Gt‖22]\mathbb{E}_{t}[\|\widehat{G}_{t}-G_{t}\|_{2}^{2}] is upper bounded by
+
+
+
+
+
+𝔼t​[‖G^t−Gt‖22]\displaystyle\mathbb{E}_{t}\left[\left\|\widehat{G}_{t}-G_{t}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+(1−δt)2​(1+2​γ​DA2+L2t−1+μ)2​‖G^t−1−Gt−1‖22+C1​γt−1+μ​‖wt−1−w∗‖22+DV​δ2(t−1+μ)2,\displaystyle\left(1-\delta_{t}\right)^{2}\left(1+\frac{2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\right)^{2}\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+\frac{C_{1}\gamma}{t-1+\mu}\left\|w_{t-1}-w^{*}\right\|_{2}^{2}+\frac{D_{V}\delta^{2}}{(t-1+\mu)^{2}},
+
+
+
+where C1=4​L2​DA2+L2C_{1}=4L^{2}\sqrt{D_{A}^{2}+L^{2}}. The setting of parameters satisfies that βt<δt<1\beta_{t}<\delta_{t}<1 and therefore
+
+
+
+
+
+(1−δt)2​(1+2​γ​DA2+L2t−1+μ)2\displaystyle(1-\delta_{t})^{2}\left(1+\frac{2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\right)^{2}
+<\displaystyle<
+(1−βt−1+μ)2​(1+2​γ​DA2+L2t−1+μ)2\displaystyle\left(1-\frac{\beta}{t-1+\mu}\right)^{2}\left(1+\frac{2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\right)^{2}
+
+
+
+
+
+<\displaystyle<
+(1−β−2​γ​DA2+L2t−1+μ)2<1−β−2​γ​DA2+L2t−1+μ:=1−β∗t−1+μ,\displaystyle\left(1-\frac{\beta-2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}\right)^{2}<1-\frac{\beta-2\gamma\sqrt{D_{A}^{2}+L^{2}}}{t-1+\mu}:=1-\frac{\beta^{*}}{t-1+\mu},
+
+
+
+where β∗:=β−2​γ​DA2+L2>0\beta^{*}:=\beta-2\gamma\sqrt{D_{A}^{2}+L^{2}}>0. We obtain
+
+
+
+
+
+𝔼t​[‖G^t−Gt‖22]\displaystyle\mathbb{E}_{t}\left[\left\|\widehat{G}_{t}-G_{t}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+(1−β∗t−1+μ)​‖G^t−1−Gt−1‖22+C1​γt−1+μ​‖wt−1−w∗‖22+DV​δ(t−1+μ)2.\displaystyle\left(1-\frac{\beta^{*}}{t-1+\mu}\right)\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+\frac{C_{1}\gamma}{t-1+\mu}\left\|w_{t-1}-w^{*}\right\|_{2}^{2}+\frac{D_{V}\delta}{(t-1+\mu)^{2}}.
+
+
+
+Taking full expectation on both side yields
+
+
+
+
+
+𝔼⁡[‖G^t−Gt‖22]\displaystyle\mathbb{E}\left[\left\|\widehat{G}_{t}-G_{t}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+(1−β∗t−1+μ)​𝔼​[‖G^t−1−Gt−1‖22]+C1​γt−1+μ​𝔼​[‖wt−1−w∗‖22]+DV​δ(t−1+μ)2.\displaystyle\left(1-\frac{\beta^{*}}{t-1+\mu}\right)\mathbb{E}\left[\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}\right]+\frac{C_{1}\gamma}{t-1+\mu}\mathbb{E}\left[\left\|w_{t-1}-w^{*}\right\|_{2}^{2}\right]+\frac{D_{V}\delta}{(t-1+\mu)^{2}}.
+
+(3)
+
+
+
+
+Next, we consider the distance between the iterate and the optimal point. We obtain
+
+
+
+
+
+‖wt−w∗‖22\displaystyle\left\|w_{t}-w^{*}\right\|_{2}^{2}
+≤\displaystyle\leq
+‖wt−1−γt−1​G^t−1−w∗‖22\displaystyle\left\|w_{t-1}-\gamma_{t-1}\widehat{G}_{t-1}-w^{*}\right\|_{2}^{2}
+
+
+
+
+
+=\displaystyle=
+‖wt−1−w∗‖22+γt−12​‖G^t−1‖22−2​γt−1​G^t−1⊤​(wt−1−w∗)\displaystyle\left\|w_{t-1}-w^{*}\right\|_{2}^{2}+\gamma_{t-1}^{2}\left\|\widehat{G}_{t-1}\right\|_{2}^{2}-2\gamma_{t-1}\widehat{G}_{t-1}^{\top}(w_{t-1}-w^{*})
+
+
+
+
+
+≤\displaystyle\leq
+‖wt−1−w∗‖22+γt−12​DG2−2​γt−1​(G^t−1−Gt−1)⊤​(wt−1−w∗)−2​γt−1​Gt−1⊤​(wt−1−w∗)\displaystyle\left\|w_{t-1}-w^{*}\right\|_{2}^{2}+\gamma_{t-1}^{2}D_{G}^{2}-2\gamma_{t-1}(\widehat{G}_{t-1}-G_{t-1})^{\top}(w_{t-1}-w^{*})-2\gamma_{t-1}G_{t-1}^{\top}(w_{t-1}-w^{*})
+
+
+
+
+
+≤\displaystyle\leq
+(1−2​c​γt−1)​‖wt−1−w∗‖22−2​γt−1​(G^t−1−Gt−1)⊤​(wt−1−w∗)+γt−12​DG2\displaystyle(1-2c\gamma_{t-1})\left\|w_{t-1}-w^{*}\right\|_{2}^{2}-2\gamma_{t-1}(\widehat{G}_{t-1}-G_{t-1})^{\top}(w_{t-1}-w^{*})+\gamma_{t-1}^{2}D_{G}^{2}
+
+
+
+
+
+≤\displaystyle\leq
+(1−2​c​γt−1)​‖wt−1−w∗‖22+γt−1​c​‖wt−1−w∗‖22+γt−1c​‖G^t−1−Gt−1‖22+γt−12​DG2\displaystyle(1-2c\gamma_{t-1})\left\|w_{t-1}-w^{*}\right\|_{2}^{2}+\gamma_{t-1}c\left\|w_{t-1}-w^{*}\right\|_{2}^{2}+\frac{\gamma_{t-1}}{c}\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+\gamma_{t-1}^{2}D_{G}^{2}
+
+
+
+
+
+=\displaystyle=
+(1−c​γt−1+μ)​‖wt−1−w∗‖22+γc⁡(t−1+μ)​‖G^t−1−Gt−1‖22+DG2​γ2(t−1+μ)2,\displaystyle\left(1-\frac{c\gamma}{t-1+\mu}\right)\left\|w_{t-1}-w^{*}\right\|_{2}^{2}+\frac{\gamma}{c(t-1+\mu)}\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}+\frac{D_{G}^{2}\gamma^{2}}{(t-1+\mu)^{2}},
+
+
+
+where the third inequality holds because of strong convexity of F⁡(w)F(w). Taking expectation we have
+
+
+
+
+
+𝔼⁡[‖wt−w∗‖22]\displaystyle\mathbb{E}\left[\left\|w_{t}-w^{*}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+(1−γ​ct−1+μ)​𝔼​[‖wt−1−w∗‖22]+γc⁡(t−1+μ)​𝔼​[‖G^t−1−Gt−1‖22]\displaystyle\left(1-\frac{\gamma c}{t-1+\mu}\right)\mathbb{E}\left[\left\|w_{t-1}-w^{*}\right\|_{2}^{2}\right]+\frac{\gamma}{c(t-1+\mu)}\mathbb{E}\left[\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}\right]
+
+(4)
+
+
+
+
+
++DG2​γ2(t−1+μ)2.\displaystyle+\frac{D_{G}^{2}\gamma^{2}}{(t-1+\mu)^{2}}.
+
+
+
+
+
+The setting of hyperparameters guarantees that β∗−1C1​γ>γc⁡(γ​c−1)>0\frac{\beta^{*}-1}{C_{1}\gamma}>\frac{\gamma}{c(\gamma c-1)}>0. Applying Lemma 2, there exist M1≥(μ+1)​‖w1−w∗‖22M_{1}\geq(\mu+1)\left\|w_{1}-w^{*}\right\|_{2}^{2} and M2≥(μ+1)​𝔼​[‖G^1−G1‖22]M_{2}\geq(\mu+1)\mathbb{E}\left[\left\|\widehat{G}_{1}-G_{1}\right\|_{2}^{2}\right], such that
+
+
+
+
+
+γc⁡(γ​c−1)​M2+DG2​γ2γ​c−1≤M1≤β∗−1C1​γ​M2−DV​δ2C1​γ.\displaystyle\frac{\gamma}{c(\gamma c-1)}M_{2}+\frac{D_{G}^{2}\gamma^{2}}{\gamma c-1}\leq M_{1}\leq\frac{\beta^{*}-1}{C_{1}\gamma}M_{2}-\frac{D_{V}\delta^{2}}{C_{1}\gamma}.
+
+(5)
+
+
+Apparently,
+
+
+
+
+
+𝔼⁡[‖w1−w∗‖22]\displaystyle\mathbb{E}\left[\left\|w_{1}-w^{*}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+M11+μ,\displaystyle\frac{M_{1}}{1+\mu},
+
+
+
+
+𝔼⁡[‖G^1−G1‖22]\displaystyle\mathbb{E}\left[\left\|\widehat{G}_{1}-G_{1}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+M21+μ.\displaystyle\frac{M_{2}}{1+\mu}.
+
+
+
+We use induction. Assuming
+
+
+
+
+
+𝔼⁡[‖wt−1−w∗‖22]\displaystyle\mathbb{E}\left[\left\|w_{t-1}-w^{*}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+M1t−1+μ,\displaystyle\frac{M_{1}}{t-1+\mu},
+
+
+
+
+𝔼⁡[‖G^t−1−Gt−1‖22]\displaystyle\mathbb{E}\left[\left\|\widehat{G}_{t-1}-G_{t-1}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+M2t−1+μ,\displaystyle\frac{M_{2}}{t-1+\mu},
+
+
+
+and according to (3) and (4), we obtain
+
+
+
+
+
+𝔼⁡[‖G^t−Gt‖22]\displaystyle\mathbb{E}\left[\left\|\widehat{G}_{t}-G_{t}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+(1−β∗t−1+μ)​M2t−1+μ+C1​γ(t−1+μ)2​M1+DV​δ2(t−1+μ)2\displaystyle\left(1-\frac{\beta^{*}}{t-1+\mu}\right)\frac{M_{2}}{t-1+\mu}+\frac{C_{1}\gamma}{(t-1+\mu)^{2}}M_{1}+\frac{D_{V}\delta^{2}}{(t-1+\mu)^{2}}
+
+
+
+
+
+=\displaystyle=
+t−2+μ(t−1+μ)2​M2−1(t−1+μ)2​((β∗−1)​M2−C1​γ​M1−DV​δ2)\displaystyle\frac{t-2+\mu}{(t-1+\mu)^{2}}M_{2}-\frac{1}{(t-1+\mu)^{2}}\left((\beta^{*}-1)M_{2}-C_{1}\gamma M_{1}-D_{V}\delta^{2}\right)
+
+
+
+
+
+≤\displaystyle\leq
+M2t+μ,\displaystyle\frac{M_{2}}{t+\mu},
+
+
+
+where the last inequality holds because (t+μ)​(t−2+μ)≤(t−1+μ)2(t+\mu)(t-2+\mu)\leq(t-1+\mu)^{2} and the second term is guaranteed by (5) to be negative. We also have
+
+
+
+
+
+𝔼⁡[‖wt−w∗‖22]\displaystyle\mathbb{E}\left[\left\|w_{t}-w^{*}\right\|_{2}^{2}\right]
+≤\displaystyle\leq
+(1−γ​ct−1+μ)​M1t−1+μ+γc​(t−1+μ)2​M2+DG2​γ2(t−1+μ)2\displaystyle\left(1-\frac{\gamma c}{t-1+\mu}\right)\frac{M_{1}}{t-1+\mu}+\frac{\gamma}{c(t-1+\mu)^{2}}M_{2}+\frac{D_{G}^{2}\gamma^{2}}{(t-1+\mu)^{2}}
+
+
+
+
+
+=\displaystyle=
+t−2+μ(t−1+μ)2​M1−1(t−1+μ)2​((γ​c−1)​M1−γc​M2−DG2​γ2)\displaystyle\frac{t-2+\mu}{(t-1+\mu)^{2}}M_{1}-\frac{1}{(t-1+\mu)^{2}}\left((\gamma c-1)M_{1}-\frac{\gamma}{c}M_{2}-D_{G}^{2}\gamma^{2}\right)
+
+
+
+
+
+≤\displaystyle\leq
+M1t+μ.\displaystyle\frac{M_{1}}{t+\mu}.
+
+
+
+This completes the proof.
+∎
+
+
+
+
+
+
+Appendix B Experimental Details
+
+
+
+B.1 Values of λ\lambda
+
+
+
+In the experiments for strongly convex losses, the l2l_{2} regularization parameters λ\lambda are decided as described in Section 4.2. In Table 4, λ∗\lambda^{*} denotes the optimal value of λ\lambda and λ1\lambda_{1} to λ5\lambda_{5} denote the sampled values of λ\lambda when λ∗=0\lambda^{*}=0.
+
+
+
+
+
+
+Dataset
+SmallNorb
+CovType
+News20
+KDD
+MNIST
+
+
+
+
+λ∗\lambda^{*}
+0.001
+5⋅10−45\cdot 10^{-4}
+-
+-
+-
+
+
+λ1\lambda_{1}
+-
+-
+0.460
+0.970
+1.600
+
+
+λ2\lambda_{2}
+-
+-
+1.100
+0.023
+1.400
+
+
+λ3\lambda_{3}
+-
+-
+0.034
+0.210
+0.034
+
+
+λ4\lambda_{4}
+-
+-
+0.078
+0.088
+0.680
+
+
+λ5\lambda_{5}
+-
+-
+0.212
+0.390
+0.460
+
+
+Table 4: l2l_{2} regularization parameters
+
+
+
+
+B.2 Network Architectures
+
+
+
+Next, we describe the FFNs used in the non-convex experiments. Each FFN has two fully connected layers with the dimensions shown in Table 5. The underlying activation function is ReLU.
+
+
+
+
+
+
+Dataset
+Input dimension
+Hidden dimension
+Output dimension
+
+
+CovType
+98
+10
+7
+
+
+KDD
+116
+10
+2
+
+
+Table 5: Feedforward network structure
+
+
+
+
+B.3 Additional Results
+
+
+
+Additional experimental results are displayed next. Table 6 extends the results in Table 2 by adding the column of Momentum. Figures 3 and 5 display the training loss curves of additional convex and non-convex experiments. Specifically, the tasks are training logistic models on SmallNorb, News20 and FFNs on CovType and KDD. The y-axes show the min-max standardized training loss values. Figure 4 shows the standard deviation of training loss over multiple runs for convex experiments. The standard deviation for KDD is not included as the difference among runs is minor. The y-axes show the min-max standardized standard deviation values.
+
+
+
+
+
+
+Dataset
+λ\lambda
+Momentum
+Full TO
+Diagonal TO
+RankOne TO
+
+
+SmallNorb
+λ∗\lambda^{*}
+−2.3​(−)-2.3\;(-)
+N/A
+18.0​(+)\mathbf{18.0}\;(+)
+13.0​(+)13.0\;(+)
+
+
+CovType
+λ∗\lambda^{*}
+−1.3​(∼)-1.3\;(\sim)
+3.3​(∼)\mathbf{3.3}\;(\sim)
+−2.0​(∼)-2.0\;(\sim)
+−2.1​(∼)-2.1\;(\sim)
+
+
+KDD
+λ1\lambda_{1}
+−85.9​(−)-85.9\;(-)
+15.0​(+)15.0\;(+)
+16.0​(+)\mathbf{16.0}\;(+)
+14.0​(+)14.0\;(+)
+
+
+λ2\lambda_{2}
+−2.6​(∼)-2.6\;(\sim)
+6.0​(+)6.0\;(+)
+5.8​(+)\mathbf{5.8}\;(+)
+−3.0​(∼)-3.0\;(\sim)
+
+
+λ3\lambda_{3}
+−21.2​(−)-21.2\;(-)
+10.0​(+)10.0\;(+)
+10.0​(+){10.0\;(+)}
+10.2​(+)\mathbf{10.2}\;(+)
+
+
+λ4\lambda_{4}
+−11.8​(−)-11.8\;(-)
+9.0​(+)\textbf{9.0}\;(+)
+7.6​(+)7.6\;(+)
+−6.0​(∼)-6.0\;(\sim)
+
+
+λ5\lambda_{5}
+−40.2​(−)-40.2\;(-)
+11.0​(+)11.0\;(+)
+11.2​(+)\mathbf{11.2}\;(+)
+8.7​(+)8.7\;(+)
+
+
+News20
+λ1\lambda_{1}
+−1.4​(−)-1.4\;(-)
+N/A
+0.4​(+)\mathbf{0.4}\;(+)
+0.4​(+)0.4\;(+)
+
+
+λ2\lambda_{2}
+0.2​(+)0.2\;(+)
+N/A
+0.2​(+)\mathbf{0.2}\;(+)
+0.2​(+)0.2\;(+)
+
+
+λ3\lambda_{3}
+−1.0​(∼)-1.0\;(\sim)
+N/A
+4.4​(+)\mathbf{4.4}\;(+)
+4.3​(+)4.3\;(+)
+
+
+λ4\lambda_{4}
+2.2​(+)2.2\;(+)
+N/A
+4.8​(+)\mathbf{4.8}\;(+)
+4.8​(+)4.8\;(+)
+
+
+λ5\lambda_{5}
+2.0​(∼)2.0\;(\sim)
+N/A
+16.8​(+)\mathbf{16.8}\;(+)
+16.7​(+)16.7\;(+)
+
+
+MNIST
+λ1\lambda_{1}
+−9.1​(−)-9.1\;(-)
+4.2​(+)\mathbf{4.2}\;(+)
+3.9​(+)3.9\;(+)
+−1.1​(−)-1.1\;(-)
+
+
+λ2\lambda_{2}
+−12.1​(−)-12.1\;(-)
+4.4​(+)\mathbf{4.4}\;(+)
+3.9​(+)3.9\;(+)
+−1.0​(−)-1.0\;(-)
+
+
+λ3\lambda_{3}
+−13.9​(−)-13.9\;(-)
+−7.1​(−)-7.1\;(-)
+0.7​(+)\mathbf{0.7}\;(+)
+0.7​(+)\mathbf{0.7}\;(+)
+
+
+λ4\lambda_{4}
+12.7​(+)\mathbf{12.7}\;(+)
+0.3​(+){0.3}\;(+)
+0.2​(+)0.2\;(+)
+0.2​(+)0.2\;(+)
+
+
+λ5\lambda_{5}
+3.1​(+)\mathbf{3.1}\;(+)
+0.7​(+){0.7}\;(+)
+0.6​(+)0.6\;(+)
+−3.4​(−)-3.4\;(-)
+
+
+Table 6: Values of ρ\rho for strongly convex tasks (all values ×10−3\times 10^{-3}). Full TO denotes for full version of pseudo-linear TO in Algorithm 1. ‘+’, ‘∼\sim’ and ‘-’ denote for s<0.05s<0.05, 0.05≤s≤0.950.05\leq s\leq 0.95, and s>0.95s>0.95, respectively.
+
+
+
+
+
+(a) SmallNorb
+
+
+(b) News20
+
+Figure 3: Training loss curves for logistic regression tasks with λ=0\lambda=0. Standardization is based on minimum=0.96 and maximum=1.31 in the left figure, and minimum=2.18 and maximum=2.99 in the right figure.
+
+
+
+
+
+(a) SmallNorb
+
+
+(b) News20
+
+
+(c) CovType
+
+
+(d) MNIST
+
+Figure 4: Standard deviation of training loss for logistic regression tasks with λ=0\lambda=0. Standardization is based on minimum=1.31×10−31.31\times 10^{-3} and maximum=4.86×10−24.86\times 10^{-2} in Figure (a), minimum=2.78×10−42.78\times 10^{-4} and maximum=1.36×10−21.36\times 10^{-2} in Figure (b), minimum=1.00×10−21.00\times 10^{-2} and maximum=2.11×10−22.11\times 10^{-2} in Figure (c), and minimum=1.48×10−41.48\times 10^{-4} and maximum=6.48×10−36.48\times 10^{-3} in Figure (d).
+
+
+
+
+
+(a) FFN-CovType
+
+
+(b) FFN-KDD
+
+Figure 5: Training loss curves for non-convex tasks. Standardization is based on minimum=1.48 and maximum=1.53 in the left figure, and minimum=0.32 and maximum=0.35 in the right figure. 
+
+
+
+
+
+
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+  
+    
+Instructions for reporting errors
+    
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+    
+      
+Click the "Report Issue" (
+            
+          ) button, located in the page header.
+    
+    
+Tip: You can select the relevant text first, to include it in your report.
+    
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+    
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)
+      
+    
+  
+
+  
+    
+      
+    
+  
+
+

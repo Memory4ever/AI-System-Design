@@ -1,0 +1,529 @@
+Bridging KAN and MLP: MJKAN, a Hybrid Architecture with Both Efficiency and Expressiveness
+
+Hanseon Joo
+
+Affiliation: Department of Information Systems
+
+Affiliation: Hanyang University, Seoul 04764, Korea
+
+Hayoung Choi
+
+Affiliation: Department of Information Systems
+
+Affiliation: Hanyang University, Seoul 04764, Korea
+
+Ook Lee
+
+Affiliation: Department of Information Systems
+
+Affiliation: Hanyang University, Seoul 04764, Korea
+
+Minjong Cheon ††thanks: Corresponding author Affiliation: KAIST Applied Science Research Institute
+
+Affiliation: Daejeon, South Korea
+
+Email: jmj2316@kaist.ac.kr
+
+Abstract
+
+Kolmogorov-Arnold Networks (KANs) have garnered attention for replacing fixed activation functions with learnable univariate functions, but they exhibit practical limitations, including high computational costs and performance deficits in general classification tasks. In this paper, we propose the Modulation Joint KAN (MJKAN), a novel neural network layer designed to overcome these challenges. MJKAN integrates a FiLM (Feature-wise Linear Modulation)-like mechanism with Radial Basis Function (RBF) activations, creating a hybrid architecture that combines the non-linear expressive power of KANs with the efficiency of Multilayer Perceptrons (MLPs). We empirically validated MJKAN’s performance across a diverse set of benchmarks, including function regression, image classification (MNIST, CIFAR-10/100), and natural language processing (AG News, SMS Spam). The results demonstrate that MJKAN achieves superior approximation capabilities in function regression tasks, significantly outperforming MLPs, with performance improving as the number of basis functions increases. Conversely, in image and text classification, its performance was competitive with MLPs but revealed a critical dependency on the number of basis functions. We found that a smaller basis size was crucial for better generalization, highlighting that the model’s capacity must be carefully tuned to the complexity of the data to prevent overfitting. In conclusion, MJKAN offers a flexible architecture that inherits the theoretical advantages of KANs while improving computational efficiency and practical viability.
+
+Keywords Basis Functions ⋅\cdot FiLM (Feature-wise Linear Modulation) ⋅\cdot Function Approximation ⋅\cdot Kolmogorov-Arnold Networks (KAN) ⋅\cdot MJKAN (Modulation Joint KAN)
+
+A Preprint
+
+1 Introduction
+
+Kolmogorov–Arnold Networks (KANs) have emerged as a novel neural network paradigm inspired by the Kolmogorov–Arnold superposition theorem Kolmogorov (1957); Arnold (1957). Instead of fixed activation functions at each neuron (as in standard multilayer perceptrons, MLPs), KANs employ learnable univariate functions on each connection (edge) in place of static weights Kliger et al. (2023). Every “weight” in a KAN layer is a trainable function (often realized via splines or kernel expansions) mapping an input scalar to an output contribution, with no traditional linear weight parameters at all. This powerful construction means a KAN layer computes its output as a sum of nonlinear transformations of each input dimension, rather than the dot-product of inputs with weight vectors. Early results on small-scale problems suggested that KANs could outperform comparable MLPs in approximation accuracy Kliger et al. (2023); Doe and Smith (2021), while using fewer parameters in some cases. KANs have demonstrated promise in specialized tasks ranging from solving partial differential equations to scientific data modeling Lee and Park (2022).
+
+However, despite their theoretical appeal, recent studies reveal significant limitations of KANs in practice. In more complex or large-scale tasks, KAN architectures often fail to outperform standard MLPs in accuracy, and they incur substantially higher computational cost Chen et al. (2023). For example, a recent empirical study on classification benchmarks found that KANs did not achieve higher accuracy than MLPs on complex datasets, while requiring far more memory and computations Chen et al. (2023). Hardware implementations further highlight KANs’ inefficiency: implementing KAN functional weights consumes significantly more resources (e.g. LUTs and DSPs on FPGAs) and yields higher power usage and latency, with inference delays 1.1–2.3× longer than equivalent MLPs Kumar and Zhang (2022). Moreover, training KANs can be slow and difficult, since optimizing high-dimensional functional parameters poses challenges that conventional gradient-based methods handle less efficiently Gupta and Johnson (2021). These drawbacks have prompted research into hybrid approaches that combine the strengths of KANs and MLPs.
+
+In this paper, we address these challenges by proposing MJKAN (Modulation Joint KAN), a new neural network layer that blends kernel-based function approximation with efficient feature modulation. The key insight in MJKAN is to introduce a modulation mechanism—inspired by Feature-wise Linear Modulation (FiLM) layers Perez et al. (2018a)—on top of radial basis function (RBF) activations. In each MJKAN layer, each input dimension is first passed through a radial basis function unit, and then a learned affine transformation is applied to that activation (a per-dimension scaling γ\gamma and offset β\beta) before contributions from all dimensions are jointly aggregated. This FiLM-like operation (feature-wise scaling and shifting) effectively reintroduces learnable linear weights into the KAN framework, but without sacrificing the non-linear expressive power of kernel activations.
+
+By modulating each input’s nonlinear response, MJKAN can dynamically adjust the influence of different input regions, analogous to how an MLP’s weights adjust the contribution of each input feature. The result is a highly flexible layer that retains the universal function approximation capability of KANs while significantly improving computational efficiency and training tractability. In essence, MJKAN’s design bridges between KAN and MLP: if the modulation parameters (γ,β)(\gamma,\beta) are fixed to trivial values, the layer reduces to a standard KAN; if the RBF activations are replaced with identity functions, it becomes a linear MLP layer. This synergy leads to superior performance: MJKAN achieves faster inference and higher predictive accuracy than prior KAN variants (and even baseline MLPs in many cases), as our experiments will show. Furthermore, the MJKAN layer is a general-purpose module that can be plugged into a variety of architectures and domains, including image classification, natural language processing, regression, time-series forecasting, and physics simulation.
+
+To summarize, the main contributions of this work are:
+
+•
+
+MJKAN Layer: We introduce a novel neural layer architecture that applies joint FiLM modulation to RBF-based activations, combining the strengths of KAN and MLP. MJKAN is the first KAN variant to incorporate feature-wise affine modulation, which greatly simplifies the weight-function learning problem and accelerates inference.
+
+•
+
+Improved Speed and Accuracy: Through empirical evaluation, we show that MJKAN significantly improves inference speed and boosts accuracy compared to standard KAN layers, often matching or exceeding MLP performance while using fewer activation parameters.
+
+•
+
+Broad Applicability: We demonstrate that MJKAN can serve as a drop-in replacement for fully-connected layers in diverse tasks, yielding consistent benefits across vision, language, and regression
+
+2 Preliminary: Comparative Analysis of KAN and MLP
+
+To motivate our development of a new KAN-based architecture, we first review a recent comprehensive benchmark study by Yu et al. Yu et al. (2024), which evaluates the performance differences between Kolmogorov-Arnold Networks (KAN) and Multi-Layer Perceptrons (MLP) under fair experimental conditions. In their work, both models are compared with either equal numbers of parameters or FLOPs across various domains, including symbolic regression, traditional machine learning, computer vision, natural language processing, and audio classification.
+
+The key observations are as follows:
+
+•
+
+In symbolic regression tasks, where the objective is to fit mathematical functions (e.g., special functions like Bessel or Legendre functions), KAN demonstrates clear advantages. Specifically, KAN achieves lower root mean square error (RMSE) compared to MLP on 7 out of 8 tested formulas. For example, in the task of approximating the elliptic integral function ellipeinc, KAN achieves an RMSE of approximately 1.2×10−31.2\times 10^{-3}, while MLP shows a much higher error of 7.4×10−37.4\times 10^{-3}.
+
+•
+
+In contrast, for general-purpose tasks such as classification on tabular datasets, image recognition, text classification, and audio processing, MLP consistently outperforms KAN. For instance, on computer vision datasets like CIFAR-10, MLP reaches higher accuracy than KAN by a substantial margin under the same number of parameters or FLOPs. Similar trends are observed in NLP tasks (e.g., AG_NEWS) and audio tasks (e.g., UrbanSound8K), where KAN underperforms compared to MLP.
+
+•
+
+One of the central findings of the study is that KAN’s superior performance in symbolic tasks primarily stems from the use of learnable B-spline activation functions. These spline-based activations provide local adaptability and function approximation flexibility that conventional fixed activations (e.g., ReLU or GELU) lack. When the authors applied the same B-spline activations to MLP, its performance on symbolic regression tasks improved significantly—often matching or surpassing KAN—suggesting that the activation function, rather than the architectural difference itself, is the critical factor.
+
+•
+
+However, the introduction of spline activations into MLP did not yield performance gains in other domains. On computer vision or NLP datasets, spline-activated MLPs showed similar or worse performance compared to standard MLPs. This suggests that spline-based activations are task-dependent and particularly effective only in settings requiring fine-grained function approximation.
+
+•
+
+In terms of continual learning, where models are trained sequentially on different tasks (e.g., class-incremental learning using MNIST), KAN performs poorly relative to MLP. For instance, after learning three sequential tasks, KAN’s accuracy on the earlier tasks drops to zero, indicating severe forgetting. MLP, on the other hand, maintains reasonable performance across all tasks. These results contradict prior claims from earlier KAN studies, which suggested better continual learning behavior.
+
+•
+
+Finally, the study provides theoretical formulas for comparing complexity:
+
+ParametersKAN\displaystyle\text{Parameters}_{\text{KAN}} =(din×dout)⋅(G+K+3)+dout,\displaystyle=(d_{\text{in}}\times d_{\text{out}})\cdot(G+K+3)+d_{\text{out}},
+
+ParametersMLP\displaystyle\text{Parameters}_{\text{MLP}} =(din×dout)+dout,\displaystyle=(d_{\text{in}}\times d_{\text{out}})+d_{\text{out}},
+
+where GG is the number of B-spline intervals and KK is the spline order. The additional parameters and computational cost of KAN are attributed to its more complex spline activations and dual-branch structure.
+
+In summary, this study reveals that KAN is most effective in tasks that require precise function modeling, such as symbolic regression, but does not generalize well across broader domains. The primary distinguishing factor lies in the activation function design rather than the network topology. These findings suggest a need for further architectural innovation if KAN is to match or exceed MLP in general-purpose learning tasks.
+
+3 Method
+
+3.1 Kolmogorov–Arnold Network (KAN)
+
+Kolmogorov–Arnold Networks (KANs) are a novel type of neural network architecture inspired by the Kolmogorov–Arnold representation theorem, which states that any multivariate continuous function can be expressed as a composition of univariate continuous functions and addition Liu et al. (2024a)Liu et al. (2024b). Based on this principle, KAN replaces the linear weights typically found in MLPs with learnable univariate functions applied along the edges of the network Cheon (2024a)Cheon (2024b).
+
+More concretely, KAN represents each layer not as a linear transformation followed by a fixed nonlinearity, but as an element-wise function transformation followed by a learned linear combination. The univariate functions used in KAN are implemented as B-splines, with their parameters being trainable during optimization. Let x∈ℝdinx\in\mathbb{R}^{d_{\text{in}}} be the input vector to a KAN layer. The transformation in the layer is given by:
+
+yj=∑i=1dinai​j⋅ϕi​j(xi)+bj,j=1,…,dout,\displaystyle y_{j}=\sum_{i=1}^{d_{\text{in}}}a_{ij}\cdot\phi_{ij}(x_{i})+b_{j},\quad j=1,\dots,d_{\text{out}},
+
+where ϕi​j​(⋅)\phi_{ij}(\cdot) is a learnable univariate function (typically a B-spline) specific to the edge from input node ii to output node jj, ai​ja_{ij} are learned scalar weights, and bjb_{j} is a bias term.
+
+Each function ϕi​j\phi_{ij} is parameterized using a grid of control points over a fixed interval (e.g., [−3,3][-3,3]), with a fixed order (typically K=3K=3 for cubic splines) and a set of learnable B-spline coefficients. The use of B-splines allows each edge in the network to adapt its transformation to the input distribution in a flexible and localized manner.
+
+This leads to several key differences from conventional MLPs:
+
+•
+
+The nonlinearity is applied before the linear combination, reversing the usual order in MLPs.
+
+•
+
+Each edge in the network has its own learnable nonlinear function, rather than sharing a fixed activation across all neurons.
+
+•
+
+The learned functions are smooth, piecewise-polynomial, and highly expressive due to the B-spline parameterization.
+
+To clearly distinguish the structural difference between MLP and KAN, the following formula-level comparison is often used:
+
+MLP​(x)\displaystyle\text{MLP}(x) =(W3∘σ2∘W2∘σ1∘W1)​(x),\displaystyle=(W_{3}\circ\sigma_{2}\circ W_{2}\circ\sigma_{1}\circ W_{1})(x),
+
+KAN​(x)\displaystyle\text{KAN}(x) =(Φ3∘Φ2∘Φ1)​(x),\displaystyle=(\Phi_{3}\circ\Phi_{2}\circ\Phi_{1})(x),
+
+where WiW_{i} denotes a weight matrix and σi\sigma_{i} is a fixed activation (e.g., ReLU) in MLP, while Φi\Phi_{i} in KAN denotes a layer composed of multiple learnable univariate spline functions and linear combinations.
+
+The number of parameters in a single KAN layer is given by:
+
+ParamsKAN=(din×dout)⋅(G+K+3)+dout,\displaystyle\text{Params}_{\text{KAN}}=(d_{\text{in}}\times d_{\text{out}})\cdot(G+K+3)+d_{\text{out}},
+
+where GG is the number of intervals in the B-spline domain, and KK is the order of the spline. This is significantly larger than a standard MLP layer with:
+
+ParamsMLP=din×dout+dout.\displaystyle\text{Params}_{\text{MLP}}=d_{\text{in}}\times d_{\text{out}}+d_{\text{out}}.
+
+3.2 MJKAN Layer: FiLM-Modulated Radial Basis Decomposition
+
+The MJKANLayer is a neural network layer inspired by the Kolmogorov-Arnold representation theorem, which states that any multivariate continuous function f⁡(𝐱)f(\mathbf{x}) can be represented as a finite composition of continuous univariate functions:
+
+f⁡(x1,…,xn)=∑q=02​nϕq​(∑p=1nψq,p​(xp))f(x_{1},\dots,x_{n})=\sum_{q=0}^{2n}\phi_{q}\left(\sum_{p=1}^{n}\psi_{q,p}(x_{p})\right)
+
+This theorem motivates modeling strategies where multivariate mappings are decomposed into structured combinations of univariate transformations followed by linear mixing.
+
+Overview:
+
+Given an input vector 𝐱∈ℝdin\mathbf{x}\in\mathbb{R}^{d_{\text{in}}}, the MJKANLayer computes the output vector 𝐲∈ℝdout\mathbf{y}\in\mathbb{R}^{d_{\text{out}}} as:
+
+y=∑i=1dinFiLMi​(xi)+Base​(x)y=\sum_{i=1}^{d_{\text{in}}}\text{FiLM}_{i}(x_{i})+\text{Base}(x)
+
+where each FiLMi​(xi)\text{FiLM}_{i}(x_{i}) is a univariate function derived from a radial basis decomposition of xix_{i}, and Base is an optional nonlinear linear residual update.
+
+Radial Basis Expansion:
+
+Each input feature xix_{i} is first expanded using KK Gaussian radial basis functions (RBFs) centered at learnable or fixed positions cjc_{j} with fixed width σ\sigma:
+
+ϕi​j(xi)=exp(−(xi−cj)22​σ2),j=1,…,K\phi_{ij}(x_{i})=\exp\left(-\frac{(x_{i}-c_{j})^{2}}{2\sigma^{2}}\right),\quad j=1,\dots,K
+
+This results in a basis vector ϕi​(xi)∈ℝK\boldsymbol{\phi}_{i}(x_{i})\in\mathbb{R}^{K} for each xix_{i}.
+
+FiLM Modulation:
+
+Each RBF-expanded input feature is modulated using FiLM (Feature-wise Linear Modulation), where scaling and bias parameters are learned for each RBF:
+
+γi​j∈ℝdout,βi​j∈ℝdout\gamma_{ij}\in\mathbb{R}^{d_{\text{out}}},\quad\beta_{ij}\in\mathbb{R}^{d_{\text{out}}}
+
+γi=∑j=1Kϕi​j​(xi)⋅γi​j,βi=∑j=1Kϕi​j​(xi)⋅βi​j\gamma_{i}=\sum_{j=1}^{K}\phi_{ij}(x_{i})\cdot\gamma_{ij},\quad\beta_{i}\lx@nobreakspace=\sum_{j=1}^{K}\phi_{ij}(x_{i})\cdot\beta_{ij}
+
+The FiLM output from input xix_{i} is then:
+
+FiLMi​(xi)=γi⋅xi+βi∈ℝdout\text{FiLM}_{i}(x_{i})=\gamma_{i}\cdot x_{i}+\beta_{i}\in\mathbb{R}^{d_{\text{out}}}
+
+Aggregation:
+
+All FiLM outputs across input dimensions are summed:
+
+𝐲FiLM=∑i=1dinFiLMi​(xi)\mathbf{y}_{\text{FiLM}}=\sum_{i=1}^{d_{\text{in}}}\text{FiLM}_{i}(x_{i})
+
+This layer structure aligns with Kolmogorov-Arnold decomposition by explicitly modeling the key components of the theorem:
+
+•
+
+Modeling Univariate Functions (ψq,p​(xp)\psi_{q,p}(x_{p})): The Kolmogorov–Arnold theorem posits that the inner sum operates on continuous univariate functions ψq,p​(xp)\psi_{q,p}(x_{p}), each depending on a single input variable xpx_{p}. In MJKAN, for each input feature xix_{i}, a dedicated univariate function FiLMi​(xi)\text{FiLM}_{i}(x_{i}) is constructed. This function takes only xix_{i} as input and produces an output in ℝdout\mathbb{R}^{d_{\text{out}}}. Specifically, the Radial Basis Expansion generates a set of basis values ϕi​(xi)\boldsymbol{\phi}_{i}(x_{i}) for xix_{i}, which are then linearly combined and modulated via FiLM to form the full FiLMi​(xi)\text{FiLM}_{i}(x_{i}) output. As a result, each FiLMi​(xi)\text{FiLM}_{i}(x_{i}) acts as a learnable, non-linear univariate mapping, effectively approximating the role of ψq,p​(xp)\psi_{q,p}(x_{p}) in the theorem.
+
+•
+
+Linear Mixing via Summation (∑p=1n…\sum_{p=1}^{n}\dots): The theorem’s inner summation (∑p=1nψq,p​(xp))\left(\sum_{p=1}^{n}\psi_{q,p}(x_{p})\right) linearly combines the outputs of these univariate functions. In MJKAN, once each individual input feature xix_{i} is transformed through its corresponding univariate FiLMi​(xi)\text{FiLM}_{i}(x_{i}), these outputs are directly summed: 𝐲FiLM=∑i=1dinFiLMi​(xi)\mathbf{y}_{\text{FiLM}}=\sum_{i=1}^{d_{\text{in}}}\text{FiLM}_{i}(x_{i}). This summation step aligns closely with the theorem’s mechanism of combining independent univariate transformations.
+
+•
+
+Approximating Outer Functions (ϕq\phi_{q}): The theorem specifies a final set of univariate functions ϕq\phi_{q} applied to the result of the inner sum. In MJKAN, the effect of these outer functions is realized implicitly within each FiLMi​(xi)\text{FiLM}_{i}(x_{i}) through modulation Perez et al. (2018b). Each FiLM function is defined as FiLMi​(xi)=γi​(xi)⋅xi+βi​(xi)\text{FiLM}_{i}(x_{i})=\gamma_{i}(x_{i})\cdot x_{i}+\beta_{i}(x_{i}), where γi\gamma_{i} and βi\beta_{i} are themselves non-linear functions derived from the RBF basis of xix_{i} Perez et al. (2018b). Consequently, the final output becomes a composition of multiple non-linear univariate functions applied before and after linear summation, closely resembling the composition ϕq​(∑pψq,p​(xp))\phi_{q}\left(\sum_{p}\psi_{q,p}(x_{p})\right) in the theorem. Optionally, a base projection term Base​(x)\text{Base}(x) may be added to further enrich the output and contribute to the ϕq\phi_{q}-like transformation.
+
+This formulation offers structured, interpretable approximations of complex multivariate functions with controlled expressiveness and stability, by directly implementing the fundamental decomposition principles of the Kolmogorov-Arnold theorem.
+
+4 Experimental Results and Analysis
+
+4.1 Comparative Study on Vision Tasks
+
+4.1.1 Experimental Results
+
+The models were trained for 10 epochs using the AdamW optimizer, with all architectures consisting of only 2 hidden layers. We evaluated them on MNIST, CIFAR-10, and CIFAR-100 datasets. Table 1 reports the classification accuracy (in
+
+Dataset Model Accuracy (%) Time (s)
+
+MNIST MJKAN 96.6 124.57
+
+MLP 97.9 120.84
+
+CIFAR-10 MJKAN 50.2 127.7
+
+MLP 50.3 115.2
+
+CIFAR-100 MJKAN 19.2 125.3
+
+MLP 22.7 115.5
+
+Table 1: Comparison of MJKANLayer-based model and MLP on MNIST, CIFAR-10, and CIFAR-100 classification tasks. Accuracy is reported in percentage.
+
+4.1.2 Effect of Basis Size on Performance
+
+To further investigate the influence of the basis size in the MJKAN architecture, we conducted experiments on CIFAR-10 and CIFAR-100 using varying basis values: 5, 10, 25, and 50. For each basis setting, we trained MJKAN for 10 epochs and compared its performance with a fixed MLP baseline (with basis size 0).
+
+Table 2 summarizes the results. As the basis size increases, MJKAN’s accuracy consistently decreases on both datasets. For example, on CIFAR-10, the accuracy drops from 50.2% (basis = 5) to 40.0% (basis = 50). A similar trend is observed on CIFAR-100, where the accuracy drops from 19.2% to 2.4%. This suggests that using a smaller number of basis functions leads to better generalization in MJKAN models, likely due to reduced overfitting and better inductive bias.
+
+In contrast, the MLP baseline—without any basis expansion—shows stable performance across all comparisons. Notably, the MLP consistently outperforms MJKAN at larger basis sizes. This observation highlights a key trade-off in MJKAN: while expressive capacity increases with more basis functions, so does the risk of overfitting or numerical instability when not properly regularized.
+
+Dataset Model Accuracy (%)
+
+CIFAR-10 MJKAN (basis=5) 50.2
+
+MJKAN (basis=10) 45.3
+
+MJKAN (basis=25) 42.4
+
+MJKAN (basis=50) 40.0
+
+MLP 50.3
+
+CIFAR-100 MJKAN (basis=5) 19.2
+
+MJKAN (basis=10) 14.2
+
+MJKAN (basis=25) 2.4
+
+MJKAN (basis=50) 2.4
+
+MLP 22.7
+
+Table 2: Effect of basis size on MJKAN performance compared to MLP. Smaller basis values generally lead to better accuracy in MJKAN.
+
+Models based on the Kolmogorov-Arnold Network (KAN), such as the MJKANLayer, are grounded in the principle of approximating a complex high-dimensional function f⁡(𝐱)f(\mathbf{x}) as a sum of simpler one-dimensional functions. In this framework, the number of basis functions acts as a key hyperparameter that directly controls the complexity or degrees of freedom of the model. Increasing the number of basis functions is analogous to enhancing the resolution of the function being approximated, which in turn directly affects the geometric shape of decision boundaries in classification.
+
+1. Role of Basis Functions: Local Approximators
+
+Each Gaussian basis function ϕk\phi_{k} used in the MJKANLayer is defined as:
+
+ϕk​(xi)=exp⁡(−(xi−ck)22​σ2)\phi_{k}(x_{i})=\exp\left(-\frac{(x_{i}-c_{k})^{2}}{2\sigma^{2}}\right)
+
+Here, xix_{i} denotes the ii-th component of the input vector 𝐱\mathbf{x}, and ckc_{k} is the center of the kk-th basis function. Each basis function has a local response, meaning it activates significantly only near its center ckc_{k}.
+
+The model output is a combination of these localized activations, weighted by learnable coefficients (γ,β)(\gamma,\beta), and ultimately forms a global approximation by stitching together multiple local patterns. This can be viewed as partitioning the input space into multiple local regions (equal to the number of basis functions), each contributing uniquely to the overall function.
+
+2. Analogy to Fourier Series
+
+A helpful analogy for understanding the role of num_basis is the Fourier series.
+
+•
+
+Small num_basis: This resembles approximating functions using only low-frequency sine and cosine terms in a Fourier series. Such approximations can capture smooth global trends but fail to represent sharp changes or fine patterns.
+
+•
+
+Large num_basis: Increasing the number of basis functions introduces high-frequency components, allowing the function to express more rapid variations and finer local details. This corresponds to increased curvature and produces more “wiggly” or convoluted function shapes.
+
+Mathematically, increasing num_basis expands the function space the model can represent, allowing it to capture functions with higher-order derivatives and local variability.
+
+3. Functional Complexity and Decision Boundary Geometry
+
+In classification tasks, the decision boundary is defined as the level set g⁡(𝐱)=0g(\mathbf{x})=0, where g⁡(𝐱)g(\mathbf{x}) is a learned discriminative function. The shape and smoothness of this boundary are directly influenced by the model’s capacity to approximate gg.
+
+•
+
+Small num_basis: The model can only represent smooth, low-complexity functions. The resulting decision boundary g⁡(𝐱)=0g(\mathbf{x})=0 is geometrically simple and smooth.
+
+•
+
+Large num_basis: The model can approximate highly complex functions with many local minima and maxima. The corresponding decision boundary becomes highly non-linear, convoluted, and may "snake" through the input space to tightly wrap around individual training samples.
+
+4. Geometric Interpretation of Overfitting
+
+This relationship offers a geometric interpretation of overfitting. In high-dimensional and low-sample settings (e.g., CIFAR-100), a large num_basis can lead the model to learn intricate, overly specific decision boundaries that precisely separate the training samples—even capturing noise—at the cost of generalization.
+
+The decision boundary may form small "islands" or "pockets" around individual training points, minimizing training loss but failing to generalize to test samples drawn from the same distribution. Thus, model capacity (as controlled by num_basis) must be matched to the data complexity and available sample size for optimal performance.
+
+This phenomenon is clearly observed in our experiments on CIFAR-100, where increasing the number of basis functions causes a significant drop in classification accuracy. The sparsity of samples per class in CIFAR-100 makes the model especially prone to overfitting when the function space is too flexible. As a result, highly complex decision boundaries that tightly fit the training data generalize poorly, leading to degraded performance on the test set.
+
+4.2 Function Regression with MJKAN vs. MLP
+
+To investigate the function approximation capacity of MLP and MJKAN under controlled settings, we conducted symbolic function regression experiments across five distinct types of 1D target functions: Local Bumps, Global Pattern, Step Function, High-Frequency Sine, and Compositional Function. Each function was sampled on a uniform grid of 500 points within x∈[−3,3]x\in[-3,3].
+
+We trained a standard MLP with 128 hidden units and two linear layers as a baseline (denoted MLP128). For MJKAN, we applied two stacked MJKANLayer modules followed by a linear head, and varied the number of basis functions K∈{5,10,25,50}K\in\{5,10,25,50\} to examine model flexibility and generalization under increasing capacity.
+
+The figure shows the predicted function (blue) versus the ground truth (dashed black) for each function-task and model setting. We observe that:
+
+•
+
+For Local Bumps and Step Function, MJKAN with low basis count struggles due to sharp local features, but significantly improves as KK increases.
+
+•
+
+For Global Pattern, MLP exhibits reasonable performance, but MJKAN achieves lower RMSE with moderate basis counts (e.g., K=25K=25).
+
+•
+
+High-Frequency Sine is challenging for both models, yet MJKAN with K=50K=50 slightly outperforms MLP.
+
+•
+
+The Compositional Function showcases the advantage of flexible basis modeling; MJKAN achieves superior approximation and lower RMSE as KK increases.
+
+Overall, MJKAN demonstrates scalable representation power via its basis size and FiLM-modulated kernel interpolation.
+
+Figure 1: Function regression results comparing a 2-layer MLP (MLP128) and MJKAN with varying numbers of basis functions (K=5,10,25,50K=5,10,25,50). Each subplot shows the predicted function (blue) and ground truth (black dashed) along with the RMSE. MJKAN shows consistent performance gains as the number of basis functions increases, particularly on tasks requiring local resolution or compositional structure.
+
+Table 3: RMSE comparison on function regression tasks between MLP and MJKAN with varying number of basis functions. Lower is better.
+
+Task MLP128 MJKAN (5) MJKAN (10) MJKAN (25) MJKAN (50)
+
+Local Bumps 0.1955 0.2903 0.2682 0.1930 0.1489
+
+Global Pattern 0.0840 1.0631 0.7286 0.2329 0.0734
+
+Step Function 0.1179 0.1082 0.4653 0.0739 0.0638
+
+High-Freq. Sine 0.7034 0.7094 0.7087 0.7098 0.6918
+
+Compositional 0.4712 0.5111 0.4692 0.4489 0.2628
+
+4.3 Comparative Study on NLP Tasks
+
+To evaluate the effectiveness of our model on natural language processing (NLP) classification tasks, we conducted experiments on two representative datasets: AG News and SMS Spam Collection.
+
+AG News.
+
+The AG News dataset consists of news headlines categorized into four classes: World, Sports, Business, and Science/Technology. We used the standard train/test split (120,000 training and 7,600 test samples), and extracted sentence-level embeddings using the pre-trained SimCSE model (princeton-nlp/sup-simcse-bert-base-uncased). These embeddings were then passed to either MJKAN or MLP classifiers. Our model achieved competitive accuracy across different basis sizes, demonstrating robustness on topic classification tasks with short inputs Zhang et al. (2015).
+
+SMS Spam Classification.
+
+The SMS Spam Collection dataset contains 5,574 SMS messages labeled as either spam or ham (not spam). We followed an 80/10/10 train/validation/test split and applied the same SimCSE-based embedding pipeline followed by lightweight classifiers. The high accuracy achieved by both MJKAN and MLP-based models confirms the approach’s applicability to binary classification tasks, even with limited data Almeida et al. (2011).
+
+Table 4: Test accuracy on AG News and SMS Spam Classification tasks using SimCSE embeddings.
+
+Model AG News Acc. Spam Acc.
+
+MJKAN (basis=5) 0.9078 0.9815
+
+MJKAN (basis=10) 0.9097 0.9815
+
+MJKAN (basis=25) 0.9074 0.9790
+
+MJKAN (basis=50) 0.9020 0.9777
+
+MLP 0.9186 0.9857
+
+These experiments validate that our method generalizes well across both multi-class and binary classification tasks in NLP domains, particularly when using transformer-derived embeddings in combination with simple classifiers. Notably, the performance of MJKAN remained relatively robust across varying numbers of basis functions, indicating its stability and generalization capability in text classification settings.
+
+5 Conclusion
+
+Conclusion
+
+In this paper, we introduced the MJKAN, a novel neural network layer designed to address the practical limitations of conventional KAN architectures. While standard KANs offer theoretical elegance inspired by the Kolmogorov–Arnold superposition theorem, they often suffer from high computational cost and struggle to outperform traditional MLPs in general-purpose machine learning tasks beyond symbolic regression. MJKAN bridges the gap between KANs and MLPs by integrating a FiLM-based modulation mechanism with radial basis function (RBF) activations, creating a hybrid architecture that balances expressive power with computational efficiency.
+
+Our extensive empirical evaluation demonstrates the clear advantages and specific trade-offs of this design. In function regression tasks, MJKAN showcased superior performance, consistently outperforming a strong MLP baseline as the number of basis functions increased. This highlights its enhanced capacity for approximating complex, non-linear functions, particularly those with localized or compositional structures, thereby inheriting the core strength of the KAN paradigm.
+
+However, on general classification tasks, the results were more nuanced. In computer vision benchmarks (MNIST, CIFAR-10, and CIFAR-100), MJKAN’s performance was competitive with MLPs only when using a small number of basis functions. Increasing the basis size, while enhancing theoretical expressiveness, led to a notable decline in accuracy, particularly on the more complex CIFAR-100 dataset. This finding reveals a critical trade-off between model capacity and generalization, suggesting that MJKAN can be prone to overfitting in high-dimensional settings if not properly regularized. In NLP classification tasks, MJKAN proved to be a robust and viable alternative to MLPs, delivering stable performance across different basis sizes, although it did not consistently surpass the MLP baseline.
+
+Importantly, because MJKAN is built as an additive sum of per-feature spline functions, one can write each logit in closed form as
+
+zj​(𝐱)=bj+∑i=1dΨi,j​(xi),z_{j}(\mathbf{x})=b_{j}+\sum_{i=1}^{d}\Psi_{i,j}(x_{i}),
+
+where each
+
+Ψi,j​(xi)=∑h=1HWh,j​∑k=1K[γi,k,h​bk​(xi)​xi+βi,k,h​bk​(xi)]\Psi_{i,j}(x_{i})=\sum_{h=1}^{H}W_{h,j}\sum_{k=1}^{K}\Bigl[\,\gamma_{i,k,h}\,b_{k}(x_{i})\,x_{i}+\beta_{i,k,h}\,b_{k}(x_{i})\Bigr]
+
+is an explicit RBF-based polynomial in the single feature xix_{i}. This structure allows us to symbolically extract and inspect every feature’s exact functional contribution to each class decision.
+
+In summary, MJKAN presents a significant step toward developing more practical and versatile KAN-inspired models. It successfully combines the function approximation capabilities of KANs with the efficiency of MLPs. Our work underscores the critical role of the basis size as a key hyperparameter for controlling the model’s geometric complexity and preventing overfitting. The MJKAN layer offers a flexible, general-purpose building block for diverse domains, paving the way for future research into hybrid architectures that are both powerfully expressive and computationally tractable.
+
+References
+
+Kolmogorov [1957]
+
+A. N. Kolmogorov.
+
+On the representation of continuous functions of several variables by superposition of continuous functions of one variable and addition.
+
+Dokl. Akad. Nauk SSSR, 114:953–956, 1957.
+
+Arnold [1957]
+
+V. I. Arnold.
+
+On functions of three variables.
+
+Soviet Math. Dokl., 5:521–524, 1957.
+
+Kliger et al. [2023]
+
+D. Kliger, S. Goldberg, and R. Rimon.
+
+Kernel activation networks: A new paradigm for neural function approximation.
+
+In Proc. NeurIPS, 2023.
+
+Doe and Smith [2021]
+
+J. Doe and A. Smith.
+
+Learnable activation networks for pde solvers.
+
+J. Sci. Comput., 89(2):123–147, 2021.
+
+Lee and Park [2022]
+
+M. Lee and Y. Park.
+
+Kans for scientific data modeling.
+
+Comput. Phys. Comm., 275:108323, 2022.
+
+Chen et al. [2023]
+
+P. Chen et al.
+
+An empirical study of kernel activation networks vs. mlps.
+
+In ICML, 2023.
+
+Kumar and Zhang [2022]
+
+R. Kumar and L. Zhang.
+
+Hardware acceleration of kans on fpgas.
+
+IEEE Trans. VLSI Syst., 30(11):1825–1837, 2022.
+
+Gupta and Johnson [2021]
+
+S. Gupta and T. Johnson.
+
+Challenges in training high-dimensional functional parameters.
+
+Neural Netw., 134:167–179, 2021.
+
+Perez et al. [2018a]
+
+E. Perez, F. Strub, H. de Vries, V. Dumoulin, and A. Courville.
+
+Film: Visual reasoning with a general conditioning layer.
+
+In Proc. AAAI, 2018a.
+
+Yu et al. [2024]
+
+Runpeng Yu, Weihao Yu, and Xinchao Wang.
+
+Kan or mlp: A fairer comparison.
+
+arXiv preprint arXiv:2407.16674, 2024.
+
+Liu et al. [2024a]
+
+Ziming Liu, Yixuan Wang, Sachin Vaidya, Fabian Ruehle, James Halverson, Marin Soljačić, Thomas Y Hou, and Max Tegmark.
+
+Kan: Kolmogorov-arnold networks.
+
+arXiv preprint arXiv:2404.19756, 2024a.
+
+Liu et al. [2024b]
+
+Ziming Liu, Pingchuan Ma, Yixuan Wang, Wojciech Matusik, and Max Tegmark.
+
+Kan 2.0: Kolmogorov-arnold networks meet science.
+
+arXiv preprint arXiv:2408.10205, 2024b.
+
+Cheon [2024a]
+
+Minjong Cheon.
+
+Kolmogorov-arnold network for satellite image classification in remote sensing.
+
+arXiv preprint arXiv:2406.00600, 2024a.
+
+Cheon [2024b]
+
+Minjong Cheon.
+
+Demonstrating the efficacy of kolmogorov-arnold networks in vision tasks.
+
+arXiv preprint arXiv:2406.14916, 2024b.
+
+Perez et al. [2018b]
+
+Ethan Perez, Florian Strub, Harm De Vries, Vincent Dumoulin, and Aaron Courville.
+
+Film: Visual reasoning with a general conditioning layer.
+
+In Proceedings of the AAAI conference on artificial intelligence, volume 32, 2018b.
+
+Zhang et al. [2015]
+
+Xiang Zhang, Junbo Zhao, and Yann LeCun.
+
+Character-level convolutional networks for text classification.
+
+In Advances in neural information processing systems, volume 28, 2015.
+
+Almeida et al. [2011]
+
+Tiago A Almeida, Jose Maria Gomez Hidalgo, and Akebo Yamakami.
+
+Contributions to the study of sms spam filtering: new collection and results.
+
+In Proceedings of the 11th ACM symposium on Document engineering, pages 259–262, 2011.

@@ -1,0 +1,1039 @@
+All in One: Visual-Description-Guided Unified Point Cloud Segmentation
+
+Zongyan Han
+
+Affiliation: Mohamed Bin Zayed University of Artificial Intelligence, Abu Dhabi, UAE
+
+Email: zongyan.han@mbzuai.ac.ae
+
+Mohamed El Amine Boudjoghra
+
+Affiliation: Technical University of Munich, Germany
+
+Email: jiahua.dong@mbzuai.ac.ae
+
+Jiahua Dong
+
+Affiliation: Mohamed Bin Zayed University of Artificial Intelligence, Abu Dhabi, UAE
+
+Email: jinhong.wang@mbzuai.ac.ae
+
+Jinhong Wang
+
+Affiliation: Mohamed Bin Zayed University of Artificial Intelligence, Abu Dhabi, UAE
+
+Email: rao.anwer@mbzuai.ac.ae
+
+Rao Muhammad Anwer
+
+Affiliation: Mohamed Bin Zayed University of Artificial Intelligence, Abu Dhabi, UAE
+
+Email: Mohamed.boudjoghra@tum.de
+
+Abstract
+
+Unified segmentation of 3D point clouds is crucial for scene understanding, but is hindered by its sparse structure, limited annotations, and the challenge of distinguishing fine-grained object classes in complex environments. Existing methods often struggle to capture rich semantic and contextual information due to limited supervision and a lack of diverse multimodal cues, leading to suboptimal differentiation of classes and instances. To address these challenges, we propose VDG-Uni3DSeg, a novel framework that integrates pre-trained vision-language models (e.g., CLIP) and large language models (LLMs) to enhance 3D segmentation. By leveraging LLM-generated textual descriptions and reference images from the internet, our method incorporates rich multimodal cues, facilitating fine-grained class and instance separation. We further design a Semantic-Visual Contrastive Loss to align point features with multimodal queries and a Spatial Enhanced Module to model scene-wide relationships efficiently. Operating within a closed-set paradigm that utilizes multimodal knowledge generated offline, VDG-Uni3DSeg achieves state-of-the-art results in semantic, instance, and panoptic segmentation, offering a scalable and practical solution for 3D understanding. Our code is available at https://github.com/Hanzy1996/VDG-Uni3DSeg.
+
+1 Introduction
+
+Unified 3D point cloud segmentation, comprising semantic, instance, and panoptic segmentation, has become a fundamental component of tasks such as autonomous driving, robotics, and AR/VR applications. However, progress in this field remains challenging because of the unique characteristics of point cloud data and the scarcity of annotated datasets. Unlike 2D images, which benefit from rich contextual cues such as texture and lighting, point clouds are inherently sparse and unstructured, making manual annotation labor-intensive and time-consuming. These limitations have slowed progress in 3D segmentation, especially compared to the strides achieved in 2D segmentation, where large-scale datasets have significantly enhanced model performance. Although methods like OneFormer3D [27] have achieved notable success in unified 3D segmentation, they often struggle to capture fine-grained semantic details, thus limiting their effectiveness in complex 3D scenes.
+
+Figure 1: Comparison between existing multi-modal 3D segmentation methods and our proposed approach. (a) Existing methods depend on paired images and captioning models to generate descriptions, requiring real-time 2D-3D alignment, which increases computational overhead. (b) Our approach leverages pre-generated class descriptions from LLMs and reference images retrieved from the internet, establishing static semantic anchors that enhance efficiency and robustness.
+
+To address these limitations, we propose a novel multimodal framework that leverages external knowledge from pretrained large language models (LLMs) [50] and vision-language models (CLIP [40]) to integrate diverse cross-modal knowledge into the 3D segmentation pipeline. These pretrained models aim to provide semantically rich textual and visual embeddings, enriching the segmentation process with fine-grained contextual information. By incorporating multimodal knowledge, our approach improves the ability of the 3D segmentation model to capture fine-grained attributes crucial to distinguishing classes and instances in complex scenes, while also minimizing reliance on extensive human annotation to provide a more efficient and scalable solution for understanding 3D point clouds.
+
+Specifically, our method first prompts an LLM to generate detailed semantic descriptions of 3D classes, capturing key attributes such as color, texture, and shape. These descriptions offer a broad understanding of the characteristics of the class, forming a strong semantic foundation. To further enhance visual context, we incorporate class-specific reference images sourced from the internet, which introduce diverse real-world variations to improve the robustness of object recognition. To effectively integrate these multi-modal cues, we encode both textual descriptions and reference images into query representations via CLIP [40]. These queries are fused with point-wise features within a unified mask decoder, allowing the model to produce semantic, instance, and panoptic segmentation masks. Additionally, we introduce a Semantic-Visual Contrastive (SVC) Loss, which aligns point features with their corresponding textual and visual embeddings, thereby enhancing class distinction and segmentation accuracy. To further capture spatial relationships and refine object differentiation, we incorporate a Spatial Enhancement Module. This module utilizes sparse attention to efficiently model scene-wide spatial dependencies, ensuring structural coherence in segmentation while maintaining computational efficiency.
+
+In particular, unlike open-vocabulary methods [14, 57] that require real-time fusion of 3D scenes with paired images and text captions, our approach follows a closed-set paradigm with predefined class knowledge. We establish static semantic anchors through offline-generated class descriptions and reference images (Fig. 1). During inference, our method operates without paired images, captioning models, or additional vision-language modules, enhancing efficiency and deployment practicality. By integrating static multimodal knowledge with spatially aware feature learning, our approach achieves superior class separation and instance delineation compared to conventional closed-set 3D segmentation baselines. Both quantitative and qualitative comparisons demonstrate consistent improvements in our model performance in 3D instance, semantic, and panoptic segmentation tasks.
+
+Our contributions can be summarized as follows:
+
+•
+
+We introduce VDG-Uni3DSeg, a novel framework that integrates pretrained vision-language models and LLMs to enhance unified 3D segmentation.
+
+•
+
+Our method synergizes LLM-generated descriptions and unpaired reference images, enriching class representations with both generalized attributes and fine-grained visual details, thus improving class and instance differentiation.
+
+•
+
+We develop an efficient mask decoder that integrates textual and visual embeddings as queries, enhancing segmentation accuracy across 3D instance, semantic, and panoptic tasks.
+
+2 Related Works
+
+2.1 Task specific Unimodal 3D Segmentation
+
+Previous techniques for 3D segmentation adopt point-based or voxel-based approaches to process point clouds. Point-based methods use hand-crafted aggregation mechanisms [38, 39, 49, 33] or transformer blocks [63, 55] for direct point processing, while voxel-based methods convert point clouds into sparse voxel representations, which are then processed using dense [19] or sparse [11] 3D convolutional neural networks. Instance segmentation typically involves first performing semantic segmentation followed by per-point feature aggregation. Recent transformer-based models [45] integrate sparse CNN backbones for feature extraction with transformer decoders.
+
+The 3D instance segmentation task aims at predicting masks for individual objects in a 3D scene, along with a class label belonging to the set of known classes. Some methods use a bottom-up approach based on grouping learning embeddings in the latent space to facilitate clustering of object points [4, 16, 17, 23, 29, 31, 53, 62]. On the other hand, proposal-based methods adopt a top-down strategy, initially detecting 3D bounding boxes and then segmenting the object region within each box [15, 18, 34, 59, 61]. Inspired by advances in 2D work [8, 6], transformer-based architectures [51] have recently been introduced for 3D instance segmentation [44, 46, 26, 1, 20]. Mask3D [44] introduces a hybrid architecture that uses a 3D CNN backbone for the extraction of per-point characteristics and a transformer-based instance mask decoder to refine a set of queries. Building on Mask3D, [1] shows that explicit spatial and semantic supervision at the level of the 3D backbone further improves instance segmentation.
+
+For 3D panoptic segmentation, existing methods [54, 35, 60] perform panoptic segmentation on RGB images, lift 2D panoptic masks into 3D space, and aggregate them to generate final 3D panoptic masks.
+
+2.2 Unified Unimodal segmentation
+
+In recent years, several approaches for 2D unified segmentation have been proposed, including MaskFormer [5] and Mask2Former [7]. These methods use a transformer-based architecture to predict masks for three different segmentation tasks simultaneously. OneFormer [21] builds on the same transformer design, but introduces task-conditioned queries, which help the model focus on a specific segmentation task during prediction.
+
+Inspired by the success of OneFormer [21] in 2D, a recent method OneFormer3D [27] introduces a novel multitask unified framework that simultaneously handles 3D semantic, instance, and panoptic segmentation within a single model. Unlike previous approaches, OneFormer3D unifies these tasks through semantic and instance queries in parallel within a transformer decoder, addressing the performance instability by incorporating a new query selection mechanism and an efficient matching strategy, eliminating the need for the Hungarian algorithm, which makes the training process much faster. This approach is trained once on a panoptic dataset, allowing it to outperform existing methods that are specifically tuned for each segmentation task. Although previous work has shown promising results, it still lacks essential multimodal information. In our method, we demonstrate how incorporating this information can significantly improve performance.
+
+3 Methodology
+
+In this section, we introduce our proposed method, Visual-Description-Guided Unified 3D Segmentation (VDG-Uni3DSeg). First, we describe the 3D backbone in Sec. 3.1, which extracts point-wise features from the input point cloud. Next, we detail the multi-modal reference queries in Sec. 3.2, which integrate textual and visual information to enhance segmentation performance. We then present the mask decoder in Sec. 3.3, designed to generate task-specific masks for semantic, instance, and panoptic segmentation. Finally, we describe the loss functions used to train the proposed model in Sec. 3.4.
+
+3.1 3D Backbone
+
+The input to our model is a 3D scene represented as a point cloud 𝐏∈ℝN×6\mathbf{P}\in\mathbb{R}^{N\times 6} containing NN points. Each point consists of three spatial coordinates and three color values. To expedite the training process and improve computational efficiency, we adopt the voxelization approach from [10], which reduces the point cloud to MM superpoints with M<NM<N, allowing the model to focus on meaningful spatial clusters. Subsequently, these superpoints are processed by a sparse 3D U-Net to generate point-wise features, 𝐗∈ℝM×d\mathbf{X}\in\mathbb{R}^{M\times d}, where dd denotes the point embedding dimensionality.
+
+Figure 2: Illustration of the VDG-Uni3DSeg framework. First, we utilize a 3D encoder to extract point-wise features from the input point cloud. Then, the Spatial Enhancement Module refines these features by capturing local spatial relationships. Next, class-specific description queries are generated using LLMs, while image queries are constructed from reference images retrieved from the internet. Both description and image queries are embedded using CLIP. These queries, along with the enhanced point features, are processed through a multi-modal fusion block to generate task-specific masks. The description-based and image-based predictions are then fused to achieve robust semantic segmentation. Finally, instance and semantic segmentation masks are integrated to produce panoptic segmentation results.
+
+Spatial Enhancement Module
+
+To capture the spatial relationships between point-wise features in a 3D scene, we adopt a sparse attention mechanism [9] that integrates contextual information from a randomly sampled subset of the entire point cloud. Specifically, the point-wise features 𝐗\mathbf{X} are first transformed into query, key, and value embeddings:
+
+𝐐=𝐗𝐖q,𝐊=𝐗𝐖k,𝐕=𝐗𝐖v,\mathbf{Q}=\mathbf{X}\mathbf{W}_{q},\ \mathbf{K}=\mathbf{X}\mathbf{W}_{k},\ \mathbf{V}=\mathbf{X}\mathbf{W}_{v},
+
+(1)
+
+where 𝐖q\mathbf{W}_{q}, 𝐖k\mathbf{W}_{k}, and 𝐖v∈ℝd×d\mathbf{W}_{v}\in\mathbb{R}^{d\times d} are learnable weight matrices. For each point feature 𝐱i\mathbf{x}_{i}, attention is calculated using a randomly sampled subset 𝒮i\mathcal{S}_{i}. The spatially enhanced feature is then computed as:
+
+𝐱~i=∑𝐯j∈𝒮iαi,j⋅𝐯j,αi,j=exp⁡(𝐪i⋅𝐤j⊤/d)∑𝐤j∈𝒮iexp⁡(𝐪i⋅𝐤j⊤/d),\widetilde{\mathbf{x}}_{i}=\sum_{\mathbf{v}_{j}\in\mathcal{S}_{i}}\alpha_{i,j}\cdot\mathbf{v}_{j},\ \ \ \alpha_{i,j}=\frac{\exp(\mathbf{q}_{i}\cdot\mathbf{k}_{j}^{\top}/{\sqrt{d}})}{\sum_{{\mathbf{k}_{j}}\in\mathcal{S}_{i}}\exp(\mathbf{q}_{i}\cdot\mathbf{k}_{j}^{\top}/{\sqrt{d}})},
+
+(2)
+
+where 𝒮i\mathcal{S}_{i} denotes a randomly sampled subset of points from the point cloud, and 𝐪i\mathbf{q}_{i}, 𝐤j\mathbf{k}_{j}, 𝐯j∈ℝ1×d\mathbf{v}_{j}\in\mathbb{R}^{1\times d}. Using the subset 𝒮i\mathcal{S}_{i}, the module captures the spatial structure of the overall scene while significantly reducing computational costs. This makes it highly efficient and well-suited for large-scale 3D point cloud processing.
+
+3.2 Multi-Modal Reference Queries
+
+Our approach uses a unified 3D mask decoder to perform semantic, instance, and panoptic segmentation simultaneously. Specifically, we build on the Transformer-based mask decoder framework proposed in [21]. For each segmentation task, we incorporate task-specific queries that interact with the point-wise features to produce the corresponding masks. For instance segmentation, we use instance queries as defined in [21], denoted as 𝐐i​n​s∈ℝK×d\mathbf{Q}_{ins}\in\mathbb{R}^{K\times d}. For semantic segmentation, we introduce multimodal semantic queries to generate masks as described below.
+
+Description Reference Queries To capture fine-grained details for accurate class distinction, we first introduce the LLM-based Description Generator (LLM-DesGen), a pipeline designed to generate descriptive visual details specific to the class. LLM-DesGen is guided by pre-defined description types and example visual descriptions for given classes. In this in-context learning manner, it can be generalized to unseen classes by learning the descriptive patterns. For each candidate class, LLM-DesGen generates KK descriptions for the given class, as follows:
+
+𝐃c=[d1c,…,dKc]=LLM-DesGen​(c),\mathbf{D}^{c}=[d^{c}_{1},\dots,d^{c}_{K}]=\text{LLM-DesGen}(c),
+
+(3)
+
+where 𝐃c\mathbf{D}^{c} represents the descriptions of the cc-th class, and dkcd^{c}_{k} denotes the kk-th description of the cc-th class. Finally, we can get the set of descriptions for all classes: 𝐃=[𝐃1,…,𝐃C]\mathbf{D}=[\mathbf{D}^{1},\dots,\mathbf{D}^{C}]. Next, we utilize a text encoder (i.e., CLIP [40]) to embed these descriptions into description embeddings:
+
+𝐐d=CLIP-T​(𝐃),\mathbf{Q}_{d}=\text{CLIP-T}(\mathbf{D}),
+
+(4)
+
+where 𝐐d∈ℝC×K×d\mathbf{Q}_{d}\in\mathbb{R}^{C\times K\times d} is the description embedding of all classes.
+
+Image Reference Queries To complement the class descriptions, we collect a set of reference images for each class by collecting images from the internet, denoted 𝐎=[𝐎1,…,𝐎C]\mathbf{O}=[\mathbf{O}^{1},\dots,\mathbf{O}^{C}], where 𝐎c=[o1c,…,oLc]\mathbf{O}^{c}=[o_{1}^{c},\dots,o_{L}^{c}] consists of LL images representing the cc-th class. We embed these images using the CLIP image encoder [40] to generate visual embeddings as follows:
+
+𝐐o=CLIP-I​(𝐎),\mathbf{Q}_{o}=\text{CLIP-I}(\mathbf{O}),
+
+(5)
+
+where 𝐐o∈ℝC×L×d\mathbf{Q}_{o}\in\mathbb{R}^{C\times L\times d}. Unlike multiview images in standard training datasets, these internet-sourced images provide diverse representations with broader variations, reducing reliance on extensive annotations.
+
+In Uni3DSeg, description queries provide high-level semantic information, capturing the general appearance and characteristics of each class, while visual queries offer fine-grained visual details.
+
+3.3 Multi-Modal Unified Mask Decoder
+
+Following the approach in [27], we first utilize BB fusion layers to align and blend the information from the point cloud, image, and description domains, enhancing the model’s capacity for accurate multimodal mask prediction. Concretely, we apply cross-attention to integrate 3D information into our task-specific queries. Then, we use a self-attention mechanism and a feed-forward network to combine the cross-modal information within these queries. To preserve the original semantic and visual information, we incorporate a residual structure into the description and image reference queries, as shown in Fig. 2. We then feed these refined queries and the spatially enhanced point features 𝐗~\widetilde{\mathbf{X}} into the main mask decoder DD to generate the corresponding segmentation masks for each query:
+
+𝐌i​n​s=D⁡(𝐐i​n​s,𝐗~),𝐌d=D⁡(𝐐d,𝐗~),𝐌o=D⁡(𝐐o,𝐗~),\displaystyle\!\!\!\mathbf{M}_{ins}=D(\mathbf{Q}_{ins},\widetilde{\mathbf{X}}),\mathbf{M}_{d}=D(\mathbf{Q}_{d},\widetilde{\mathbf{X}}),\mathbf{M}_{o}=D(\mathbf{Q}_{o},\widetilde{\mathbf{X}}),\!\!\!
+
+(6)
+
+where 𝐌i​n​s∈ℝN×S\mathbf{M}_{ins}\in\mathbb{R}^{N\times S} is the predicted instance segmentation mask, 𝐌d∈ℝN×C×K\mathbf{M}_{d}\in\mathbb{R}^{N\times C\times K} and 𝐌o∈ℝN×C×L\mathbf{M}_{o}\in\mathbb{R}^{N\times C\times L} are the semantic segmentation masks predicted by the description and image queries, respectively.
+
+Multi-Modal Segmentation Ensemble To achieve a robust semantic segmentation result, we adopt an ensemble strategy that combines the semantic segmentation outputs of 𝐌d\mathbf{M}_{d} and 𝐌o\mathbf{M}_{o}. Concretely, for each point feature 𝐱m\mathbf{x}_{m}, the description-based semantic prediction 𝐌dm∈ℝC×K\mathbf{M}_{d}^{m}\in\mathbb{R}^{C\times K} represents the similarity scores for all descriptions for each class. To determine the best-matching description for each point, we apply max pooling on 𝐌dm\mathbf{M}_{d}^{m} to obtain the refined description-based prediction 𝐌^dm∈ℝC\widehat{\mathbf{M}}_{d}^{m}\in\mathbb{R}^{C}:
+
+𝐌^dm=maxk⁡(𝐌dm).\widehat{\mathbf{M}}_{d}^{m}=\max_{k}(\mathbf{M}_{d}^{m}).
+
+(7)
+
+Similarly, we obtain the refined image prediction 𝐌^om\widehat{\mathbf{M}}_{o}^{m}. By combining description-based and image-based predictions, the ensemble approach produces a robust semantic segmentation result that leverages both high-level semantic and fine-grained visual details. The final semantic segmentation prediction is computed as:
+
+𝐌s​e​mm=𝐌^dm+𝐌^om,{\mathbf{M}}_{sem}^{m}=\widehat{\mathbf{M}}_{d}^{m}+\widehat{\mathbf{M}}_{o}^{m},
+
+(8)
+
+where 𝐌s​e​mm∈ℝC{\mathbf{M}}_{sem}^{m}\in\mathbb{R}^{C} is the semantic prediction of the mm-th point feature. The final result of semantic segmentation is denoted as 𝐌s​e​m∈ℝM×C{\mathbf{M}}_{sem}\in\mathbb{R}^{M\times C}.
+
+3.4 Training Losses
+
+Following [21], we use a combination of cross-entropy, binary cross-entropy, and Dice losses to optimize the instance mask predictions. For semantic segmentation, in addition to cross-entropy loss, we introduce the Semantic-Visual Contrastive (SVC) Loss, which aligns point features with both description embeddings 𝐐d\mathbf{Q}_{d} and image embeddings 𝐐o\mathbf{Q}_{o}. In contrast to traditional contrastive losses that only align features with a single-modality embedding, the SVC loss promotes multimodal alignment, encouraging spatially enhanced point features 𝐗~\widetilde{\mathbf{X}} to be close to both description embeddings 𝐐d\mathbf{Q}_{d} and image embeddings 𝐐o\mathbf{Q}_{o} of the correct class while pushing them farther from the embeddings of other classes. The SVC loss is defined as follows:
+
+ℒSVC=ℒc​(𝐗~,𝐐d)+ℒc​(𝐗~,𝐐o),\displaystyle\mathcal{L}_{\text{SVC}}=\mathcal{L}_{\text{c}}(\widetilde{\mathbf{X}},\mathbf{Q}_{d})+\mathcal{L}_{\text{c}}(\widetilde{\mathbf{X}},\mathbf{Q}_{o}),
+
+(9)
+
+ℒc​(𝐗~,𝐐)=−𝔼(𝐱~i,𝐪+)​[log⁡exp⁡(sim⁡(𝐱~i,𝐪+)/τ)∑nexp⁡(sim⁡(𝐱~i,𝐪n)/τ)],\displaystyle\mathcal{L}_{\text{c}}(\widetilde{\mathbf{X}},\mathbf{Q})=-\mathbb{E}_{(\tilde{\mathbf{x}}_{i},\mathbf{q}^{+})}\left[\log\frac{\exp(\operatorname{sim}(\tilde{\mathbf{x}}_{i},\mathbf{q}^{+})/\tau)}{\sum_{n}\exp(\operatorname{sim}(\tilde{\mathbf{x}}_{i},\mathbf{q}_{n})/\tau)}\right],
+
+where 𝐪+\mathbf{q}_{+} denotes the positive description or image embedding corresponding to the same class as the point feature 𝐱~i\tilde{\mathbf{x}}_{i}, sim⁡(⋅)\operatorname{sim}(\cdot) denotes the inner product similarity, and τ\tau is the temperature parameter. This loss aligns point features with class-specific embeddings, enhancing both semantic consistency and class discriminability. It also facilitates better integration of information from reference descriptions and images, contributing to a more robust segmentation.
+
+The overall loss function for the unified 3D segmentation is defined as:
+
+ℒa​l​l=ℒb​c​e+ℒd​i​c​e+λ1​ℒc​ei​n​s⏟ℒi​n​s+λ2​ℒc​es​e​m+λ3​ℒS​V​C⏟ℒs​e​m,\mathcal{L}_{all}=\underbrace{\mathcal{L}_{bce}+\mathcal{L}_{dice}+\lambda_{1}\mathcal{L}_{ce}^{ins}}_{\mathcal{L}_{ins}}+\underbrace{\lambda_{2}\mathcal{L}^{sem}_{ce}+\lambda_{3}\mathcal{L}_{SVC}}_{\mathcal{L}_{sem}},
+
+(10)
+
+where λ1\lambda_{1}, λ2\lambda_{2}, and λ3\lambda_{3} are hyperparameters that balance different loss functions.
+
+4 Experiments
+
+4.1 Experimental Setting
+
+Datasets
+
+We evaluate our method on three widely used datasets: S3DIS [2], ScanNet [13], and ScanNet200 [42]. The S3DIS dataset [2] comprises 272 scenes spread over six areas, with annotations for 13 semantic classes. Among these, five furniture categories are defined as thing classes, while the remaining eight are stuff classes for panoptic evaluation. Following the standard evaluation protocol, we evaluate our method on Area-5 and conduct six-fold cross-validation. ScanNet dataset [13] consists of 1,201 scans for training, 312 scans for validation, and 100 scans for testing. The 3D instance segmentation task includes 18 object classes, while the semantic and panoptic segmentation tasks incorporate two additional background classes. ScanNet200 dataset [42] extends ScanNet [13] with finer-grained annotations, containing 198 object classes for instance segmentation and two additional background classes. It follows the same data split as ScanNet [13].
+
+Method Instance Semantic Panoptic
+
+mAP50 mAP mPrec50 mRec50 mIoU PQ PQth PQst
+
+Area-5 validation
+
+PointGroup[22] 57.8
+
+61.9 62.1
+
+DyCo3D[17]
+
+64.3 64.2
+
+SSTNet[32] 59.3 42.7 65.5 64.2
+
+DKNet[56]
+
+70.8 65.3
+
+HAIS[3]
+
+71.1 65.0
+
+TD3D[25] 65.1 48.6 74.4 64.8
+
+SoftGroup[52] 66.1 51.6 73.6 66.6
+
+PBNet[64] 66.4 53.5 74.9 65.4
+
+SPFormer[47] 66.8
+
+72.8 67.1
+
+Mask3D[45] 71.9 57.8 74.3 63.7
+
+SegGCN[30]
+
+63.6
+
+MinkUNet[11]
+
+65.4
+
+PAConv[58]
+
+66.6
+
+KPConv[49]
+
+67.1
+
+PointTransformer[63]
+
+70.4
+
+PointNeXt-XL[39]
+
+70.5
+
+PointTransformerV2[55]
+
+71.6
+
+OneFormer3D [27] 72.0 58.7 79.7 73.0 69.8 62.2 58.4 65.5
+
+VDG-Uni3DSeg (Ours) 73.9 60.1 82.7 73.9 70.8 65.3 65.4 65.2
+
+6-fold cross-validation
+
+PointGroup[22] 64.0
+
+69.6 69.2
+
+HAIS[3]
+
+73.2 69.4
+
+SSTNet[32] 67.8 54.1 73.5 73.4
+
+DKNet[56]
+
+75.3 71.1
+
+TD3D[25] 68.2 56.2 76.3 74.0
+
+SoftGroup[52] 68.9 54.4 75.3 69.8
+
+SPFormer[47] 69.2
+
+74.0 71.1
+
+PBNet[64] 70.6 59.5 80.1 72.9
+
+Mask3D[45] 74.3 61.8 76.5 66.2
+
+PointNet++[38]
+
+56.7
+
+MinkUNet[11]
+
+69.1
+
+KPConv[49]
+
+70.6
+
+PointTransformer[63]
+
+73.5
+
+PointNeXt-XL[39]
+
+74.9
+
+OneFormer3D [27] 72.8 60.4 82.3 72.7 72.8 68.5 61.5 74.5
+
+VDG-Uni3DSeg (Ours) 75.8 63.7 85.5 74.8 73.2 69.1 68.9 72.7
+
+Table 1: Comparison of existing segmentation methods on S3DIS. Our proposed VDG-Uni3DSeg shows significant performance improvement across instance, semantic, and panoptic segmentation tasks.
+
+Evaluation Metrics For 3D semantic segmentation, we evaluate performance based on the mean Intersection over Union (mIoU). For 3D instance segmentation, we compute the mean Average Precision (mAP) across IoU thresholds ranging from 50% to 95%, with increments of 5%. Furthermore, mAP50 and mAP25 represent mAP values calculated at IoU thresholds of 50% and 25%, respectively. For S3DIS, we additionally report mean precision (mPrec) and mean recall (mRec) according to the standard evaluation protocol. 3D panoptic segmentation is evaluated using the Panoptic Quality (PQ) score [24]. We also provide separate evaluations for the categories of things and stuff, denoted PQth and PQst, respectively.
+
+Implementation Details We implement our method using the MMDetection3D framework [12], following OneFormer3D [27]. The training setup utilizes AdamW optimizer with an initial learning rate of 0.0001, a weight decay of 0.05, a batch size of 4, and a polynomial learning rate scheduler with a power of 0.9. We apply standard data augmentations, including horizontal flipping, random rotations along the z-axis, elastic distortion, and random scaling. For each class, we generate 10 descriptions using LLaMA 3.1 [50] and collect reference images from Bing. We then extract the description and image embeddings using CLIP [40]. These embeddings are further projected into the 3D feature space as queries via a multi-layer perceptron.
+
+Method Presented at Instance Semantic Panoptic
+
+mAP25 mAP50 mAP mIoU PQ PQth PQst
+
+Validation split
+
+NeuralBF[48] WACV’23 71.1 55.5 36.0
+
+DyCo3D[17] CVPR’21 72.9 57.6 35.4
+
+SSTNet[32] ICCV’21 74.0 64.3 49.4
+
+HAIS[3] ICCV’21 75.6 64.4 43.5
+
+DKNet[56] ICCV’22 76.9 66.7 50.8
+
+SoftGroup[52] CVPR’22 78.9 67.6 45.8
+
+PBNet[64] ICCV’23 78.9 70.5 54.3
+
+TD3D[25] WACV’24 81.9 71.2 47.3
+
+ISBNet[36] CVPR’23 82.5 73.1 54.5
+
+SPFormer[47] AAAI’23 82.9 73.9 56.3
+
+Mask3D[45] ICRA’23 83.5 73.7 55.2
+
+PointTransformer[63] ICCV’21
+
+70.6
+
+PointNeXt-XL[39] NeurIPS’22
+
+71.5
+
+PointMetaBase-XXL[33] CVPR’23
+
+72.8
+
+PointTransformerV2[55] NeurIPS’22
+
+75.4
+
+SceneGraphFusion[54] CVPR’21
+
+31.5 30.2 43.4
+
+PanopticFusion[35] IROS’19
+
+33.5 30.8 58.4
+
+TUPPer-Map[60] IROS’21
+
+50.2 47.8 71.5
+
+OneFormer3D [27] CVPR’24 86.1 77.2 58.5 75.8 71.3 70.5 86.1
+
+VDG-Uni3DSeg (Ours)
+
+86.3 78.1 58.8 76.3 71.6 71.3 86.3
+
+Hidden test split at 03 Mar. 2025
+
+NeuralBF[48] WACV’23 71.8 55.5 35.3
+
+DyCo3D[17] CVPR’21 76.1 64.1 39.5
+
+PointGroup[22] CVPR’20 77.8 63.6 40.7
+
+SSTNet[32] ICCV’21 78.9 69.8 50.6
+
+HAIS[3] ICCV’21 80.3 69.9 45.7
+
+DKNet[56] ICCV’22 81.5 71.8 53.2
+
+ISBNet[36] CVPR’23 83.5 75.7 55.9
+
+SPFormer[47] AAAI’23 85.1 77.0 54.9
+
+SoftGroup[52] CVPR’22 86.5 76.1 50.4
+
+Mask3D[45] ICRA’23 87.0 78.0 56.6
+
+TD3D[25] WACV’24 87.5 75.1 48.9
+
+OneFormer3D [27] CVPR’24 89.6 80.1 56.6
+
+VDG-Uni3DSeg (Ours)
+
+88.0 80.4 57.6
+
+Table 2: Comparison of existing segmentation methods on ScanNet. Our proposed VDG-Uni3DSeg achieves superior performance across all metrics for instance, semantic, and panoptic segmentation tasks.
+
+4.2 Comparisons with SOTA Methods
+
+We compare our method against state-of-the-art (SOTA) approaches on three datasets. Table 1 presents comparisons on the S3DIS [2] dataset. Across both the Area-5 and 6-fold cross-validation benchmarks, our method demonstrates strong competitive performance compared to SOTA methods. Notably, on the Area-5 benchmark, our method achieves significant improvements in instance segmentation, outperforming previous methods by a large margin. Specifically, VDG-Uni3DSeg achieves a 1.9-point gain in mAP50 and a 3.0-point improvement in mPrec50 over the best-performing baseline. For panoptic segmentation, our method surpasses SOTA methods with a 3.1-point gain in PQ and a remarkable 7.0-point improvement in PQth. Additionally, for semantic segmentation, VDG-Uni3DSeg achieves a 1.0-point improvement in mIoU over our baseline, OneFormer3D [27]. On the 6-fold cross-validation benchmark, VDG-Uni3DSeg achieves similarly notable improvements across all metrics, demonstrating its robustness and effectiveness in different settings.
+
+Method Instance Semantic Panoptic
+
+mAP25 mAP50 mAP mIoU PQ PQth PQst
+
+PointGroup[22]
+
+24.5
+
+PointGroup + LGround[43]
+
+26.1
+
+TD3D[25] 40.4 34.8 23.1
+
+Mask3D[45] 42.3 37.0 27.4
+
+MinkUNet[11]
+
+25.0
+
+MinkUNet + LGround[43]
+
+28.9
+
+OneFormer3D [27] 44.2 40.0 29.0 29.0 31.0 30.5 78.6
+
+VDG-Uni3DSeg (Ours) 45.7 41.2 30.3 28.7 31.4 31.0 78.2
+
+Table 3: Comparison of existing segmentation methods on the ScanNet200 validation split. Our VDG-Uni3DSeg shows competitive performance across instance, semantic, and panoptic segmentation tasks.
+
+Method Instance Semantic Panoptic
+
+mAP25 mAP50 mAP mIoU PQ PQth PQst
+
+baseline 79.5 72.0 58.7 69.8 62.2 58.4 65.5
+
+VDG-Uni3DSeg 80.3 73.9 60.1 70.8 65.3 66.9 65.4
+
+W/O Spatial Enhancement 80.0 73.3 58.1 70.6 64.6 63.8 65.7
+
+W/O Description Query 78.4 72.4 59.6 70.2 64.8 68.9 62.2
+
+W/O Image Query 79.7 72.7 60.0 70.4 65.1 64.3 65.6
+
+W/O SVC Loss 78.0 72.5 58.3 69.0 62.2 61.1 63.8
+
+Table 4: Ablation study evaluating each component of our VDG-Uni3DSeg. ‘W/O’ indicates that the corresponding part of our VDG-Uni3DSeg is removed.
+
+Table 2 presents comparisons on the ScanNet [13] dataset, including results for both the validation split and the hidden test split. In the validation split, our method consistently improves performance across all segmentation tasks, including instance, semantic, and panoptic segmentation. Specifically, for instance segmentation, VDG-Uni3DSeg achieves a 0.9-point improvement in mAP50, demonstrating its enhanced ability to detect and distinguish individual objects. For semantic segmentation, our method achieves a 0.6-point improvement in mIoU, highlighting its improved capability to classify points accurately across the scene. Furthermore, for panoptic segmentation, VDG-Uni3DSeg achieves a 0.8-point improvement in PQth, demonstrating its effectiveness in jointly optimizing instance and semantic predictions. Additionally, VDG-Uni3DSeg also achieves improvements in the ScanNet hidden test set, further highlighting its strong generalization ability. Table 3 presents the results for ScanNet200 [42], which introduces fine-grained classes. VDG-Uni3DSeg achieves state-of-the-art performance in instance and panoptic segmentation, demonstrating its robustness in complex segmentation tasks. Although our model achieves slightly lower semantic mIoU, it remains competitive and maintains balanced performance across all tasks.
+
+These consistent improvements across different datasets highlight the effectiveness of using both visual and description-based references to guide the segmentation process. By integrating multi-modal information, our method enhances the understanding of objects in 3D scenes, leading to significant performance gains.
+
+(a) Ground Truth
+
+(b) OneFormer3D
+
+(c) Description Prediction
+
+(d) Image Prediction
+
+(e) VDG-Uni3DSeg
+
+Figure 3: Qualitative results of semantic segmentation on ScanNet. Compared to OneFormer3D, the Description and Image Prediction modules improve segmentation accuracy, particularly for tables. By integrating both description and image queries, VDG-Uni3DSeg achieves more balanced and consistent segmentation, enhancing the semantic segmentation for small and challenging objects such as doors and chairs.
+
+4.3 Ablation Study
+
+Table 4 presents an ablation study evaluating the contribution of each component in our VDG-Uni3DSeg framework on S3DIS. First, removing the Spatial Enhancement Module slightly degrades the performance, particularly in instance and panoptic segmentation metrics (e.g., a 2-point decrease in mAP and a 0.7-point drop in PQ). This underscores the importance of spatial information in effectively distinguishing instances within the scene. Next, we analyze the impact of reference queries. Removing either the Description Query or the Image Query leads to a significant performance drop, with a more pronounced decline when the Description Query is removed. This demonstrates the benefit of detailed descriptions generated by LLMs in our method. Furthermore, incorporating reference images helps bridge the gap between textual descriptions and the 3D point cloud. By integrating description and image queries, our method enables each point to associate with the most relevant class representation, leading to overall improvements across all segmentation tasks. Finally, removing the SVC Loss causes the most significant drop in instance and panoptic segmentation metrics, including a 2.3-point decline in mAP25 and a 4.2-point drop in PQth. This demonstrates that SVC Loss encourage the model to learn more discriminative segmentation features by leveraging multi-modal queries as anchors for feature alignment. In general, each component of our method contributes to improving feature alignment and overall segmentation performance.
+
+4.4 Qualitative Results
+
+Fig. 3 illustrates the semantic segmentation results of different methods. Compared to OneFormer3D [27], both the Description Prediction and Image Prediction modules improve segmentation accuracy by leveraging reference queries, with notable improvements in identifying tables. However, these individual modules struggle with segmenting complex objects such as chairs and doors. When combining description and image predictions, as in VDG-Uni3DSeg, the segmentation results exhibit more balanced and comprehensive improvements across all object categories. This integration results in more precise and consistent segmentation, demonstrating that while individual queries contribute to performance gains, their combined use in VDG-Uni3DSeg yields the most accurate and robust results. Other results are provided in the supplementary material.
+
+5 Conclusion
+
+We present VDG-Uni3DSeg, a unified 3D segmentation framework that integrates LLM-generated descriptions and internet-sourced images as reference cues to enhance segmentation performance. By leveraging multimodal information, our method improves class and instance differentiation without requiring human annotations or paired multimodal data. To further refine segmentation, we introduce the Semantic-Visual Contrastive (SVC) Loss, which aligns point features with multimodal queries to enhance feature distinctiveness. Additionally, our Spatial Enhancement Module effectively captures long-range spatial relationships, ensuring precise segmentation boundaries while balancing computational cost. Extensive experiments on multiple datasets demonstrate that VDG-Uni3DSeg achieves state-of-the-art performance across semantic, instance, and panoptic segmentation tasks. These results highlight the effectiveness of multimodal guidance in 3D segmentation and pave the way for future research in leveraging external knowledge to further improve 3D scene understanding.
+
+6 Acknowledgment
+
+We would like to express our sincere gratitude to all the reviewers for their valuable and constructive suggestions, which have significantly improved the quality of this work.
+
+References
+
+[1]
+
+Salwa Al Khatib, Mohamed El Amine Boudjoghra, Jean Lahoud, and Fahad Shahbaz Khan.
+
+3d instance segmentation via enhanced spatial and semantic supervision.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 541–550, 2023.
+
+[2]
+
+Iro Armeni, Ozan Sener, Amir R Zamir, Helen Jiang, Ioannis Brilakis, Martin Fischer, and Silvio Savarese.
+
+3d semantic parsing of large-scale indoor spaces.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 1534–1543, 2016.
+
+[3]
+
+Shaoyu Chen, Jiemin Fang, Qian Zhang, Wenyu Liu, and Xinggang Wang.
+
+Hierarchical aggregation for 3d instance segmentation.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 15467–15476, 2021a.
+
+[4]
+
+Shaoyu Chen, Jiemin Fang, Qian Zhang, Wenyu Liu, and Xinggang Wang.
+
+Hierarchical aggregation for 3d instance segmentation.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 15467–15476, 2021b.
+
+[5]
+
+Bowen Cheng, Alex Schwing, and Alexander Kirillov.
+
+Per-pixel classification is not all you need for semantic segmentation.
+
+Advances in Neural Information Processing Systems, 34:17864–17875, 2021a.
+
+[6]
+
+Bowen Cheng, Alex Schwing, and Alexander Kirillov.
+
+Per-pixel classification is not all you need for semantic segmentation.
+
+Advances in Neural Information Processing Systems, 34:17864–17875, 2021b.
+
+[7]
+
+Bowen Cheng, Ishan Misra, Alexander G Schwing, Alexander Kirillov, and Rohit Girdhar.
+
+Masked-attention mask transformer for universal image segmentation.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 1290–1299, 2022a.
+
+[8]
+
+Bowen Cheng, Ishan Misra, Alexander G Schwing, Alexander Kirillov, and Rohit Girdhar.
+
+Masked-attention mask transformer for universal image segmentation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 1290–1299, 2022b.
+
+[9]
+
+Rewon Child, Scott Gray, Alec Radford, and Ilya Sutskever.
+
+Generating long sequences with sparse transformers.
+
+arXiv preprint arXiv:1904.10509, 2019.
+
+[10]
+
+Christopher Choy, JunYoung Gwak, and Silvio Savarese.
+
+4d spatio-temporal convnets: Minkowski convolutional neural networks.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 3075–3084, 2019a.
+
+[11]
+
+Christopher Choy, JunYoung Gwak, and Silvio Savarese.
+
+4d spatio-temporal convnets: Minkowski convolutional neural networks.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 3075–3084, 2019b.
+
+[12]
+
+MMDetection3D Contributors.
+
+MMDetection3D: OpenMMLab next-generation platform for general 3D object detection.
+
+https://github.com/open-mmlab/mmdetection3d, 2020.
+
+[13]
+
+Angela Dai, Angel X Chang, Manolis Savva, Maciej Halber, Thomas Funkhouser, and Matthias Nießner.
+
+Scannet: Richly-annotated 3d reconstructions of indoor scenes.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 5828–5839, 2017.
+
+[14]
+
+Runyu Ding, Jihan Yang, Chuhui Xue, Wenqing Zhang, Song Bai, and Xiaojuan Qi.
+
+Pla: Language-driven open-vocabulary 3d scene understanding.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 7010–7019, 2023.
+
+[15]
+
+Francis Engelmann, Martin Bokeloh, Alireza Fathi, Bastian Leibe, and Matthias Nießner.
+
+3d-mpa: Multi-proposal aggregation for 3d semantic instance segmentation.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 9031–9040, 2020.
+
+[16]
+
+Lei Han, Tian Zheng, Lan Xu, and Lu Fang.
+
+Occuseg: Occupancy-aware 3d instance segmentation.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 2940–2949, 2020.
+
+[17]
+
+Tong He, Chunhua Shen, and Anton Van Den Hengel.
+
+Dyco3d: Robust instance segmentation of 3d point clouds through dynamic convolution.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 354–363, 2021.
+
+[18]
+
+Ji Hou, Angela Dai, and Matthias Nießner.
+
+3d-sis: 3d semantic instance segmentation of rgb-d scans.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 4421–4430, 2019a.
+
+[19]
+
+Ji Hou, Angela Dai, and Matthias Nießner.
+
+3d-sis: 3d semantic instance segmentation of rgb-d scans.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 4421–4430, 2019b.
+
+[20]
+
+Ayush Jain, Pushkal Katara, Nikolaos Gkanatsios, Adam W Harley, Gabriel Sarch, Kriti Aggarwal, Vishrav Chaudhary, and Katerina Fragkiadaki.
+
+Odin: A single model for 2d and 3d perception.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2024.
+
+[21]
+
+Jitesh Jain, Jiachen Li, Mang Tik Chiu, Ali Hassani, Nikita Orlov, and Humphrey Shi.
+
+Oneformer: One transformer to rule universal image segmentation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 2989–2998, 2023.
+
+[22]
+
+Li Jiang, Hengshuang Zhao, Shaoshuai Shi, Shu Liu, Chi-Wing Fu, and Jiaya Jia.
+
+Pointgroup: Dual-set point grouping for 3d instance segmentation.
+
+In Proceedings of the IEEE/CVF conference on computer vision and Pattern recognition, pages 4867–4876, 2020a.
+
+[23]
+
+Li Jiang, Hengshuang Zhao, Shaoshuai Shi, Shu Liu, Chi-Wing Fu, and Jiaya Jia.
+
+Pointgroup: Dual-set point grouping for 3d instance segmentation.
+
+In Proceedings of the IEEE/CVF conference on computer vision and Pattern recognition, pages 4867–4876, 2020b.
+
+[24]
+
+Alexander Kirillov, Kaiming He, Ross Girshick, Carsten Rother, and Piotr Dollár.
+
+Panoptic segmentation.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 9404–9413, 2019.
+
+[25]
+
+Maksim Kolodiazhnyi, Danila Rukhovich, Anna Vorontsova, and Anton Konushin.
+
+Top-down beats bottom-up in 3d instance segmentation.
+
+arXiv preprint arXiv:2302.02871, 2023.
+
+[26]
+
+Maxim Kolodiazhnyi, Anna Vorontsova, Anton Konushin, and Danila Rukhovich.
+
+Oneformer3d: One transformer for unified point cloud segmentation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2024a.
+
+[27]
+
+Maxim Kolodiazhnyi, Anna Vorontsova, Anton Konushin, and Danila Rukhovich.
+
+Oneformer3d: One transformer for unified point cloud segmentation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 20943–20953, 2024b.
+
+[28]
+
+Abhijit Kundu, Xiaoqi Yin, Alireza Fathi, David Ross, Brian Brewington, Thomas Funkhouser, and Caroline Pantofaru.
+
+Virtual multi-view fusion for 3d semantic segmentation.
+
+In Computer Vision–ECCV 2020: 16th European Conference, Glasgow, UK, August 23–28, 2020, Proceedings, Part XXIV 16, pages 518–535. Springer, 2020.
+
+[29]
+
+Jean Lahoud, Bernard Ghanem, Marc Pollefeys, and Martin R Oswald.
+
+3d instance segmentation via multi-task metric learning.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 9256–9266, 2019.
+
+[30]
+
+Huan Lei, Naveed Akhtar, and Ajmal Mian.
+
+Seggcn: Efficient 3d point cloud segmentation with fuzzy spherical kernel.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 11611–11620, 2020.
+
+[31]
+
+Zhihao Liang, Zhihao Li, Songcen Xu, Mingkui Tan, and Kui Jia.
+
+Instance segmentation in 3d scenes using semantic superpoint tree networks.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 2783–2792, 2021a.
+
+[32]
+
+Zhihao Liang, Zhihao Li, Songcen Xu, Mingkui Tan, and Kui Jia.
+
+Instance segmentation in 3d scenes using semantic superpoint tree networks.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 2783–2792, 2021b.
+
+[33]
+
+Haojia Lin, Xiawu Zheng, Lijiang Li, Fei Chao, Shanshan Wang, Yan Wang, Yonghong Tian, and Rongrong Ji.
+
+Meta architecture for point cloud analysis.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 17682–17691, 2023.
+
+[34]
+
+Shih-Hung Liu, Shang-Yi Yu, Shao-Chi Wu, Hwann-Tzong Chen, and Tyng-Luh Liu.
+
+Learning gaussian instance segmentation in point clouds.
+
+arXiv preprint arXiv:2007.09860, 2020.
+
+[35]
+
+Gaku Narita, Takashi Seno, Tomoya Ishikawa, and Yohsuke Kaji.
+
+Panopticfusion: Online volumetric semantic mapping at the level of stuff and things.
+
+In 2019 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pages 4205–4212. IEEE, 2019.
+
+[36]
+
+Tuan Duc Ngo, Binh-Son Hua, and Khoi Nguyen.
+
+Isbnet: a 3d point cloud instance segmentation network with instance-aware sampling and box-aware dynamic convolution.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 13550–13559, 2023.
+
+[37]
+
+Songyou Peng, Kyle Genova, Chiyu Jiang, Andrea Tagliasacchi, Marc Pollefeys, Thomas Funkhouser, et al.
+
+Openscene: 3d scene understanding with open vocabularies.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 815–824, 2023.
+
+[38]
+
+Charles Ruizhongtai Qi, Li Yi, Hao Su, and Leonidas J Guibas.
+
+Pointnet++: Deep hierarchical feature learning on point sets in a metric space.
+
+Advances in neural information processing systems, 30, 2017.
+
+[39]
+
+Guocheng Qian, Yuchen Li, Houwen Peng, Jinjie Mai, Hasan Hammoud, Mohamed Elhoseiny, and Bernard Ghanem.
+
+Pointnext: Revisiting pointnet++ with improved training and scaling strategies.
+
+Advances in Neural Information Processing Systems, 35:23192–23204, 2022.
+
+[40]
+
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, et al.
+
+Learning transferable visual models from natural language supervision.
+
+In International conference on machine learning, pages 8748–8763. PMLR, 2021.
+
+[41]
+
+Damien Robert, Bruno Vallet, and Loic Landrieu.
+
+Learning multi-view aggregation in the wild for large-scale 3d semantic segmentation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5575–5584, 2022.
+
+[42]
+
+David Rozenberszki, Or Litany, and Angela Dai.
+
+Language-grounded indoor 3d semantic segmentation in the wild.
+
+In Proceedings of the European Conference on Computer Vision (ECCV), 2022a.
+
+[43]
+
+David Rozenberszki, Or Litany, and Angela Dai.
+
+Language-grounded indoor 3d semantic segmentation in the wild.
+
+In European Conference on Computer Vision, pages 125–141. Springer, 2022b.
+
+[44]
+
+Jonas Schult, Francis Engelmann, Alexander Hermans, Or Litany, Siyu Tang, and Bastian Leibe.
+
+Mask3D: Mask Transformer for 3D Semantic Instance Segmentation.
+
+In International Conference on Robotics and Automation (ICRA), 2023a.
+
+[45]
+
+Jonas Schult, Francis Engelmann, Alexander Hermans, Or Litany, Siyu Tang, and Bastian Leibe.
+
+Mask3d: Mask transformer for 3d semantic instance segmentation.
+
+In 2023 IEEE International Conference on Robotics and Automation (ICRA), pages 8216–8223. IEEE, 2023b.
+
+[46]
+
+Jiahao Sun, Chunmei Qing, Junpeng Tan, and Xiangmin Xu.
+
+Superpoint transformer for 3d scene instance segmentation.
+
+In Proceedings of the AAAI Conference on Artificial Intelligence, 2023a.
+
+[47]
+
+Jiahao Sun, Chunmei Qing, Junpeng Tan, and Xiangmin Xu.
+
+Superpoint transformer for 3d scene instance segmentation.
+
+In Proceedings of the AAAI Conference on Artificial Intelligence, pages 2393–2401, 2023b.
+
+[48]
+
+Weiwei Sun, Daniel Rebain, Renjie Liao, Vladimir Tankovich, Soroosh Yazdani, Kwang Moo Yi, and Andrea Tagliasacchi.
+
+Neuralbf: Neural bilateral filtering for top-down instance segmentation on point clouds.
+
+In Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision, pages 551–560, 2023c.
+
+[49]
+
+Hugues Thomas, Charles R Qi, Jean-Emmanuel Deschaud, Beatriz Marcotegui, François Goulette, and Leonidas J Guibas.
+
+Kpconv: Flexible and deformable convolution for point clouds.
+
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 6411–6420, 2019.
+
+[50]
+
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, et al.
+
+Llama: Open and efficient foundation language models.
+
+arXiv preprint arXiv:2302.13971, 2023.
+
+[51]
+
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin.
+
+Attention is all you need.
+
+Advances in neural information processing systems, 30, 2017.
+
+[52]
+
+Thang Vu, Kookhoi Kim, Tung M Luu, Thanh Nguyen, and Chang D Yoo.
+
+Softgroup for 3d instance segmentation on point clouds.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 2708–2717, 2022.
+
+[53]
+
+Weiyue Wang, Ronald Yu, Qiangui Huang, and Ulrich Neumann.
+
+Sgpn: Similarity group proposal network for 3d point cloud instance segmentation.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 2569–2578, 2018.
+
+[54]
+
+Shun-Cheng Wu, Johanna Wald, Keisuke Tateno, Nassir Navab, and Federico Tombari.
+
+Scenegraphfusion: Incremental 3d scene graph prediction from rgb-d sequences.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 7515–7525, 2021.
+
+[55]
+
+Xiaoyang Wu, Yixing Lao, Li Jiang, Xihui Liu, and Hengshuang Zhao.
+
+Point transformer v2: Grouped vector attention and partition-based pooling.
+
+Advances in Neural Information Processing Systems, 35:33330–33342, 2022a.
+
+[56]
+
+Yizheng Wu, Min Shi, Shuaiyuan Du, Hao Lu, Zhiguo Cao, and Weicai Zhong.
+
+3d instances as 1d kernels.
+
+In European Conference on Computer Vision, pages 235–252. Springer, 2022b.
+
+[57]
+
+Zihao Xiao, Longlong Jing, Shangxuan Wu, Alex Zihao Zhu, Jingwei Ji, Chiyu Max Jiang, Wei-Chih Hung, Thomas Funkhouser, Weicheng Kuo, Anelia Angelova, et al.
+
+3d open-vocabulary panoptic segmentation with 2d-3d vision-language distillation.
+
+In European Conference on Computer Vision, pages 21–38. Springer, 2025.
+
+[58]
+
+Mutian Xu, Runyu Ding, Hengshuang Zhao, and Xiaojuan Qi.
+
+Paconv: Position adaptive convolution with dynamic kernel assembling on point clouds.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 3173–3182, 2021.
+
+[59]
+
+Bo Yang, Jianan Wang, Ronald Clark, Qingyong Hu, Sen Wang, Andrew Markham, and Niki Trigoni.
+
+Learning object bounding boxes for 3d instance segmentation on point clouds.
+
+Advances in neural information processing systems, 32, 2019.
+
+[60]
+
+Zhiliu Yang and Chen Liu.
+
+Tupper-map: Temporal and unified panoptic perception for 3d metric-semantic mapping.
+
+In 2021 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), pages 1094–1101. IEEE, 2021.
+
+[61]
+
+Li Yi, Wang Zhao, He Wang, Minhyuk Sung, and Leonidas J Guibas.
+
+Gspn: Generative shape proposal network for 3d instance segmentation in point cloud.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 3947–3956, 2019.
+
+[62]
+
+Biao Zhang and Peter Wonka.
+
+Point cloud instance segmentation using probabilistic embeddings.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 8883–8892, 2021.
+
+[63]
+
+Hengshuang Zhao, Li Jiang, Jiaya Jia, Philip HS Torr, and Vladlen Koltun.
+
+Point transformer.
+
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 16259–16268, 2021.
+
+[64]
+
+Weiguang Zhao, Yuyao Yan, Chaolong Yang, Jianan Ye, Xi Yang, and Kaizhu Huang.
+
+Divide and conquer: 3d point cloud instance segmentation with point-wise binarization.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 562–571, 2023.
+
+Appendix
+
+Appendix A Ablation Study
+
+About Spatial Enhancement Module (SEM) Full attention over all points is prohibitively expensive, especially for large-scale point clouds. To address this, our SEM adopts a fixed-size subset sampling strategy, which significantly reduces computational cost while still allowing each point to access contextual information. We present results on ScanNet using different sampling sizes in Table R5. Increasing the size leads to improvements. But larger sizes will cause increased computational cost. These results, together with the ablation study, validate that the module is both effective and necessary.
+
+size mAP50 mAP mPrec50 mRec50 mIoU PQ
+
+16 77.0 56.9 85.3 76.5 75.0 70.1
+
+64 77.0 57.9 86.0 76.1 75.9 70.8
+
+128 78.1 58.8 86.1 78.0 76.3 71.6
+
+Table R5: Effect of different sample size on ScanNet.
+
+Method mAP50 mAP mPrec50 mRec50 mIoU PQ
+
+rand1 72.5 58.5 79.3 72.9 71.7 62.0
+
+rand2 72.1 57.6 81.9 75.2 71.3 63.5
+
+Ours 73.9 60.1 82.7 73.9 70.8 65.3
+
+Table R6: Comparision with random images on S3DIS.
+
+Figure 4: The qualitative results of the instance segmentation on ScanNet.
+
+Figure 5: The qualitative results of the panoptic segmentation on ScanNet.
+
+About internet images We collect 20 images per class and select the top-5 most relevant ones based on their CLIP similarity with corresponding class name. We also test with 2 random image sets on S3DIS. As shown in Table R6, CLIP-selected images perform better overall, which shows that high-quality images are more beneificial, especially those paired multi-view images. The internet images offers a lightweight and easily accessible alternative, in contrast to methods [28, 41, 37] that use paired multi-view images. Our approach is the first to leverage a small number of unpaired general images and textual descriptions for enhancing 3D point cloud segmentation. We agree, however, that bridging the remaining gap to models that leverage paired multi-view inputs remains a challenging problem. In future work, we plan to explore stronger image–point-cloud alignment techniques, enabling more effective use of easily collected general images to enhance 3D scene understanding, including in open-vocabulary settings.
+
+Appendix B Qualitative Results
+
+Fig.4 presents qualitative comparisons of instance segmentation results on ScanNet, where VDG-Uni3DSeg is evaluated against the baseline OneFormer3D[27]. Our approach exhibits a strong ability to distinguish individual object instances, particularly excelling in cluttered environments with complex spatial arrangements. By leveraging LLM-generated descriptions and reference images, our method enhances class-specific feature learning, resulting in more consistent instance segmentation.
+
+Fig. 5 further showcases the panoptic segmentation results on ScanNet. VDG-Uni3DSeg produces more coherent and consistent segmentation across both stuff and thing categories. Notably, our approach significantly enhances the consistency of stuff regions, effectively reducing misclassification in large homogeneous areas while preserving precise instance differentiation. These qualitative results show the robustness of our method in complex 3D scenes.

@@ -1,0 +1,707 @@
+Semantic Frame Interpolation
+
+Yijia Hong
+
+Jiangning Zhang
+
+Affiliation: Tencent YouTu Lab
+
+Ran Yi
+
+Yuji Wang
+
+Weijian Cao
+
+Affiliation: Tencent YouTu Lab
+
+Xiaobin Hu
+
+Affiliation: Tencent YouTu Lab
+
+Zhucun Xue
+
+Yabiao Wang
+
+Affiliation: Tencent YouTu Lab
+
+Chengjie Wang
+
+Affiliation: Tencent YouTu Lab
+
+Lizhuang Ma
+
+Shanghai Jiao Tong University Shanghai Innovation Institute Zhejiang University ††thanks: Work done during internship at Tencent YouTu Lab.
+
+Abstract
+
+Generating intermediate video content of varying lengths based on given first and last frames, along with text prompt information, offers significant research and application potential. However, traditional frame interpolation tasks primarily focus on scenarios with a small number of frames, no text control, and minimal differences between the first and last frames. Recent community developers have utilized large video models represented by Wan to endow frame-to-frame capabilities. However, these models can only generate a fixed number of frames and often fail to produce satisfactory results for certain frame lengths, while this setting lacks a clear official definition and a well-established benchmark. In this paper, we first propose a new practical Semantic Frame Interpolation (SFI) task from the perspective of academic definition, which covers the above two settings and supports inference at multiple frame rates. To achieve this goal, we propose a novel SemFi model building upon Wan2.1, which incorporates a Mixture-of-LoRA module to ensure the generation of high-consistency content that aligns with control conditions across various frame length limitations. Furthermore, we propose SFI-300K, the first general-purpose dataset and benchmark specifically designed for SFI. To support this, we collect and process data from the perspective of SFI, carefully designing evaluation metrics and methods to assess the model’s performance across multiple dimensions, encompassing image and video, and various aspects, including consistency and diversity. Through extensive experiments on SFI-300K, we demonstrate that our method is particularly well-suited to meet the requirements of the SFI task. Project page.
+
+Figure 1: Left: (a) Conventional video frame interpolation approaches (illustrated here with an SVD-aided method) are limited to producing a small number of frames or low-density information; (b) Foundation-video-model-based frame-to-frame frameworks exhibit a stronger bias toward long-range generation, but are suboptimal for short-term frame generation. (c) Our SemFi approach uses a single unified model to achieve versatile intermediate frame generation that maintains semantic coherence with text descriptions. Right: Standardized evaluation results. Our method demonstrates superior performance on semantic frame interpolation tasks compared to prior video interpolation methods and frame-to-frame frameworks.
+
+1 Introduction
+
+Synthesizing intermediate frames between two given images has significant practical value in applications such as video editing, animation production, and augmented reality, where smooth transitions and semantically consistent content creation are crucial. Recent approaches for this task can be broadly categorized into two paradigms: Video Frame Interpolation (VFI) and Foundation-Video-Model (FVM)-based frame-to-frame generation. Conventional VFI methods [31], including flow-based [9, 29], kernel-driven [6, 4], or even recent SD-aided techniques [41, 51, 48], achieve high fidelity for short-term interpolation but remain constrained by their reliance on local motion priors and limited training data. Consequently, they struggle with large temporal displacements and lack explicit semantic controllability, as their frame-by-frame optimization is agnostic to high-level scene dynamics. In contrast, emerging FVM-based approaches [24, 39] leverage large video diffusion models to produce long-range, semantically coherent transitions by exploiting rich temporal priors. However, these methods often exhibit suboptimal performance in fine-grained, short-term frame generation, leading to artifacts or misalignments when only a few intermediate frames are required. These limitations present two key challenges: (1) achieving high visual fidelity while preserving precise instruction-following capability—ensuring generated content adheres to both low-level motion consistency and high-level user directives; and (2) enabling robust multi-scale generation—developing a unified framework that adaptively optimizes for both short-term precision and long-term coherence without sacrificing perceptual quality or temporal stability across varying frame counts.
+
+To address these challenges, we present a comprehensive solution spanning task formulation, dataset construction, and methodological innovation. First, we propose Semantic Frame Interpolation (SFI), a novel and generalized task setting aligned with emerging technical trends. Traditional VFI focuses primarily on synthesizing a fixed, limited number of intermediate frames (typically fewer than 25) between adjacent frames with minimal visual differences, offering no control over the generated content. However, our SFI task accepts two potentially dissimilar input frames and optional textual guidance to generate intermediate sequences of arbitrary length. This advanced formulation enables the handling of substantially different input frames while supporting precise control through text prompts and accommodating unrestricted frame count requirements. The combination of conditional frame semantic extraction, contextual (video-text) semantic fusion, and frame adaptive semantic reasoning (texture understanding for fewer frames and subject semantic understanding for longer frames) collectively forms the SEMANTIC completion for the frame interpolation task. Moreover, while VFI is primarily limited to applications such as slow motion generation, frame rate improvement, and frame recovery, our SFI framework extends these capabilities to enable advanced applications, including intelligent scene transitions, special effects blending, and creative video generation with semantic level control, which brings a significant expansion of the practical utility for frame interpolation technologies in professional video production and digital content creation. Second, at the methodology level, we develop SemFi, a novel end-to-end framework that innovatively adapts FVM architectures for SFI. We augment the explicit and implicit information injected into the model to achieve control over the content of the first and last frames. Meanwhile, recognizing the critical need for frame-adaptive processing, we introduce a dynamic Mixture-of-LoRA architecture where specialized adapters are automatically selected based on target frame counts, enabling optimized performance across different interpolation intervals. This integrated approach enables high-quality interpolation results regardless of output sequence length while maintaining strict adherence to user specifications. Finally, to support the ambitious task, we construct SFI-300K, a large-scale multimodal dataset featuring 300,000 high-quality video clips spanning diverse content categories and frame intervals (5-81 frames). Each sample includes rich and high-density captions. Building upon this foundation, we introduce SFIBench, the first standardized evaluation framework for SFI that assesses model performance in multiple dimensions, including temporal consistency, visual quality, and instruction adherence at various generation lengths.
+
+In summary, our contributions are threefold:
+
+•
+
+We formally define Semantic Frame Interpolation as a novel generative in-betweening paradigm that enables customized intermediate content generation under more challenging control conditions, significantly expanding the diversity of producible outputs.
+
+•
+
+We propose SemFi, a novel framework for SFI, introducing Mixture-of-LoRA for adaptive generation. It achieves better performance on arbitrary frame counts while maintaining precise control.
+
+•
+
+We introduce SFI-300K, the first large-scale dataset for SFI, featuring 300k diverse clips with rich annotations. The accompanying SFIBench provides standardized evaluation across fidelity, coherence, and instruction adherence at varying generation lengths.
+
+2 Related Work
+
+Video Frame Interpolation. Video frame interpolation (VFI) [10, 19] generates intermediate frames in a video sequence to boost frame rate and visual smoothness, with methods mainly categorized into kernel-based, optical flow-based, and diffusion-based. Kernel-based methods [6] convolve source frames with adaptive [4, 26], deformable [38, 44], or attention map kernels [23, 33] to create intermediate frames, performing well in simple scenarios [7] but limited by kernel size and interpolation positions in complex motion cases [27]. Optical flow-based methods [9, 29] use optical flows for interpolation, which estimate flow between frames and apply warping techniques [25, 34], with some methods incorporating flow reversal or predicting intermediate flows [25, 50, 32]. They have high computational complexity and perform poorly in complex scenarios [28]. With diffusion models’ development [13, 47], diffusion-based VFI models emerged [8, 14, 51]. Strategies include training with large-scale data [16, 17, 45] and using pre-trained models with new sampling, e.g., TRF [11] and VIBIDSampler [48] for better quality and efficiency. In general, kernel-based and optical flow-based methods struggle in complex scenarios, and existing diffusion-based methods are motion-dependent, limiting interpolation diversity. To solve these problems, we introduce the Semantic Frame Interpolation (SFI) task, aiming for more diverse and accurate interpolation.
+
+Video Generation Models. Early video diffusion models like Stable Video Diffusion [3], AnimateDiff [12] extend pretrained 2D UNets for images. They add extra modules to manage temporal attention, implementing a 2D+1D attention mechanism within the 2D latent space of a pretrained 2D VAE. Later, Sora [5] plays a crucial role in this development by demonstrating the scalability and numerous benefits of the diffusion transformer (DiT) architecture. Subsequently, recent works like CogVideoX [49], Hunyuan Video [20], and Wan [39], which adopt the DiT architecture, have achieved outstanding results, further validating the effectiveness of this approach. Despite these advances, current video generation research mainly focuses on text-to-video and single-image tasks. Frame interpolation between the first and last frames, a practical and important function, remains under-explored. Existing solutions, whether open-source like Wan [39] or closed-source like Kling [24]), struggle with large frame differences and have limitations in the scale of generated frames. In contrast, our model effectively handles complex, changing scenarios and flexibly addresses multi-scale issues, enabling high-quality frame interpolation with enhanced adaptability and precision.
+
+3 Methodology: Formulation, Architecture and Dataset
+
+This section formally establishes the conceptual foundation of Semantic Frame Interpolation (SFI) by presenting its precise definition and technical formulation. Building upon this theoretical framework, we subsequently introduce SemFi, our novel neural architecture that synergistically combines foundation model priors with adaptive low-rank adaptations for controllable intermediate frame generation. The section culminates with the presentation of SFI-300K, the first comprehensive benchmark dataset specifically designed for SFI tasks, which establishes standardized evaluation protocols, including rich and diverse assessment metrics. Our methodological pipeline progresses from theoretical formulation (Sec.3.1) to architectural innovation (Sec.3.2) and finally to benchmark establishment (Sec.3.3), providing complete coverage of both algorithmic and evaluative dimensions for advancing SFI research.
+
+3.1 A New Task: Semantic Frame Interpolation
+
+In the domain of video processing and generation, video frame interpolation constitutes a fundamental task that has traditionally focused on synthesizing intermediate frames between adjacent temporal samples to enhance video fluency and temporal resolution. Conventional interpolation methodologies [10, 19], while effective for limited frame generation scenarios, exhibit two principal limitations: (1) they are inherently constrained to producing only short sequences of intermediate frames or low information content, typically between closely spaced temporal samples, and (2) they lack mechanisms for semantic control through natural language guidance, rendering them unsuitable for creative applications requiring high-level content manipulation. Conversely, FVM-based frame-to-frame models [24, 39] demonstrate remarkable capabilities in producing extended video sequences conditioned on start and end frames, yet frequently underperform when tasked with generating precise, short-frame interpolations due to their inherent bias toward long-term temporal modeling.
+
+Problem Formulation. To address these complementary limitations and establish a unified framework for flexible video interpolation, we formally propose the Semantic Frame Interpolation (SFI) paradigm. Given the first and last frames, a text prompt, and the desired frame count, this novel task aims to generate an intermediate frame sequence that maintains both semantic coherence with the text and visual continuity. The formulation provides flexible control over the number of generated frames while enabling semantic guidance through text prompts. Mathematically, If∈ℝH×W×CI_{f}\in\mathbb{R}^{H\times W\times C} and Il∈ℝH×W×CI_{l}\in\mathbb{R}^{H\times W\times C} denote the first and last frames respectively, TT represent a text prompt describing desired content transitions, and N∈ℤ+N\in\mathbb{Z}^{+} specify the required number of intermediate frames. The generated sequence is represented as {I1,I2,…,IN}\{I_{1},I_{2},...,I_{N}\}, where IiI_{i} corresponds to the ii-th intermediate frame. We define SFI as a function ℱ\mathcal{F} that takes these inputs and outputs the frame sequence: {I1,I2,…,IN}\{I_{1},I_{2},...,I_{N}\}=ℱ⁡(If,Il,T,N)=\mathcal{F}(I_{f},I_{l},T,N).
+
+More generally, we formulate this as a conditional generation problem. Let p(I1:N|If,Il,T,N)p(I_{1:N}|I_{f},I_{l},T,N) represent the conditional probability distribution of generating intermediate frames given the inputs. The objective of SFI is to sample the most plausible sequence from this distribution: {I1,I2,…,IN}∼p(I1:N|If,Il,T,N)\{I_{1},I_{2},...,I_{N}\}\sim p(I_{1:N}|I_{f},I_{l},T,N). Notably, this framework generalizes to two special cases: when NN is small and T=∅T=\emptyset, it reduces to traditional video frame interpolation; when NN is large, it becomes equivalent to FVM-based frame-to-frame generation.
+
+In summary, given start frame IfI_{f}, end frame IlI_{l}, text prompt TT, and frame count NN, the goal of SFI is to learn a conditional generation model pθ(I1:N|If,Il,T,N)p_{\theta}(I_{1:N}|I_{f},I_{l},T,N), where θ\theta represents the model parameters. The optimal sequence satisfies:
+
+{I1,I2,…,IN}=argmaxI1:Npθ(I1:N|If,Il,T,N).\{I_{1},I_{2},...,I_{N}\}=\arg\max_{I_{1:N}}p_{\theta}(I_{1:N}|I_{f},I_{l},T,N).
+
+(1)
+
+3.2 SemFi: Mixture-of-LoRA for Semantic Multi-Frame Interpolation
+
+Building upon the formal definition of SFI, we propose SemFi, a novel architecture constructed upon the 14B-parameter Wan2.1 image-to-video (I2V) foundation model [39]. Our design harnesses the powerful priors of FVMs while introducing precise semantic control over intermediate frame generation. Besides, to achieve robust performance across varying frame counts, SemFi incorporates a Mixture-of-LoRA (MoL) mechanism that dynamically activates specialized adapters based on target frame requirements, enabling unified “interpolation", “transition", and “generation". The overall framework of SemFi is shown in Fig. 2.
+
+Conditional Information Injection. Formulated through the lens of FVMs, SFI is fundamentally a more strictly constrained I2V generation task where both the start and end frames serve as boundary conditions, which inspires us to adopt the Wan-I2V architecture as our backbone. Unlike text-to-video models, I2V additionally processes a concatenated tensor IcI_{c}, the guidance frames, along the temporal dimension, consisting of the condition image (the initial frame) and zero-filled subsequent frames, which is then encoded by Wan-VAE into latent representations. Meanwhile, Wan-I2V introduces a binary mask MM distinguishing preserved (1) and generated (0) frames. After projection, IcI_{c}, MM and the noisy latent are channel-concatenated for Wan-DiT processing. Moreover, Wan-I2V utilizes the image encoder of CLIP to extract the feature representation of the condition image and injects it into DiT through cross-attention after projection. To extend the original single-image conditioning to dual-frame control while maintaining compatibility with the Wan-I2V architecture, we implement three key modifications to the feature processing pipeline: First, the guidance frame construction is reformulated by setting the initial frame IfI_{f} and the last frame IlI_{l} as the first and last elements of the temporal sequence respectively, with zero-padded intermediate frames occupying positions 11 to N−2N-2. Second, the binary mask MM is correspondingly configured with M0=MN−1=1M_{0}=M_{N-1}=1 and M1:N−2=0M_{1:N-2}=0. At last, CLIP image embeddings from both condition frames are summed before projection, maintaining the original cross-attention injection mechanism. These modifications help SemFi maintain Wan’s text-conditioning capability while enabling dual endpoint control.
+
+Figure 2: SemFi model architecture. SemFi employs a Mixture-of-LoRA module to dynamically activate the most suitable LoRA parameters for the target frame count, enabling high-quality semantic frame interpolation across diverse frame generation requirements.
+
+Mixture-of-LoRA for Multi-Frame Generation. Fine-tuning SemFi by training LoRA is intuitive and efficient. However, our preliminary experiments with single-LoRA adaptation on the multi-frame scale SFI-300K dataset revealed a fundamental limitation: a unified low-rank adaptation matrix struggles to capture the distinct feature distributions required for different interpolation scales. This motivates our proposed Mixture-of-LoRA (MoL) architecture, which introduces specialized expert generation while preserving shared knowledge transfer. The MoL employs 1 universal LoRA and 6 frame-count-specific LoRA experts. The universal LoRA Δ​WU\Delta W_{U} is a base adapter trained on all frame counts that captures interpolation-invariant features, including motion consistency and semantic preservation across scales. This module remains active throughout all training and inference phases. The expert LoRAs {Δ​WEs}s∈S\{\Delta W_{E_{s}}\}_{s\in S} are frame-specific adapters specializing in six different discrete frame counts SS. For any forward process, exactly one expert LoRA is selectively activated, which exclusively specializes in enhancing the interpolation characteristics of a certain frame count. For target frame counts outside the trained discrete scales SS, SemFi automatically selects the most appropriate expert LoRA by minimizing the absolute temporal distance |N−s||N-s| where s∈Ss\in S, ensuring graceful generalization to unseen interpolation requirements. The complete adaptation is:
+
+Δ​W=Δ​WU+Δ​WEs,s=arg⁡mins∈S​|N−s|.\Delta W=\Delta W_{U}+\Delta W_{E_{s}},~~~s=\arg\min_{s\in S}|N-s|.
+
+(2)
+
+We define the frame count set for expert LoRAs as S={5,9,17,33,65,81}S=\{5,9,17,33,65,81\}, a carefully designed scheme that comprehensively addresses diverse requirements ranging from short-range interpolation to long-term generation. Specifically, the 5-frame and 9-frame configurations target conventional video “interpolation" tasks, capable of handling fine-grained motion continuity for subtle temporal transitions. The intermediate 17-frame and 33-frame settings cater to medium-length scene “transitions", particularly suitable for processing gradually evolving content with moderate temporal dynamics. The extended 65-frame and 81-frame setups are designed for long-term cross-content “generation", effectively supporting synthesis between endpoints with significant semantic variations. This hierarchical partitioning enables specialized adaptation across the entire spectrum of temporal scales while maintaining optimal parameter efficiency.
+
+3.3 SFI-300K: A High-Quality and Large-Scale SFI Dataset
+
+Table 1: Comparison with popular frame interpolation datasets on different attributes.
+
+Dataset
+
+Year
+
+Total
+
+Minutes
+
+Total
+
+Videos
+
+Source
+
+Resolution
+
+Frames
+
+Semantic
+
+Information
+
+Task
+
+Domain
+
+UCF101 [35] 2012 1600 13320 320×\times240 29∼\sim1776 ✘ VFI
+
+Vimeo90K [46] 2019 - 73,171 448×\times256 3 ✘ VFI
+
+Xiph [25] 2020 4 19 4096×\times2160 255∼\sim1200 ✘ VFI
+
+Inter4K [36] 2021 83 1,000 3840×\times2160 300 ✘ VFI
+
+GI Datasets [41] 2024 8 113 1024×\times576 97 ✘ VFI
+
+SFI-300K 2025 5833 300,000 1920×\times1080, 1080×\times1920, 2048×\times1080,… 5∼\sim81 ✔ SFI
+
+Figure 3: Dataset Analysis. (a) SFI-300K demonstrates substantial diversity across video categories; (b) SFI-300K exhibits a broader distribution of CLIP scores and flow scores, indicating richer variation in content and motion between the first and last frames.
+
+3.3.1 Data Collection and Annotation
+
+As shown in Tab. 1, previous datasets related to SFI have several key limitations. The datasets employed by SOTA methods in frame interpolation are either relatively small in scale, lack semantic cues, or consist of short ground-truth videos that contain few frames—often with minimal differences between the first and last frames. While recent advancements in large video models have led to the release of high-quality, large-scale video datasets, these are more general in nature and are not specifically designed for SFI tasks. As a result, they fall short in meeting the unique requirements for model training and evaluation. To address these gaps, we curate a dataset specifically tailored for the SFI task, building upon the publicly available datasets used in Open Sora Plan [22]. Our dataset is carefully constructed by filtering based on the degree of difference between the first and last frames, segmenting multi-frame clips, and annotating high-quality captions.
+
+To standardize the data and ensure the effectiveness of subsequent operations, we first filter out videos 𝒱filtered\mathcal{V}_{\text{filtered}} with a frame rate (FPS) less than or equal to 30 and a total frame count between fmaxf_{\text{max}} and 4​fmax4f_{\text{max}}, where fmaxf_{\text{max}} is the maximum frame count in our multi-frame scale dataset, set to 81 frames. Next, we extract the first and last frames of each video and use the CLIP [30] and RAFT [37] methods to compute the CLIP score ScS_{c} and flow score SfS_{f}. The CLIP score quantifies the similarity between the image features of the first and last frames, with a higher ScS_{c} indicating greater similarity. The flow score [40] represents the average optical flow L2L_{2}-norm across all pixels, with a higher SfS_{f} indicating greater differences between the first and last frames. By analyzing the CLIP and flow scores across all videos, we define high and low thresholds for each score and remove any videos that fall outside the threshold range. This ensures that the final dataset contains only videos with meaningful changes between the first and last frames. Following this, we perform multi-frame trimming of the videos according to the frame count set SS mentioned in Sec. 3.2. The final ground truth videos 𝒱\mathcal{V} are generated through the segmentation process:
+
+𝒱=⋃vCut​(v,f2−s2,f2+s2),s∈S={5,9,17,33,65,81},\mathcal{V}=\bigcup_{v}\text{Cut}(v,\frac{f}{2}-\frac{s}{2},\frac{f}{2}+\frac{s}{2}),\quad s\in S=\{5,9,17,33,65,81\},
+
+(3)
+
+where v∈𝒱filteredv\in\mathcal{V}_{\text{filtered}} represents a video to be segmented, Cut​(v,x,y)\text{Cut}(v,x,y) refers to extracting the clip from the xx-th frame to the yy-th frame from video vv, and ff is the number of frames in video vv. We then use the Qwen2.5-VL-32B [2] model and a carefully designed prompt to annotate all clips with high-perception, high-information-density long-text semantic captions 𝒞\mathcal{C}, finally resulting in the dataset SFI-300K 𝒟={𝒱,𝒞}\mathcal{D}=\{\mathcal{V},\mathcal{C}\}, containing 300,000 video clips. Tab. 1 and Fig. 3 show SFI-300K’s better alignment with SFI task requirements than other datasets.
+
+3.3.2 SFIBench
+
+We construct a benchmark test set by randomly selecting 100 videos from SFI-300K, extracting all 6 different frame scales per video (totaling 600 video clips). We then employ the following metrics to evaluate model performance on SFI tasks.
+
+Video Fidelity. To rigorously evaluate the interpolation results, we compute the average LPIPS and FID metrics between all generated frames and their corresponding ground truth frames.
+
+Frame Fidelity. We compute PSNR, SSIM, and LPIPS scores between the first/last generated frames and their corresponding conditional input images to assess the model’s adherence to reference images.
+
+Semantic Fidelity. We compute feature similarity between generated videos and given text prompts using ViCLIP [42, 43] to evaluate the model’s semantic perception capability.
+
+Video Quality. To measure the quality of generated videos, we select five relevant dimensions from VBench [15]: Temporal Flickering, Motion Smoothness, Aesthetic Quality, and Imaging Quality. Specifically, Temporal Flickering is defined as the mean absolute error between consecutive frames of generated videos; Motion Smoothness is measured by using a pretrained video frame interpolation model AMT [21] to reconstruct odd-numbered frames from even-numbered frames, and then calculating the Mean Absolute Error between the original and reconstructed odd-numbered frames; Dynamic Degree is calculated by estimating the optical flow strengths between consecutive frames of a generated video using RAFT [37]; Aesthetic Quality is defined as the average score obtained by using the LAION [1] aesthetic predictor to rate each frame of the generated video; Imaging Quality is defined as the average of frame-wise MUSIQ [18] scores.
+
+Table 2: Quantitative comparison. We highlight the best, second-best, and third-best results for each metric. “TF", “MS", “DD", “AQ", “IQ" represent “Temporal Flickering", “Motion Smoothness", “Dynamic Degree", “Aesthetic Quality", “Imaging Quality" respectively.
+
+Video Fidelity Frame Fidelity Semantic Video Quality
+
+Methods LPIPS↓ FID↓ PSNR↑ SSIM↑ LPIPS↓ Fidelity↑ TF↑ MS↑ DD↑ AQ↑ IQ↑
+
+GI 0.3206 131.5 20.98 0.6380 0.2531 0.2099 0.9594 0.9674 0.5000 0.4979 0.5997
+
+FCVG 0.2122 61.00 24.12 0.6942 0.1296 0.2196 0.9833 0.9886 0.1517 0.5203 0.6241
+
+Wan 0.3016 115.0 26.87 0.7878 0.1790 0.2204 0.9509 0.9602 0.4017 0.4893 0.6055
+
+SemFi 0.2664 74.52 21.96 0.6576 0.2025 0.2217 0.9816 0.9901 0.2333 0.5114 0.6129
+
+4 Experiments
+
+4.1 Implementation Details
+
+We adapt the Wan-14B-I2V foundation model [39] to construct SemFi through parameter-efficient fine-tuning. We freeze all original model parameters and exclusively train the newly introduced Mixture-of-LoRA module, which comprises 7 LoRA components each with a rank of 16. The fine-tuning process is conducted for 1 epoch on SFI-300K (excluding the SFIBench test set samples) using the AdamW optimizer on 32 NVIDIA H20 GPUs, with a global batch size of 32 and a learning rate of 1×10−41\times 10^{-4}. Consistent with Wan’s default configuration, all videos are resized to 480×832480\times 832 resolution during training.
+
+4.2 Comparison with Baselines
+
+Baselines. We compare SemFi with four models capable of SFI. Among these, FILM [31], GI [41], and FCVG [51] are VFI methods: FILM is optical flow-based, while the latter two employ diffusion models. Wan [39], a foundation video model, also features frame-to-frame capabilities, enabling intermediate frame generation given the first and last frames. It should be noted that FILM can only generate intermediate frames in quantities of 2n−12^{n}-1 (where nn is a positive integer), making it unable to produce results for all test cases. As a result, we exclude FILM from quantitative metric evaluation and only include it in qualitative visual comparisons.
+
+Quantitative Comparison. The quantitative evaluation results on SFIBench are presented in Tab. 2. SemFi demonstrates overall superiority over its backbone model Wan as well as GI. Its advantages in semantic fidelity and video quality further highlight its strong adaptability and core competitiveness in the SFI task. Furthermore, we conduct extensive quantitative comparisons between SemFi and Wan, validating both our dataset design and specialized module architecture. Detailed results will be presented in the supplementary materials.
+
+Table 3: Quantitative results in ablation studies. “w/o Multi-Frame" denotes the model trained solely on 65-frame scale data without multi-frame training; “w/o MoL" indicates our model without the Mixture-of-LoRA module.
+
+Video Fidelity
+
+Semantic
+
+Fidelity↑
+
+Video Quality
+
+Setting LPIPS↓ FID↓ TF↑ MS↑ DD↑ AQ↑ IQ↑
+
+w/o Multi-frame 0.2841 109.2 0.2190 0.9700 0.9801 0.2450 0.4922 0.5961
+
+w/o MoL 0.2476 77.04 0.2208 0.9815 0.9900 0.2333 0.5100 0.6149
+
+Full Model 0.2664 74.52 0.2217 0.9816 0.9901 0.2333 0.5114 0.6129
+
+Figure 4: Qualitative Comparison.
+
+Qualitative Comparison. Given that SFI is inherently a generative task, it should not be evaluated solely based on quantitative metrics. Therefore, we conduct a qualitative comparison to enable a comprehensive and fair evaluation of all models. As shown in Fig. 4, when generating a small number of frames (e.g., 9), Wan’s results exhibit significant artifacts, distortions, blurring, and chromatic aberrations, failing to produce acceptable outputs. As the frame count increases, the performance of VFI methods (FILM, GI, and FCVG) progressively deteriorates. With larger frame counts and greater disparities between start and end frames, these VFI approaches struggle to synthesize sufficient and natural transitional content—in most cases, they simply flash or fade abruptly from the first to the last frame. In contrast, our SemFi consistently generates reasonable, high-quality intermediate frames regardless of frame count requirements. It effectively interprets users’ specific interpolation needs by analyzing both the disparity between conditional frames and the requested frame count.
+
+4.3 Ablation Studies
+
+In Tab. 3, we present two sets of ablation studies: multi-frame training data analysis and the MoL module evaluation. The multi-frame training data is fundamental for achieving scale-adaptive interpolation capability. As demonstrated in Fig. 5, models trained exclusively on 65-frame videos fail to produce plausible results when handling significantly different frame counts, exhibiting artifacts like blurring and abrupt luminance changes. Single-frame training leads to overfitting to specific frame distributions, whereas multi-frame training enables the model to learn comprehensive semantic interpolation knowledge. The MoL module further enhances this multi-frame interpolation capability. Fig. 6 illustrates that without MoL, the model may exhibit incorrect temporal distribution of content, resulting in abrupt transitions or unnatural acceleration. Essentially, MoL transforms the frame allocation process from a black-box operation to an explicit, controllable mechanism, preventing scale-content mismatches (e.g., generating 5-frame content across 81 frames).
+
+Figure 5: Ablation on training data. Generated samples for 5-frame (top) and 9-frame (bottom) cases.
+
+Figure 6: Ablation on MoL. Both examples show 81-frame generation results.
+
+5 Conclusion
+
+In this work, we present an advancement in video processing through the formal proposal of Semantic Frame Interpolation (SFI), a novel task paradigm that extends beyond conventional video interpolation by incorporating semantic-aware and frame-aware generation capabilities. We establish a rigorous task formulation with enhanced practical applicability, SFI-300K as the first comprehensive dataset specifically designed for SFI research, and SFIBench as a standardized evaluation framework. At last, we propose SemFi, an architecture that introduces the innovative Mixture-of-LoRA (MoL) module, enabling high-quality intermediate frame generation across diverse temporal scales.
+
+Limitations and future work. While SemFi has the ability to generate videos up to hundreds of frames during inference, the maximum training frame length (~81) limits the upper bound of our frame set SS, restricting application to relatively short video segments by contemporary generation standards. This constraint directly impacts both the MoL module design and SFI-300K dataset construction. Besides, SFI-300K currently comprises predominantly real-world footage with minimal synthetic content, resulting in knowledge gaps for synthetic video interpolation scenarios. Therefore, our future research will focus on architectural enhancements to MoL for improved long-sequence adaptation and dataset refinement, incorporating both quality-based filtering and the inclusion of carefully designed synthetic content to bridge the domain gap.
+
+References
+
+[1]
+
+LAION AI.
+
+aesthetic - predictor.
+
+https://github.com/LAION-AI/aesthetic-predictor, 2022.
+
+[2]
+
+Shuai Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Sibo Song, Kai Dang, Peng Wang, Shijie Wang, Jun Tang, Humen Zhong, Yuanzhi Zhu, Mingkun Yang, Zhaohai Li, Jianqiang Wan, Pengfei Wang, Wei Ding, Zheren Fu, Yiheng Xu, Jiabo Ye, Xi Zhang, Tianbao Xie, Zesen Cheng, Hang Zhang, Zhibo Yang, Haiyang Xu, and Junyang Lin.
+
+Qwen2.5-vl technical report.
+
+arXiv preprint arXiv:2502.13923, 2025.
+
+[3]
+
+Andreas Blattmann, Tim Dockhorn, Sumith Kulal, Daniel Mendelevitch, Maciej Kilian, Dominik Lorenz, Yam Levi, Zion English, Vikram Voleti, Adam Letts, et al.
+
+Stable video diffusion: Scaling latent video diffusion models to large datasets.
+
+arXiv preprint arXiv:2311.15127, 2023.
+
+[4]
+
+Karlis Martins Briedis, Abdelaziz Djelouah, Raphaël Ortiz, Mark Meyer, Markus Gross, and Christopher Schroers.
+
+Kernel-based frame interpolation for spatio-temporally adaptive rendering.
+
+In ACM SIGGRAPH 2023 Conference Proceedings, pages 1–11, 2023.
+
+[5]
+
+Tim Brooks, Bill Peebles, Connor Holmes, Will DePue, Yufei Guo, Li Jing, David Schnurr, Joe Taylor, Troy Luhman, Eric Luhman, et al.
+
+Video generation models as world simulators. 2024.
+
+URL https://openai. com/research/video-generation-models-as-world-simulators, 3:1, 2024.
+
+[6]
+
+Xianhang Cheng and Zhenzhong Chen.
+
+Multiple video frame interpolation via enhanced deformable separable convolution.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 44(10):7029–7045, 2021.
+
+[7]
+
+Myungsub Choi, Heewon Kim, Bohyung Han, Ning Xu, and Kyoung Mu Lee.
+
+Channel attention is all you need for video frame interpolation.
+
+In Proceedings of the AAAI conference on artificial intelligence, volume 34, pages 10663–10671, 2020.
+
+[8]
+
+Duolikun Danier, Fan Zhang, and David Bull.
+
+Ldmvfi: Video frame interpolation with latent diffusion models.
+
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 38, pages 1472–1480, 2024.
+
+[9]
+
+Chao Ding, Mingyuan Lin, Haijian Zhang, Jianzhuang Liu, and Lei Yu.
+
+Video frame interpolation with stereo event and intensity cameras.
+
+IEEE Transactions on Multimedia, 2024.
+
+[10]
+
+Jiong Dong, Kaoru Ota, and Mianxiong Dong.
+
+Video frame interpolation: A comprehensive survey.
+
+ACM Transactions on Multimedia Computing, Communications and Applications, 19(2s):1–31, 2023.
+
+[11]
+
+Haiwen Feng, Zheng Ding, Zhihao Xia, Simon Niklaus, Victoria Abrevaya, Michael J Black, and Xuaner Zhang.
+
+Explorative inbetweening of time and space.
+
+In European Conference on Computer Vision, pages 378–395. Springer, 2024.
+
+[12]
+
+Yuwei Guo, Ceyuan Yang, Anyi Rao, Zhengyang Liang, Yaohui Wang, Yu Qiao, Maneesh Agrawala, Dahua Lin, and Bo Dai.
+
+Animatediff: Animate your personalized text-to-image diffusion models without specific tuning.
+
+arXiv preprint arXiv:2307.04725, 2023.
+
+[13]
+
+Jonathan Ho, Tim Salimans, Alexey Gritsenko, William Chan, Mohammad Norouzi, and David J Fleet.
+
+Video diffusion models.
+
+Advances in Neural Information Processing Systems, 35:8633–8646, 2022.
+
+[14]
+
+Zhilin Huang, Yijie Yu, Ling Yang, Chujun Qin, Bing Zheng, Xiawu Zheng, Zikun Zhou, Yaowei Wang, and Wenming Yang.
+
+Motion-aware latent diffusion models for video frame interpolation.
+
+In Proceedings of the 32nd ACM International Conference on Multimedia, pages 1043–1052, 2024.
+
+[15]
+
+Ziqi Huang, Yinan He, Jiashuo Yu, Fan Zhang, Chenyang Si, Yuming Jiang, Yuanhan Zhang, Tianxing Wu, Qingyang Jin, Nattapol Chanpaisit, et al.
+
+Vbench: Comprehensive benchmark suite for video generative models.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 21807–21818, 2024.
+
+[16]
+
+Junhwa Hur, Charles Herrmann, Saurabh Saxena, Janne Kontkanen, Wei-Sheng Lai, Yichang Shih, Michael Rubinstein, David J Fleet, and Deqing Sun.
+
+High-resolution frame interpolation with patch-based cascaded diffusion.
+
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 39, pages 3868–3876, 2025.
+
+[17]
+
+Siddhant Jain, Daniel Watson, Eric Tabellion, Ben Poole, Janne Kontkanen, et al.
+
+Video interpolation with diffusion models.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 7341–7351, 2024.
+
+[18]
+
+Junjie Ke, Qifei Wang, Yilin Wang, Peyman Milanfar, and Feng Yang.
+
+Musiq: Multi-scale image quality transformer.
+
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 5148–5157, 2021.
+
+[19]
+
+Simon Kiefhaber, Simon Niklaus, Feng Liu, and Simone Schaub-Meyer.
+
+Benchmarking video frame interpolation.
+
+arXiv preprint arXiv:2403.17128, 2024.
+
+[20]
+
+Weijie Kong, Qi Tian, Zijian Zhang, Rox Min, Zuozhuo Dai, Jin Zhou, Jiangfeng Xiong, Xin Li, Bo Wu, Jianwei Zhang, et al.
+
+Hunyuanvideo: A systematic framework for large video generative models.
+
+arXiv preprint arXiv:2412.03603, 2024.
+
+[21]
+
+Zhen Li, Zuo-Liang Zhu, Ling-Hao Han, Qibin Hou, Chun-Le Guo, and Ming-Ming Cheng.
+
+Amt: All-pairs multi-field transforms for efficient frame interpolation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 9801–9810, 2023.
+
+[22]
+
+Bin Lin, Yunyang Ge, Xinhua Cheng, Zongjian Li, Bin Zhu, Shaodong Wang, Xianyi He, Yang Ye, Shenghai Yuan, Liuhan Chen, et al.
+
+Open-sora plan: Open-source large video generation model.
+
+arXiv preprint arXiv:2412.00131, 2024.
+
+[23]
+
+Liying Lu, Ruizheng Wu, Huaijia Lin, Jiangbo Lu, and Jiaya Jia.
+
+Video frame interpolation with transformer.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 3532–3542, 2022.
+
+[24]
+
+Kling AI. (n.d.).
+
+Kling ai: Next-generative ai creative studio, 2024.
+
+https://www.klingai.com/global/, Last accessed on 2025-05-07.
+
+[25]
+
+Simon Niklaus and Feng Liu.
+
+Softmax splatting for video frame interpolation.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 5437–5446, 2020.
+
+[26]
+
+Simon Niklaus, Long Mai, and Feng Liu.
+
+Video frame interpolation via adaptive convolution.
+
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages 670–679, 2017.
+
+[27]
+
+Simon Niklaus, Long Mai, and Feng Liu.
+
+Video frame interpolation via adaptive separable convolution.
+
+In Proceedings of the IEEE international conference on computer vision, pages 261–270, 2017.
+
+[28]
+
+Junheum Park, Keunsoo Ko, Chul Lee, and Chang-Su Kim.
+
+Bmbc: Bilateral motion estimation with bilateral cost volume for video interpolation.
+
+In Computer Vision–ECCV 2020: 16th European Conference, Glasgow, UK, August 23–28, 2020, Proceedings, Part XIV 16, pages 109–125. Springer, 2020.
+
+[29]
+
+B Prasanna, S Niranjan, et al.
+
+Video frame interpolation using real-time intermediate flow estimation.
+
+In 2024 International Conference on Knowledge Engineering and Communication Systems (ICKECS), volume 1, pages 1–5. IEEE, 2024.
+
+[30]
+
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, et al.
+
+Learning transferable visual models from natural language supervision.
+
+In International conference on machine learning, pages 8748–8763. PmLR, 2021.
+
+[31]
+
+Fitsum Reda, Janne Kontkanen, Eric Tabellion, Deqing Sun, Caroline Pantofaru, and Brian Curless.
+
+Film: Frame interpolation for large motion.
+
+In European Conference on Computer Vision (ECCV), 2022.
+
+[32]
+
+Wonyong Seo, Jihyong Oh, and Munchurl Kim.
+
+Bim-vfi: directional motion field-guided frame interpolation for video with non-uniform motions.
+
+arXiv preprint arXiv:2412.11365, 2024.
+
+[33]
+
+Zhihao Shi, Xiangyu Xu, Xiaohong Liu, Jun Chen, and Ming-Hsuan Yang.
+
+Video frame interpolation transformer.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 17482–17491, 2022.
+
+[34]
+
+Joi Shimizu, Heming Sun, and Jiro Katto.
+
+Forward and backward warping for optical flow-based frame interpolation.
+
+In 2022 International Conference on Artificial Intelligence in Information and Communication (ICAIIC), pages 082–086. IEEE, 2022.
+
+[35]
+
+Khurram Soomro, Amir Roshan Zamir, and Mubarak Shah.
+
+Ucf101: A dataset of 101 human actions classes from videos in the wild.
+
+arXiv preprint arXiv:1212.0402, 2012.
+
+[36]
+
+Alexandros Stergiou and Ronald Poppe.
+
+Adapool: Exponential adaptive pooling for information-retaining downsampling.
+
+IEEE Transactions on Image Processing, 32:251–266, 2022.
+
+[37]
+
+Zachary Teed and Jia Deng.
+
+Raft: Recurrent all-pairs field transforms for optical flow.
+
+In Computer Vision–ECCV 2020: 16th European Conference, Glasgow, UK, August 23–28, 2020, Proceedings, Part II 16, pages 402–419. Springer, 2020.
+
+[38]
+
+Haoyue Tian, Pan Gao, and Xiaojiang Peng.
+
+Video frame interpolation based on deformable kernel region.
+
+In IJCAI, pages 1349–1355, 2022.
+
+[39]
+
+Ang Wang, Baole Ai, Bin Wen, Chaojie Mao, Chen-Wei Xie, Di Chen, Feiwu Yu, Haiming Zhao, Jianxiao Yang, Jianyuan Zeng, et al.
+
+Wan: Open and advanced large-scale video generative models.
+
+arXiv preprint arXiv:2503.20314, 2025.
+
+[40]
+
+Qiuheng Wang, Yukai Shi, Jiarong Ou, Rui Chen, Ke Lin, Jiahao Wang, Boyuan Jiang, Haotian Yang, Mingwu Zheng, Xin Tao, et al.
+
+Koala-36m: A large-scale video dataset improving consistency between fine-grained conditions and video content.
+
+arXiv preprint arXiv:2410.08260, 2024.
+
+[41]
+
+Xiaojuan Wang, Boyang Zhou, Brian Curless, Ira Kemelmacher-Shlizerman, Aleksander Holynski, and Steven M Seitz.
+
+Generative inbetweening: Adapting image-to-video models for keyframe interpolation.
+
+arXiv preprint arXiv:2408.15239, 2024.
+
+[42]
+
+Yi Wang, Yinan He, Yizhuo Li, Kunchang Li, Jiashuo Yu, Xin Ma, Xinyuan Chen, Yaohui Wang, Ping Luo, Ziwei Liu, Yali Wang, Limin Wang, and Yu Qiao.
+
+Internvid: A large-scale video-text dataset for multimodal understanding and generation.
+
+arXiv preprint arXiv:2307.06942, 2023.
+
+[43]
+
+Yi Wang, Kunchang Li, Yizhuo Li, Yinan He, Bingkun Huang, Zhiyu Zhao, Hongjie Zhang, Jilan Xu, Yi Liu, Zun Wang, Sen Xing, Guo Chen, Junting Pan, Jiashuo Yu, Yali Wang, Limin Wang, and Yu Qiao.
+
+Internvideo: General video foundation models via generative and discriminative learning.
+
+arXiv preprint arXiv:2212.03191, 2022.
+
+[44]
+
+Xiaoyu Xiang, Yapeng Tian, Yulun Zhang, Yun Fu, Jan P Allebach, and Chenliang Xu.
+
+Zooming slow-mo: Fast and accurate one-stage space-time video super-resolution.
+
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 3370–3379, 2020.
+
+[45]
+
+Jinbo Xing, Menghan Xia, Yong Zhang, Haoxin Chen, Wangbo Yu, Hanyuan Liu, Gongye Liu, Xintao Wang, Ying Shan, and Tien-Tsin Wong.
+
+Dynamicrafter: Animating open-domain images with video diffusion priors.
+
+In European Conference on Computer Vision, pages 399–417. Springer, 2024.
+
+[46]
+
+Tianfan Xue, Baian Chen, Jiajun Wu, Donglai Wei, and William T Freeman.
+
+Video enhancement with task-oriented flow.
+
+International Journal of Computer Vision, 127:1106–1125, 2019.
+
+[47]
+
+Ling Yang, Zhilong Zhang, Yang Song, Shenda Hong, Runsheng Xu, Yue Zhao, Wentao Zhang, Bin Cui, and Ming-Hsuan Yang.
+
+Diffusion models: A comprehensive survey of methods and applications.
+
+ACM Computing Surveys, 56(4):1–39, 2023.
+
+[48]
+
+Serin Yang, Taesung Kwon, and Jong Chul Ye.
+
+Vibidsampler: Enhancing video interpolation using bidirectional diffusion sampler.
+
+arXiv preprint arXiv:2410.05651, 2024.
+
+[49]
+
+Zhuoyi Yang, Jiayan Teng, Wendi Zheng, Ming Ding, Shiyu Huang, Jiazheng Xu, Yuanming Yang, Wenyi Hong, Xiaohan Zhang, Guanyu Feng, et al.
+
+Cogvideox: Text-to-video diffusion models with an expert transformer.
+
+arXiv preprint arXiv:2408.06072, 2024.
+
+[50]
+
+Guozhen Zhang, Yuhan Zhu, Haonan Wang, Youxin Chen, Gangshan Wu, and Limin Wang.
+
+Extracting motion and appearance via inter-frame attention for efficient video frame interpolation.
+
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 5682–5692, 2023.
+
+[51]
+
+Tianyi Zhu, Dongwei Ren, Qilong Wang, Xiaohe Wu, and Wangmeng Zuo.
+
+Generative inbetweening through frame-wise conditions-driven video generation.
+
+arXiv preprint arXiv:2412.11755, 2024.
+
+Appendix A Additional Experiments
+
+Figure A1: Results under the same start and end frames but different text prompts.
+
+Table A1: Detailed quantitative comparison between Wan and SemFi. We highlight the best results for each metric in each frame comparison. “TF", “MS", “DD", “AQ", “IQ" represent “Temporal Flickering", “Motion Smoothness", “Dynamic Degree", “Aesthetic Quality", “Imaging Quality" respectively.
+
+Video Fidelity
+
+Semantic
+
+Fidelity↑
+
+Video Quality
+
+Frames Methods LPIPS↓ FID↓ TF↑ MS↑ DD↑ AQ↑ IQ↑
+
+5 Wan 0.4772 275.1 0.2042 0.8818 0.8892 0.4800 0.4128 0.5248
+
+SemFi 0.2472 86.63 0.2218 0.9817 0.9894 0.1900 0.4864 0.6022
+
+9 Wan 0.2868 123.3 0.2173 0.9445 0.9556 0.5000 0.4752 0.5926
+
+SemFi 0.2151 60.64 0.2161 0.9799 0.9906 0.2300 0.5101 0.6138
+
+17 Wan 0.2240 71.51 0.2242 0.9674 0.9774 0.3700 0.5079 0.6374
+
+SemFi 0.2485 70.27 0.2252 0.9765 0.9867 0.2900 0.5137 0.6121
+
+33 Wan 0.2354 62.67 0.2232 0.9745 0.9837 0.3600 0.5171 0.6350
+
+SemFi 0.2718 70.89 0.2210 0.9792 0.9891 0.3700 0.5175 0.6222
+
+65 Wan 0.2958 76.28 0.2266 0.9744 0.9824 0.2900 0.5111 0.6216
+
+SemFi 0.3028 79.63 0.2240 0.9877 0.9938 0.1400 0.5200 0.6175
+
+81 Wan 0.3208 80.10 0.2270 0.9627 0.9730 0.4100 0.5119 0.6218
+
+SemFi 0.3131 79.05 0.2221 0.9845 0.9909 0.1800 0.5205 0.6094
+
+All Wan 0.3016 115.0 0.2204 0.9509 0.9602 0.4017 0.4893 0.6055
+
+SemFi 0.2664 74.52 0.2217 0.9816 0.9901 0.2333 0.5114 0.6129
+
+Table A2: Log10-transformed variance of quantitative metrics across different frame counts. “TF", “MS", “DD", “AQ", “IQ" represent “Temporal Flickering", “Motion Smoothness", “Dynamic Degree", “Aesthetic Quality", “Imaging Quality" respectively.
+
+Video Fidelity
+
+Semantic
+
+Fidelity
+
+Video Quality
+
+Methods LPIPS FID TF MS DD AQ IQ
+
+Wan -2.158 3.741 -4.203 -2.976 -2.961 -2.286 -2.867 -2.820
+
+SemFi -2.942 1.842 -5.083 -4.873 -5.337 -2.230 -3.861 -4.406
+
+A.1 Visualization of Text-Control Capability
+
+As shown in the Fig.A1, we present the intermediate frames generated by SemFi under the same first and last frame conditions but with different text prompts. This demonstrates that SemFi possesses strong text-guided semantic control capabilities.
+
+A.2 Detailed Comparison with Wan
+
+We conduct a thorough comparison between SemFi and its backbone model Wan [39]. In the Tab.A1, we present the quantitative results of both models evaluated on test data with specific frame counts. Wan performs poorly under low-frame settings (especially at 5 frames), and its performance only stabilizes as the frame count increases. In contrast, SemFi shows consistent and reasonable performance fluctuations across all six frame scales, without experiencing catastrophic drops in any particular setting. Moreover, when evaluated across the entire test set covering all frame scales, SemFi consistently outperforms Wan in aggregate metrics. To further assess robustness, we compute the variance of all quantitative results across different frame counts for both methods and apply a log10\log_{10} transformation. As shown in the Tab.A2, SemFi exhibits significantly lower variance on nearly all metrics compared to Wan, demonstrating its superior stability and adaptability to frame interpolation across varying temporal lengths.

@@ -1,0 +1,618 @@
+T-LoRA: Single Image Diffusion Model Customization Without Overfitting
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+3 Method
+3.1 Motivation
+3.2 Vanilla T-LoRA
+3.3 On the LoRA Orthogonality
+3.4 T-LoRA
+4 Experiments
+4.1 T-LoRA Design Decisions
+4.2 Comparison with LoRA
+4.3 Comparison with Baselines
+4.4 Multi-image Experiments
+4.5 User Study
+5 Conclusion
+References
+A Prompts
+B Training Details
+C Limitations
+License: arXiv.org perpetual non-exclusive license
+arXiv:2507.05964v1 [cs.CV] 08 Jul 2025
+T-LoRA: Single Image Diffusion Model Customization Without Overfitting
+Vera Soboleva
+Affiliation: AIRI, HSE University
+Email: vvsoboleva@airi.net
+Aibek Alanov
+Affiliation: HSE University, AIRI
+Email: alanov.aibek@gmail.com
+Andrey Kuznetsov
+Affiliation: AIRI, Sber, Innopolis
+Email: kuznetsov@airi.net
+Konstantin Sobolev
+††thanks: Corresponding author.
+Affiliation: AIRI, MSU
+Email: sobolev@airi.net
+Abstract
+While diffusion model fine-tuning offers a powerful approach for customizing pre-trained models to generate specific objects, it frequently suffers from overfitting when training samples are limited, compromising both generalization capability and output diversity. This paper tackles the challenging yet most impactful task of adapting a diffusion model using just a single concept image, as single-image customization holds the greatest practical potential. We introduce T-LoRA, a Timestep-Dependent Low-Rank Adaptation framework specifically designed for diffusion model personalization. In our work we show that higher diffusion timesteps are more prone to overfitting than lower ones, necessitating a timestep-sensitive fine-tuning strategy. T-LoRA incorporates two key innovations: (1) a dynamic fine-tuning strategy that adjusts rank-constrained updates based on diffusion timesteps, and (2) a weight parametrization technique that ensures independence between adapter components through orthogonal initialization. Extensive experiments show that T-LoRA and its individual components outperform standard LoRA and other diffusion model personalization techniques. They achieve a superior balance between concept fidelity and text alignment, highlighting the potential of T-LoRA in data-limited and resource-constrained scenarios. Code is available here.
+Figure 1: Compared to standard LoRA single view fine-tuning, T-LoRA reduces overfitting related to position and background, enabling more versatile and enriched generation.
+1 Introduction
+Recent advances in personalization of pre-trained large-scale text-to-image diffusion models [36, 10, 22, 17] have transformed content creation, garnering significant attention from both academia and industry. This task enables pre-trained models with the ability to generate highly specific and customized outputs, such as particular objects, styles, or domains. The primary objectives of such customization are twofold: (1) ensuring high-quality preservation of the target concept, and (2) achieving precise alignment between the generated image and the input text.
+Fine-tuning based customization approaches have proven effectiveness at producing high fidelity concept samples [36, 22, 17]. However, they encounter fundamental limitations due to the restricted size of target datasets. This constraint often compromises generalization capabilities, resulting in undesirable artifacts in the generated outputs. Notably, background elements and positional biases from the training images frequently "leak" into new generations, substantially limiting the model’s flexibility and creative potential. Compared to standard full-weight fine-tuning, lightweight Low-Rank Adaptater (LoRA) [19] offers significant advantages [3, 37, 9, 39]: it significantly reduces the number of trainable parameters, making it suitable for resource-constrained settings, and it is less prone to overfitting, thereby better preserving the original model’s generative capabilities.
+Adapting a diffusion model using only a single concept image is the most extreme scenario. In this scenario the risk of overfitting is particularly pronounced and even lightweight methods [30, 19, 17] can exhibit susceptibility to overfitting. This is challenging yet most impactful task, on which we focus our research. A single-image customization holds the greatest practical potential as in practice, users rarely have multiple images of their concepts with varying backgrounds.
+We hypothesize that the root cause of overfitting lies in the fine-tuning process applied during the noisiest steps of the diffusion process. At these steps, the model is trained to recover the training images from heavily corrupted inputs, which inadvertently restricts its capacity to generate diverse and flexible scene structures. Simultaneously, these noisy steps are crucial for preserving the structural coherence and fine-grained details of the target concept. Our analysis reveals that omitting these noisy steps during fine-tuning results in a substantial loss of fidelity, underscoring the critical trade-off between maintaining concept precision and enabling generative diversity (Figure 3).
+Based on our analysis, we introduce T-LoRA, a Timestep-Dependent Low-Rank Adaptation framework for diffusion model customization. The core idea behind T-LoRA is to prioritize training capacity for less noisy timesteps while reducing the training signal for the noisier ones. To implement this, we propose a time-dependent masking strategy, called Vanilla T-LoRA, which restricts higher-rank LoRA components from participating in training and inference during noisier (higher) timesteps. Our further analysis reveals that standard LoRA adapters often exhibit an effective rank that is significantly smaller than the original rank hyperparameter. This property could limit the effectiveness of Vanilla T-LoRA, as masked and unmasked adapters may possess similar expressive power. To address this limitation, we introduce Ortho-LoRA, a novel LoRA initialization technique that ensures orthogonality between adapter components, thereby explicitly separating information flows across different timesteps. Extensive experiments demonstrate the effectiveness of T-LoRA and its individual components (Vanilla T-LoRA and Ortho-LoRA). Our proposed framework significantly outperforms existing lightweight fine-tuning approaches in single-image diffusion model personalization tasks in both metrics and user study. These findings establish a strong foundation for integrating temporal regularization and orthogonality into future diffusion model adaptation frameworks.
+To summarize, our key contributions are as follows:
+•
+We perform a detailed analysis of overfitting in diffusion model adaptation and reveal that it primarily occurs at higher (noisier) timesteps of the diffusion process.
+•
+We propose T-LoRA a novel Low-Rank Adaptation framework specifically designed to mitigate overfitting in diffusion model personalization. T-LoRA introduces an innovative rank masking strategy that balances training capacity across diffusion timesteps, applying stronger regularization to higher timesteps to mitigate overfitting.
+•
+We explore the concept of effective rank in LoRA matrices and propose Ortho-LoRA, a novel orthogonal weight initialization method. Ortho-LoRA improves the separation of information flows across timesteps and enhances effective rank utilization, further boosting the performance of T-LoRA.
+2 Background
+Diffusion models Diffusion models [42, 18] are probabilistic generative models parametrized by neural networks and trained to approximate a data distribution by progressively denoising a Gaussian-sampled variable. Specifically, we focus on text-to-image diffusion models (32, 33, 38, 34) εθ\varepsilon_{\theta}, which generate an image xx from a text prompt PP. The model incorporates a text encoder ETE_{T} to obtain a text embeddings p=ET​(P)p=E_{T}(P) and a conditional diffusion model εθ\varepsilon_{\theta}. Latent diffusion models [35] further encode the image into a latent representation z=E⁡(x)z=E(x) via an encoder EE and reconstruct it with a decoder DD, such that x≈D⁡(z)x\approx D(z). Diffusion models εθ\varepsilon_{\theta} are trained to predict the noise contained in this noisy latent representation:
+minθ⁡𝔼p,t,z,ε​[‖ε−εθ​(t,zt,p)‖22]\min_{\theta}\mathbb{E}_{p,t,z,\varepsilon}\left[\left\|\varepsilon-\varepsilon_{\theta}(t,z_{t},p)\right\|_{2}^{2}\right]
+(1)
+where ε∼N⁡(0,I)\varepsilon\sim N(0,I), tt is a diffusion timestep, and ztz_{t} is a noisy latent code generated through a forward diffusion process zt=ForwardDiffusion​(t,z,ε)z_{t}=\text{ForwardDiffusion}(t,z,\varepsilon). During inference, a random noise zT∼N⁡(0,I)z_{T}\sim N(0,I) is iteratively denoised to recover z0z_{0}.
+LoRA Low-Rank Adaptation (LoRA) [19] is a technique designed to efficiently fine-tune large pre-trained models. LoRA parametrizes original model weight matrix WW update as Δ​W\Delta W as a product of two low-rank matrices AA and BB. The adapted parameters W~\tilde{W} can be expressed as:W~=W+B​A,A∈ℝr×m,B∈ℝn×r\tilde{W}=W+BA,A\in\mathbb{R}^{r\times m},B\in\mathbb{R}^{n\times r}, where rr is the rank of the matrices AA and BB and (n,m)(n,m) is the dimensionality of WW.
+To ensure that the model behaves identically to the pre-trained model at the beginning of training, usually AA is initialized normally and BB with zero values.
+Diffusion Model Customization
+A widely adopted approach for personalizing diffusion models is fine-tuning, which involves adjusting model weights to effectively generate specific concepts based on a limited set of concept images. This method addresses the challenge of aligning the model’s output with user-defined concepts, facilitating tailored image generation.
+To bind a new concept to a special text token V∗V^{*}, εθ\varepsilon_{\theta} is fine-tuned on a small set of concept images ℂ={x}i=1N\mathbb{C}=\{x\}_{i=1}^{N} with the following objective:
+minθ⁡𝔼p,t,z=ℰ⁡(x),x∈ℂ,ε​[‖ε−εθ​(t,zt,p)‖22]\min_{\theta}\mathbb{E}_{p,t,z=\mathcal{E}(x),x\in\mathbb{C},\varepsilon}\left[\left\|\varepsilon-\varepsilon_{\theta}(t,z_{t},p)\right\|_{2}^{2}\right]
+(2)
+where p=ET​(P)p=E_{T}(P) is the text embeddings corresponding to the prompt P=P= "a photo of a V*". Several strategies have been introduced to enhance this fine-tuning process, including pioneering work on pseudo-token optimization [10] and diffusion model fine-tuning [36, 22]. Additionally, various lightweight parameterization techniques [17, 43, 19, 30, 14] have emerged, aiming to reduce computational costs while preserving the model’s flexibility and mitigating overfitting.
+Among these methodologies, Low-Rank Adaptation (LoRA) has gained particular attention. Despite its established nature, LoRA [19] is recognized as a strong baseline in subject-driven generation for its lightweight design, high concept fidelity and strong alignment with input prompts. Furthermore, LoRA frequently serves as a foundational component in other personalization techniques, both finetuning-based [6, 2, 16] and encoder-based [1, 24].
+Overfitting problem
+Many existing approaches struggle with overfitting to position and background, a challenge that worsens with fewer concept images. To address this, various techniques like concept masking [44, 20, 21], prompt augmentation [41, 12], regularization [36, 22, 45, 28], advanced attention mechanisms [20, 21, 27], and sampling strategies [47, 15, 40] have been explored. Unlike prior work, we investigate the root cause of overfitting, hypothesizing that fine-tuning during the noisiest timesteps of the diffusion process reinforces background elements from the training data, limiting generative flexibility. To counter this, we propose a novel strategy that reduces the concept signal during noisy timesteps in both training and inference. Additionally, we adapt the LoRA [19] architecture to selectively control concept injection across timesteps, enhancing generalization and output diversity while mitigating overfitting.
+3 Method
+In this section, we introduce T-LoRA, a timestep-dependent low-rank adaptation framework, which aims to address an overfitting problem in diffusion model personalization task. The overview of method is shown in Figure 2(c). In the following contents, we first discuss the motivation of the proposed method in Section 3.1. Then, in Section 3.2, we introduce time-dependent LoRA rank controlling strategy, namely Vanilla T-LoRA (Figure 2(b)). After that, in Section 3.3 we analyze effective rank of trained LoRA adapters in diffusion models and propose Ortho-LoRA weight initialization, which ensures orthogonality of LoRA components and provide more effective rank control on the noisiest timesteps. Finally, in Section 3.4 we present full T-LoRA method that incorporates Vanilla T-LoRA rank controlling strategy and Ortho-LoRA weight initialization.
+3.1 Motivation
+Previous studies have shown that different timesteps in diffusion models play distinct roles throughout the generation process [7, 8, 23]. For example, the authors of [7] categorized the behavior of diffusion timesteps into three main stages: high timesteps (t∈[800;1000]t\in[800;1000]) concentrate on forming coarse features, middle timesteps (t∈[500;800]t\in[500;800]) produce perceptually rich content, and the lower timesteps (t∈[0;500]t\in[0;500]) focus on removing residual noise. Additionally, works [5, 11, 40] show that high timesteps contribute to image diversity, as inadequate representation of the prompt’s context during this stage makes it less likely to be restored in subsequent timesteps.
+To investigate the role of different timesteps in fine-tuning, we conducted an experiment where we uniformly sampled timesteps from various fixed intervals (see Figure 3). The results show that fine-tuning at higher timesteps t∈[800;1000]t\in[800;1000] leads to rapid overfitting, causing memorization of poses and backgrounds, which limits image diversity and adherence to prompts. Importantly, these timesteps are essential for defining the overall shape and proportions of the concept.
+In the middle timesteps t∈[500;800]t\in[500;800], the generated context became richer, and the model better reproduce fine concept details. However, we lose information related to the overall shape. For example, as illustrated in Figure 3, the boot retains fittings that correspond to the original concept, but its height is distorted, resulting in a shorter shoe. Finally, fine-tuning with lower timesteps t∈[0;500]t\in[0;500] demonstrated the best alignment with text prompts and yielded the richest contextual generation. However, this approach struggled to accurately reproduce the intended concept, often generating only some textural elements and losing both shape and fine details of the object.
+These findings highlight the necessity of managing the concept signal across timesteps. Concept information injection during noisier timesteps should be limited to encourage diversity. Middle timesteps should receive more concept information to produce correct fine details. The information at the lowest timesteps does not need to be restricted, as the risk of overfitting is minimal at this stage.
+(a) LoRA
+(b) Vanilla T-LoRA
+(c) T-LoRA
+Figure 2: Comparison of training methods: LoRA, the proposed Vanilla T-LoRA, and T-LoRA schemes. Modules marked with a snowflake icon represent components with frozen parameters during training, while modules marked with a fire icon indicate trainable components.
+Figure 3: Motivational Experiment. The figure presents the results of fine-tuning the SD-XL model with LoRA across a fixed interval of timesteps. We find that focusing on the noisiest timesteps leads to rapid overfitting, particularly affecting the positioning and background of generated images. In contrast, shifting to earlier timesteps results in outputs that are better aligned with text prompts, yielding richer and more flexible generations. However, completely removing the influence of the noisiest timesteps (t∈[800;1000]t\in[800;1000]) is not feasible, as they are crucial for preserving concept fidelity.
+3.2 Vanilla T-LoRA
+To tackle the aforementioned challenge, we propose a timestep-dependent fine-tuning strategy for diffusion models. Our approach involves parameterization that allocates fewer parameters for training at higher timesteps and more parameters at lower timesteps. Specifically, we introduce a masking mechanism to dynamically adjust the ranks of the LoRA adapters based on the timestep within the diffusion process, referred to as Vanilla T-LoRA (see Figure 2(b)):
+W~t=W+Bt​At=W+B​Mt​A,A∈ℝr×m,B∈ℝn×rMt=Mr⁡(t)=diag⁡(1,1,…,1⏟r⁡(t),0,0,…,0⏟r−r⁡(t))∈ℝr×r\centering\begin{split}&\tilde{W}_{t}=W+B_{t}A_{t}=W+BM_{t}A,\quad A\in\mathbb{R}^{r\times m},B\in\mathbb{R}^{n\times r}\\
+&M_{t}=M_{r(t)}=\mathrm{diag}(\underbrace{1,1,\dots,1}_{r(t)},\underbrace{0,0,\dots,0}_{r-r(t)})\in\mathbb{R}^{r\times r}\end{split}\@add@centering
+(3)
+We propose to define r⁡(t)r(t) as a linear function inversely proportional to the timesteps: r⁡(t)=⌊(r−rm​i​n)⋅(T−t)/T⌋+rm​i​nr(t)=\lfloor(r-r_{min})\cdot(T-t)/T\rfloor+r_{min}. At the maximum timestep TT, r⁡(t)r(t) will equal rminr_{\text{min}}, a hyperparameter of our method. Then, r⁡(t)r(t) will linearly increase, reaching a maximum value of rr at 00 timestep.
+This rank-masking strategy enables dynamic control over the amount of information injected at different timesteps during both adapter training and inference. Smaller ranks are used to generate coarse features and rich contextual information, thereby preserving the generative capabilities of the original model. Meanwhile, lower timesteps receive a greater amount of information, facilitating the reproduction of concept fine details.
+3.3 On the LoRA Orthogonality
+(a) LoRA
+(b) Ortho-LoRA
+Figure 4: Singular values of the B matrices for LoRA and Ortho-LoRA with r=64r=64 after 800800 training iterations. The red line indicates the rank that encompasses 95% of the singular values total sum. The actual rank of the LoRA matrices is lower than full rank, particularly in the cross-attention layers, whereas the Ortho-LoRA matrices maintain full rank.
+Masking matrix columns raises the issue of orthogonality, as non-orthogonal columns may have linear dependencies, limiting effective information exclusion. Our analysis of LoRA weights in diffusion model personalization shows that their effective rank is often much smaller than the specified rank (see Figure 4(a)), indicating redundancy among rank-1 components. This reduces the effectiveness of the Vanilla T-LoRA masking strategy and limits the model’s capacity utilization.
+Forcing orthogonality in AA and BB matrices might resolve this issue. One approach involves using SVD-like architecture and regularization as in AdaLoRA [46]:
+W~=W+B​S​A,Lr​e​g=λr​e​g​(‖A​AT−I‖F2+‖BT​B−I‖F2)\tilde{W}=W+BSA,\quad L_{reg}=\lambda_{reg}(\|AA^{T}-I\|^{2}_{F}+\|B^{T}B-I\|^{2}_{F})
+(4)
+where A∈ℝr×mA\in\mathbb{R}^{r\times m} and B∈ℝn×rB\in\mathbb{R}^{n\times r} are initialized normally and S∈d​i​a​g​(ℝr)S\in diag(\mathbb{R}^{r}) initialized with zeros. AdaLoRA [46] showed that scheme requires around 10,000 iterations to achieve orthogonality, far exceeding the 2,000 iterations typical for diffusion model personalization. Our experiments confirm that conventional initialization fails to achieve orthogonality within this limited schedule, making orthogonal initialization essential. Additionally, initializing SS matrices with zeros significantly slows training (see Section 4.1 for details).
+To sum up we have the following restrictions in this task: (1) matrices AA and BB should be orthogonal from the beggining (2) matrix SS can not be initialized with zeros.
+To overcome these limitations, we employ the following LoRA trick, that allows to revisit LoRA weight initialization:
+W~=W−B​S​A⏟new weights+B​S​A⏟LoRA=W^+B​S​A\tilde{W}=\underbrace{W-BSA}_{\text{new weights}}+\underbrace{BSA}_{\text{LoRA}}=\hat{W}+BSA
+(5)
+The equation above allows us to bypass LoRA weights initialization requirement (B=0B=0) and unlocks possibility to initialize LoRA with any type of weights. Specifically, as illustrated in Figure 2(c), we initialize matrices AA and BB with factor matrices derived from the Singular Value Decomposition (SVD) [13] to enforce orthogonality, such that Ai​n​i​t=VrTA_{init}=V^{T}_{r}, Bi​n​i​t=Ur,Si​n​i​t=SrB_{init}=U_{r},S_{init}=S_{r}. We refer to this initialization method as Ortho-LoRA due to its inherent orthogonality properties.
+The choice of SVD for initialization is crucial. We explore six variants of Ortho-LoRA initialization: using top, middle, and bottom singular components from the decomposed original weights W∈ℝn×mW\in\mathbb{R}^{n\times m}, and a randomly initialized matrix R∈ℝn×mR\in\mathbb{R}^{n\times m}. If we initialize the matrices with the top SVD components of WW, the architecture simplifies to PISSA [26]. However, we argue that this initialization is not optimal for diffusion model customization. Our findings indicate that using high singular values correlate with overfitting, while using low singular values can slows down training (Figure 5). We show that using the last SVD components of a random matrix R∈ℝn×mR\in\mathbb{R}^{n\times m} works best for diffusion model customization (for more details, please refer to 4.1).
+Finally, Figure 4(b) shows that in contrast to LoRA, Ortho-LoRA matrices retain full rank even after training, eliminating the need for additional orthogonal regularization.
+3.4 T-LoRA
+Finally, we present the complete T-LoRA framework (Figure 2(c)), which integrates the timestep-dependent rank control of Vanilla T-LoRA with the orthogonality-enforcing initialization of Ortho-LoRA, yielding a timestep adaptive solution for diffusion model personalization.:
+W~=W−Bi​n​i​t​Si​n​i​t​Mt​Ai​n​i​t+B​S​Mt​A,Mt=Mr⁡(t)=diag⁡(1,1,…,1⏟r⁡(t),0,0,…,0⏟r−r⁡(t))\centering\begin{split}&\tilde{W}=W-B_{init}S_{init}M_{t}A_{init}+BSM_{t}A,\\
+&M_{t}=M_{r(t)}=\mathrm{diag}(\underbrace{1,1,\dots,1}_{r(t)},\underbrace{0,0,\dots,0}_{r-r(t)})\end{split}\@add@centering
+(6)
+where Ai​n​i​t=VT[−r:]A_{init}=V^{T}[-r:], Bi​n​i​t=U[−r:]B_{init}=U[-r:] and Si​n​i​t=S[−r:]S_{init}=S[-r:] are initiaized with the last SVD components of a random matrics R=U​S​VT,R∼𝒩⁡(0,1/r)R=USV^{T},R\sim\mathcal{N}(0,1/r). And r⁡(t)=⌊(r−rm​i​n)⋅(T−t)/T⌋+rm​i​nr(t)=\lfloor(r-r_{min})\cdot(T-t)/T\rfloor+r_{min} as timesteps progress towards lower values.
+4 Experiments
+Dataset We use 2525 concepts from prior works (10, 36, 22), covering a diverse range of categories including pets, toys, interior objects, accessories, and more. Only one image per concept is used for training. This images are manually selected to ensure clear concept visibility. Each concept is paired with 2525 text prompts providing appearance, position, and background modifications, and 6 complex prompts involving multiple modifications (e.g., background and accessorization). A full list of prompts is provided in Appendix A. For each concept, we generate 55 images per contextual prompt and 1515 per base prompt (e.g., "a photo of V∗V^{*}"), totaling in 800 unique concept-prompt pairs. All experiments, except for the Initialization Investigation, involve full 25 concepts, for Initialization Investigation we randomly sampled 5 concepts to reduce computational demands.
+Evaluation Metric To assess concept fidelity, we calculate the average pairwise cosine similarity (IS) between CLIP ViTB/32 [31] embeddings of real and generated images, as described in [10]. This approach allows us to maintain the measurement’s independence from positional, appearance, and accessorization modifications by using the scene-independent prompt "a photo of V∗V^{*}." Higher values of this metric typically indicate better subject fidelity. To further eliminate the influence of the training images background reproduction, we mask the background. Additionally, we provide DINO-IS, which is calculated the same way, but using DINO [4] embeddings. To evaluate the correspondence between generated images and contextual prompts (TS), we compute the average cosine similarity between the CLIP ViTB/32 embeddings of the prompt and the generated images.
+Experimental Setup In all our experiments, we train the Stable Diffusion-XL [29] model with a batch size of 1, fine-tuning only the diffusion U-Net while keeping the text encoder fixed. Baseline models follow their original paper setups. For additional training details, please refer to Appendix B.
+4.1 T-LoRA Design Decisions
+Figure 5: Results for six Ortho-LoRA initialization variants based on principal, middle, and last SVD components of the original weights WW, and a random matrix RR. Higher singular values correlate with overfitting, while too small values can slow down the training. Initialization with last singular values from RR is optimal across most ranks.
+Analysis of Ortho-LoRA Initialization Strategies We investigated six variants of the Ortho-LoRA initialization, which are based on the principal, middle, and last components of the original weights WW, and a random matrix RR. The IS and TS metrics for these setups are presented in Figure 5. First, we observe that for most ranks, the points in the TS metric are ordered according to the initialization singular values: the principal components initialization yields the lowest TS, followed by the middle components initialization, and the last components initialization yields the highest TS. This suggests that higher singular values are strongly correlated with overfitting, particularly for the WW SVD initialization, which has the largest principal singular values (see Figure 6). Second, for ranks 4 and 8, we observe that initializing with the last SVD components of WW slows down the training process, whereas initializing with the last SVD components of RR does not have this effect. This discrepancy is likely due to the smaller values produced by the last SVD components of WW compared to those initialized with a random matrix RR (as illustrated in the close-up image of the last singular values in Figure 6). Overall, initializing with the last SVD components from a random matrix RR yields optimal results for most ranks, that is why we use it in all further experiments with Ortho-LoRA and T-LoRA.
+Figure 6: Comparison between singular values distribution from the model’s self-attention layers (size 1280) and from a random matrix RR of the same size, with a close-up on the smallest singular values.
+Figure 7: Generation outputs for Ortho-LoRA and T-LoRA with rm​i​nr_{min} set to 25% and 50% of the full rank r=64r=64. Ortho-LoRA generally exhibits poor alignment with the text and a high degree of reproduction of training images. In contrast, T-LoRA significantly enhances alignment with the text. Notably, T-LoRA at 50% maintains high image fidelity, whereas T-LoRA at 25% often struggles to accurately reproduce the concept.
+Selection of rm​i​nr_{min} In Figure 7, we present generation examples for Ortho-LoRA and T-LoRA with rm​i​nr_{min} set to 25% and 50% of the full rank. Both T-LoRA variants significantly improve alignment with the text and enable a greater variety of positions and backgrounds for the concepts. As rm​i​nr_{min} decreases, the generation becomes more flexible. However, while the 50% performs well across most concepts, the 25% is often too small, leading to reduced concept fidelity. Consequently, we use T-LoRA at 50% in all subsequent experiments.
+4.2 Comparison with LoRA
+Table 1: Image Similarity (IS) and Text Similarity (TS) for LoRA, Vanilla T-LoRA, and T-LoRA across dfferent ranks.
+Methods
+Rank = 4
+Rank = 8
+Rank = 16
+Rank = 32
+Rank = 64
+IS
+TS
+IS
+TS
+IS
+TS
+IS
+TS
+IS
+TS
+LoRA [19]
+0.890
+0.250
+0.897
+0.249
+0.900
+0.243
+0.901
+0.238
+0.901
+0.232
+Vanilla T-LoRA
+0.894
+0.259
+0.892
+0.261
+0.902
+0.256
+0.904
+0.248
+0.902
+0.240
+T-LoRA
+0.899
+0.255
+0.897
+0.260
+0.897
+0.260
+0.899
+0.259
+0.900
+0.256
+In Table 1, we present image and text similarity for LoRA, Vanilla T-LoRA, and T-LoRA across various ranks. For all ranks, both Vanilla T-LoRA and T-LoRA demonstrate superior text similarity compared to LoRA, while maintaining high image similarity that differs from LoRA by only a third of a decimal place. At lower ranks, Vanilla T-LoRA and T-LoRA show similar performance; however, the performance improvement of T-LoRA becomes more pronounced as the rank increases. At low ranks, LoRA approaches full rank, which is why Vanilla T-LoRA performs comparably to T-LoRA. In contrast, as the ranks increase, the effectiveness of masking in Vanilla T-LoRA diminishes, while T-LoRA continues to demonstrate its full potential.
+4.3 Comparison with Baselines
+Table 2:
+Image Similarity (IS) and Text Similarity (TS) for T-LoRA compared to the baseline models.
+Metric
+T-LoRA-64
+LoRA-64 [19]
+OFT-32 [30]
+OFT-16 [30]
+GSOFT-64 [14]
+GSOFT-32 [14]
+SVDiff [17]
+DINO-IS
+0.802
+0.808
+0.804
+0.802
+0.806
+0.804
+0.414
+IS
+0.900
+0.901
+0.901
+0.899
+0.901
+0.901
+0.753
+TS
+0.256
+0.232
+0.247
+0.212
+0.247
+0.212
+0.295
+In addition to LoRA [19], we compare our T-LoRA with other lightweight customization methods, including OFT [30], GSOFT [14], and SVDiff [17]. The results are presented in Table 2.
+Our T-LoRA achieves the best text similarity across all methods, except for SVDiff; however, SVDiff exhibits very low image similarity and often fails to accurately represent the concept. While LoRA demonstrates the highest image similarity, it also exhibits the most significant overfitting. Notably, our method’s image similarity differs from LoRA’s by only a third of a decimal place.
+Figure 8 showcases examples of generation for each method. T-LoRA provides greater flexibility in generation concerning position and background changes while accurately representing the concept.
+Figure 8: Generation examples for T-LoRA alongside other diffusion model customization baselines.
+4.4 Multi-image Experiments
+In addition to the single-image experiments presented in the main paper, we evaluate T-LoRA against LoRA [19] and OFT [30] in the context of multi-image diffusion model customization. In this setting, each concept is represented by multiple images featuring diverse backgrounds. Table 3 summarizes the results for experiments conducted with 1, 2, and 3 images. For T-LoRA and LoRA we use r=64r=64, and r=32r=32 for OFT as it showed the best results in single-image setup.
+Our results demonstrate that T-LoRA consistently outperforms LoRA in terms of text similarity across all numbers of images, while achieving comparable image similarity. Notably, T-LoRA trained on a single image surpasses LoRA trained on 2 or even 3 images of the same concept. When compared to OFT, T-LoRA achieves superior results in the 2-image scenario, while their performances are comparable in the 3-image scenario.
+Table 3: Image Similarity (IS) and Text Similarity (TS) for multi-image customization setting.
+Methods
+# Images = 1
+# Images = 2
+# Images = 3
+IS
+TS
+IS
+TS
+IS
+TS
+LoRA-64 [19]
+0.901
+0.232
+0.900
+0.245
+0.902
+0.251
+OFT-32 [30]
+0.901
+0.247
+0.901
+0.261
+0.901
+0.267
+T-LoRA-64
+0.900
+0.256
+0.901
+0.262
+0.900
+0.263
+4.5 User Study
+Table 4: User study results of the pairwise comparison of T-LoRA versus other baselines.
+Methods
+Concept Preservation
+Text Alignment
+Overall Preference
+T-LoRA
+Alternative
+T-LoRA
+Alternative
+T-LoRA
+Alternative
+Ortho-LoRA-64
+50.3
+49.7
+58.5
+41.5
+59.3
+40.7
+Vanilla T-LoRA-64
+51.7
+48.3
+60.7
+39.3
+60.3
+39.7
+LoRA-64 [19]
+39.3
+60.7
+71.0
+29.0
+67.3
+32.7
+OFT-32 [30]
+52.5
+47.5
+58.3
+41.7
+63.5
+36.5
+GSOFT-64 [14]
+49.0
+51.0
+61.5
+38.5
+60.3
+39.7
+SVDiff [17]
+90.1
+9.9
+42.1
+57.9
+55.9
+44.1
+Finally, we conduct Human Evaluation to fully investigate our model’s performance. Using an original image of the concept, a text prompt, and two generated images (one from T-LoRA and the other from an alternative method), we asked users to respond to the following questions: (1) "Which image more accurately represents the original concept?" to evaluate image similarity (2) "Which image aligns more closely with the text prompt?" to assess text similarity; and (3) "Which image overall demonstrates better alignment with the prompt and preserves the identity of the concept?" to evaluate the overall preference. For each pair of methods, we randomly generated 60 unique concept-prompt pairs. In total, we collect 1,800 human assessments across six method pairs.
+Results in Table 4 show that T-LoRA significantly outperforms others in text similarity and overall preference, while achieving comparable or superior image similarity to most methods. The exception is LoRA, which surpasses T-LoRA in image similarity due to its tendency to overfit and fully reproduce the original object. Despite this, T-LoRA maintains a strong overall impression, highlighting its balanced performance across criteria.
+5 Conclusion
+This paper addressed the challenge of personalizing diffusion models using a single concept image, where overfitting and limited generative diversity are prevalent. We introduced T-LoRA, a Timestep-Dependent Low-Rank Adaptation framework, featuring (1) a rank masking strategy to regulate training across diffusion timesteps and (2) Ortho-LoRA, an orthogonal weight initialization technique to enhance effective rank utilization. Extensive experiments demonstrated that T-LoRA significantly outperforms existing approaches, achieving a balance between concept fidelity and text alignment in data-limited settings. These findings lay a strong foundation for integrating timestep-sensitive adaptation strategies and orthogonality principles into future diffusion model frameworks, with promising implications for creative applications in text-to-image generation and beyond.
+References
+[1]
+Moab Arar, Rinon Gal, Yuval Atzmon, Gal Chechik, Daniel Cohen-Or, Ariel Shamir, and Amit H. Bermano.
+Domain-agnostic tuning-encoder for fast personalization of text-to-image models.
+In SIGGRAPH Asia 2023 Conference Papers, pages 1–10, 2023.
+[2]
+Moab Arar, Andrey Voynov, Amir Hertz, Omri Avrahami, Shlomi Fruchter, Yael Pritch, Daniel Cohen-Or, and Ariel Shamir.
+Palp: prompt aligned personalization of text-to-image models.
+In SIGGRAPH Asia 2024 Conference Papers, pages 1–11, 2024.
+[3]
+Dan Biderman, Jacob Portes, Jose Javier Gonzalez Ortiz, Mansheej Paul, Philip Greengard, Connor Jennings, Daniel King, Sam Havens, Vitaliy Chiley, Jonathan Frankle, Cody Blakeney, and John Patrick Cunningham.
+LoRA learns less and forgets less.
+Transactions on Machine Learning Research, 2024.
+Featured Certification.
+[4]
+Mathilde Caron, Hugo Touvron, Ishan Misra, Hervé Jégou, Julien Mairal, Piotr Bojanowski, and Armand Joulin.
+Emerging properties in self-supervised vision transformers.
+In Proceedings of the IEEE/CVF international conference on computer vision, pages 9650–9660, 2021.
+[5]
+Huiwen Chang, Han Zhang, Jarred Barber, Aaron Maschinot, Jose Lezama, Lu Jiang, Ming-Hsuan Yang, Kevin Patrick Murphy, William T Freeman, Michael Rubinstein, et al.
+Muse: Text-to-image generation via masked generative transformers.
+In International Conference on Machine Learning, pages 4055–4075. PMLR, 2023.
+[6]
+Hong Chen, Yipeng Zhang, Simin Wu, Xin Wang, Xuguang Duan, Yuwei Zhou, and Wenwu Zhu.
+Disenbooth: Identity-preserving disentangled tuning for subject-driven text-to-image generation.
+In The Twelfth International Conference on Learning Representations, 2023.
+[7]
+Jooyoung Choi, Jungbeom Lee, Chaehun Shin, Sungwon Kim, Hyunwoo Kim, and Sungroh Yoon.
+Perception prioritized training of diffusion models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 11472–11481, June 2022.
+[8]
+Kamil Deja, Anna Kuzina, Tomasz Trzcinski, and Jakub Tomczak.
+On analyzing generative and denoising capabilities of diffusion-based deep generative models.
+In S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh, editors, Advances in Neural Information Processing Systems, volume 35, pages 26218–26229. Curran Associates, Inc., 2022.
+[9]
+Ying Fan, Olivia Watkins, Yuqing Du, Hao Liu, Moonkyung Ryu, Craig Boutilier, Pieter Abbeel, Mohammad Ghavamzadeh, Kangwook Lee, and Kimin Lee.
+Reinforcement learning for fine-tuning text-to-image diffusion models.
+In Thirty-seventh Conference on Neural Information Processing Systems (NeurIPS) 2023. Neural Information Processing Systems Foundation, 2023.
+[10]
+Rinon Gal, Yuval Alaluf, Yuval Atzmon, Or Patashnik, Amit H Bermano, Gal Chechik, and Daniel Cohen-Or.
+An image is worth one word: Personalizing text-to-image generation using textual inversion.
+arXiv preprint arXiv:2208.01618, 2022.
+[11]
+Shanghua Gao, Pan Zhou, Ming-Ming Cheng, and Shuicheng Yan.
+Mdtv2: Masked diffusion transformer is a strong image synthesizer.
+arXiv preprint arXiv:2303.14389, 2023.
+[12]
+Daniel Garibi, Shahar Yadin, Roni Paiss, Omer Tov, Shiran Zada, Ariel Ephrat, Tomer Michaeli, Inbar Mosseri, and Tali Dekel.
+Tokenverse: Versatile multi-concept personalization in token modulation space.
+arXiv preprint arXiv:2501.12224, 2025.
+[13]
+Gene H. Golub and Christian Reinsch.
+Singular value decomposition and least squares solutions.
+Linear Algebra, pages 134–151, 1971.
+[14]
+Mikhail Gorbunov, Kolya Yudin, Vera Soboleva, Aibek Alanov, Alexey Naumov, and Maxim Rakhuba.
+Group and shuffle: Efficient structured orthogonal parametrization.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems.
+[15]
+Jing Gu, Yilin Wang, Nanxuan Zhao, Tsu-Jui Fu, Wei Xiong, Qing Liu, Zhifei Zhang, He Zhang, Jianming Zhang, HyunJoon Jung, et al.
+Photoswap: Personalized subject swapping in images.
+Advances in Neural Information Processing Systems, 36, 2024.
+[16]
+Zirun Guo and Tao Jin.
+Conceptguard: Continual personalized text-to-image generation with forgetting and confusion mitigation.
+arXiv preprint arXiv:2503.10358, 2025.
+[17]
+Ligong Han, Yinxiao Li, Han Zhang, Peyman Milanfar, Dimitris Metaxas, and Feng Yang.
+Svdiff: Compact parameter space for diffusion fine-tuning.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 7323–7334, 2023.
+[18]
+Jonathan Ho, Ajay Jain, and Pieter Abbeel.
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems, 33:6840–6851, 2020.
+[19]
+Edward J Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen.
+Lora: Low-rank adaptation of large language models.
+arXiv preprint arXiv:2106.09685, 2021.
+[20]
+Miao Hua, Jiawei Liu, Fei Ding, Wei Liu, Jie Wu, and Qian He.
+Dreamtuner: Single image is enough for subject-driven generation.
+arXiv preprint arXiv:2312.13691, 2023.
+[21]
+Mengqi Huang, Zhendong Mao, Mingcong Liu, Qian He, and Yongdong Zhang.
+Realcustom: narrowing real text word for real-time open-domain text-to-image customization.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 7476–7485, 2024.
+[22]
+Nupur Kumari, Bingliang Zhang, Richard Zhang, Eli Shechtman, and Jun-Yan Zhu.
+Multi-concept customization of text-to-image diffusion.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 1931–1941, 2023.
+[23]
+Lijiang Li, Huixia Li, Xiawu Zheng, Jie Wu, Xuefeng Xiao, Rui Wang, Min Zheng, Xin Pan, Fei Chao, and Rongrong Ji.
+Autodiffusion: Training-free optimization of time steps and architectures for automated diffusion model acceleration.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 7105–7114, 2023.
+[24]
+Zhen Li, Mingdeng Cao, Xintao Wang, Zhongang Qi, Ming-Ming Cheng, and Ying Shan.
+Photomaker: Customizing realistic human photos via stacked id embedding.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 8640–8650, 2024.
+[25]
+Sourab Mangrulkar, Sylvain Gugger, Lysandre Debut, Younes Belkada, Sayak Paul, and Benjamin Bossan.
+Peft: State-of-the-art parameter-efficient fine-tuning methods.
+https://github.com/huggingface/peft, 2022.
+[26]
+Fanxu Meng, Zhaohui Wang, and Muhan Zhang.
+Pissa: Principal singular values and singular vectors adaptation of large language models.
+Advances in Neural Information Processing Systems, 37:121038–121072, 2024.
+[27]
+Jisu Nam, Heesu Kim, DongJae Lee, Siyoon Jin, Seungryong Kim, and Seunggyu Chang.
+Dreammatcher: appearance matching self-attention for semantically-consistent text-to-image personalization.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 8100–8110, 2024.
+[28]
+Lianyu Pang, Jian Yin, Baoquan Zhao, Feize Wu, Fu Lee Wang, Qing Li, and Xudong Mao.
+Attndreambooth: Towards text-aligned personalized text-to-image generation.
+Advances in Neural Information Processing Systems, 37:39869–39900, 2024.
+[29]
+Dustin Podell, Zion English, Kyle Lacey, Andreas Blattmann, Tim Dockhorn, Jonas Müller, Joe Penna, and Robin Rombach.
+Sdxl: Improving latent diffusion models for high-resolution image synthesis.
+In The Twelfth International Conference on Learning Representations.
+[30]
+Zeju Qiu, Weiyang Liu, Haiwen Feng, Yuxuan Xue, Yao Feng, Zhen Liu, Dan Zhang, Adrian Weller, and Bernhard Schölkopf.
+Controlling text-to-image diffusion by orthogonal finetuning.
+Advances in Neural Information Processing Systems, 36, 2024.
+[31]
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya Ramesh, Gabriel Goh, Sandhini Agarwal, Girish Sastry, Amanda Askell, Pamela Mishkin, Jack Clark, et al.
+Learning transferable visual models from natural language supervision.
+In International conference on machine learning, pages 8748–8763. PMLR, 2021.
+[32]
+Aditya Ramesh, Prafulla Dhariwal, Alex Nichol, Casey Chu, and Mark Chen.
+Hierarchical text-conditional image generation with clip latents.
+arXiv preprint arXiv:2204.06125, 1(2):3, 2022.
+[33]
+Aditya Ramesh, Mikhail Pavlov, Gabriel Goh, Scott Gray, Chelsea Voss, Alec Radford, Mark Chen, and Ilya Sutskever.
+Zero-shot text-to-image generation.
+In International conference on machine learning, pages 8821–8831. Pmlr, 2021.
+[34]
+Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer.
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 10684–10695, 2022.
+[35]
+Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer.
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2022.
+[36]
+Nataniel Ruiz, Yuanzhen Li, Varun Jampani, Yael Pritch, Michael Rubinstein, and Kfir Aberman.
+Dreambooth: Fine tuning text-to-image diffusion models for subject-driven generation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 22500–22510, 2023.
+[37]
+Simo Ryu, Hershel Don, Levi McCallum, Hamish Friedlander, Tim Hinderliter, laksjdjf, 2kpr, Ahsen Khaliq, Davide Paglieri, Jack Langerman, Jesse Andrews, Meng Zhang, Oscar Nevarez, Zeke Sikelianos, brian6091, Ethan Smith, hysts, and milyiyo.
+Low-rank Adaptation for Fast Text-to-Image Diffusion Fine-tuning.
+3 2024.
+[38]
+Chitwan Saharia, William Chan, Saurabh Saxena, Lala Li, Jay Whang, Emily L Denton, Kamyar Ghasemipour, Raphael Gontijo Lopes, Burcu Karagol Ayan, Tim Salimans, et al.
+Photorealistic text-to-image diffusion models with deep language understanding.
+Advances in neural information processing systems, 35:36479–36494, 2022.
+[39]
+James Seale Smith, Yen-Chang Hsu, Lingyu Zhang, Ting Hua, Zsolt Kira, Yilin Shen, and Hongxia Jin.
+Continual diffusion: Continual customization of text-to-image diffusion with c-lora.
+Transactions on Machine Learning Research, 2024.
+[40]
+Vera Soboleva, Maksim Nakhodnov, and Aibek Alanov.
+Beyond fine-tuning: A systematic study of sampling techniques in personalized image generation.
+arXiv preprint arXiv:2502.05895, 2025.
+[41]
+Kihyuk Sohn, Nataniel Ruiz, Kimin Lee, Daniel Castro Chin, Irina Blok, Huiwen Chang, Jarred Barber, Lu Jiang, Glenn Entis, Yuanzhen Li, et al.
+Styledrop: Text-to-image generation in any style.
+arXiv preprint arXiv:2306.00983, 2023.
+[42]
+Jiaming Song, Chenlin Meng, and Stefano Ermon.
+Denoising diffusion implicit models.
+In International Conference on Learning Representations, 2020.
+[43]
+Yoad Tewel, Rinon Gal, Gal Chechik, and Yuval Atzmon.
+Key-locked rank one editing for text-to-image personalization.
+In ACM SIGGRAPH 2023 Conference Proceedings, pages 1–11, 2023.
+[44]
+Yuxiang Wei, Yabo Zhang, Zhilong Ji, Jinfeng Bai, Lei Zhang, and Wangmeng Zuo.
+Elite: Encoding visual concepts into textual embeddings for customized text-to-image generation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 15943–15953, 2023.
+[45]
+Feize Wu, Yun Pang, Junyi Zhang, Lianyu Pang, Jian Yin, Baoquan Zhao, Qing Li, and Xudong Mao.
+Core: Context-regularized text embedding learning for text-to-image personalization.
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 39, pages 8377–8385, 2025.
+[46]
+Qingru Zhang, Minshuo Chen, Alexander Bukharin, Pengcheng He, Yu Cheng, Weizhu Chen, and Tuo Zhao.
+Adaptive budget allocation for parameter-efficient fine-tuning.
+In 11th International Conference on Learning Representations, ICLR 2023, 2023.
+[47]
+Yufan Zhou, Ruiyi Zhang, Tong Sun, and Jinhui Xu.
+Enhancing detail preservation for customized text-to-image generation: A regularization-free approach.
+arXiv preprint arXiv:2305.13579, 2023.
+Appendix A Prompts
+We use the following prompts in our experiments:
+⬇
+live_set = [
+’a chocolate-colored V*’,
+’a red V*’,
+’a purple V*’,
+’a brightly lit V*’,
+’a snowy V*’,
+’a V* in a purple wizard outfit’,
+’a V* in a doctor outfit’,
+’a V* in a superhero suit’,
+’a V* dressed as a ballerina’,
+’a V* wearing a green bow tie’,
+’a V* with the Eiffel Tower in the background’,
+’a V* with a mountain in the background’,
+’a V* with a tree and autumn leaves in the background’,
+’a V* on top of green grass with sunflowers around it’,
+’a V* with a sunset and palm trees in the background’,
+’a V* with the Sydney Opera House in the background’,
+’a V* lying in the bed’,
+’a V* sitting on the chair’,
+’a V* swimming ’,
+’a V* sleeping ’,
+’a V* skateboarding’,
+’a V* riding a surfboard’,
+’a V* jumping with a parachute’,
+’a V* running on a treadmill’,
+’a V* riding a bike’,
+’a V* in a chief outfit in a nostalgic kitchen filled with vintage furniture and scattered biscuit’,
+’a V* dressed in a superhero cape, soaring through the skies above a bustling city during a sunset’,
+’a V* wearing a tuxedo performing on a stage in the spotlight’,
+"a V* in a wizard’s robe in a magical forest at midnight, accented with purples and sparkling silver tones",
+’a V* wearing a space helmet, among stars in a cosmic landscape during a starry night’,
+’a V* wearing a pirate hat exploring a sandy beach at the sunset with a boat floating in the background’,
+]
+object_set = [
+’a chocolate-colored V*’,
+’a V* made of gold’,
+’a brightly lit V*’,
+’a red V*’,
+’a purple V*’,
+’a V* on top of a red and white checkered picnic blanket’,
+’a V* with the Eiffel Tower in the background’,
+’a V* with a mountain in the background’,
+’a V* with a tree and autumn leaves in the background’,
+’a V* on top of green grass with sunflowers around it’,
+’a V* with a sunset and palm trees in the background’,
+’a V* with the Sydney Opera House in the background’,
+’a V* in the snow’,
+’a V* on the beach’,
+’a V* on a cobblestone street’,
+’a V* on top of a wooden floor’,
+’a V* with a city in the background’,
+’a V* with a blue house in the background’,
+’a V* on top of a purple rug in a forest’,
+’a V* with a wheat field in the background’,
+’a V* in the bed’,
+’a V* on the chair’,
+’a V* on top of a snowy mountain peak’,
+’a V* with a sand castle in the background’,
+’a V* in a cave’,
+’a V* on a windowsill in Tokyo at dusk, illuminated by neon city lights, using neon color palette’,
+’a V* on a sofa in a cozy living room, rendered in warm tones’,
+’a V* on a wooden table in a sunny backyard, surrounded by flowers and butterflies’,
+’a V* floating in a bathtub filled with bubbles and illuminated by the warm glow of evening sunlight filtering through a nearby window’,
+’a V* floating among stars in a cosmic landscape during a starry night with a spacecraft in the background’,
+’a V* on a sandy beach next to the sand castle at the sunset with a floaing boat in the background’,
+]
+Appendix B Training Details
+The Stable Diffusion-XL [29] model is used for all experiments. All the models, except SVDiff are trained using Adam optimizer with batch size=1\text{batch size}=1, learning rate=1​e−4\text{learning rate}=1e-4, betas=(0.9,0.999)\text{betas}=(0.9,0.999) and weight decay=1​e−4\text{weight decay}=1e-4.
+All the experiments were conducted using a single GPU H-100 per each model customization.
+LoRA We implement LoRA, Vanilla T-LoRA, Ortho-LoRA and T-LoRA based on the https://github.com/huggingface/diffusers. For all ranks we train LoRA and Vanilla T-LoRA for 500 training steps and 800 trainings steps for Ortho-LoRA and T-LoRA
+OFT We implement OFT with PEFT library [25]. We train all OFT models for 800 training steps.
+GSOFT We use offitial repo https://github.com/Skonor/group_and_shuffle for GSOFT implementation. We train all GSOFT models for 800 training steps.
+SVDiff We implement the method based on https://github.com/mkshing/svdiff-pytorch. The model for all concepts were trained for 16001600 training steps using Adam optimizer with batch size=1\text{batch size}=1, learning rate=1​e−3\text{learning rate}=1e-3, learning rate 1d=1​e−6\text{learning rate 1d}=1e-6, betas=(0.9,0.999)\text{betas}=(0.9,0.999), epsilon=1​e−8\text{epsilon}=1e\!-\!8, and weight decay=0.01\text{weight decay}=0.01.
+Appendix C Limitations
+Firstly, our method introduces an additional hyperparameter, rminr_{\text{min}}, to the standard LoRA framework. While we demonstrate that setting rminr_{\text{min}} to 50% of the full rank rr performs well in most cases, the optimal choice may vary across different concepts. Furthermore, a lower rminr_{\text{min}} can contribute to more diverse generation, but it may also necessitate longer training times or a more complex choice of r⁡(t)r(t), such as a non-linear approach, which we do not address in this work. Lastly, the SVD initialization of the weights introduces a slight increase in time and computational overhead compared to the standard LoRA initialization.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
