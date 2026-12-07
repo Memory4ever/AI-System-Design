@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part V Inference System：为什么推理是 AI Infra 的核心战场
 **Stable Knowledge Node ID:** `INFER-KSERVE-TOPOLOGY`
 **Legacy Chapter:** Ch49
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 在 Kubernetes 上表达多节点、PD pools、智能路由与 worker lifecycle。
 
@@ -48,9 +48,11 @@ observed cluster state
 
 声明式系统的价值是可重试与收敛，不是自动保证性能。一个语法合法的 CR 仍可能选择错误 GPU shape、KV budget 或 PD ratio。
 
+例如目标是两个分布式replica，控制器已创建两组worker，但第二组的模型还没加载完。此时“子资源已创建”和“有两个可接流量的endpoint”必须分别报告。下一轮reconcile可以补做未完成动作，而不是再创建第三组；本轮发出的加载命令也不能提前更新ready事实。这是desired state与observed state分离的直接用途，具体condition名称由目标版本决定。
+
 ## LLMInferenceService 的角色
 
-按当前 KServe architecture，`LLMInferenceService` 是 generative inference 专用 CRD，典型职责包括：
+按本章核验的 KServe 0.18 architecture，`LLMInferenceService` 是 generative inference 专用 CRD，典型职责包括：
 
 - Model/runtime template 与 workload configuration。
 - Router/Gateway 暴露。
@@ -95,7 +97,7 @@ Engine 内部仍会执行 Continuous Batching。EPP 选择 Pod 不等于 request
 
 ## KV Events 与 KV Data Transfer
 
-当前架构区分两类通信。
+上述架构区分两类通信。
 
 ### KV Event Tracking
 
@@ -130,12 +132,46 @@ CRD 能表达 topology，不证明某一种适合当前 workload。第55章负�
 
 ## 一个控制面小例子
 
-一个需要 4 GPUs 的模型可能形成两种语义完全不同的部署：
+在总共4 GPUs的预算内，若模型本身可在单GPU运行，就可以比较两种语义完全不同的部署：
 
 - 4 个独立单 GPU replicas，可分别接收请求。
 - 1 个由 4 GPU workers 组成的分布式 replica，只提供一个逻辑 endpoint。
 
 若 controller、autoscaler 或 gateway 混淆这两个单位，就会错误计算 capacity 与 readiness。平台必须明确 replica、worker、Pod、GPU 和 endpoint 的映射。
+
+若模型必须依赖4 GPUs才装得下，第一种方案就不是可行候选；不能为了比较扩展策略先忽略容量约束。下面只说明计数单位的差别，不断言两种布局具有相同质量、吞吐或成本。
+
+后一种部署若少了一个必需rank，不是还剩“75%的可接请求副本”；它可能根本无法完成该模型的collective。增加独立replica通常扩大请求级容量，增加一个replica内部的并行rank则改变执行形状，两者不能用同一个replica计数互相替换。
+
+用后一种部署逐项排查：控制器即使已创建四个 Pod，也应等完整 replica 的加载和 ready；EPP 只能在有资格接流量的 endpoints 里选择，不能替它补齐最后一个 rank；请求来到 endpoint 后，还要等 engine 取得 token 与 KV 预算。相反，在四个合格的独立 replicas 中坏掉一个，并不自动取消其他三个的资格。这个差异决定了[状态与错误如何汇报](#status-与-failure)，而不是由 `replicas` 一项推断业务容量。
+
+### 拓扑候选与运行中切换是两件事
+
+模型 stage 的切点也可与设备放置共同提出，而不先固定 partition 再各自选机器：按候选切点、计算/传输估计及资源和信任约束比较 keep、remap 与 resplit，另用 cooldown 限制频繁动作。这个优化对象不同于增加完整 replicas，也不同于 Prefill/Decode 分离；改变 stage 后，执行侧还须明确在途请求、hidden/KV 与版本怎样交接，声明一个候选拓扑不表示这些状态已经安全迁移。<!-- source-family:SF-2025-ARXIV-2512-01039 -->
+
+[一项受限联合设计](https://arxiv.org/html/2512.01039v1#S3)提出这条控制接口，其 Expected 表不是三卡实测，也没有给定求解与在线迁移实现。将输入留在可信首段不能认证后续 activation 不泄漏；链路传输本身超过时限的配置也不能同时承诺全部负载达标。估计/求解、重分配、状态暂存与完整迁移、隐私和请求回归都计费，cooldown 又交换适应速度。成本、信任或交接协议未闭时，保固定 stage/原 placement、完整可信副本或拒绝不合条件的部署，不由可行标签、预期区间或更少设备批准已兑现 QoS 与隐私。
+
+水平扩展之前，还要先证明本次输入能拆成哪些独立服务单位，而不只数可创建的replicas。对局部消息传递的图模型，可围绕中心节点保留其实际层数所需的依赖闭包，再按容量把若干闭包打包；文本特征也可按实际长度形成包。[一条受限图推理分支](https://arxiv.org/html/2511.10554v1)改变的是输入工作单位，不是把模型workers改名为独立endpoints；边方向、归一统计、重叠节点、更新范围和结果归并都必须保持原operator语义，频率过滤或相同参数本身不证明输出等价。最小闭包仍超容量时，增加更多同规格实例不能再把它无条件切小，应转较大资源、已验分布式执行或明确拒绝。单位大小阈值也不是完成时限：全部单位数量、并发配额、启动与排队、重复闭包和传输/合并共同决定整请求延迟。构图、制包与所有调度/启动、执行和输出回归均计费；依赖支持、资源或净质量不合时，保完整图/静态部署与已核输出，不由serverless名称、较小单位或局部均值签发无损、全负载deadline和免费伸缩。
+
+<!-- source-family:SF-2025-ARXIV-2511-10554 -->
+
+## 从固定模型副本到共享主干与复合执行图
+
+当LLM Serving topology 从固定 model Pod 扩展到 base-plus-extension 与复合 model graph 时，控制面还需要表达共享 base、按请求装载的 adapter/extension、named walks、loop/stream 与 component placement。声明式 topology 拥有 desired state，runtime 才拥有实际 cache、walk 与执行状态；这是一组抽象如何扩展的比较，不把研究接口倒写成上面的CRD已经支持全部字段。
+
+### 共享权重，不合并任务身份
+
+各任务独立部署在版本、隔离和故障恢复上最直接，但同一主干的多个定制任务会重复装入大部分权重。[FMplex §3～5](https://arxiv.org/html/2606.09643v1#S3)将每个任务的虚拟模型视图拆成独立队列、扩展与计费状态，再绑定共享物理主干；控制器决定绑定，运行时才按兼容性组batch并结算实际服务时间。逻辑私有不等于物理独占或任意安全隔离；共享节省权重，仍增加干扰、扩展切换和调度成本，不认证KServe已经实现该抽象或所有负载SLO。
+
+把这项原则用于本章的小例子：两个任务共享一份主干，不表示它们共享同一adapter、请求队列或prefix cache identity。平台必须能单独撤销一个任务，而不误删仍被另一任务使用的主干；第50、51章的adapter readiness与状态兼容条件仍然成立。
+
+### 图描述模型，Walk描述请求走哪条路
+
+固定stage DAG适合阶段和路径稳定的模型；遇到循环或不同模态走不同组件时，把循环藏在stage内部会限制放置与调度粒度。[M* §3](https://arxiv.org/html/2606.12688v1#S3)把模型表达为组件图与有限named Walk集合，由模型状态机选择下一Walk，runtime执行串行、并行、固定/动态循环；streaming edge另以chunk policy决定消费者何时有足够输入。部署者映射组件到GPU，不把逻辑边当成已完成传输。它是受限研究实现，不是KServe CRD功能声明；新增循环状态、buffer和同步仍需验收，不能由图可表达推出最优placement或生产收益。
+
+因此同一张模型图中，图像理解请求与图像生成请求可以选不同Walk，后者还可能多次经过同一组件。组件只部署一次并不能让每个请求执行相同次数；扩缩容需要看到真实调用频率和中间状态寿命，而不只数图上有几个节点。模型语义由Part III拥有，本章只接它如何成为部署对象，运行中的数据与推进边界由第50～52章负责。
+
+更灵活的 graph 提高复用，却增加 extension compatibility、placement、冷启动和动态循环治理。graph 无法冻结、extension 身份不明或 controller 不支持恢复时，应回到固定 stage DAG 或独立 deployment；第 61 章继续拥有通用服务资源生命周期。
 
 ## Status 与 Failure
 
@@ -174,12 +210,6 @@ vLLM / SGLang / TensorRT-LLM
 ```
 
 第52章从 distributed runtime 内部观察 request/state/control paths，本章从 Kubernetes control plane 观察同一能力如何声明和收敛。第54章回到所有 topology 共享的硬约束：GPU memory budget。
-
-## 从机制演进到系统设计
-
-LLM Serving topology 从固定 model Pod 演进到 base-plus-extension 与复合 model graph 后，控制面需要表达共享 base、按请求装载的 adapter/extension、named walks、loop/stream 与 component placement。声明式 topology 拥有 desired state，runtime 才拥有实际 cache、walk 与执行状态。
-
-更灵活的 graph 提高复用，却增加 extension compatibility、placement、冷启动和动态循环治理。graph 无法冻结、extension 身份不明或 controller 不支持恢复时，应回到固定 stage DAG 或独立 deployment；第 61 章继续拥有通用服务资源生命周期。
 
 ## 自检问题
 
@@ -227,3 +257,7 @@ Official entry points：
 
   **已吸收的语义增量：** 复合多模态模型的 serving contract 应从固定 stage DAG 演进为 model graph + named walks，显式支持 seq/parallel/loop/dynamic-loop/stream 与 component placement。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-12688:end -->
+
+- `SF-2025-ARXIV-2511-10554` — Daily2025-11-15补Nov14；same sole R115首次exact-v1 pipeline/partition/Algorithm1/评价/反侧必要由writer全文消费，2+1+2=5，仅输入依赖闭包服务单位与最小可分容量下界gap深入。保active2K/operator资格、rare过滤未证等价、BestFit-v-firstfit与超大bin未闭、STD/CV矛盾、有限静态对照与全费，不采完整packing/固定deadline/检测安全或净省。联合日界仅arXiv公告；workshop精确PDFpathDec19、OR历史publicdate/core未恢复，不授全球first/历史逐字同稿。未核像素/源码或复现；完整PRE/窄SAVE/fullselfread/same sole实际POST只后到事实，不预签。
+
+- `SF-2025-ARXIV-2512-01039` — Daily2025-12-03补Dec02；exact-v1III–V及旧有效II–III，2+2+2=6/sole R7，stagecut/placement-vactualhandoff具体gap深入。保Expected非实测/solver未实现、20Mbps200ms反150ms、trustedinput非activationprivacy及全费；只条件proposal不授运行保证，不因未实现排设计研究，未核代码复现，PRE/SAVE/POST以后到实际记录。

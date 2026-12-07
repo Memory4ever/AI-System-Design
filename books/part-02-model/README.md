@@ -28,9 +28,11 @@ Parameter Capacity / Sequence Capacity
 
 各章先闭合其基础机制，再按约束展开替代分支与诊断边界。首次顺读可先抓住每章开篇问题、基础推导和算例；后续分支回答的是基础方案何时触及边界，不代表所有技术都应串接到同一个模型中。
 
+可以从一段包含重复片段的输入开始：分词决定重复片段是否拿到同一个 ID，Embedding 决定相同 ID 怎样取同一行，位置和可见性再解释同一行为什么可以形成不同的上下文表示。沿着这条线读到 logits，再区分「哪部分模型状态可复用」与「哪一个 token 应该提交」。
+
 ## 章节分工
 
-- [Ch11～13](11-tokenizer.md) 建立离散输入、连续表示与位置关系。
+- [Ch11](11-tokenizer.md) 建立离散输入；[Ch12](12-embedding.md) 解释 ID 查表和向量怎样学来；[Ch13](13-position-encoding.md) 解释同一内容出现于不同位置时如何表达先后与距离。
 - [Ch14～17](14-self-attention.md) 推导 Attention、Multi-Head、MLP 与可堆叠 Transformer Layer。
 - [Ch18～20](18-decoder-only.md) 建立 causal generation、KV state 与输出选择。
 - [Ch21](21-moe.md) 拆开 total parameters、active parameters、routing、placement 与 communication。

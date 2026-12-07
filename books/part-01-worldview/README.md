@@ -20,15 +20,15 @@ AI 为什么从单个学习算法演化成包含模型、训练、推理、平�
 → 从单机实验走向受治理的行动闭环
 ```
 
-这不是“旧技术被新技术淘汰”的年表。每次迁移都保留旧方案成立的条件，并追踪成功之后新增的 compute、memory、data、reliability 与 governance 压力。
+这不是“旧技术被新技术淘汰”的年表。顺读时，可以追着一个能回答问题、却还不能可靠交付的模型端点走：先问能力从哪里来，再问质量、时延或权限出了问题该找哪一层。Ch2 看能力范式为何迁移，Ch9 看支撑同一能力的系统职责如何分开；约束没变时，原方案仍可能够用。
 
 ## 章节分工
 
 - [Ch1](01-why-learn-ai-system.md) 定义为什么研究对象必须是 AI System，而不只是 Model。
 - [Ch2](02-ai-history.md) 追踪能力生产方式如何改变，以及瓶颈为何迁移。
 - [Ch3](03-global-knowledge-tree.md) 把能力生产、交付、治理与行动放进统一知识树。
-- [Ch4～5](04-why-models-learn.md) 从优化与表示解释模型为何能够学习，以及“学到什么”的证据边界。
-- [Ch6～8](06-why-transformer-changed-the-world.md) 解释 Transformer、Scaling 与 LLM 能力如何形成，同时保留可靠性边界。
+- [Ch4](04-why-models-learn.md) 从目标与优化解释模型为何能够学习；[Ch5](05-what-neural-networks-learn.md) 判断行为到底支持哪一级表示与机制解释。
+- [Ch6](06-why-transformer-changed-the-world.md)、[Ch7](07-scaling-law.md)、[Ch8](08-why-llms-show-intelligence.md) 分开解释架构的可行性、预算下的损失规律和任务能力的证据边界。
 - [Ch9](09-ai-system-evolution.md) 从系统责任而非模型年代重建 AI System 演化。
 - [Ch10](10-future-of-ai.md) 用长期约束检验未来方向，不做产品时间表。
 

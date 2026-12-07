@@ -25,6 +25,8 @@ Prompt condition
 
 这条路线不是“自治程度越来越高”。每一步都把新的状态和风险显式交给 Runtime：Memory 需要 provenance，Tool 需要 authorization，Workflow 需要 durable commit，Multi-Agent 需要 bounded delegation，Platform 需要 evidence 和 rollback。
 
+例如让模型依据最新内部文档修改一张工单：先从有权访问的文档组织本次 Context，再区分本次取到的证据和以后允许保留的记忆。模型生成的参数只是修改提议；Tool 边界核权限，Workflow 记录实际是否提交，遇到回执丢失先核对工单状态，而不是照着聊天记录重放。委派和协议可以更换执行者或连接方式，不能替它们扩大权限，也不能证明修改已经发生。
+
 ## 章节分工
 
 - [Ch74～77](74-prompt.md) 建立 Prompt、Context、RAG 与 Memory 的 information-state 层。

@@ -10,19 +10,15 @@ Part II、III 已定义模型和多模态能力的语义。本 Part 接管能力
 
 ## 演进主线
 
-```text
-Governed data
-→ Pretraining capability prior
-→ SFT interface shaping
-→ Parameter-efficient adaptation
-→ Preference / reward signal
-→ PPO / GRPO trajectory / DPO design branches
-→ Recoverable training state
-→ Multi-device execution
-→ Validated deployment artifact
-```
+训练方案要同时回答三件事；它们不是相继启动的三个阶段：
 
-Post-training 不是单向版本序列。SFT、PPO、GRPO 与 DPO 接受的监督对象、保存的状态和 failure mode 不同；TP、PP、ZeRO、Megatron 与 DeepSpeed也分别属于并行维度、状态所有权和 Runtime 编排层。
+- **学什么？** 治理过的数据提供监督。预训练学预测，SFT 学示范；有偏好对或可评的轨迹时，再按可用信号选择 DPO、PPO 或 GRPO。
+- **怎样表示更新？** 同一个目标可以更新全部参数，也可以用 LoRA 表示增量。改 rank 不会补出数据里没有的偏好信号。
+- **怎样执行、恢复和交付？** 并行布局与 checkpoint 从第一次更新就可能参与。能恢复训练，不等于导出的模型就能服务：交给推理系统的是按目标布局保存、实际验证过的部署资产。
+
+以订单问答为例：有可信的处理示范时，用 [SFT](29-sft.md) 学怎样作答；若每个业务都保存完整权重太贵，这个目标可以不变，改用 [LoRA](30-lora.md) 保存增量。反过来，如果示范没有说明两种合规回答哪个更好，加大 adapter 也补不上这个缺口，需要的是比较或反馈信号。
+
+如果一张卡放不下训练预算，再问超的是层内计算和张量、层间执行，还是数据并行副本中的冗余状态。TP、PP 和 ZeRO 分别改变这三类对象，可能组合，但各有通信、空泡或恢复成本；Megatron 和 DeepSpeed 是组织机制的 Runtime，不是并列的第四、第五种切分维度。
 
 ## 章节分工
 

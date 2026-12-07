@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part VI AI Infrastructure：从工具到平台
 **Stable Knowledge Node ID:** `PLATFORM-GPU-SCHEDULER`
 **Legacy Chapter:** Ch59
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** GPU 是稀缺资源，调度决定利用率和公平性。
 
@@ -13,9 +13,13 @@
 
 本章的核心判断是：**GPU scheduling 是受硬约束的多维 placement 与时间分配问题。先保证设备、拓扑和 gang 可行，再在 queue、fairness、utilization 和 SLO 之间优化；任何单一利用率指标都会丢失关键约束。**第 36 章说明 collective algorithm 必须映射到真实 topology；本章从控制面回答 scheduler 怎样为这种映射保留可行的 device、node、switch 与 failure-domain placement。
 
+[第 62 章](62-gateway.md)可以把问答请求交给合资格端点，却不能为 `R2` 安排一组新设备。设灰度副本需要同节点两张兼容卡，并与 `R1` 及其他 workload 共用集群。先沿[容量的逐层收缩](#为什么调度会成为-ai-平台的核心问题)、[先过滤再评分](#filterscore-与-bind)、[空卡与可用形状](#fragmentation-为什么会发生)读到[整组与队列](#gangqueue-与-fairness)：这条主线能解释为什么两张卡能启动一个服务副本，却不一定能支持需要更大形状的训练作业，也不保证请求按时完成。若不做调度器实现，可从这里接到[与推理调度的边界](#与推理-scheduler-的边界)和[小结](#小结)。
+
+有额外约束时再深入：[设备共享](#gpu-sharing-的语义不同)与 [DRA](#dra-带来的资源表达)回答“请求怎样表达，真正隔离了什么”；[预测与重排](#从合法放置到预测与重排)和[弹性配置](#从固定-job-shape-到-elastic-configuration-portfolio)回答“已可行的候选怎样优化”；[供电](#power-budget-是分层资源契约)、[回收](#可回收资源需要-lease-与-reclaim-protocol)和[等待界](#等待时间界必须绑定稳定性与分布假设)回答“容量会变化时承诺怎样兑现”。
+
 ## GPU 不是同质标量
 
-普通 CPU workload 常允许较连续的资源份额。GPU 请求背后可能包含：
+同型卡、独占分配、作业互不通信时，按张数调度是可解释的基线。到了宿主要同时容纳在线副本与通信组，普通 CPU workload 那样较连续的份额也不能表达设备形状。GPU 请求背后可能包含：
 
 - device model、HBM capacity 与 compute capability；
 - full GPU、MIG slice、time-slicing 或其他 sharing mode；
@@ -23,7 +27,7 @@
 - driver、CUDA/runtime compatibility；
 - ECC/Xid、thermal throttling、link degradation 与设备健康状态；
 - local data/cache 与 model artifact locality；
-- 多 Pod 必须同时启动的 gang。
+- 最小成员须共同取得可运行资源的 gang。
 
 两个节点都显示 8 GPU，不代表能运行同一个 8-way TP job。跨慢速网络拼出 8 张卡，数学上满足 count，性能上可能不可接受。
 
@@ -44,6 +48,8 @@ C_installed
 这些 `C` 不是脱离 workload 的固定集群常数，而是针对某个 workload contract 和某个资源快照计算的可行容量。同一批设备对 single-GPU notebook 可能充足，对要求单 NVSwitch domain 的 8-way TP workload 却可能为零。
 
 因此，“集群还有 64 张空卡”不等于某个 64-GPU job 可调度，“GPU utilization 很高”也不等于平台产出了有效工作。部分 gang 占卡等待、跨慢链路 collective、热降频、错误重试或在线请求大量违反 SLO，都可能让 allocated capacity 与 useful capacity 分离。
+
+评估很多数据集时，GPU 闲等也可能是作业划分造成的。把「下载同一权重、生成、评分」包在每个独立任务里，数量少时最简单；任务同时启动后却可能重复争用节点的存储网卡，生成结束后又占着 GPU 等 CPU 评分。[Acme 的评估协调器](https://arxiv.org/html/2403.07648v1#S6.SS2)先在已选节点把 checkpoint 放入共享内存，让多个生成任务本地加载；把生成结果落文件后释放 GPU，另排 CPU 评分。负载较小的数据集可同批共用加载，大数据集可拆分；这里改变的是阶段、资源和产物交接，评分口径仍由评估系统定义。实际接入要让中间产物绑定 checkpoint、样本和生成配置，并计入本地驻留、文件写读、调度和重试开销；否则腾出了 GPU，也可能重跑或错配评分。论文只比较其内部集群的离线评估完工时间，不是在线请求尾延迟。可用数据集少、产物很大、或切分成本更高时，保留单作业路径。<!-- source-family:SF-2024-ARXIV-2403-07648 -->
 
 调度决策还具有放大效应。训练作业可能运行数小时或数周，一次错误拓扑会持续支付通信税；在线副本放在错误设备或 failure domain 上，会把局部放置问题转化为 tail latency 和可用性问题。抢占也不是免费回收整数张卡：训练需要保存 optimizer、RNG 和 data progress，推理需要处理已加载权重、engine、adapter cache、in-flight request 与 KV state。
 
@@ -83,7 +89,140 @@ subject to
 
 权重不是普适常数。训练、interactive notebook 和 online inference 具有不同等待成本与抢占代价。
 
+## Fragmentation 为什么会发生
+
+假设两台节点各有 8 张同型 GPU，单节点内都满足例子的互联和显存要求。把四个各需 2 GPU 的任务（例如 `R2` 的灰度副本和三个同规格 workload）平均铺到两台节点，每台剩 4 GPU。集群尚有 8 GPU 空闲，但一个要求单节点 8 GPU 的训练任务无法运行。如果原来四个小任务都允许同置且没有故障域或争用限制，把它们放在同一节点能给另一节点留出完整 8 卡；若 `R1/R2` 或其他工作负载的冗余策略要求隔开，不能为腾出整机违反该约束。这里改变的是小任务的放置，不是通过挪动不可迁移的活跃实例免费腾卡。
+
+这就是 capacity 与 allocatable shape 的差异。调度器需要在 spread、bin-pack 与未来需求之间权衡：
+
+- bin-pack 可释放完整节点，便于大 gang 与缩容；
+- spread 可降低单节点故障和资源争用；
+- topology-aware packing 可提高 collective 性能；
+- 过度保留大块资源会降低短期利用率。
+
+大规模 fabric 中，“同一节点/同一交换域”还可能不足以表达连续拓扑。调度器可以把可用 nodes 组织成
+topology segments，在 gang placement 时优先选择满足规模与链路约束的 segment，再决定 pack/spread：
+
+```text
+device and failure-domain inventory
+→ versioned topology segments
+→ gang-size / communication-shape feasibility
+→ segment selection
+→ node placement and bind
+```
+
+Segment 减少跨低带宽边界的 collective traffic，却会因 nodes-down、库存变化和多作业竞争产生 stale segment、
+内部碎片与 starvation。Slurm topology-aware scheduling 的大规模 simulator 只在作者 20,000-GPU、job trace、
+七天与 failure contract 下支持该 policy 分支，不证明真实生产效率或所有 topology 都应采用固定 segment。
+
+当同机或同 rack 只是可放宽的偏好时，应分开决定两件事：作业愿意等多久才接受较远的资源，以及多个作业竞争近邻资源时谁先收到 offer。前者可按 GPU 需求和拓扑层级统计历史等位时间，到时只放宽偏好，不放松硬约束；后者可按已运行时间内的实际迭代进度相对理想计算进度排序，给进度折损较大的作业优先机会。这一比值不是网络因果测量，也没有计入 checkpoint 和重启代价。[Dally 的受限对照](https://arxiv.org/html/2401.16492v1#S4.SS3)在同一 trace 驱动的模拟设定内比较策略，部分机架规模和到达方式仍出现退化；历史均值加两倍样本标准差只是等位计时启发式，不是 P95 估计或排队保证。
+
+若“留在同一拓扑域”是已经对作业兑现的硬约束，恢复时就不能重新当作偏好打分。[Ray 2.56.0 的 placement group 调度](https://github.com/ray-project/ray/blob/ray-2.56.0/src/ray/gcs/gcs_placement_group_scheduler.cc#L57-L112)记录选中的域标签值；还存在已放置的 bundle 时，补齐缺失 bundle 只能在原域找资源，另一域即使有空位也不能单独接走它。全部 bundle 都未放置时，才允许清除旧域并重新选择满足约束的域。这个取舍用恢复等待换既有拓扑约定，跨域时的模型状态恢复仍由应用处理。标签必须与真实故障域和网络约束对齐；[合成拓扑回归](https://github.com/ray-project/ray/blob/ray-2.56.0/python/ray/tests/test_bundle_label_selector.py#L382-L443)只验证放置状态，不能证明设备或作业无损恢复。
+
+<!-- source-family:SF-2026-RAY-2-56-0-PLACEMENT-DOMAIN-RECOVERY -->
+
+进入一个可用 segment 后，还要把训练通信组真正映射到设备，而不是只让整个作业尽量靠近。节点内 TP 固定后，跨节点 DP 与 PP 是交叉的组，两者未必能同时最小化跨交换域范围；可先按模型、GPU 和并行配置测量通信/计算以及 DP/PP 的相对代价，再以通信组为放置单位，权衡两类组的最大 spread，并让训练框架按该 placement 建立 rank/group。[Arnold 的受限分支](https://arxiv.org/html/2509.15940v1#S5)依赖同步、近同构长作业及事先 profile，不能把某个 H800 配置下偏重 PP 的结果写成普遍规则；另一硬件/精度配置可以偏重 DP，拓扑改进还会经 NCCL channel 和 SM 竞争使部分计算 kernel 变慢。Profile、求解、资源预留与执行映射都有成本，故按全 step 和排队/闲置一起验收，不由较小 spread 直接签发吞吐提升或故障恢复；短作业、配置变化太快或净收益不合时，保留原 segment、bin-pack/gang 与保守队列策略。<!-- source-family:SF-2025-ARXIV-2509-15940 -->
+
+## Gang、Queue 与 Fairness
+
+`Gang scheduling` 解决“任务最小成员能否共同获得可运行资源”。Queue 解决“谁先获得机会、可借多少、何时归还”。Fairness 解决“长期共享是否符合组织政策”。继续上例，训练队列即使还有 8 卡配额，两个 `4+4` 的空闲块仍无法兑现所需形状。反过来，即使凑出了完整 8 卡，也可能要为线上 SLA 容量留出余量而暂不准入。对 `R2` 的两张卡执行 bind 仍不证明模型已加载或路由已经切入。
+
+常见公平模型包括 quota、weighted fair share 与 Dominant Resource Fairness。GPU 集群中不能只看 GPU 数量；CPU、memory、network、storage bandwidth 也可能成为 dominant resource。
+
+例如集群有16GPU和200CPU，A占8GPU/40CPU，资源份额为0.5/0.2，dominant share为0.5；B占4GPU/160CPU，份额为0.25/0.8，dominant share为0.8。只数GPU会说B用得少，DRF视角却看见它更受CPU约束。这个例子解释比较坐标，不代表异构GPU可按张数等价，也不让长期公平自动保证每个gang都有可放形状或每个在线请求达标。
+
+异构 GPU 上，同一张卡对不同训练任务的加速比也不一样，因此换成统一的卡型权重仍可能掩盖差异。[OEF](https://arxiv.org/html/2403.18545v1)先用代表任务测各租户在各卡型上的相对吞吐，再以这些系数换算租户从候选份额获得的有效训练速率，在物理容量内按选定的公平约束求分配。分数份额是长期目标，不是在一轮里切出分数张卡：placer 记录理想份额与实际整卡分配的累计差额，后续轮次纳入补偿。当本轮所得不足以启动任何一个 gang 时，可以先不分配并累积差额，但拓扑、整卡数量和作业最小规模仍决定何时真正可放。公平目标不能签发单轮启动、故障恢复或在线尾延迟保证。代表任务不稳、性能随通信或共置变化时，要重测和验证净收益；没有可靠 profile 时，按资源容量做保守的 quota/DRF 仍有用。<!-- source-family:SF-2024-ARXIV-2403-18545 -->
+
+借用空闲 quota 能提升利用率，但需要 reclaim/preemption 规则。抢占一个训练任务的成本取决于最近 checkpoint；抢占一个 serving replica 的成本取决于剩余 capacity、KV state 和 SLO。Scheduler 必须看到 workload class，不能把 victim 只表示成“释放 8 GPU”。
+
+缩容还要读取尚未满足的 gang 需求。仅看当前利用率时，一个已有节点可能因为其余节点尚在启动而持续空闲。先回收它会令刚扩出的容量仍凑不齐同一个 gang。[Ray 的一项修复](https://github.com/ray-project/ray/pull/51122)先把 pending placement groups 转为带形状约束的资源请求，再把估算中可满足这些需求的现有节点排除在 idle 回收之外。这个保留集合只授暂缓缩容的资格，最终放置仍交给调度器共同验收。保留会延迟释放容量，需求过期或估算失配时还可能保护无用节点，因此需求快照和回收资格需要按控制周期重算。作者的模拟回归用两份 CPU bundle，初始只有一台 worker，只验证所测回收条件。GPU 拓扑、云上启动延迟与队列公平仍应分别检验。<!-- source-family:SF-2025-RAY-2-45-0 -->
+
+预测作业work量还可改变抢占节奏，而不只是SJF排序：从预测量对应的几何work层开始，只有累计work越过下一milestone才升级队列；异构机器分支先按虚拟公平速率组成epoch，再舍入为受限非抢占片段。[PMLF/SNAP的条件分析](https://arxiv.org/html/2605.23255v1#S2)把completion与抢占次数共同约束，主设定需全部job在t0可用、known rates及underprediction，overprediction另需数量上界/reset。这里checkpoint是累计work门槛，不是持久化训练checkpoint，次数少也不证明GPU迁移便宜；求解/rounding、预测与真实保存恢复仍计费。未知arrival、rates或预测失配时，保留FIFO/保守quota、已验reclaim和真实workload成本测量，不把synthetic job保证当LLM serving SLO。<!-- source-family:SF-2026-ARXIV-2605-23255 -->
+
+静态 quota 和借用规则容易解释，却难让租户私有的当期 SLO/迁移代价与运营方私有的供电、冷却、维护和拓扑压力持续协调。一条条件分支允许租户在运行中提出保留、放弃或重议现有 allocation 的 proposal，由运营方把物理压力折成价格或回收信号，并保留最终匹配、事务与紧急硬约束仲裁权。价格传递的是受限资源压力，不赋予租户设备所有权，也不证明报价等于真实效用或分配全局公平。<!-- source-family:SF-2026-ARXIV-2604-22509 -->
+
+持续重议会支付 profile、控制面通信、价格波动与 checkpoint/migration 成本；重配置太贵时，原固定 quota 或先来先服务仍可能更稳妥。租户报价不可信、硬电力/故障约束需要立即执行，或作业不可安全迁移时，operator 的 quota、lease、硬安全和保守 reclaim 必须优先于软价格。作者 trace/profile 模拟覆盖所测 LLM serving、训练与 batch analytics，不是生产云 A/B，也未证明 request-tail SLO、策略真实性或隐私保证。
+
+## GPU Sharing 的语义不同
+
+几种“共享”不能互换：
+
+| 机制 | 隔离/分割 | 适合场景 | 主要风险 |
+| --- | --- | --- | --- |
+| MIG | 硬件级实例 | 可预测的小型 workload | profile 碎片与重配置 |
+| time-slicing | 时间复用 | 开发、低占用任务 | 显存与性能隔离弱 |
+| MPS | 进程并发执行 | 可配合的 CUDA workloads | fault/isolation 语义受限 |
+| application batching | 应用层合并 | 在线推理 | 需要 runtime 理解请求 |
+
+第 46 章 continuous batching 是 application scheduling，不是 cluster GPU sharing。二者都提高利用率，但作用层不同。
+
+硬分区还会产生一种不能由“剩余显存够不够”解释的碎片：MIG profile 除了占用若干 compute/memory slices，还只允许落在特定起始索引。零散空位总量足够，甚至局部连续，也不保证目标 profile 有合法布局。已有租户不能迁移、到达和寿命又未知时，可以对总空闲 slice 足够的各 profile 枚举合法起点，将冲突位置按 memory slices 加权形成碎片分数，再对每个可行 GPU/index 做假想放置，比较前后分数、选择增量较小者；这是一条不搬动已运行工作负载的在线分支，而不是最优未来布局。枚举和重配会消耗控制面预算，指标也不能代替排队、公平或模型 SLO。[受限 MIG 调度模拟](https://arxiv.org/html/2511.18906v1#S6)只覆盖100张A100与合成 profile 到达/寿命，对被拒绝任务直接丢弃；较多大 profile 时收益收窄，没有测生产重配置和推理尾部。若无法及时维护真实布局、重配不可行或净收益不足，应保留静态 profile、已有 index-aware best-fit 与保守队列，而不由接纳率推导吞吐或隔离保证。<!-- source-family:SF-2025-ARXIV-2511-18906 -->
+
+若允许搬动已运行的实例，MIG碎片还可从避免新增冲突推进到主动重排：先按目标profile和合法起点建立可行布局，分别比较只在空闲位置放置、compact后放置，以及容量仍不足时的CPU offload。重排回收的是合法分区形状，不是让空闲slice总量自动变成可用实例；[受限A100模型调度](https://arxiv.org/html/2512.16099v1)中新建副本再终止旧副本也没有证明KV、会话和外部effect透明迁移。迁移与offload共用PCIe时，单项隔离profile不能代共存时的传输/等待预算；须共同保存profile布局、模型驻留、复制与终止顺序、offload流量及实际请求。四A10040G、有限OPT/Bloom和到达trace的结果中，“makespan”采用等待加执行时间，不与全局调度跨度混用，也不授任意模型、精度或生产尾SLO。全部profile、布局搜索、复制/冷启动、offload与独立质量/延迟回归均计费；迁移状态不明、链路拥塞或净收益不足时，保不迁移index-aware placement、静态profile/较大分区与保守排队，不以碎片下降签发无中断或隔离保证。<!-- source-family:SF-2025-ARXIV-2512-16099 -->
+
+共享还需单独验数值资格：fractional GPU 额度只是 placement 记账，MPS 并发也不认证输出正确。应把实际 model-forward batch、dtype、GPU/driver 与 client active-thread 设置绑定后，分别比较输出和共置吞吐；低 utilization 或没有 NaN 都不足以放行。[UniRL 作者的 H20/535.247.01 受限对照](https://github.com/Tencent-Hunyuan/UniRL/pull/492)中，轻量 scorer 可能受益，瓶颈 scorer 或小 batch 也会变慢，低于 100% active-thread 的半精度结果还出现有限但错误的输出。这不是所有 MPS 配置的定律；其合入配置也没有 PR 正文声称的 dtype/scorer 硬拒绝，文档建议不能替代执行约束。逐配置 parity、warm-up、共置测量与恢复检查都有成本；版本、负载或输出资格未知时，应退回已验证 profile 或独占，不把作者局部实验写成通用共享收益或安全保证。
+
+硬分区的容量可预测，也可能把“只差一点显存”的任务推到下一档更大的 compute/memory profile。一个有条件的折中是保留小 MIG 实例，将超出 HBM 的部分工作集放在 cache-coherent host memory，由实际访问频率与链路成本决定是否值得；调度器选择的是已经验证的 profile 与 offload policy，不是只看占用率。[Grace Hopper 的受限对照](https://arxiv.org/html/2604.08451v1)中，Llama3 的 FP16 offload 并不在偏重性能的策略下胜出，短内存突发的 FAISS 更有利，不能把更少空闲容量当作更高吞吐。Host 容量与 C2C 带宽、allocator/spill、跨实例链路竞争和共享功率都进入费用及干扰账；无法满足实际质量与 SLO、链路不可用或数据访问过频时，应保留更大 profile、原 HBM placement 或独占。分区的地址与算力边界不签发功率、端到端能耗或时序隔离保证。<!-- source-family:SF-2026-ARXIV-2604-08451 -->
+
+计算分割也不自动形成时间隔离：即使按 SM 划分进程的执行范围，共享的功率上限、频率变化与其他资源压力仍可能改变共置后的完成时间。验收时因此要同时记录 SM 布局、功率与时钟状态、并发模型和到达负载，而不能把独占条件下测出的稳定提交频率当成 deadline 合同。有限样本中没有 timeout，只支持该 profile 人口下的观察，不是 worst-case execution time 证明；边缘 GPU 上六个分类模型的共置结果尤其不能直接外推到 LLM Serving。更高功率余量与更大内存带宽同时变化的设备对照，也不能只归因于其中一个因素。这条责任链增加遥测、并发对照、重新校准与保守 headroom 成本；若共置后仍不能满足时间预算，应降低并发、调整布局或退回独占，而不是从计算分区推导未测得的时序或安全保证。<!-- source-family:SF-2026-ARXIV-2601-07600 -->
+
+功率之外，还需解释 kernel pair 如何争用 L2/HBM 与同一 SM。完整 GPU 共置增加 block placement、packing 与同 SM 资源争用，SM 分割也不能消除共享带宽竞争。一条预测式分支用隔离 profile 分别重建这些干扰，再把已完成、in-flight、预期 overlap 和剩余独占执行合成高优先级请求的完成预算；只有预计仍在 slowdown target 内才放行 best-effort kernel。完整 GPU 与 Green Context 分区先按 workload pair 和目标离线比较，分区自身的减速也占预算，不能以“允许更多 kernel”代替实际 best-effort 吞吐。Runtime 拥有 launch admission，不获得硬件抢占或故障隔离权。<!-- source-family:SF-2026-ARXIV-2610-07504 -->
+
+这条分支支付 profiling、逐设备校准、预测与缓存成本；紧预算可能几乎没有共置经济收益。[Mosaic 的受限评价](https://arxiv.org/html/2610.07504v1)中四类 GPU 支持 predictor，scheduler 只在 H100 固定 batch 的五类模型测试，MobileNet 仍有超过目标的尾部请求。模型假设相同 CUDA stream priority，未显式处理功率降频；新设备、优先级或负载越出校准范围时，应重测并留 headroom，必要时退回保守分区、时间复用或独占，不将经验 p99 写成 worst-case deadline 保证。以下协作式 HBM gate 是另一种执行控制，不因预测准入而自动得到。
+
+这类 predictor 的监督还要先隔离“少分到 SM”与“并置额外变慢”：将共置时长除以目标在同一 SM 份额下的独占时长，才得到后者。固定目标与份额时，不同 co-runner 仍能产生不同减速，单一 compute/memory 标签不足；可用双方逐 operator 的时长、连续利用率或 memory-path counters 表示这种方向性，而不只输入目标模型或把整段统计求和。较长区间按短窗口配对组合，又隐含两流进度近似相容，不能自动成为任意 overlap 的精确时序模型。<!-- source-family:SF-2026-ARXIV-2610-23086 -->
+
+[PairSight 的受限消融](https://arxiv.org/html/2610.23086v1)支持双方细粒度输入，但连续 compute/memory utilization 可达到相同平均误差，MLP也可与树持平，不授某组 counters 或 learner 唯一有效。单 A100、双任务的测试总体误差不等 Llama 子集或新模型误差，未适应 Llama 的高优先级误差30.2%，补样后仍13.5%；批1k候选摊销的查询微秒也不是单次 scheduler 决策时延。逐份额 profile、counter采集、并置训练/适应、窗口与实际端到端回归均付费；尚无真实调度 SLO 收益证据。新模型、重叠进度或误差超出校准时扩大 headroom、重测或回保守分区/独占，不由较准预测批准隔离与deadline。<!-- source-family:SF-2026-ARXIV-2610-23086 -->
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2610-02522:start -->
+短周期 latency-critical 工作与 best-effort ML 共置时，还需把 SM 选择与 HBM traffic 控制分开。预创建互补 compute contexts 可以把运行时变更缩成 slot 边界的后续 launch 选择，但已经运行的 blocks 仍留在原 context，不是任意线程抢占；经验 latency profile 与 tail reserve 也不是硬 deadline 证明。Disjoint SMs 仍共享 HBM，一条协作分支让每个高优先级 block 在需要带宽的区间独立置位共享 bitmap，最后一个 protected block 清位后才解除保护；只用 kernel-wide 单 bit 会因 blocks 不同速而提前解除。
+
+可获得 PTX 的低优先级 kernel 再在 memory-producing threads 都会经过的安全 gate 前轮询，暂停的是新 traffic，不能撤回 in-flight requests；HBM-light 区间可以继续执行。Profile、binary rewrite、同步与 co-tenant 降速因此属于同一分享合同，而非硬件安全隔离。[Beaver 的 Aerial/vLLM 受限评价](https://arxiv.org/pdf/2610.02522)支持该组合在披露单 GPU workload 下保护 p99.9，若干全栈与跨设备切片仍只达到 miss rate低于0.1%，不授绝不超时、多租户恶意行为或任意 opaque kernel 都可改写。缺少合法 PTX/gate、profile 越界、co-tenant 不协作或严格硬隔离优先时，独占/MIG 与保守固定分区继续成立；下一段的 launch 粒度控制并不代替这条 HBM 责任链。
+<!-- semantic-body-binding:SF-2026-ARXIV-2610-02522:end -->
+
+共享策略还可以在driver与device两层共同编程，而不让每份应用自己争用资源：host在memory/queue hook提出eviction、prefetch或timeslice决定，device各lane先聚合局部信号，由warp leader执行一次受限handler再broadcast，经分片map把统计送回host。[gpu_ext的受限分支](https://arxiv.org/html/2512.12615v1#S4)将policy与trusted enforcement分开：程序可重排但不能移除driver的eviction候选，压力下driver仍保回收权。标准eBPF检查另加warp-uniform控制/更新key、禁全局同步及hook资源预算，不认证任意native policy、fairness或deadline；可信管理员、verifier/compiler、driver/firmware仍在TCB。逻辑统一map采用snapshot/异步merge的eventual状态，不是host/device强一致，陈旧统计不可接管内存完整性。应绑定hook/helper、PTX重写/执行版本、warp聚合、map刷新及真实租户/负载，分别验数值、资源和全请求质量。特定超售MoE的decode提升可伴prefill退步，错误prefetch/stealing也会更慢，空hook低开销不代完整policy。全部验证/JIT/初次重写、handler、map驻留/flush、传输/选参和共置回归均费；合法PTX、策略或净收益不足时，保原driver默认、已验offload/固定分区与独占，不由可编程、静态通过或动态更换批准恶意租户隔离、跨vendor支持和生产尾部保证。<!-- source-family:SF-2025-ARXIV-2512-12615 -->
+
+时间复用还受正在执行的 kernel 粒度约束：高优先级请求到达，并不意味着低优先级工作可以立即停下。一条软件分支先把合法 kernel 的 block grid 切成较短子任务，以 PTX 中的 offset 保持原 blockIdx 语义，再按目标设备 profile 选择能饱和计算或带宽的最小粒度；host 只保持有限的待执行队列，以预测的 kernel tick 推进下一次 launch。这里回收的是后续 launch 的权限，等待边界仍受当前子 kernel、队列深度与预测误差约束，不是中断任意运行线程的硬件抢占。cuBLAS/cuDNN 无可提取 PTX 时须另换兼容的 CUTLASS 实现，persistent kernel、跨 block 同步等路径不能直接切分，仍需重构或保留原执行器。
+
+细分会增加 launch 成本并降低低优先级吞吐；若观察到高优先级工作间有大 bubble，可以临时合并回较大 kernel，却同时取消了原细粒度等待边界，突发请求必须重新接受较长等待。因而 splitter、profile、tick/队列与 consolidation 策略要作为同一 sharing contract 验收，并把预测失准、库替换和低优先级减速计入成本。显存 offload 的带宽竞争又是另一条压力，不能从计算回收推出地址或故障隔离。受限 trace/SLO 下的收益不授任意 GPU、kernel 或生产尾延迟保证；无法满足合法拆分与等待预算时，原 kernel、保守时间复用或独占 GPU 仍是回退路径，故障域继续由下述独立责任链处理。
+
+<!-- source-family:SF-2026-ARXIV-2605-26461 -->
+
+合法小 launch 提供了回收时点，还可以决定回收哪部分计算容量。[一种空间共享分支](https://arxiv.org/html/2504.15465v1#S4.SS3)将空闲 TPC 暂借低优先级任务；高优先级工作入队时停止给后续小 launch 借位，已经在途的块仍要收尾，再调整之后的放置。切分时保原网格语义，只让指定 block 范围实际执行，不等于可以中断任意运行线程。借用收益取决于预测、有限排队和可合法拆分；分片和排队也可能拖慢低优先级，且 TPC 边界不隔离 L2/HBM 或故障。无法在预算内归还、kernel 不可拆或要求硬隔离时，退回验证过的固定分区、保守时间复用或独占。<!-- source-family:SF-2025-ARXIV-2504-15465 -->
+
+若不能拆出合适的停点，另一条分支是暂停低优先级调用，之后从其入口重放。但「可重放」是**这次调用**的资格，不是 kernel 名称的属性。比如相同的向量加法，写到与输入不重叠的新数组时，重复写出同一个值；换成写回尚将被读取的输入，重启便可能读到上一轮的部分更新。这里要检查的不是是否有一次写入，而是重启会不会读到已被这次调用覆盖、且原执行仍需要的旧值。
+
+[受限的 launch-time 验证](https://arxiv.org/html/2410.23661v1)离线建立读写范围表达式，启动时才代入实际参数并保守检查可能覆盖的地址；表达不了的访问不按安全重放放行。这样可为部分调用省掉保存中间执行状态的费用，但把验证延迟、误拒和非幂等调用的等待或保护成本带入调度。论文验证的是相应 GPU 内存模型中的单次调用，不覆盖外部副作用、并发写入或跨 kernel 恢复；不能由局部检测时间推出端到端抢占界。范围不明确时保留自然完成、受验证的拆分停点或显式状态保存，而不是把静态分类当作重放授权。<!-- source-family:SF-2024-ARXIV-2410-23661 -->
+
+若再用 quantile predictor 与留出残差校准选择下一档 SM profile，还须区分“校准人口下的误差覆盖”与“自适应选择 profile 后的条件 deadline 保证”。[ScaleRAN 的受限共置实验](https://arxiv.org/html/2610.23072v1)在每条新 trace 前段校准、后段评估，支持相应人口的经验尾部控制；它不证明时序漂移、反复选档或任意 co-runner 下仍有硬实时保证。实际协作库在 inference/LDPC iteration 边界同步旧 stream 后才切档，等待交还、遥测与完整控制路径的尾部都须计费，batched predictor 的摊销时延不能替代这些成本。宽 MLP 的反侧说明单看整体 inference 时长或 SM 份额都不足；LLM 单工作 scaling 也不是 LLM 共置 SLO。无法维持校准条件或及时交还时，应留更大 headroom、回保守固定 profile 或独占，而不由一次 residual coverage 签发隔离保证。<!-- source-family:SF-2026-ARXIV-2610-23072 -->
+
+MPS 之类的进程级共享在 workload 彼此可信、错误可通过重启整卡恢复时，能以很低的管理成本提高利用率；但当多租户进程共享 SM 与上下文后，“地址访问隔离”和“致命设备错误后的恢复”成为两条不同责任链。MMU 可以限制越界地址影响，却不能保证 fatal SM fault 后其他 client 的 runtime state 仍可继续使用。
+
+因此 production sharing 需要显式 fault-domain contract：硬件/驱动拥有地址隔离，node runtime 负责检测 fatal fault、冻结受影响 allocation、重建 MPS client 与 context，scheduler 再依据恢复结果决定 rebind 或迁移。它以 recovery controller、重建延迟和更复杂的健康状态换取更细故障域；若驱动无法证明 client-level containment，或 workload 无 checkpoint / replay，MIG、独占 GPU 或整节点失败回退仍更可靠。单一软件栈的 fault-injection 结果不能外推为所有 GPU、driver 与 kernel 组合的隔离保证。
+
+故障已被硬件截停，也不意味着整个 client 的所有 streams 都停止。该 MPS 家族当前 v2（10月2日提交）的安全修订要求先禁用共享 TSG 的 channels，并确认 preemption request 已 pending，再重定向故障地址、servicing/replay；追加 fault 仍在冻结状态下处理，直到硬件报告 preemption complete 才把它当作进程级执行 barrier。随后由 MPS daemon 安全终止目标，只重新启用 surviving clients，不能把 replay completion、发送 SIGKILL 或只停 faulting stream 当作完成隔离。这里的顺序不是 May v1 已证明的充分机制。SM fault 的恢复又是另一条链：outside-MPS standby 以独立 context 和 VMM 引用保住仍可用的 GPU pages，但应用还须定义可复用 state、metadata 与可恢复边界；共享物理页不修复已损坏状态，也不回滚外部 effect。Driver 修改、冻结/重复 servicing、预热 standby、metadata 发布及恢复都计费；整卡 reset、边界不明或无法安全停止时，保留 MIG/独占和完整重建，不从有限 witness、无错窗口或故障到恢复的某一个延迟签发通用隔离与 exactly-once。<!-- source-family:SF-2026-ARXIV-2605-26461-supp -->
+
+### Cross-API Sharing 要同时拥有 Scheduling Domain 与 Address Space
+
+time-slicing、MPS 与 MIG 都假设 runtime 与隔离边界相对明确；当 CUDA 与 Vulkan 等不同 API 共享同一设备时，空间复用还会引入跨 API 的 allocation、同步与地址可见性问题。平台不能只把两类进程放在同一 GPU 上就宣称共享成功：scheduler 要拥有可审计的 resource partition，driver/runtime 要拥有 synchronization 与 memory-safety contract，workload identity 还必须绑定 API、context 和 device state。
+
+这种分支可以提高碎片利用率，却把隔离证明、故障归因和 driver 兼容性变得更难。任何同步超时、越界可见性或驱动不支持都应回退为单 API、time-slicing 或硬隔离；MIG 等旧方案在强租户隔离和可预测 SLO 优先时仍然更合适。
+
+<!-- source-family:SF-VUDA-CUDA-VULKAN-SHARING -->
+
+设备在远端时，先核执行资格，再给候选排序。沿 API 依赖链分开计入必须等应答的网络往返、实际跨网传输，以及能与计算重叠的部分；只有能维持句柄、顺序和状态确认语义的调用，才可移出同步关键路径。跨网 I/O 与等待必须符合本次执行预算，分配、释放和错误后的状态也必须可核。[GPU API Remoting 的受限对照](https://arxiv.org/html/2401.13354v1)中，同一模型更换 batch 后，组合优化的远端路径未必仍快于本地。条件不明或预算不合时，保本地或整卡执行；这不是跨 GPU collective 或 Prefill/Decode 拆分的准入规则。<!-- source-family:SF-2024-ARXIV-2401-13354 -->
+
+## 从合法放置到预测与重排
+
+共享模式规定可以怎样使用设备，预测器则在这个合法域内比较候选。以下优化再分别支付profile、迁移和快照成本，不能从“预测更快”跳到“本次已经放得下”。
+
+异构设备上的Score还可由提交时的性能预测提供，而不把每类模型永远绑定同一种GPU。[一条受限生产预测分支](https://arxiv.org/html/2611.04057v1#S2)先由launcher确定兼容候选，再为每种设备构建配置与历史特征，按预测throughput相对成本返回偏好；scheduler仍按真实容量决定最终placement。历史统计可与预测器一起存成有版本的snapshot，避免在启动路径另查可变服务，但job-family归一、数据截止、缺值与recency必须一致，cold start不能伪装成零吞吐，失败时可返回“无偏好”交原调度策略。
+
+这条分支的验收要区分预测误差、候选排序、实际placement与最终成本。按attempt计的容差准确率可能主要代表小作业，排名覆盖也不等按首选设备运行；硬件规格落在已见范围内，仍不代表新硬件或新model-family可可靠外推。滚动重训应在之后的日期评估，并持续核offline/served特征、snapshot与实际运行资格；estimated saving不能替代受控收益。数据join、历史与模型制备、发布回退及新设备probe全计费；无可靠历史或特征失配时，保留查表、显式reservation和原scheduler，不由一个高预测分签发容量、deadline或公平性保证。<!-- source-family:SF-2026-ARXIV-2611-04057 -->
+
 Fragmentation 也要区分两种 owner。Job 的 GPU 数与 node 形状天然不整除时，剩余空间是 workload-induced；调度器把本可合并的 jobs 分散到更多 partial nodes，则是 scheduler-induced。只最大化当前可行 placement 会把后者藏进“总空闲 GPU”指标。一个更可审计的策略以 anchor node 表示可复原的紧凑布局，在 arrival/departure 时显式执行 place/remove/compact，并把迁移成本和 gang feasibility 纳入决定。它用重排、状态迁移与控制面开销换取未来可用的连续拓扑；作者 trace/testbed 不能证明任意 workload 都值得 compact。迁移昂贵、作业不可抢占或空闲量主要来自不可避免形状时，应保留 best-fit/queueing，而不是为了指标强制搬迁。
+
+新的逻辑放置改变，并不总意味着运行中的作业必须搬设备。[Tesserae 的受限放置策略](https://arxiv.org/html/2508.04953v1#S4.SS1)在同质资源上先匹配前后两轮的节点和 GPU，尽量让仍存续的作业留在原设备；不冲突的标签映射可消掉一部分表面变化。只有保留拓扑、分配、租户与资源资格的映射才可置换。确实要移的作业还要另计 checkpoint、传输、warmup 和停止执行的时间，不能把求解器的迁移次数代理当实际代价；当映射不可交换或预估不稳时，保留原合法放置或按已测恢复预算重排。<!-- source-family:SF-2025-ARXIV-2508-04953 -->
 
 失败后的 restart 也不是固定常数。只按瞬时 goodput 排序会反复延后长等待 job，并忽略 checkpoint load 已经支付的成本；age key 与分解后的 restart factor 可以分别表示等待债务、productive time 和 reload overhead，再与 goodput 一起进入每轮效用。它改善的是 starvation/restart-aware frontier，不授予某套权重跨集群通用性。OAK 的 12-GPU 仿真与 4-V100 实验只支持披露 failure/load 模型；预测漂移、不可抢占 job 或硬优先级存在时，应回退显式 reservation、FIFO/DRF 或保守 restart policy。
 
@@ -109,101 +248,14 @@ versioned workload template
 → atomic commit or reject / retry
 ```
 
-同一 snapshot 避免成员在不同 cluster state 上各自“可行”，atomic commit 避免 partial placement；代价是 search
+同一 snapshot 避免成员在不同 cluster state 上各自“可行”，组级 commit 避免把尚未达到最小集合的计划当作成功；代价是 search
 space、snapshot staleness、reservation contention、rollback 与 fairness。Template owner 决定 workload intent，
 scheduler 拥有 placement attempt，resource drivers 拥有 inventory，queue policy 仍决定谁先获得机会。成员独立、
 资源充足或低延迟单 Pod admission 更重要时，普通 Pod scheduling 仍合理。Kubernetes 1.36 的
 Workload-Aware Scheduling v1alpha2 是实验性实现证据，不证明 dependency-heavy placement 已有完整搜索或
 production fairness guarantee。
 
-## Fragmentation 为什么会发生
-
-假设两台节点各有 8 GPU。四个 2-GPU 任务被平均铺到两台节点，每台剩 4 GPU。集群尚有 8 GPU 空闲，但一个要求单节点 8 GPU 的任务无法运行。
-
-这就是 capacity 与 allocatable shape 的差异。调度器需要在 spread、bin-pack 与未来需求之间权衡：
-
-- bin-pack 可释放完整节点，便于大 gang 与缩容；
-- spread 可降低单节点故障和资源争用；
-- topology-aware packing 可提高 collective 性能；
-- 过度保留大块资源会降低短期利用率。
-
-大规模 fabric 中，“同一节点/同一交换域”还可能不足以表达连续拓扑。调度器可以把可用 nodes 组织成
-topology segments，在 gang placement 时优先选择满足规模与链路约束的 segment，再决定 pack/spread：
-
-```text
-device and failure-domain inventory
-→ versioned topology segments
-→ gang-size / communication-shape feasibility
-→ segment selection
-→ node placement and bind
-```
-
-Segment 减少跨低带宽边界的 collective traffic，却会因 nodes-down、库存变化和多作业竞争产生 stale segment、
-内部碎片与 starvation。Slurm topology-aware scheduling 的大规模 simulator 只在作者 20,000-GPU、job trace、
-七天与 failure contract 下支持该 policy 分支，不证明真实生产效率或所有 topology 都应采用固定 segment。
-
-进入一个可用 segment 后，还要把训练通信组真正映射到设备，而不是只让整个作业尽量靠近。节点内 TP 固定后，跨节点 DP 与 PP 是交叉的组，两者未必能同时最小化跨交换域范围；可先按模型、GPU 和并行配置测量通信/计算以及 DP/PP 的相对代价，再以通信组为放置单位，权衡两类组的最大 spread，并让训练框架按该 placement 建立 rank/group。[Arnold 的受限分支](https://arxiv.org/html/2509.15940v1#S5)依赖同步、近同构长作业及事先 profile，不能把某个 H800 配置下偏重 PP 的结果写成普遍规则；另一硬件/精度配置可以偏重 DP，拓扑改进还会经 NCCL channel 和 SM 竞争使部分计算 kernel 变慢。Profile、求解、资源预留与执行映射都有成本，故按全 step 和排队/闲置一起验收，不由较小 spread 直接签发吞吐提升或故障恢复；短作业、配置变化太快或净收益不合时，保留原 segment、bin-pack/gang 与保守队列策略。<!-- source-family:SF-2025-ARXIV-2509-15940 -->
-
-## Gang、Queue 与 Fairness
-
-`Gang scheduling` 解决“任务最小成员能否共同运行”。Queue 解决“谁先获得机会、可借多少、何时归还”。Fairness 解决“长期共享是否符合组织政策”。
-
-常见公平模型包括 quota、weighted fair share 与 Dominant Resource Fairness。GPU 集群中不能只看 GPU 数量；CPU、memory、network、storage bandwidth 也可能成为 dominant resource。
-
-借用空闲 quota 能提升利用率，但需要 reclaim/preemption 规则。抢占一个训练任务的成本取决于最近 checkpoint；抢占一个 serving replica 的成本取决于剩余 capacity、KV state 和 SLO。Scheduler 必须看到 workload class，不能把 victim 只表示成“释放 8 GPU”。
-
-预测作业work量还可改变抢占节奏，而不只是SJF排序：从预测量对应的几何work层开始，只有累计work越过下一milestone才升级队列；异构机器分支先按虚拟公平速率组成epoch，再舍入为受限非抢占片段。[PMLF/SNAP的条件分析](https://arxiv.org/html/2605.23255v1#S2)把completion与抢占次数共同约束，主设定需全部job在t0可用、known rates及underprediction，overprediction另需数量上界/reset。这里checkpoint是累计work门槛，不是持久化训练checkpoint，次数少也不证明GPU迁移便宜；求解/rounding、预测与真实保存恢复仍计费。未知arrival、rates或预测失配时，保留FIFO/保守quota、已验reclaim和真实workload成本测量，不把synthetic job保证当LLM serving SLO。<!-- source-family:SF-2026-ARXIV-2605-23255 -->
-
-静态 quota 和借用规则容易解释，却难让租户私有的当期 SLO/迁移代价与运营方私有的供电、冷却、维护和拓扑压力持续协调。一条条件分支允许租户在运行中提出保留、放弃或重议现有 allocation 的 proposal，由运营方把物理压力折成价格或回收信号，并保留最终匹配、事务与紧急硬约束仲裁权。价格传递的是受限资源压力，不赋予租户设备所有权，也不证明报价等于真实效用或分配全局公平。<!-- source-family:SF-2026-ARXIV-2604-22509 -->
-
-持续重议会支付 profile、控制面通信、价格波动与 checkpoint/migration 成本；重配置太贵时，原固定 quota 或先来先服务仍可能更稳妥。租户报价不可信、硬电力/故障约束需要立即执行，或作业不可安全迁移时，operator 的 quota、lease、硬安全和保守 reclaim 必须优先于软价格。作者 trace/profile 模拟覆盖所测 LLM serving、训练与 batch analytics，不是生产云 A/B，也未证明 request-tail SLO、策略真实性或隐私保证。
-
-## GPU Sharing 的语义不同
-
-几种“共享”不能互换：
-
-| 机制 | 隔离/分割 | 适合场景 | 主要风险 |
-| --- | --- | --- | --- |
-| MIG | 硬件级实例 | 可预测的小型 workload | profile 碎片与重配置 |
-| time-slicing | 时间复用 | 开发、低占用任务 | 显存与性能隔离弱 |
-| MPS | 进程并发执行 | 可配合的 CUDA workloads | fault/isolation 语义受限 |
-| application batching | 应用层合并 | 在线推理 | 需要 runtime 理解请求 |
-
-第 46 章 continuous batching 是 application scheduling，不是 cluster GPU sharing。二者都提高利用率，但作用层不同。
-
-共享还需单独验数值资格：fractional GPU 额度只是 placement 记账，MPS 并发也不认证输出正确。应把实际 model-forward batch、dtype、GPU/driver 与 client active-thread 设置绑定后，分别比较输出和共置吞吐；低 utilization 或没有 NaN 都不足以放行。[UniRL 作者的 H20/535.247.01 受限对照](https://github.com/Tencent-Hunyuan/UniRL/pull/492)中，轻量 scorer 可能受益，瓶颈 scorer 或小 batch 也会变慢，低于 100% active-thread 的半精度结果还出现有限但错误的输出。这不是所有 MPS 配置的定律；其合入配置也没有 PR 正文声称的 dtype/scorer 硬拒绝，文档建议不能替代执行约束。逐配置 parity、warm-up、共置测量与恢复检查都有成本；版本、负载或输出资格未知时，应退回已验证 profile 或独占，不把作者局部实验写成通用共享收益或安全保证。
-
-硬分区的容量可预测，也可能把“只差一点显存”的任务推到下一档更大的 compute/memory profile。一个有条件的折中是保留小 MIG 实例，将超出 HBM 的部分工作集放在 cache-coherent host memory，由实际访问频率与链路成本决定是否值得；调度器选择的是已经验证的 profile 与 offload policy，不是只看占用率。[Grace Hopper 的受限对照](https://arxiv.org/html/2604.08451v1)中，Llama3 的 FP16 offload 并不在偏重性能的策略下胜出，短内存突发的 FAISS 更有利，不能把更少空闲容量当作更高吞吐。Host 容量与 C2C 带宽、allocator/spill、跨实例链路竞争和共享功率都进入费用及干扰账；无法满足实际质量与 SLO、链路不可用或数据访问过频时，应保留更大 profile、原 HBM placement 或独占。分区的地址与算力边界不签发功率、端到端能耗或时序隔离保证。<!-- source-family:SF-2026-ARXIV-2604-08451 -->
-
-计算分割也不自动形成时间隔离：即使按 SM 划分进程的执行范围，共享的功率上限、频率变化与其他资源压力仍可能改变共置后的完成时间。验收时因此要同时记录 SM 布局、功率与时钟状态、并发模型和到达负载，而不能把独占条件下测出的稳定提交频率当成 deadline 合同。有限样本中没有 timeout，只支持该 profile 人口下的观察，不是 worst-case execution time 证明；边缘 GPU 上六个分类模型的共置结果尤其不能直接外推到 LLM Serving。更高功率余量与更大内存带宽同时变化的设备对照，也不能只归因于其中一个因素。这条责任链增加遥测、并发对照、重新校准与保守 headroom 成本；若共置后仍不能满足时间预算，应降低并发、调整布局或退回独占，而不是从计算分区推导未测得的时序或安全保证。<!-- source-family:SF-2026-ARXIV-2601-07600 -->
-
-功率之外，还需解释 kernel pair 如何争用 L2/HBM 与同一 SM。完整 GPU 共置增加 block placement、packing 与同 SM 资源争用，SM 分割也不能消除共享带宽竞争。一条预测式分支用隔离 profile 分别重建这些干扰，再把已完成、in-flight、预期 overlap 和剩余独占执行合成高优先级请求的完成预算；只有预计仍在 slowdown target 内才放行 best-effort kernel。完整 GPU 与 Green Context 分区先按 workload pair 和目标离线比较，分区自身的减速也占预算，不能以“允许更多 kernel”代替实际 best-effort 吞吐。Runtime 拥有 launch admission，不获得硬件抢占或故障隔离权。<!-- source-family:SF-2026-ARXIV-2610-07504 -->
-
-这条分支支付 profiling、逐设备校准、预测与缓存成本；紧预算可能几乎没有共置经济收益。[Mosaic 的受限评价](https://arxiv.org/html/2610.07504v1)中四类 GPU 支持 predictor，scheduler 只在 H100 固定 batch 的五类模型测试，MobileNet 仍有超过目标的尾部请求。模型假设相同 CUDA stream priority，未显式处理功率降频；新设备、优先级或负载越出校准范围时，应重测并留 headroom，必要时退回保守分区、时间复用或独占，不将经验 p99 写成 worst-case deadline 保证。以下协作式 HBM gate 是另一种执行控制，不因预测准入而自动得到。
-
-这类 predictor 的监督还要先隔离“少分到 SM”与“并置额外变慢”：将共置时长除以目标在同一 SM 份额下的独占时长，才得到后者。固定目标与份额时，不同 co-runner 仍能产生不同减速，单一 compute/memory 标签不足；可用双方逐 operator 的时长、连续利用率或 memory-path counters 表示这种方向性，而不只输入目标模型或把整段统计求和。较长区间按短窗口配对组合，又隐含两流进度近似相容，不能自动成为任意 overlap 的精确时序模型。<!-- source-family:SF-2026-ARXIV-2610-23086 -->
-
-[PairSight 的受限消融](https://arxiv.org/html/2610.23086v1)支持双方细粒度输入，但连续 compute/memory utilization 可达到相同平均误差，MLP也可与树持平，不授某组 counters 或 learner 唯一有效。单 A100、双任务的测试总体误差不等 Llama 子集或新模型误差，未适应 Llama 的高优先级误差30.2%，补样后仍13.5%；批1k候选摊销的查询微秒也不是单次 scheduler 决策时延。逐份额 profile、counter采集、并置训练/适应、窗口与实际端到端回归均付费；尚无真实调度 SLO 收益证据。新模型、重叠进度或误差超出校准时扩大 headroom、重测或回保守分区/独占，不由较准预测批准隔离与deadline。<!-- source-family:SF-2026-ARXIV-2610-23086 -->
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2610-02522:start -->
-短周期 latency-critical 工作与 best-effort ML 共置时，还需把 SM 选择与 HBM traffic 控制分开。预创建互补 compute contexts 可以把运行时变更缩成 slot 边界的后续 launch 选择，但已经运行的 blocks 仍留在原 context，不是任意线程抢占；经验 latency profile 与 tail reserve 也不是硬 deadline 证明。Disjoint SMs 仍共享 HBM，一条协作分支让每个高优先级 block 在需要带宽的区间独立置位共享 bitmap，最后一个 protected block 清位后才解除保护；只用 kernel-wide 单 bit 会因 blocks 不同速而提前解除。
-
-可获得 PTX 的低优先级 kernel 再在 memory-producing threads 都会经过的安全 gate 前轮询，暂停的是新 traffic，不能撤回 in-flight requests；HBM-light 区间可以继续执行。Profile、binary rewrite、同步与 co-tenant 降速因此属于同一分享合同，而非硬件安全隔离。[Beaver 的 Aerial/vLLM 受限评价](https://arxiv.org/pdf/2610.02522)支持该组合在披露单 GPU workload 下保护 p99.9，若干全栈与跨设备切片仍只达到 miss rate低于0.1%，不授绝不超时、多租户恶意行为或任意 opaque kernel 都可改写。缺少合法 PTX/gate、profile 越界、co-tenant 不协作或严格硬隔离优先时，独占/MIG 与保守固定分区继续成立；下一段的 launch 粒度控制并不代替这条 HBM 责任链。
-<!-- semantic-body-binding:SF-2026-ARXIV-2610-02522:end -->
-
-时间复用还受正在执行的 kernel 粒度约束：高优先级请求到达，并不意味着低优先级工作可以立即停下。一条软件分支先把合法 kernel 的 block grid 切成较短子任务，以 PTX 中的 offset 保持原 blockIdx 语义，再按目标设备 profile 选择能饱和计算或带宽的最小粒度；host 只保持有限的待执行队列，以预测的 kernel tick 推进下一次 launch。这里回收的是后续 launch 的权限，等待边界仍受当前子 kernel、队列深度与预测误差约束，不是中断任意运行线程的硬件抢占。cuBLAS/cuDNN 无可提取 PTX 时须另换兼容的 CUTLASS 实现，persistent kernel、跨 block 同步等路径不能直接切分，仍需重构或保留原执行器。
-
-细分会增加 launch 成本并降低低优先级吞吐；若观察到高优先级工作间有大 bubble，可以临时合并回较大 kernel，却同时取消了原细粒度等待边界，突发请求必须重新接受较长等待。因而 splitter、profile、tick/队列与 consolidation 策略要作为同一 sharing contract 验收，并把预测失准、库替换和低优先级减速计入成本。显存 offload 的带宽竞争又是另一条压力，不能从计算回收推出地址或故障隔离。受限 trace/SLO 下的收益不授任意 GPU、kernel 或生产尾延迟保证；无法满足合法拆分与等待预算时，原 kernel、保守时间复用或独占 GPU 仍是回退路径，故障域继续由下述独立责任链处理。
-
-<!-- source-family:SF-2026-ARXIV-2605-26461 -->
-
-若再用 quantile predictor 与留出残差校准选择下一档 SM profile，还须区分“校准人口下的误差覆盖”与“自适应选择 profile 后的条件 deadline 保证”。[ScaleRAN 的受限共置实验](https://arxiv.org/html/2610.23072v1)在每条新 trace 前段校准、后段评估，支持相应人口的经验尾部控制；它不证明时序漂移、反复选档或任意 co-runner 下仍有硬实时保证。实际协作库在 inference/LDPC iteration 边界同步旧 stream 后才切档，等待交还、遥测与完整控制路径的尾部都须计费，batched predictor 的摊销时延不能替代这些成本。宽 MLP 的反侧说明单看整体 inference 时长或 SM 份额都不足；LLM 单工作 scaling 也不是 LLM 共置 SLO。无法维持校准条件或及时交还时，应留更大 headroom、回保守固定 profile 或独占，而不由一次 residual coverage 签发隔离保证。<!-- source-family:SF-2026-ARXIV-2610-23072 -->
-
-MPS 之类的进程级共享在 workload 彼此可信、错误可通过重启整卡恢复时，能以很低的管理成本提高利用率；但当多租户进程共享 SM 与上下文后，“地址访问隔离”和“致命设备错误后的恢复”成为两条不同责任链。MMU 可以限制越界地址影响，却不能保证 fatal SM fault 后其他 client 的 runtime state 仍可继续使用。
-
-因此 production sharing 需要显式 fault-domain contract：硬件/驱动拥有地址隔离，node runtime 负责检测 fatal fault、冻结受影响 allocation、重建 MPS client 与 context，scheduler 再依据恢复结果决定 rebind 或迁移。它以 recovery controller、重建延迟和更复杂的健康状态换取更细故障域；若驱动无法证明 client-level containment，或 workload 无 checkpoint / replay，MIG、独占 GPU 或整节点失败回退仍更可靠。单一软件栈的 fault-injection 结果不能外推为所有 GPU、driver 与 kernel 组合的隔离保证。
-
-故障已被硬件截停，也不意味着整个 client 的所有 streams 都停止。该 MPS 家族当前 v2（10月2日提交）的安全修订要求先禁用共享 TSG 的 channels，并确认 preemption request 已 pending，再重定向故障地址、servicing/replay；追加 fault 仍在冻结状态下处理，直到硬件报告 preemption complete 才把它当作进程级执行 barrier。随后由 MPS daemon 安全终止目标，只重新启用 surviving clients，不能把 replay completion、发送 SIGKILL 或只停 faulting stream 当作完成隔离。这里的顺序不是 May v1 已证明的充分机制。SM fault 的恢复又是另一条链：outside-MPS standby 以独立 context 和 VMM 引用保住仍可用的 GPU pages，但应用还须定义可复用 state、metadata 与可恢复边界；共享物理页不修复已损坏状态，也不回滚外部 effect。Driver 修改、冻结/重复 servicing、预热 standby、metadata 发布及恢复都计费；整卡 reset、边界不明或无法安全停止时，保留 MIG/独占和完整重建，不从有限 witness、无错窗口或故障到恢复的某一个延迟签发通用隔离与 exactly-once。<!-- source-family:SF-2026-ARXIV-2605-26461-supp -->
+这里的 atomic commit 指本次组级调度决策，不是多节点启动的原子事务。[1.36 的官方说明](https://kubernetes.io/blog/2026/05/13/kubernetes-v1-36-advancing-workload-aware-scheduling/)中，满足 `minCount` 后，可调度成员一起进入 binding，额外不可调度成员仍可留在队列；后续组尝试失败也不会自动撤销已经绑定的成员。[Scheduling Framework](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/)又明确 binding cycles 可以并发且会失败。因此“gang 已放行”不证明镜像启动、driver prepare 或训练 world 已全部就绪；workload controller 仍须按真实成员状态协调超时、重试与恢复，不能把调度原子性升级为运行时 all-or-nothing。
 
 ## 从固定 Job Shape 到 Elastic Configuration Portfolio
 
@@ -226,8 +278,14 @@ in-flight request 与 rollback。ElastiCo 的 64×A100、single-GPU configuratio
 没有覆盖 multi-GPU collective、predictor drift、migration failure 或 online tail SLO。固定 shape 在 distributed
 collective 强耦合、迁移昂贵或 performance isolation 优先时仍成立。
 
+放开 shape 之后，如果平台为每个候选绑卡都重新搜索 TP、DP 和流水线，预测成本本身会淹没调度收益。[Crius 把搜索分成两层](https://arxiv.org/html/2403.16125v1#S4.SS2)：先用卡型、数量等资源分配和固定的流水线阶段形成一个候选单元，平台消费单元的预计训练速度来放置作业；选中后，训练框架才在该资源与流水线约束内调试各阶段的 DP／TP。估计时分别看计算、通信及流水线瓶颈，据此缩小后续搜索。它没有消掉异构通信与跨阶段负载差，也可能剪掉最佳组合，因此要记录拓扑、可用并行配置、预测与实测差，并把调参、重启和重配置计入完成时间。若卡型单一、训练很短或合法并行形状早已固定，直接使用已验计划仍可能更省。<!-- source-family:SF-2024-ARXIV-2403-16125 -->
+
+在可重配的分布式训练里，配额不一定要保证同一组设备，也可以保证原方案所代表的训练进度。[Rubick 的受限原型](https://arxiv.org/html/2408.08586v1#S5)保持全局 batch 不变，先以用户原执行计划和所请求的资源估计吞吐下限，再在通过显存与并行切分约束的 DP/TP/PP、ZeRO 等计划中找可达此下限、且各资源维度不超过原请求的组合；找不到就保留原分配和计划。先满足受保障作业的最低需求，再按单位资源预计增加的吞吐分配余量，是启发式次序，不保证全局最优，也不是作业完成时间承诺。64 张 A800 的实验使用抽样改造的 trace；未见配置的预测误差、checkpoint 与重启耗时应分别验收，短程 loss 对照也不证明不同执行计划逐位等价。若预测不可靠、checkpoint 迁移不安全或重新启动无法摊销，固定计划与资源配额仍然合理。 <!-- source-family:SF-2024-ARXIV-2408-08586 -->
+
 配置组合会随负载与stack漂移，校准还可同时保存中介与最终结果：先声明配置→KV/通信等telemetry→latency/throughput的有限关系及适用scope，再将部署后的两类residual分别回写；预测对但结果错，与两者一起错，不应沉成同一条“成功经验”。[受限Koi闭环](https://arxiv.org/html/2610.24355v1#S5)让模型只提候选，容量/配置约束与joint selector决定提交，慢环再调整探索、风险带和换配惩罚。Beta计数、残差带与重复部署不自行证明因果关系、联合SLO或最终收敛；候选接近最优和长期稳定在该文仍是前提，profile替代也会失准。Telemetry、试部署、校准、搜索及冷启动/并行/退出均计费，更多探索还会侵占正在服务的容量。Scope或净收益不稳时回固定portfolio、保守headroom和原deterministic调度，不让自然语言机制或较高composite score获得迁移/质量降级权限。
 <!-- source-family:SF-2026-ARXIV-2610-24355 -->
+
+共享 GPU 上并行安排重训与在线服务时，配置还改变了新模型何时能接手，而不只改变当秒的吞吐。[MIGRator 的受限设计](https://arxiv.org/html/2407.13126v1#S4.SS1)将一个窗口内的按时请求数按旧、新模型的预测正确率分段折算：训练未完成，增加推理份额只能多处理旧模型结果；早点完成重训则让后续更多请求使用新模型，但会暂时争夺推理份额。该方案把启动后的重训视为不可中断，并从可服务时间中扣掉 MIG 实例重配与装载；预热也要先有空闲资源。折算得到的是分类任务的期望量，不是逐条正确或自回归生成的 SLO。重训收益不稳、重配难以摊销或不能停旧实例时，静态分片或独占仍有价值，平台调度也不能代替模型评估与发布批准。<!-- source-family:SF-2024-ARXIV-2407-13126 -->
 
 Compound inference 还可能把模型质量纳入配置选择：不同 task 的 variant 并不语义等价，只有 workload owner 明确允许质量退让，资源 optimizer 才能沿 DAG 路径联合分配 latency、variant 与 MIG/MPS 配置。此时“选更多小 slice”必须与整条路径的输出质量一起验收，而不是把每个 task 的局部最优相加。[有限 GPU 对照](https://arxiv.org/html/2603.08797v1)用局部 p95 和 task-accuracy 乘积作预算代理；异质指标的乘积不是校准后的端到端正确率，局部尾延迟之和也不证明联合尾 SLO。离线 profiling、求解、共享干扰和停机重分割均有成本，逐时间点稳态试验不代表连续线上迁移，也不授自回归 LLM 或多 GPU collective 的性能。质量不可组合、需求预测失配或重配置不能 drain 时，应保留固定 variant/shape、独立端到端评价与更保守的资源预留；scheduler 只执行已批准的配置，不自行取得质量降级权限。<!-- source-family:SF-2026-ARXIV-2603-08797 -->
 
@@ -263,34 +321,6 @@ failure modes：driver 必须准确广告/执行 capacity，scheduler 的 admiss
 
 ## 与推理 Scheduler 的边界
 
-语义控制器不应直接进入 kernel hot path。一个有界分支先由人和 verifier 发布已验证策略库，运行时 Agent 只能选择 `policy_id`，内核再通过范围检查执行已有动作；reasoning plane 拥有 proposal，kernel owner 保留 execution authority。它用有限策略空间换安全与常数级切换，无法处理库外情形；策略不足或 selector 不可信时，应回退固定 scheduler，而不是允许模型生成任意 kernel 行为。
-
-<!-- source-family:SF-2026-ARXIV-2609-12276 -->
-
-### Power Budget 是分层资源契约
-
-只给每张 GPU 设置独立 power cap，在单租户、固定供电域中容易实施；机架、集群与租户同时受不同
-上限约束后，局部调节可能让上层预算不可行。调度器需要在每个控制周期求一个满足层级 capacity、
-租户 entitlement 与设备边界的可行分配，再把 setpoint 交给节点执行；budget owner 拥有约束，
-optimizer 只拥有分配 proposal，硬件 telemetry 反馈下一周期。该路径用求解与控制延迟换可组合预算，
-并会引入测量漂移、不可行输入与震荡；规模小或预算独立时，静态 cap 仍更可靠。作者模拟/实验支持
-其算法范围，不证明任意 GPU fleet 的功耗—性能关系或生产稳定性。
-<!-- source-family:SF-2026-ARXIV-2605-01837 -->
-
-当供电容量随站点变化时，固定 GPU power cap 或停机可以守住电力上限，却可能把服务能力和排队尾部一起压垮。另一条条件分支把功率预算先变成站点可用执行配置，再以实际延迟、KV占用和队列状态调节并发/实例资源，并把这份可用容量交给跨站点请求路由；本地硬功率限制与全局请求分配是两层控制，不能只用总GPU数或平均利用率代替。
-
-[XWind 的作者试验](https://arxiv.org/html/2605.23348v1#S4)在64张A10040GB上模拟三个风电站点，支持这种telemetry驱动的组合接口；反应式指workload控制，不代表无需功率信息或profiling。其15分钟功率轨迹为oracular并线性插值，站点间WAN延迟被忽略，本地阈值也依赖profile，因此不据此保证真实风电预测、WAN或生产P99。控制采样、实例配置、profile和跨站点协调增加成本并可能滞后/振荡；功率或服务状态不可靠时，保留保守cap、固定容量和可拒绝的admission，不以局部尾延迟收益授权超出设施边界。<!-- source-family:SF-2026-ARXIV-2605-23348 -->
-
-把 GPU 数量当唯一容量会遗漏供电链的四个不同 owner：设计 provisioning 决定理论上限，rack validation 证明安装边界，operational cap 留出可靠性余量，runtime scheduler 才能消费瞬时 swing。调度器应依据可用功率而非铭牌功率 admission，并保留测量延迟与降级策略；收益是提高基础设施利用率，代价是 telemetry、控制稳定性和故障域耦合。功率波动不可测或业务不能容忍 throttle 时，静态保守 cap 仍更合理。单个大规模集群的测量不能外推为所有硬件和冷却拓扑。
-
-<!-- source-family:SF-2026-ARXIV-2605-24461 -->
-
-### 可回收资源需要 Lease 与 Reclaim Protocol
-
-机会型 host/member 资源若只有“可用/不可用”标签，回收会在 checkpoint、网络迁移和流量切换之间制造竞态。更完整的契约包含 lease、成员身份、目标网络、reclaim notice 与 deadline；scheduler 负责选择目标，workload controller 负责 checkpoint，traffic owner 负责连接排空。收益是利用闲置资源，代价是恢复状态、控制面消息和尾延迟增加；短任务或不可迁移状态仍应使用保留资源。现有证据支持一种 voluntary resource protocol，不证明跨集群回收天然无损。
-
-<!-- source-family:SF-2026-ARXIV-2605-28872 -->
-
 ```text
 Chapter 56 inference scheduler
   request / token / KV / iteration, millisecond scale
@@ -301,17 +331,34 @@ Chapter 63 GPU scheduler
 
 二者通过 autoscaling、resource requests、topology 和 metrics 连接。把 token queue 直接塞进 kube-scheduler 会产生高频耦合；让 runtime 完全看不到 cluster topology 又会产生错误 placement。
 
-### 条件化机制分支与共存边界
+## Power Budget 是分层资源契约
 
-主线之外仍存在若干只在特定前提下成立的设计分支。下面按状态与控制权的变化说明它们解决的问题、新增代价及回退边界；来源身份和实验限制统一留在章末 Review notes。
+只给每张 GPU 设置独立 power cap，在单租户、固定供电域中容易实施；机架、集群与租户同时受不同
+上限约束后，局部调节可能让上层预算不可行。调度器需要在每个控制周期求一个满足层级 capacity、
+租户 entitlement 与设备边界的可行分配，再把 setpoint 交给节点执行；budget owner 拥有约束，
+optimizer 只拥有分配 proposal，硬件 telemetry 反馈下一周期。该路径用求解与控制延迟换可组合预算，
+并会引入测量漂移、不可行输入与震荡；规模小或预算独立时，静态 cap 仍更可靠。作者模拟/实验支持
+其算法范围，不证明任意 GPU fleet 的功耗—性能关系或生产稳定性。
+<!-- source-family:SF-2026-ARXIV-2605-01837 -->
 
-### Cross-API Sharing 要同时拥有 Scheduling Domain 与 Address Space
+把setpoint交给设备前，还须区分“固定clock”与“只设功率天花板”：若自然负载功耗低于cap，降低cap可能尚未改变执行；固定graphics频率则直接改变所测执行区间，memory clock、CPU协作与thermal状态仍须绑定。一个[受限GPU测量分支](https://arxiv.org/html/2607.00819v1#S3)用baseline/线性与高频曲率分段解释MD和stress负载的energy-to-solution与EDP，不让低瞬时功率自动成为最低能耗或deadline合格。拟合小RMSE不证明域外最优，原含(f−ft)²的高频模型所印最优式又忽略shift条件，不能把它当通用clock求解器；LLM仍只是未来负载，不迁移其MHz或吞吐收益。Sweep/稳态与全流程计量、GPU/CPU和设施meter、全部profiling与回归都付费，board功耗不含固定node开销；profile、时钟或服务质量失配时，保独立硬cap、原频率/保守容量与可信admission，按目标workload实测完整能耗—时延前沿，而不由HPC的节能点批准AI服务SLO。<!-- source-family:SF-2026-ARXIV-2607-00819 -->
 
-time-slicing、MPS 与 MIG 都假设 runtime 与隔离边界相对明确；当 CUDA 与 Vulkan 等不同 API 共享同一设备时，空间复用还会引入跨 API 的 allocation、同步与地址可见性问题。平台不能只把两类进程放在同一 GPU 上就宣称共享成功：scheduler 要拥有可审计的 resource partition，driver/runtime 要拥有 synchronization 与 memory-safety contract，workload identity 还必须绑定 API、context 和 device state。
+当供电容量随站点变化时，固定 GPU power cap 或停机可以守住电力上限，却可能把服务能力和排队尾部一起压垮。另一条条件分支把功率预算先变成站点可用执行配置，再以实际延迟、KV占用和队列状态调节并发/实例资源，并把这份可用容量交给跨站点请求路由；本地硬功率限制与全局请求分配是两层控制，不能只用总GPU数或平均利用率代替。
 
-这种分支可以提高碎片利用率，却把隔离证明、故障归因和 driver 兼容性变得更难。任何同步超时、越界可见性或驱动不支持都应回退为单 API、time-slicing 或硬隔离；MIG 等旧方案在强租户隔离和可预测 SLO 优先时仍然更合适。
+[XWind 的作者试验](https://arxiv.org/html/2605.23348v1#S4)在64张A10040GB上模拟三个风电站点，支持这种telemetry驱动的组合接口；反应式指workload控制，不代表无需功率信息或profiling。其15分钟功率轨迹为oracular并线性插值，站点间WAN延迟被忽略，本地阈值也依赖profile，因此不据此保证真实风电预测、WAN或生产P99。控制采样、实例配置、profile和跨站点协调增加成本并可能滞后/振荡；功率或服务状态不可靠时，保留保守cap、固定容量和可拒绝的admission，不以局部尾延迟收益授权超出设施边界。<!-- source-family:SF-2026-ARXIV-2605-23348 -->
 
-<!-- source-family:SF-VUDA-CUDA-VULKAN-SHARING -->
+还可不延后已获准请求，而在已有异构模型池间改变新流量：先由质量、权限和时延合同确定哪些请求只能去某池、哪些两边均合资格，再在各池容量约束的交集内选择分配。若实测功率从 idle 到 active 跃升、随后随 concurrency 增长趋缓，把合资格负载集中到较少实例可能降功率；但小模型不是天然等质，power target 也不能放宽请求资格。[受限 query-routing 分析](https://arxiv.org/html/2611.05148v1#S3)用工作负载均长与迭代时间 profile 估 mean residence/capacity，再映射 concurrency 到 board power；这是稳定无增长队列下的平均模型，不是长尾 SLO 或所有到达过程的安全界。负载太高时两池 headroom 收缩，可行集可能为空；目标在范围外只能报告最近可达值，不能悄悄排队并继续承诺原服务。
+
+分配只作用于新 arrivals，原实例上的 resident 请求仍继续执行，故 power 不会瞬间降到新 setpoint，排空还受剩余输出长度控制。Profile、KV/concurrency cap、到达与长度分布变化都需重验；局部四平台校准的低平均误差，不把一周 trace 驱动的万卡模拟变成实机设施履约。原文 facility overhead/PUE 为设定，较快 board 响应也不认证 facility meter、sub-second 电力服务或输出等质；反馈纠偏还可能增加功率波动与响应时间。全部路由与 profile、idle/动态功率、驻留排空、遥测/控制及独立质量和尾延迟回归都计费；资格、容量或功率预测不可信时，回保守 cap、固定合资格 route 与可拒绝 admission，由设施侧独立确认履约，而不以“不延后请求”批准无限流量或任意降幅。<!-- source-family:SF-2026-ARXIV-2611-05148 -->
+
+把 GPU 数量当唯一容量会遗漏供电链的四个不同 owner：设计 provisioning 决定理论上限，rack validation 证明安装边界，operational cap 留出可靠性余量，runtime scheduler 才能消费瞬时 swing。调度器应依据可用功率而非铭牌功率 admission，并保留测量延迟与降级策略；收益是提高基础设施利用率，代价是 telemetry、控制稳定性和故障域耦合。功率波动不可测或业务不能容忍 throttle 时，静态保守 cap 仍更合理。单个大规模集群的测量不能外推为所有硬件和冷却拓扑。
+
+<!-- source-family:SF-2026-ARXIV-2605-24461 -->
+
+即使机房总功率有余量，某台服务器仍可能因为所在冷却通道、供电行或本机进风温度而不适合放置新负载。这些约束未必边界重合，候选位置必须同时可行。[TAPAS 的受限部署](https://arxiv.org/html/2501.02600v1#S4)还把**放置之后能调什么**带进选择：运营方可以为自管推理实例改路由或实例配置，却不能假设对不透明的租户 VM 有同样控制权。为后者保留更冷的位置，在同一物理域保留可调实例，才有机会在故障或热峰时通过调整可控负载腾出余量。设施硬保护和紧急限功率是另一道边界，不授运营方任意改变租户模型的权限。
+
+这样做依赖站点拓扑、负载与温度预测，也要计入为路由或重配付出的排队、模型重载和可能的质量成本。该研究把局部实机与更大范围仿真分开，不能用仿真超额部署比例替代现场的冗余或保护验收。预测、可调权限或回退能力不足时，仍保守放置、留静态余量，必要时拒绝接纳。这里拥有的是机房内放置/接纳的可行性；实例内的热状态和调度时序见[第 56 章](../part-05-inference-system/56-inference-scheduling.md#thermal-headroom-是带时间常数的-capacity)，规划侧的可部署容量见[第 70 章](70-cost.md#installed-power-不是可部署-ai-capacity)。
+<!-- source-family:SF-2025-ARXIV-2501-02600 -->
 
 ### 从削峰响应到 Grid-responsive Compute
 
@@ -327,23 +374,47 @@ time-slicing、MPS 与 MIG 都假设 runtime 与隔离边界相对明确；当 C
 
 <!-- source-family:SF-2026-ARXIV-2607-19638 -->
 
-### 没有可证稳定性，就不能承诺有限等待时间
+## 可回收资源需要 Lease 与 Reclaim Protocol
+
+机会型 host/member 资源若只有“可用/不可用”标签，回收会在 checkpoint、网络迁移和流量切换之间制造竞态。更完整的契约包含 lease、成员身份、目标网络、reclaim notice 与 deadline；scheduler 负责选择目标，workload controller 负责 checkpoint，traffic owner 负责连接排空。收益是利用闲置资源，代价是恢复状态、控制面消息和尾延迟增加；短任务或不可迁移状态仍应使用保留资源。现有证据支持一种 voluntary resource protocol，不证明跨集群回收天然无损。
+
+<!-- source-family:SF-2026-ARXIV-2605-28872 -->
+
+### Reclaimable Sharing 需要 Entitlement 与 Interference 的联合 Assurance
+
+静态配额易解释却降低利用率；可回收共享允许借用空闲 GPU，但调度器必须同时追踪 entitlement deficit、reclaim latency/preemption risk 与 colocated interference。借用者拥有可撤销 lease，不取得永久容量；归还路径与受影响作业的 SLO evidence 必须先于更高 oversubscription。<!-- source-family:SF-2026-ARXIV-2609-16682 -->
+
+要把这项借用做成可核账的服务，还须区分**计入预算的占用**和**不计预算的机会回填**。在 [Ai2 的调度实践](https://allenai.org/blog/impactful-scheduling)中，前者按回看窗口的实际占用相对已分配 GPU 时间排序，用量记账，并在作业声明的最短有效运行期内不抢占；期满仍可继续，是否让出取决于当前排序。零保护期的回填不扣预算，但随时可被回收；只有可恢复的作业才适合被自动重排。衡量交付时按小时以 `min(实际需求, 预算)` 作分母，再与总设备占用率和恢复成本并列，才不会把空置团队预算或可随时收回的 GPU 时间当成同一种承诺。该机构的 30 天前后观察不是随机对照，也不保证更大 gang 更容易凑齐或会话状态可恢复；恢复条件不明时，保留硬配额或更保守的借用。<!-- source-family:SF-2026-AI2-IMPACTFUL-GPU-SCHEDULING -->
+
+预测式 reclaim 提高利用率也会放大误判、checkpoint 成本和性能干扰。模型置信不足、作业不可安全抢占或集群差异超出校准范围时，应回退硬配额、隔离 placement 或保守 headroom；作者结果不能提供通用 oversubscription 比例。
+
+## 可编程策略与等待时间：优化仍受执行资格约束
+
+预测、借用与功率控制扩展了可选策略，但不会把策略提出者变成执行或承诺的最终owner。最后分开两个问题：谁能修改实际调度动作，以及在什么假设下才能给出等待估计。来源补充记录在章末，具体限制仍随正文保留。
+
+语义控制器不应直接进入 kernel hot path。一个有界分支先由人和 verifier 发布已验证策略库，运行时 Agent 只能选择 `policy_id`，内核再通过范围检查执行已有动作；reasoning plane 拥有 proposal，kernel owner 保留 execution authority。它用有限策略空间换安全与常数级切换，无法处理库外情形；策略不足或 selector 不可信时，应回退固定 scheduler，而不是允许模型生成任意 kernel 行为。
+
+<!-- source-family:SF-2026-ARXIV-2609-12276 -->
+
+### 等待时间界必须绑定稳定性与分布假设
 
 多租户 GPU admission 不能只依据当前空闲卡数。对同时消耗 GPU、显存、带宽或拓扑的 workload，应先用 vector packing 估计有效 server count，再判断到达率与服务分布是否处于稳定区；只有稳定且模型假设可接受的队列，才有资格给出等待界。unfeasible workload 应触发重配置、降级或拒绝，而不是输出看似精确的 ETA。
 
 队列模型以可解释 bound 换来分布、独立性和服务时间假设；M/G/k 或 stochastic domination 的理论结果不等于生产 SLA。系统应持续用观测校准假设，在 burst、相关失败或资源碎片超界时撤销 bound，回退保守 admission 与实测 percentile。
 
+长期稳定只说明某个模型下队列不持续发散，不等于每个请求都有固定最大等待，更不自动保证平均等待有限。要承诺均值、高分位或逐请求deadline，必须分别检查相应矩条件、尾部分布或确定性资源界；必要时通过reservation、超时拒绝或显式降级保护承诺。不能用一个平均利用率低于1的数字代替这几种不同结论。
+
 <!-- source-family:SF-2026-ARXIV-2607-28223 -->
-
-## 本章在知识树中的位置
-
-本章建立 GPU scheduling 的稳定问题模型。下一章用 Volcano 映射 batch/gang/queue 机制，再用 KAI 观察 AI-native queue 与 GPU sharing 的另一种工程组合。
 
 ## 从机制演进到系统设计
 
 GPU scheduler 最初按卡数和显存做 placement；异构 accelerator、MIG、拓扑与动态并行出现后，资源必须表达 capability、locality、sharing mode、health 和可重配置成本。调度器选择 placement，runtime 决定算子和通信，二者通过可验证 profile 交接，而不是互相猜测。
 
 更精细的 typed resources 提高利用率，却增加碎片、reconfiguration latency、profile drift 和 fairness问题。capability 不可验证、拓扑快速变化或隔离要求严格时，应回退整卡、静态 pool 或保守 quota。理论可放置不等于满足训练/推理 SLO。
+
+## 本章在知识树中的位置
+
+本章建立 GPU scheduling 的稳定问题模型。下一章用 Volcano 映射 batch/gang/queue 机制，再用 KAI 观察 AI-native queue 与 GPU sharing 的另一种工程组合。
 
 ## 自检问题
 
@@ -358,15 +429,11 @@ GPU scheduler 最初按卡数和显存做 placement；异构 accelerator、MIG�
 
 ## 小结
 
-GPU scheduler 的任务不是简单填满设备，而是在设备/拓扑硬约束下形成可执行 workload，并维持长期公平与可接受抢占成本。下一章进入 Volcano，查看这些原则如何被表达为 PodGroup、Queue、actions 与 plugins。
-
-### Reclaimable Sharing 需要 Entitlement 与 Interference 的联合 Assurance
-
-静态配额易解释却降低利用率；可回收共享允许借用空闲 GPU，但调度器必须同时追踪 entitlement deficit、reclaim latency/preemption risk 与 colocated interference。借用者拥有可撤销 lease，不取得永久容量；归还路径与受影响作业的 SLO evidence 必须先于更高 oversubscription。<!-- source-family:SF-2026-ARXIV-2609-16682 -->
-
-预测式 reclaim 提高利用率也会放大误判、checkpoint 成本和性能干扰。模型置信不足、作业不可安全抢占或集群差异超出校准范围时，应回退硬配额、隔离 placement 或保守 headroom；作者结果不能提供通用 oversubscription 比例。
+GPU scheduler 的任务不是简单填满设备，而是在设备/拓扑硬约束下形成可执行 workload，并维持长期公平与可接受抢占成本。上例还留下一个不能由逐 Pod 打分回答的问题：8 个训练成员已具备各自候选，怎样在不押注剩余成员一定能放下的情况下推进整组？[第 64 章](64-volcano.md)以 Volcano 的 PodGroup、Queue、actions 和 plugins 说明这个决策如何落地。
 
 ## Review notes
+
+- `SF-2026-AI2-IMPACTFUL-GPU-SCHEDULING` — [Ai2 原文，2026-10-09](https://allenai.org/blog/impactful-scheduling)，Budgets、Fair-share、Scheduling contract、Results/Challenges。只采用预算内保护/记账与机会回填分账、按需求封顶的交付率；真实观察、人工构造模拟和恢复成本不可混为单个线上收益，未复现。
 
 - `SF-2025-ARXIV-2509-15940` — Singer，Daily2025-09-23补Sep22；exact-v1§2–7/A/B/E/I必要域，2+2+2=6。仅DP/PP交叉组spread、profile依赖affinity与真实rank映射，保H800/L20反侧、局部通信变好而compute变慢/solver和reserve费用，不采1.67x为吞吐、通用10.6%或已实现failover。必要Source已Sartre R8通过，具体owner/原三项纯PRE已R17通过；root本轮fresh窄授后原段及本人注已实际保存，Sartre R21唯一实际非writer POST通过，指定窄位生效释放，不授DAY。未核代码、全部像素或复现。
 
@@ -429,3 +496,15 @@ Primary-source 与官方入口：
 - `SF-2025-GOOGLE-LAVA-OCT17` — Daily `2025-10-18`补Oct17；[Google原机构披露](https://research.google/blog/solving-virtual-machine-puzzles-how-ai-is-optimizing-cloud-computing/)必要L111–151/原Oct17日期及身份，旧有效Blog采用域复用，不冒全部paper/实现或复现。2+2+2=6因控制面部署依赖/cache具体gap深入；只采用能低成本在调度进程运行的predictor随binary发布与VM增删/预期寿命到期刷新。原普通VM接口证据非GPU placement最优，model/feature/resource版本回归与保守Filter/Score退路为工程推断，非原作者任意故障保证；不采9µs/780x、NILAS生产与LAVA/LARS模拟混合或全球首发。root本日独核§2必要Source/唯一owner/最终逐字PRE通过；作者本次仅一段与本人note，root非writer实际完整正文/邻接/末注POST§4通过并释放窄锁，实际整合1非DAY/FINAL；作者只行政同步既成结果，未改机制正文或他注。
 
 - `SF-2026-ARXIV-2605-23348` — Daily2026-05-26补May25；[XWind exact-v1](https://arxiv.org/html/2605.23348v1) §4/Alg1–2、§5.1–5.4/T1、§7，2+2+2=6，site-local容量控制接口具体差额深入。64A10040GB/TP2/Llama3.1-8B/3emulatedsites，保oracular 15min power/线性插值、忽略WAN与profile依赖；不授真实预测/生产P99或全路径控制保证。指定reader必要Source/actualowner/逐字PRE通过，root授本两段及本人注，指定reader已实际重读保存正文、完整直接两侧与本人注，唯一非writer POST通过，窄位生效释放；未核实现/复现，不预授DAY。
+
+- `SF-2026-ARXIV-2611-05148` — Daily2026-11-05/Nov04BJT；[exact-v1](https://arxiv.org/html/2611.05148v1#S3)，2+2+2=6；sole S93必要/实际gap深入/S94完整PRE；仅已qualified新流量两pool容量交集与resident排空，保mean稳定队列非tail/qualityflex外部假设、四平台NVML实测-v-万卡trace sim、board-v-facility/PUE设定、PID均误差降但SD/t90反退与全费，不授grid资格/16%万卡实机。作者亲读实际完整双肩接受窄SAVE/fullselfread，sole实际POST只据后到本日记录，不预I/DAY；未核实现/复现。
+
+- `SF-2026-ARXIV-2611-04057` — Daily2026-11-05窗Nov04；2+2+2=6；root R85 exactv1 §2/3/4.1/4.4/6必要与预测/placement实际gap深入；历史snapshot随artifact冻结、coldstart与失败无偏好/容量bind分权，保attempt容差非ranking/GPUhour、heldout硬件退与featureparity未闭/3%估算和全费。作者实际读当前完整双肩及相邻交接接受唯一完整PRE；未核代码/实现或复现，窄SAVE/fullselfread后root sole actualPOST按本日后到真实记录，不预I/DAY。
+
+- `SF-2026-ARXIV-2607-00819` — Daily2026-07-03补Jul02；exact-v1§2–5及仅Eq2→3具名代数核验，2+1+2=5，same sole R45 Source。仅device frequency-v-cap与baseline/nonlinear-regime profile差额深入，保f²=ft²+W0/a2条件而不采用缺shift最优式；只MD/stress硬件机制，LLM future不外推。三repeat/100ms/稳态-v-nodebaseline、CPU与全费保；未核artifact/复现，same sole R48完整PRE通过，root指定窄位许可后作者实际SAVE/完整受影响段自读，actualPOST待same sole。
+
+- `SF-2025-ARXIV-2511-18906` — Daily2025-11-26补Nov25；exact-v1§IV–VI/Alg1–2，2+1+2=5，MIG合法索引与无迁移dry-run具体gap深入。仅profile接纳/碎片增量，保100A100/四合成分布/500次与拒绝即丢弃、skew-big反侧/枚举与重配全费；不采10%普遍收益、生产driver/runtime、模型吞吐/尾SLO或隔离保证。未核代码/复现；same sole完整PRE与实际POST仅以后到真实记录为准。
+
+- `SF-2025-ARXIV-2512-12615` — Daily2025-12-17补Dec16，2+2+2=6；R141/§118 exact-v1§4/5/6.1/6.2LLM与micro/6.3/6.4/7必要标准，host-device权限/净费反侧受影响域复用，仅受限policy→warp聚合/eventualmap→trusteddriver enforce gap深入。保Linux6.15/NVIDIA实现/可信加载TCB、GPTOSS-MXFP4-5090超售decode4.8×但prefill−13%、QwenFP8-100并发与双租户.2RPS分母、空hook.2%非完整费/策略可退；不采任意native安全/强一致/跨vendor/普遍SLO，未核源码/运行复现，Source/PRE/SAVE/selfread/solePOST各按实际。
+
+- `SF-2025-ARXIV-2512-16099` — Daily2025-12-20补Dec19；2+2+2=6，R29 exact-v1 IV-A–E/V-A–E标准充分，仅MIG合法布局→重排/offload共用传输预算gap深入。保4A10040G/OPT-Bloom/filteredBurstGPT-Poisson、wait+execution定义/precision与尾SLO缺披露及完整费用；未核KV/session迁移实现或复现。完整PRE/实际SAVE/selfread/solePOST依本日真实记录，不预签。

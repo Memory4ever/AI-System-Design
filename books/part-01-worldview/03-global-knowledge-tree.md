@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part I 世界观：AI 为什么会发展成今天这样
 **Stable Knowledge Node ID:** `WORLDVIEW-KNOWLEDGE-TREE`
 **Legacy Chapter:** Ch3
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 建立 Data、Training、Model、Inference、Serving、Scheduling、Observability、Evaluation、Agent 的全局地图。
 
@@ -11,7 +11,7 @@
 
 面对一个新模型、新论文或新框架，怎样判断它位于 AI System 的哪一层，解决什么长期问题，又会把瓶颈推向哪里？
 
-第 1 章说明了为什么不能把 AI System 缩减为模型部署，第 2 章说明了模型能力如何在历史中迁移。本章进一步给出全书的坐标系：**AI System 应同时用正式阅读与所有权主干、系统原语横线理解；前者确定一个问题由哪个 Part 主要展开，后者回答 compute、memory、communication、scheduling 与 state 怎样穿过多个阶段。**
+第 1 章说明了为什么不能把 AI System 缩减为模型部署，第 2 章说明了模型能力如何在历史中迁移。本章进一步给出全书的坐标系：**先沿章节主线理解每个问题由谁完整解释，再沿计算、内存、通信、调度与状态五条横线，追踪同一约束怎样穿过不同阶段。**前者避免同一机制分散在多个 owner，后者避免把跨层问题误当成某个框架的局部细节。
 
 知识树的目的不是收纳更多名词，而是保持问题边界稳定。产品会更名，框架会替换，最佳实践会变化；数据如何形成能力、能力如何被交付、昂贵资源如何被调度、概率输出如何被评估、动作如何被约束，这些问题不会随工具变化而消失。
 
@@ -51,7 +51,7 @@ Data -> Training -> Checkpoint -> Evaluation
 
 `Evaluation` 不是生产完成后的附属测试，而是决定“什么算能力”的控制信号。没有与业务风险相匹配的评估，训练 loss 下降只说明目标函数上的经验误差变化，不能证明模型更适合真实系统。
 
-这条链路对应全书的 Part II 和 Part IV：Part II 解释能力载体内部如何计算，Part IV 解释数据和优化如何产生、调整与保存能力。
+这条链路连接全书的 Part II、III 和 IV：Part II 解释通用模型组件内部如何计算，Part III 解释跨模态表示、生成与环境预测的语义，Part IV 解释数据和优化如何产生、调整与保存这些能力。章节阅读顺序不是生产流水线顺序：先理解被训练的函数在做什么，才能进一步理解训练系统怎样生产它。
 
 ## 第二类系统责任：能力如何被交付
 
@@ -62,6 +62,8 @@ Registry -> Runtime -> Serving -> Gateway -> Client
                  |          |
                  +-> state <-+
 ```
+
+这里的箭头表示能力从版本选择到对外交付的依赖，不是一次请求逐跳经过的顺序。请求通常从 Client 经 Gateway、Serving 到达 Runtime，结果再返回；Registry 主要参与模型选择、加载和发布，不必进入每次请求的热路径。这样才能把模型版本管理与在线执行的生命周期区分开。
 
 `Registry` 管理模型版本、元数据、来源、审批和阶段状态。它回答“应该交付哪一个模型”，而不是执行矩阵计算。
 
@@ -212,12 +214,13 @@ horizontal lenses:
 
 ## 演化关系不能只画箭头
 
-把旧技术与新技术连接起来很有价值，但箭头可能表达完全不同的关系。正式书稿必须至少区分：
+把旧技术与新技术连接起来很有价值，但箭头可能表达完全不同的关系。理解一条连接时，至少要分清：
 
 1. **Direct Evolution**：新设计明确继承、扩展或替换旧设计。
 2. **Layering / Dependency**：两个机制位于不同层并组合工作。
 3. **Principle Reuse**：不同系统面对相似约束，复用 paging、pipeline、locality 等原则。
 4. **Explanatory Analogy**：类比帮助形成直觉，但不证明历史继承或实现等价。
+5. **Alternative Branch**：不同方案在不同约束下解决同一问题，并不形成先后替代。选择取决于目标负载和代价，而不只看出现时间。
 
 例如，PagedAttention 对 virtual memory 的 paging 思想属于明确的 principle reuse；KV Cache 并不是 CPU Cache 的直接后代。MPI、NCCL、UCC 与 NIXL 也不构成一条简单替代链：它们分别暴露并行编程、collective、统一 group communication 和异构 point-to-point data movement 等不同责任。
 
@@ -239,7 +242,7 @@ horizontal lenses:
 
 第六，如果移除产品名，它解决的问题是否仍然存在？如果答案是否定的，它可能只是短期集成细节；如果答案是肯定的，就可以把它挂到稳定知识树节点上，再比较不同实现。
 
-第七，它与已有节点是什么关系：直接演化、分层依赖、原理复用还是解释类比？只有回答这一点，历史叙事才不会把并列层次误写成产品替代。
+第七，它与已有节点是什么关系：直接演化、分层依赖、原理复用、解释类比，还是仍然共存的替代分支？只有回答这一点，历史叙事才不会把并列层次误写成产品替代，也不会把更新的方案默认写成所有负载的最佳选择。
 
 以 PagedAttention 为例，它首先作用于推理 runtime 的 KV Cache 内存管理，优化的是在显存约束下的有效容量与批处理机会，并把页表映射和调度协同引入系统。它不是 Serving 生命周期，也不是 GPU 集群 placement。以 KServe 为例，它主要位于 Serving 与平台控制面，解决声明式生命周期和 Runtime 抽象；它不会替代底层 attention kernel。这样的定位比记住功能列表更稳定。
 
@@ -303,14 +306,16 @@ Fine-tuning
 6. 为什么 Communication 或 Memory 不适合直接替换 Training、Inference 等 Part？
 7. Agent 相比普通模型 Serving 新增了哪些状态和责任边界？
 8. 为什么知识树不是产品架构图，也不是组织架构图？
-9. Direct Evolution、Layering、Principle Reuse 和 Analogy 有什么区别？
+9. Direct Evolution、Layering、Principle Reuse、Analogy 和 Alternative Branch 有什么区别？
 10. 选择一个你熟悉的 AI 框架，用“对象、路径、平面、指标、状态、长期问题、关系类型”七个问题重新定位它。
 
 ## 小结
 
 AI System 的全局地图不是模型周围组件的清单，而是两组相互正交的坐标。七个 Part 构成正式阅读与章节所有权主干，其中 Part I 建立坐标，Part II～VII 展开 Model、Multimodal/World/Action、Training、Inference、Infrastructure 与 Agent；四类系统责任解释能力生产、交付、控制与行动，系统原语横线则回答 Compute、Memory、Communication、Scheduling 与 State 怎样反复约束这些阶段。
 
-七个 Part 是唯一正式目录，横向主线负责导航和比较。以后技术栈变化时，我们不需要重建世界观，只需要判断新设计改变了哪个对象、缓解了哪个瓶颈、引入了什么状态和 trade-off，以及它与旧设计究竟是演化、分层、原理复用还是类比。这正是知识树比工具清单更有长期价值的原因。
+七个 Part 是唯一正式目录，横向主线负责导航和比较。以后技术栈变化时，我们不需要重建世界观，只需要判断新设计改变了哪个对象、缓解了哪个瓶颈、引入了什么状态和 trade-off，以及它与旧设计究竟是演化、分层、原理复用、类比还是共存的替代分支。这正是知识树比工具清单更有长期价值的原因。
+
+先打开能力生产链上的 Training 这一格：[第4章](./04-why-models-learn.md)解释数据和训练目标怎样通过梯度改变参数，以及为什么低训练误差还需要独立的泛化证据。这是地图上的第一条具体因果链。
 
 ## Review notes
 

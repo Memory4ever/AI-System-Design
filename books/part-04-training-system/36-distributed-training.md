@@ -3,17 +3,19 @@
 **Knowledge Tree:** Part IV Training System：模型能力如何产生
 **Stable Knowledge Node ID:** `TRAIN-DISTRIBUTED-TRAINING`
 **Legacy Chapter:** Ch32
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 为什么单机训练不够，以及通信语义、collective 算法、状态切分与物理拓扑怎样共同决定扩展效率。
 
 ## 本章要回答的问题
 
-第 35 章已经把一次训练定义成可恢复状态，为什么大模型训练不能简单地“增加 GPU 数量”？当单卡失败时，应该切 batch、矩阵、层、序列、experts，还是切 parameters/gradients/optimizer states？怎样保证切分后的计算仍然代表同一个 optimizer step？
+[第 35 章](./35-checkpoint.md#checkpoint-应像事务一样提交)已经把一次训练定义成可恢复状态，为什么大模型训练不能简单地“增加 GPU 数量”？当单卡失败时，应该切 batch、矩阵、层、序列、experts，还是切 parameters/gradients/optimizer states？怎样保证切分后的计算仍然代表同一个 optimizer step？
 
 本章的核心判断是：**分布式训练是在保持训练语义不变量的前提下，把计算、模型状态、activation 与通信映射到设备拓扑的约束优化。**每种并行只直接缓解某类瓶颈，并把一部分本地 memory/compute 问题转化成 collective、pipeline、同步或恢复问题。通信也不能被压缩成一个库名：必须分清语义、算法、runtime、transport 与物理拓扑。
 
 本章只建立总决策框架。第 37～39 章分别展开 Tensor Parallel、Pipeline Parallel 和 ZeRO；第 40～41 章再讨论 Megatron 与 DeepSpeed 如何组合这些机制。
+
+阅读时先抓住一条不变的线：两张卡怎样完成同一次更新，再看这次更新需要哪些通信、切分和完成边界。后半章的动态计划、异步与联邦分支是在特定约束下移动这些边界，不是同步训练注定被淘汰的下一代；每次改变更新对象或样本人口，都要重新说明训练语义。
 
 本章使用 `B_micro` 表示每个 DP rank 的 micro-batch size，
 `gradient_accumulation_steps` 表示梯度累积次数，`data_parallel_degree`
@@ -23,6 +25,8 @@
 Part IV 的统一 batch contract。
 
 ## 单卡为什么会失败
+
+单卡在模型、工作集和训练时长都可接受时，是最低复杂度的基线：参数和梯度都在本地，调试无需区分网络等待与算子错误，恢复也没有跨 rank 一致性问题。只有明确哪项约束已经超出单卡，才知道增加设备要分担什么。
 
 训练至少需要管理：
 
@@ -50,7 +54,164 @@ runtime states:
 
 接近容量上限时，collective等待还可能来自分配器，而不是更多通信字节：大all-gather临时buffer找不到合适cached segment，可能触发cache回收、重试和device sync。因而应把allocation retry、实际buffer字节与各训练阶段时间一起观测，不由master dtype或collective timer独自归因。进程级expandable-segment策略可以改善某个trainside负载，却必须保留启动配置并检验共享rollout/IPC的兼容性；保留key不等于组合性能更好。[UniRL的H3/1×8H20受限对照](https://github.com/Tencent-Hunyuan/UniRL/pull/583)中，retry消失伴随局部降时，但与`max_split_size_mb:512`组合的耗时反而约为原耗时两倍，另一同代码报告还缺allocator状态。无retry、兼容前提未验或共享引擎会重设策略时，原分配模式仍成立；不要用版本开关替代匹配环境的端到端测量。<!-- source-family:SF-2026-UNIRL-583 -->
 
+## 最简单的扩展：Data Parallel
+
+若完整训练状态已能放进单卡，首要压力只是完成 token budget 太慢，最少改动就是保留原模型函数，只让多张卡处理不同样本。这里的 rank 是参与进程在通信组中的逻辑编号，不等于机器号；一个模型副本也可能在后续组合策略中跨多个 ranks。
+
+Data Parallel 在每个 rank 复制完整模型，切分 samples：
+
+```text
+same theta on D ranks
+rank d processes local micro-batch
+local backward -> g_d
+aggregate gradients
+same optimizer update on every replica
+```
+
+平均梯度：
+
+```text
+g = (1/D) * sum_(d=1)^D g_d
+```
+
+这个平均成立于每个 `g_d` 代表同等目标权重时。其根源是求导与加权求和可以交换：若全局 loss 是各分片 loss 的平均，先分别求导再平均就得到相同的数学梯度；并不是通信库使不同参数点上的任意梯度都等价。
+
+若每个 rank micro-batch 为 `B_micro`，累积 `A` 次再更新：
+
+```text
+B_global
+= B_micro * gradient_accumulation_steps * data_parallel_degree
+= B_micro * A * D
+```
+
+该公式按 samples 计量；变长 sequence 还要检查每 rank 的有效 token 数和 loss normalization。若一个 rank 处理的 tokens 明显更多，它会成为 straggler。
+
+例如两个分片分别有 2 和 6 个有效 token，token-mean loss 分别为 1 和 3，全局 token mean 是 `(2*1+6*3)/8=2.5`，不是两个均值再平均所得的 2。梯度使用同一组权重；梯度累积只延迟更新，不会自动修正丢失的分母。
+
+Gradient accumulation 必须完整送到实际 optimizer owner：CPU offload 不能只消费第一 micro-batch 的梯度，而要在一次 optimizer step 前收到全部 micro 的累积结果。变长 token objective 则应先跨所有 rank、所有 micro 聚合 loss sum 与有效 token count，再按总 count 归一；直接平均各 micro/rank 的均值，会给小分母样本过高权重。两种错误分别改变实际梯度与目标权重，不能混为同一 offload 性能问题。<!-- source-family:SF-2026-ARXIV-2604-23747 -->
+
+这需要 accumulation/transfer 完成证据、全局计数、版本及 matched loss/gradient 检查；修复也可能改变通信、CPU/GPU 状态与性能成本。作者定点纠正 DeepSpeed 0.18.9/OpenRLHF 0.9.10 的 SFT→RL 对照，ID/OOD 结果并不统一，不证明所有 mixed-policy 训练劣于单一路线。梯度 owner 或 loss 分母未核清时，保持原结果隔离、回退已验证训练链，不拿坏 baseline 决定算法优劣。
+
+联合训练多个 track 时，这个分母还必须属于具体目标，而不是属于整份 batch。语言 track 若采用 token mean，就应按本次 optimizer step 的全局有效 token 数 `N` 计量；图像 track 或 sequence mean 则可以继续按样本计量。在实际梯度会跨 `D` 个参与者取平均、一个 micro 已返回其 `n` 个有效 token 的均值时，乘数应为 `D*n/N`，才能恢复目标的全局 token mean；这里的 `D` 是实际梯度平均域，不必等于整个 job 的 GPU 数。误选 expert 子域、把 sample share 当 token share，都会悄悄改变目标。旧 sequence-weighted 分支并非错误，只是不能继续贴上 token-mean 的标签。<!-- source-family:SF-UNIRL-PR-566 -->
+
+`N=0` 又是另一种状态，不能通过除零修补掩盖参与语义：空 response 跳过反传可能留下 `None` gradient，全 mask 后以零 scale 反传则可能留下零 tensor；二者不自动具有相同的 optimizer/moment 更新行为，另一 image track 仍可继续 step。应分别记录 track 的有效计数、梯度参与和 step，再按同一 reduction 域汇报 loss；把 rank0 日志改为全局 loss 后，旧新曲线不能直接当算法改善。[UniRL 的定点修复](https://github.com/Tencent-Hunyuan/UniRL/pull/566)支持这组差额，其公开验证主要是作者 CPU/Gloo 检查，并未验证 GPU、EP8 mesh 或端到端训练。额外 count/loss collective 与 host 计数读取仍付费；域身份或空分支执行无法确认时，应保留已验证的单 track/明确 sequence-weighted 配方，而不是从修复合并推导任意并行配置已正确。
+
+## 一个两 Rank 梯度小例子
+
+假设两个 ranks 对同一参数向量得到：
+
+```text
+g_1 = [2,4]
+g_2 = [4,0]
+```
+
+平均后：
+
+```text
+g = (g_1 + g_2) / 2 = [3,2]
+```
+
+只要两边从相同 `theta` 开始，并使用相同 aggregated gradient 与 optimizer state，更新后 replicas 保持一致。
+
+如果实现执行 sum 而 learning rate 仍按 mean 语义配置，update 会放大 `D` 倍。Loss reduction、gradient accumulation 和 collective reduction convention 必须统一。
+
+还是这两条梯度向量。若第一条来自 2 个有效 token 的均值，第二条来自 6 个，目标又是 token mean，那么合成梯度应为 `(2*[2,4]+6*[4,0])/8 = [3.5,1]`，不是原来等权的 `[3,2]`。换硬件或 Ring/Tree 都不会改这道算术；如果重跑同一批次却对不上，先检查哪一方拥有真实分母，再看通信速度。在单卡能容纳模型且时长可接受时，单卡对照仍是很好的正确性基线。
+
+接着沿[训练不变量](#分布式训练必须保持哪些不变量)和[切分的直接对象](#每种并行直接切什么)比较其他压力。为了选路，先分清[通信语义、算法与拓扑](#先分清五个通信层次)，读[Collective 的群体语义](#collective-是群体语义不是一种算法)，再用[扩展效率的算例](#scaling-efficiency)区分收益来自更多设备还是更有效的执行，最后到[策略选择顺序](#正确的并行策略选择顺序)和[小结](#小结)。下面的零阶训练、后文的联邦与异步等分支会改动归约对象或更新边界，不能直接继承刚才的同步梯度结论。
+
+### 当归约对象从梯度向量变成方向导数
+
+若训练改用零阶有限差分，数据并行的归约对象也会改变：对同一参数点、同一批数据和共同扰动方向 `z`，先分别计算 `L(theta+epsilon*z)` 与 `L(theta-epsilon*z)`，其中 `epsilon` 为扰动幅度，得到标量 `g=(L_plus-L_minus)/(2*epsilon)`，再以 `theta <- theta-eta*g*z` 更新，`eta` 为学习率。正负两次前向可交给两张卡；在每对内部完成差分后，才按原目标的样本/token分母聚合标量，等权分片才直接平均，而不是把不同数据或不同方向上的两个loss直接相减。共同参数版本、batch身份、扰动幅度、RNG重建顺序与两侧完成边界因此成为通信合同；相同seed本身不保证所有随机层或数值路径相同。这与后文去中心化传播种子消息不同，这里仍有同步配对和全局更新边界。
+
+[DistZO2的受限实现](https://arxiv.org/html/2507.03211v1#S4)展示了正负扰动并行与外层数据并行的组合，但只传标量不等整轮通信随参数量消失：各卡仍要读取模型块，host驻留、PCIe/NVLink搬运、随机方向重建、两次前向与完整更新都付费。共享host块可先分片上传，再在GPU间补齐，并只把各自负责的已更新slice写回；这依赖副本更新一致与真实互连，不能把参数分片传输误叫模型计算分片。其OPT/SST2短程吞吐对照增加GPU数量，未验证同质量终局成本或通用收敛；容量、配对或净预算不合时，保留原单卡ZO2、完整同步梯度或明确预算的微调路径，不由小payload批准免费扩展。
+
+## Data Parallel 获得与付出的东西
+
+DP 增加每步并行样本吞吐，却复制全部 model states。标准 DP 不会因为 `D` 增大而降低每卡 parameter、gradient 或 optimizer memory。
+
+它新增 gradient synchronization。设有 `D` 个 rank，每个 rank 持有大小为 `M` bytes 的 gradient buffer。在经典等分块 ring AllReduce 中，每个 rank **发出**的有效载荷约为：
+
+```text
+~ 2 * (D-1) / D * M bytes
+```
+
+该 rank 也接收同样多的字节。例如 4 个 rank 各有 4 MiB 梯度，ReduceScatter 和 AllGather 各走 3 步，每步各发送、接收 1 MiB；合计每 rank 发 6 MiB、收 6 MiB。两方向计数之和是 12 MiB，但全双工链路的收发可重叠，不能直接用这个和除以单向带宽求用时。实际 latency 还依赖 chunk、collective 实现、拓扑、争用和可重叠的计算。
+
+Bucketed gradient reduction 可以在 backward 尚未全部结束时启动 collective，尝试覆盖通信。但 bucket 太小会增加 launch/latency，太大又推迟 overlap。
+
+## 分布式训练必须保持哪些不变量
+
+两 rank 的例子把正确性压缩成了三件事：从同一状态出发，按同一目标合并贡献，只提交一次完整更新。把模型进一步拆开后，需要把这三件事展开成可检查的不变量。下面首先描述保持原同步训练语义的路径；有损压缩、局部目标或异步更新若有意放松其中某项，必须单独声明误差、目标与验收，不能继续称为透明执行变换。
+
+**数学不变量：**
+
+- Global batch 的 loss reduction 与单机定义一致。
+- 被切分算子组合后等价于原 operator。
+- Gradient 对应同一 parameter version。
+- Optimizer step 只在所需 gradients ready 后发生。
+
+**执行不变量：**
+
+- Pipeline forward/backward dependency 正确。
+- Collective 在正确 process group 与相同顺序执行。
+- Padding、mask、RNG 与 dropout 在分片后符合模型语义。
+
+**状态不变量：**
+
+- Checkpoint shards 属于同一 logical step。
+- Resume 后 parameter、optimizer、scheduler、data cursor 一致。
+- Resharding 不丢失或重复 global tensor regions。
+
+### 先检查计划等价，再验证运行结果
+
+小规模实跑可以暴露明显错配，却不能凭几组值相近就证明分片在所有合法输入上都保持了训练语义。对能表示成静态数据流图的一轮训练，可把逻辑单设备图当作规格，记录每个逻辑 tensor 怎样由各 rank 的副本、分片或 partial sum 重组，再比较重组后的符号表达式与逻辑图是否相同。直接展开巨型图也会失控；[TrainVerify 的受限验证](https://arxiv.org/pdf/2506.15961v1)利用保持算子结构与分片映射的 shape reduction 缩小验证规模，并沿阶段边界的 tensor lineage 拼接各段的论证。小形状的结论依赖这些保持条件，并不是随便用一组小输入替代正式配置。
+
+这类论证覆盖的是计划中建模的 forward、backward 和 optimizer step，不证明规格本身正确、kernel 或 collective 实现无错，也不保证低精度下逐位一致。图版本、分片规则、算子语义及验证开销都要单独考虑；存在未建模的动态分支或运行时状态时，应缩小证明范围。上线仍要检查实际 loss/gradient、跨步状态与 checkpoint 恢复，并用真实规模运行验证通信和资源行为。<!-- source-family:SF-2025-ARXIV-2506-15961 -->
+
+### Phase-linked Run Identity 连接系统优化与模型证据
+
+大规模 post-training 的系统优化不能只由 MFU 或 step time 验收。一次 CPT→SFT 链应把 data contract、run/checkpoint lineage、parallel/kernel/topology revision、matched evaluation 与最终 artifact 连接起来；某阶段更快、数据更多或 domain score 更高，都不能静默覆盖 general-capability gate。
+
+该 contract 用更高的 registry 与复测成本，换取跨阶段归因和 rollback。小规模或单阶段实验仍可保留更轻的 run record，但只要 checkpoint 被跨阶段消费，生产者与消费者就必须共享不可歧义的 artifact、data 和 runtime identity；数据与 SFT objective 的语义分别回到第 27、29 章。
+
+只看“每张卡分到了什么”不足以判断训练正确。
+
+## 五个主要切分维度
+
+```text
+Data Parallel      split batch / samples
+Tensor Parallel    split tensors and operators inside a layer
+Pipeline Parallel  split layer depth
+Context Parallel   split sequence dimension
+State Sharding     split parameters / gradients / optimizer states
+```
+
+MoE 还引入 Expert Parallel，按 expert set 切条件计算。Sequence Parallel 常在 TP group 内分片部分 sequence-dimension activations，与完整 Attention 的 Context Parallel 不是同一个概念。
+
+## 每种并行直接切什么
+
+| 机制 | 直接缓解 | 新主要代价 | 后续章节 |
+| --- | --- | --- | --- |
+| DP | 样本吞吐 | Gradient synchronization、状态复制 | 本章 |
+| TP | 单层 parameter/compute | Layer 内高频 collective | 第37章 |
+| PP | 模型深度与 stage capacity | Bubble、activation send/recv | 第38章 |
+| ZeRO/FSDP | DP model-state redundancy | Gather/reshard lifecycle | 第39章 |
+| CP | 长序列 activation/Attention workload | KV/Attention communication | 第40章建立组合边界 |
+| EP | Expert weights/compute | Dynamic token All-to-All | 第21、40章 |
+
+一项机制可能产生次级收益，但选择时应先匹配其直接作用对象。
+
+这些维度不是互斥开关，但只有独立的 rank 轴才能直接相乘。若 `D` 表示前面 global batch 公式里的 DP degree，且 TP、PP、CP 是独立轴，则：
+
+```text
+N = D * TP * PP * CP
+```
+
+EP 未必再增加一条独立轴。例如 [Megatron 的配置定义](https://docs.nvidia.com/megatron-core/developer-guide/latest/apidocs/core/core.model_parallel_config.html#core.model_parallel_config.ModelParallelConfig.expert_model_parallel_size)把 experts 分布在 DP 的子维度；在同一 TP/CP 布局、`EP` 整除 `D` 的简单情形，`D = EP * expert_DP`，不能再乘一次 EP。`D=8, EP=4` 是八个 DP ranks 内四路 expert 切分、每个 expert 两份副本，而不是32个 DP ranks。只有把独立的 expert-replica 轴另记为 `expert_DP` 时，才可写 `N = expert_DP * EP * TP * PP * CP`；更复杂布局须按实际 rank mapping 核算。以上是容量/分组关系，不是性能公式。
+
 ## 从本机协作到分布式执行
+
+前面的表确定了要切什么，尚未解释切开后怎样交换信息。以 DP 的平均为例，“所有副本拿到同一梯度”是结果要求，实际可用消息、共享内存或不同网络路径实现；下面从这一区别建立通信语言。
 
 操作系统首先面对的是同一台机器上多个执行单元怎样协作。Linux process 可以通过 shared memory、pipe、message queue、signal、synchronization primitive 或 socket 交换信息。这里同时存在两种基本选择：
 
@@ -76,50 +237,6 @@ MPI 把问题提升为并行程序的执行模型。它定义 process/rank、com
 
 因此，从 IPC 到 MPI 不是“一个更快的通信 API”这么简单，而是协作范围、participant identity 和 group semantics 的扩展。
 
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-20866:start -->
-异构 worker 还会打破“每个 rank 做相同步数、再同步完整更新”的默认节奏。Local SGD 分支可以让不同 worker
-执行不同数量的 local steps，只通信稀疏坐标，并让优化与传输重叠；它用较少同步等待换取 model staleness、坐标
-选择偏差和更复杂的收敛条件。worker step count、sparsifier、residual/error-feedback、通信中的 update revision 与
-聚合顺序必须成为 checkpoint lineage。论文实验不证明任意大模型或拓扑都受益；漂移、稀疏误差或恢复复杂度
-超过收益时，应回退同步 dense collective 或有界 local steps。
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-20866:end -->
-
-减少同步频率也不必要求每个节点在本地更新全部参数：节点仍驻留全模型并执行完整前向，只为固定的MLP参数切片或部分Attention输入投影维护参数梯度和本地优化器状态，其余参数在本轮局部步骤中冻结；冻结的是参数更新，不是该分支对更早层的输入Jacobian，因此不能把未更新的切片直接从反向链中删掉。完成若干本地步后，各坐标的参数差值只按真正负责更新它的节点数归一，再交外层优化器；参与集合、非零计数、共同base、内外步数和优化器版本必须一同恢复，不能用缺席零更新稀释分母，也不能把它当原同步DDP轨迹或权重分片。[受限训练对照](https://arxiv.org/html/2509.22418v1)支持用较少训练状态和参数梯度计算换内存，却保留全模型前向、完整输入梯度与重算费用；切片过细会损害PPL，补回质量可能需要更多token，改变分组或截掉冻结分支的Jacobian还会退步乃至发散。慢网墙钟来自带宽与重叠假设下的模拟，不是实测网络加速；assignment迁移、delta归约、外层状态和同质量训练全部计费，质量、参与支持或总成本不合时保留完整局部更新、较少切片与已验证的同步路径，而不由显存较小批准无损训练或普遍净提速。
-
-<!-- source-family:SF-2025-ARXIV-2509-22418 -->
-
-另一条分支并非每个 rank 独立计算并应用 local gradient：各 rank 保留不同 `θ_r`，每一步仍 All-Reduce 共享梯度，再周期性平均参数。因此共享梯度是在不同参数点求得，不能按普通同步 SGD 或独立 Local SGD 的同一更新语义恢复。Checkpoint 应绑定各 rank 参数、optimizer state、共享梯度轮次与参数平均 cadence。<!-- source-family:SF-2026-ARXIV-2604-24708 -->
-
-该选择用参数多样性换额外优化状态与一致性复杂度，周期平均仍有通信，恢复不一致也会改变后续轨迹。证据只来自单推荐任务、单 epoch 设置，不证明 LLM 收敛或任意同步间隔有效；质量漂移、状态无法恢复或协调成本超过收益时，回退共同参数点的同步 SGD 或有明确 local-gradient 合同的 Local SGD。
-
-去中心化的 adaptive local updates 还要明确通信的共识对象。每个节点可以保留自己的 momentum、二阶矩与本地参数，连续推进若干步后，只发送相对于已重构模型估计的压缩差值；邻居据此更新各自的模型估计，再作 gossip correction。被压缩的是模型重建增量，不是一个共同 Adam 的原始梯度；节点的 optimizer history 与邻居共识估计因此是两组需要分别恢复的状态。Checkpoint 必须绑定本地步数、moments、重建估计、compressor 与 mixing revision，否则只恢复参数会改变下一轮更新。
-
-这减少同步与传输，却叠加 local drift、压缩误差和拓扑混合误差；有偏但 contractive 的压缩器也只有在相应假设下可用。作者的有界、独立无偏随机梯度、固定连通 mixing、特定 adaptive 参数及步长条件不覆盖任意 Adam、动态故障网络或重尾梯度。小型 GPT 的四 A100 与 CPU 视觉实验支持受限可执行性，通信轮数或字节节省不等于生产 wall-clock 加速。收敛偏离、估计不同步或恢复无法保持身份时，应缩短 local interval、减弱压缩或回退同步完整状态；下一章的 tensor partition 不能替本协议证明 optimizer 等价。
-
-<!-- source-family:SF-2026-ARXIV-2604-09970 -->
-
-降低gossip频率也不只是把原通信调用每隔H步执行一次：在H步本地更新之后，用旧起点参数作共识纠偏，与从本地起点到邻居更新后参数构造outer pseudo-gradient，是两种优化轨迹。[受限预训练对照](https://arxiv.org/html/2606.11081v1#S3)将后一接口与随机对称peer交换结合，说明inner/outer optimizer、pre/post-local状态和通信图须共同定义，不能让延迟混合的派生baseline继承原每步算法名称。随机稀疏图减少每轮邻居数，仍支付拓扑协调、共识误差与本地漂移；减少慢worker的localsteps也改变其数据曝光，不授同步Adam等价、任意异步或故障恢复。百M模型的同token对照仍有质量差额，70B利用率只是模拟，SGD条件下的界不证明实际AdamW/Nesterov全部配置。内外moments、H、peer schedule与数据进度共同恢复并结算调参/通信费用；混合或质量失配时缩短local interval、加密交换或保留DiLoCo/同步完整collective，不由少peer与估算墙钟签发无损扩展。<!-- source-family:SF-2026-ARXIV-2606-11081 -->
-
-若目标不是找到一个参数最小点，而是从分片数据对应的posterior采样，共识状态和噪声还须按采样律共同定义。一条受限分支在local potential梯度之外加入共同凸域的Moreau–Yosida距离惩罚、邻居mixing与独立Gaussian噪声；网络混合、离散步长和软化域分别引入误差，不是给普通SGD加噪声就得到正确全局posterior。有限软化保留域外概率，每步并非硬投影可行。[必要机制与条件](https://arxiv.org/html/2605.00723v1)仅在强凸smooth局部potential、固定连通对称mixing及受控gradientnoise等前提下讨论分布距离，不能外推非凸LLM或动态丢包。投影oracle、通信、噪声流/seed、局部链状态、步长与软化参数均计费并共同恢复；采样质量或假设不合适时保留集中式/其他已验证采样器，需要点估计时仍用原同步或local优化，不由节点均值接近批准后验正确或数据隐私。<!-- source-family:SF-2026-ARXIV-2605-00723 -->
-
-重尾梯度还要求改变被混合的下降方向，而不只是压缩 payload。有向 row-stochastic mixing 通常收敛到由左特征向量 `π` 加权的平均，直接套用普通平均会偏离等权目标；一个同步分支用 Pull-Diag 校正梯度 tracker，再在每次优化更新之间执行 `K` 轮 gossip，并归一化 tracker 的方向。理论以固定强连通拓扑、L-smooth 且下有界目标、无偏局部梯度和 `p∈(1,2]` 的有界 p 阶中心矩替代必须有限方差的条件，minibatch 与混合步数还须随精度、节点数和 spectral gap 设置；它不证明动态丢包、异步 stale update 或任意重尾噪声下都有效。<!-- source-family:SF-2026-ARXIV-2601-11435 -->
-
-[必要复杂度与对照](https://arxiv.org/html/2601.11435v1)将 overall sample complexity 与 communication rounds 分开，只对随机返回 iterate 的期望梯度范数作保证；节点线性 sample speedup 不是 wall-clock 提速，near-optimal communication 也隐藏拓扑 skewness 等对数费用。额外 gossip、tracker 与对角校正状态必须进入通信和恢复预算；PTB 上六层 Transformer-XL 的受限实验中，强连通指数图增加 `K` 并未进一步改善，而 ring 需要更多混合。普通有界方差方法、同步完整梯度和较小 local interval 在原条件下仍成立；噪声条件、混合谱或恢复状态不可核时，不照搬理论 batch/步数，回退保守同步与实际质量—端到端费用对照。
-
-把向量归一化换成矩阵方向时，还要固定非线性操作发生在哪次混合之前：先在本地平滑gradient，再由邻居交换平滑量的增量来跟踪全局方向，随后对各自tracker取矩阵sign，最后混合参数减去该方向的结果。[DeMuon首版的有限接口](https://arxiv.org/html/2510.01377v1#S2)不等于先平均tracker再取sign；即使1×1的两个值为1与−3，两种次序也分别给0与−1，因此不继承集中式Muon轨迹。恢复须同时绑定本地平滑量及前态、tracker、参数、mixing与步数，原精确msgn也不自动授权有限Newton–Schulz迭代或零矩阵处理。固定双随机且primitive的图仍须另核所用一步谱收缩，前两条件本身不保证`||W-J||2<1`，不能直接照搬原收敛界；3M模型/八节点仿真又有稀疏图接近既有tracker基线、完整图后期不稳的反侧。矩阵方向计算、两类邻居payload、状态与完整训练回归均付费；图条件、数值或同质量预算不合时，保留已验的向量tracker或同步Muon/AdamW，不由少连接或较少round批准生产净速。
-
-<!-- source-family:SF-2025-ARXIV-2510-01377 -->
-
-归一化方向还不能把各节点的局部平滑条件自动变成全局条件。若局部梯度变化界中的系数随当前梯度范数增长，平均时相反梯度可能抵消；即使各局部函数满足同一 relaxed-smoothness 参数，平均目标也未必继承它。一条[受限去中心化分支](https://arxiv.org/html/2509.08726v1)另外约束局部梯度偏离全局梯度的统一界 ζ，才将全局常数放宽为 L0+L1ζ，并把随全局梯度范数变化的参数共识误差与 gradient-tracker 误差一起控制；固定连通、对称双随机混合和无偏有限方差仍是独立前提，不由 normalized update 消失。它与放宽噪声矩条件的分支解决不同压力，不能互换假设；随机返回点的期望 stationarity、样本数与通信轮数也不认证最后一步质量或墙钟线性提速。初始化混合、每步多轮 gossip、tracker 驻留与参数更新均付费；异质性界、混合谱或零范数处理不可核时，保留原 L-smooth 同步路径、保守步长与独立训练回归，不由小型分类对照批准任意大模型或动态网络收敛。
-
-<!-- source-family:SF-2025-ARXIV-2509-08726 -->
-
-另一种通信对象是可由共同随机种子重建的零阶更新，而非压缩模型差值。各节点共享初始化与 RNG 合同，仅传种子、标量方向导数及消息身份；收到未见消息就传播，并且每个节点只应用一次同一系数的扰动更新。连通且可靠送达、种子重建一致并完成去重时，所有更新最终以相同权重进入各节点，区别于 gossip 反复混合时的权重变化；这不保证任意时刻参数相同，延迟期间本地梯度仍在不同参数点求得。若扰动在共同低秩坐标中生成，还可先汇总坐标内标量再重建更新，减少逐消息应用的计算。消息日志、已应用集合、种子/初始化、低秩基及刷新轮次应进入 checkpoint/replay，不能仅恢复最终参数。[受限 SeedFlood 对照](https://arxiv.org/html/2602.18181v1#S3.SS3)的低维 payload 不等于全网成本与模型大小无关：转发跳数、重复包、参数重建和低秩刷新仍付费，延迟与 rank 设置也有反侧；FO 500 与 ZO 5000 步的局部比较及更新微基准不认证同预算训练提速。RNG 失配、丢包/replay 不完整、延迟漂移或低秩偏差失控时，保留同步完整更新、可靠日志恢复与有界 local steps，不由最终送达共识推出收敛或部署收益。<!-- source-family:SF-2026-ARXIV-2602-18181 -->
-
-上述分支仍在协商原模型怎样同步；显存不足时，也可以选择改变训练函数，而非只改变通信方式。一条 MoE 替代分支让每个训练单元保留完整 shared backbone，但在每层只留一个 expert、移除 gate，并以分配的数据簇独立训练；结束后拼接 experts、平均各自更新过的 shared parameters，再用全数据进行完整 MoE 的 joint fine-tune。这不等于在同一参数点实现原 MoE 的 EP 或 DP，也不是一般稀疏路由必然对全部专家执行反传。Expert/data 配对、各分支 shared/optimizer revision、平均权重及重接后的训练预算必须记录，不能从局部独训或参数平均继承全局最优、无偏梯度或原训练轨迹。它将单设备容量压力换成 backbone 复制、数据聚类、合并及联合校正成本；有限四专家、消费级 GPU→A100 的实验不支持专家数增加时成本近常数，也有 PPL 退步。若配对偏差、重接质量或完整预算不成立，保留原模型函数的同步训练与 EP 路径仍应是回退。<!-- source-family:SF-2026-ARXIV-2601-06857 -->
-
-不共享backbone的生成专家还可以走另一条分支：先按clean样本的语义特征分区，各denoiser完全独立优化，再用全数据单独训练读取noisy state和时间的cluster router，采样时组合对应专家，而不平均参数或重新joint fine-tune。[一项受限diffusion实现](https://arxiv.org/html/2510.03434v1#S2)因此消除的是专家优化期间的相互同步，不是数据制备、全数据router和推理协作；它也不保持原monolithic模型的函数或optimizer轨迹。真实条件field与对应cluster posterior才支持混合恒等式，学习到的router和重归一top-k并不自动保该field，文本条件还需匹配可见信息；原时间尺度/预测target与sampler未闭时，不照搬完整速度recipe。全部专家容量、VAE/DINO/文本条件制备、router训练、权重驻留或加载及每步被选专家都付费。所测top-1与full ensemble可弱于monolithic，较少训练图/等效GPU-days又伴不同FID参考集和较差FID，不能签同质量净省算或任意异构网络收益。分区支持、路由/条件身份或总质量费用不合时，保留共享/联合校正的专家分支、原集中式生成器与同步训练，不把“专家间无梯度交换”写成全流程零协调、隐私或生产扩展保证。<!-- source-family:SF-2025-ARXIV-2510-03434 -->
-
 ## 先分清五个通信层次
 
 分析 AI 通信栈时，至少要分清五层：
@@ -137,6 +254,8 @@ MPI 把问题提升为并行程序的执行模型。它定义 process/rank、com
 通信由GPU代码发起，也不意味着进度完全由GPU独占：对称内存接口可以用对象在heap中的offset定位对端，但是否能直接访问仍取决于peer映射与transport。一个[受限实现分析](https://arxiv.org/html/2606.05951v1#S5)中，非直接映射的操作可能由GPU向NIC提交，也可能只写入描述符，再由host proxy推进；API的发起位置、真实执行路径和完成可见性须分别记录。发起成功或通知到达不等consumer已能读取全部结果，ordering与completion/visibility也不能互换。
 
 调用作用域还会改变可用并行度与同步状态：device侧单threadgroup collective，不能靠多CTA同时使用同team自动升级为安全的多CTAcollective；特定on-stream路径用duplicate teams分开pSync资源，又依赖可用拓扑与算法支持。RMA、节点内collective与跨节点collective因此必须分别比较，不能从一个microbenchmark批准另一类通信或完整训练step。Heap/注册、queue或proxy、team同步资源、polling和launch都计费；版本、作用域或完成条件无法验证时，保留原host-launched collective、串行化合法team调用与显式完成检查，不以“device-initiated”替代正确性或全局性能验收。<!-- source-family:SF-2026-ARXIV-2606-05951 -->
+
+发送队列也可由GPU片上共享，而不按SM、应用和目的地复制；credit先授真实slot，producer写完完整WQE才交给NIC。[SURMA的受限协议](https://arxiv.org/html/2611.21274v1#S4)再以共享connection交错不同transaction的packet，因而不再保同connection事务依次完成。一次write-with-atomic只提供同一transaction的数据先于自身完成标记，不能推出事务间顺序；若多path并行，须在各path FIFO等前提下汇总尾标记，并继续等目的端memory commit，不能把packet到达当可消费。slot、producer提交顺序、path与visibility都成为新合同，不可当无需修改的RNIC替换。FPGA直连原型中的SM/HBM为模拟，GPU端吞吐按原型率缩放并结合真实模型trace估算，不是新NIC装入GPU后的生产实测；无drop/switch省略的可靠性与大消息反退也须保留。共享仲裁、credit、标记与同步均费；ordering、可靠性或净收益不合时，保原有序connection、host/NIC路径与显式完成，不由较少queue或面积估计批准端到端加速与故障保证。<!-- source-family:SF-2026-ARXIV-2611-21274 -->
 
 例如，“AllReduce 很慢”至少可能表示：
 
@@ -218,11 +337,15 @@ B_useful / B_cap
 
 这是同窗口的代数分解，不是三个独立因果效应；高端口利用率也可能来自重复接收或多跳转发。顺序无重叠 workload 可按时间加权，存在并发或争用则须测联合窗口，不能相加隔离 profile。[Switching Efficiency v1](https://arxiv.org/html/2604.14690v1)提供该观测口径及模拟实例，不证明同预算的 Rail/Torus 通用排名；其 dispatch 计数还有均匀 token/固定 routing-k 假设，有效 bytes 也不等训练质量或 serving goodput。增加 counters 与可比口径有诊断成本，拓扑变化需分段核算；缺少计数或变更收益证据时，保留原 collective，继续用 step critical path、收敛和实际负载验证，而不是由一个比值批准扩容或换拓扑。<!-- source-family:SF-2026-ARXIV-2604-14690 -->
 
+字节效率相同，最慢路径也可能不同。普通 ECMP 按流哈希，不要求框架事先知道整轮通信，适合流量到达不规则的场景；但一次 collective 同时发出多条相关流，偶然撞在同一上行就可能拖住所有 rank。逐包分散可以分摊热点，却把重排和恢复压力交给传输层。如果通信方事先知道一批近同时、近等长的流，且 leaf–spine 具有对称等价路径，还可在应用侧拆分少数不能均分的流，为各子流分配确定路径；NIC 仍按单路径子流维护传输状态，不等于整次 collective 只走一条路径。
+
+[Ethereal v1 §3–5](https://arxiv.org/html/2407.00550v1#S3)的定理把同一源的同批流建模为等长（不同源之间可不同）。它证明最大链路拥塞可与理想逐包分散匹配，不是逐流延迟、乱序处理或故障恢复的等价；collective 完成时间仅有模拟证据。子流状态、按批协调、路径控制权限和故障回退都要计入成本；流大小或到达时序散开、路径不再等价时，应在真实训练通信上比较原 ECMP、逐包分散和计划式分流，而不能仅靠理想最大负载换传输协议。<!-- source-family:SF-2024-ARXIV-2407-00550 -->
+
 ## Ring、Tree 与 Butterfly 在优化什么
 
 不同 collective algorithms 不是快慢排名，而是在 message size、participant count、topology 与实现复杂度之间选择。
 
-**Ring** 把 ranks 排成逻辑环，常把 AllReduce 分成 ReduceScatter 与 AllGather。对每 rank 大约 `M` bytes 的输入，一阶传输量接近：
+**Ring** 把 ranks 排成逻辑环，常把 AllReduce 分成 ReduceScatter 与 AllGather。仍按每 rank 输入 `M` bytes、等分为 `D` 块计算，两阶段合计的**单 rank 发送量**接近下式；接收量另有同量：
 
 ```text
 2 * (D-1) / D * M
@@ -247,6 +370,11 @@ GPU local links
 
 所以不能写成“MPI 使用 Tree、NCCL 使用 Ring”。算法由 operation、payload、topology、runtime 版本与策略共同决定，profile 时需要记录实际选择。
 
+当一个decode部署的rank组、通信轴与collective调用结构长期不变，topology还可以在部署期与调度一起选择，而不在每token重配光路：在固定accelerator端口预算内，把端口用于降低串行phase的fold/chord，或并联circuits增加payload带宽，让多个逻辑通信视图共用同一物理图。这里静态的是communication support，不是每对rank的bytes；小payload更受phase latency支配，大payload才可能更值得追加并联带宽，额外边也只有被实际schedule消费才有收益。
+
+[Workload-static OCS的受限研究](https://arxiv.org/html/2611.05104v1#S3)只用graph/roofline与flit模型支持这条联合设计，未物理验证大规模部署；compute roofline偏乐观会放大通信占比与相对收益，balanced routing、未计主路径compute overlap和未实现router/capacity overflow也限制了动态MoE外推。Padding/bucketing或多plan会增加流量、状态与选择费用，改变router还要独立验质量；TDP及光器件内部功率投影不能当实测能效。部署形状、routing或端口可用性变化时，重验通信合同，保留packet-switched fabric与原collective；不从更低模拟TPOT批准硬tail SLO或故障恢复。
+<!-- source-family:SF-2026-ARXIV-2611-05104 -->
+
 ## 当网络开始执行 Reduction：SHARP 与 CollNet
 
 Ring、Tree 和 recursive doubling 默认由 endpoints 交换并归约 partial result，switch 只负责转发。这在通用网络、算子种类多或硬件卸载不可用时最容易验证；规模扩大后，上层链路会反复承载尚未聚合的数据，GPU/NIC 也要承担 reduction 与协议推进。SHARP 改变的是执行位置：它在 InfiniBand fabric 的 aggregation tree 中边转发边归约，使越靠近树根的数据越早合并，再把结果向下分发。Collective 的 group、operator 与 completion 语义仍由上层 runtime 拥有，switch 只是一个受限的 compute participant。
@@ -262,7 +390,17 @@ Ring、Tree 和 recursive doubling 默认由 endpoints 交换并归约 partial r
 
 因此 v1→v4 不是“新版本让所有 collective 都自动更快”，而是 `small-message offload → streaming large-message reduction → multi-tenant resource sharing → broader collective coverage`。Network compute 越强，resource allocation、topology admission、telemetry 与 fallback 越不能留在隐式配置里。Floating-point reduction 顺序改变还可能产生数值差异；交换机资源耗尽、类型或 operator 不受支持、rail 对齐错误时，系统必须回退普通 NCCL network path，而不是让 collective 静默失效。
 
+物理信道也能参与聚合，但不能因此继承数字collective的精确数值合同：无线AirComp让同组设备同时发送，经信道增益和功率校准后在接收端估计和，噪声仍进入更新。为避免全体设备互等，可只在组内收齐READY并同步发送，组间再异步交给参数server；[受限分组分支](https://arxiv.org/html/2507.05704v1)由此把同步边界缩小，并未取消它。分组同时改变straggler等待、数据支持和更新年龄，应共同保存参与集合、源版本、信道/功率与误差预算；已完成物理叠加也不等训练质量已验。原结果为虚拟设备和信道仿真，聚合能耗还可能高于同步AirComp基线，不授真实无线净速或非凸模型收敛保证。组构造、同步、信道测量、功率控制及独立数值/质量回归均费；同步/信道或质量预算不合时，保数字传输、较小可信组或原同步聚合，不让更少传输轮次批准任意模型等价。<!-- source-family:SF-2025-ARXIV-2507-05704 -->
+
+数字链路丢失还可通过编码更新而非复制数据应对：每client先把local update交给指定邻居，由邻域形成带系数的partial sums；完整分支只有可解全sum才提交，否则重传或继续local，扩展分支则跨轮保留不完整和系数，恢复可解subset后平均。[CoGC/GC+的受限分支](https://arxiv.org/html/2507.05230v1)把全恢复与部分参与分成不同训练语义，不能把两者都叫同一无偏collective。部分平均的无偏要求同cardinality各subset等概率，异质links不自动满足；全部消息/系数的观察更不等单个Gaussian sum，邻居可见update、GC+可解个体，不授secure aggregation。应保存base/轮次、邻域/系数与rank、实际恢复集合和同步/重传策略，不补阈值文字冲突；CLT/Delta近似及打印的3σ²不授有限99.86%严格界。合成outage中的传输次数节省不是bit或墙钟净速，坏邻居链也可令全恢复失效。邻居消息、全部local训练、重传/存储与求解、参与偏置和质量回归均费；可解支持或净质量不合时保数字完整重传、较小可信组或明确有偏的参与策略，不由较少消息批准隐私、全局最优和任意故障下等价。
+
+<!-- source-family:SF-2025-ARXIV-2507-05230 -->
+
 卸载到Ethernet/RoCE交换机后，还要决定谁保存重传状态：完整终止连接、仅翻译header并让端点重传、增加逐跳ACK，是不同的实现分支，不是同一卸载能力的强弱标签。重传责任改变，buffer回收条件也须重验；端到端同步窗口下，一次聚合完成可能允许回收另一slot，逐跳ACK让各flow独立前进后，同样动作却会清掉较快rank仍在使用的数据。[EPIC的受限协议反例](https://arxiv.org/html/2605.18683v1#S5.SS1)以pipe的合法PSN范围和所有输出端最慢确认共同推进可写窗口，表明“已聚合”不等于“全体可回收”。其有限树/packet/loss模型检查不证明任意规模活性，真机也只实现一种模式；group、PSN、去重、数值顺序、SRAM与重传状态必须共同验收，并计入host拷贝和控制成本。整棵树资源无法原子取得、成员或状态失配时，全部释放或重建group并回退普通endpoint collective，不由网络ACK替训练step与checkpoint提交。<!-- source-family:SF-2026-ARXIV-2605-18683 -->
+
+网络卸载还可能改变两种collective能否互相重叠，而不只减少一次归约的端点工作。若AllGather由switch multicast完成，每rank发得少、收得多；ReduceScatter由switch先归并非root贡献后交root本地相加，则发得多、收得少。令 `N` 为ranks数，`S` 为完整gather/RS输出buffer的字节量（含padding），而非每rank自有payload。全双工、line-rate且大消息主导时，单独一种的带宽下界可与ring相同，但同时运行两者能互补链路方向：每方向由ring的 `2(N−1)S/N` 降到 `S`。这要求持续维持两者在途，N=2也没有该收益，不是任意网络上“网内一定更快”。<!-- source-family:SF-2026-ARXIV-2610-36339 -->
+
+[受限MoE prefill原型](https://arxiv.org/html/2610.36339v1#S3)以band流水重叠AG/FFN/RS，统一分片边界与单调epoch，空band仍推进counter并参加barrier；否则更细流水也会读未写数据或死锁。AG/RS会复制未被expert使用的tokens，低top-k或大EP下仍应比较稀疏all-to-all。四EP accelerators加第五switch emulator、OLMoE fp16与指定RoCE带宽的结果，不是实测交换机或Decode/SLO证书；TTFT与其倒数推导的throughput也不是两个独立收益。Padding/buffers、root本地归约、barrier、角色资源、profile/kernel variants及额外网络设备均计费；硬件接口、数值、方向重叠或净收益失配时，保留endpoint ring、稀疏all-to-all与较粗流水，不由emulator批准生产fabric。
 
 低精度 payload 也不意味着树内每条链路都传同样窄的数据。Endpoint 可以在本地宽 accumulator 中归约，再输出目标格式；Core-INC 则可能需要把 partial accumulator 继续交给上游交换机。为了保留数值精度而扩大中间表示，便会增加这些链路的流量，抵消早聚合带来的部分节约。一种复杂的可选方案是：边缘先传低精度值，到首个实际执行 reduction 的交换机才 upcast，树内以宽 accumulator 继续归约，最后在 root downcast；首个 reduction 节点不一定是第一跳。因而要把 accumulator 位宽、upcast 位置与实际树拓扑一起预算，不能由输入 tensor 的 dtype 单独推导 fabric 内的 bytes。原源在其所分析的策略与树上指出，中间向上链路至少翻倍的数据量会侵蚀理想的 2× 流量节约；这不是所有网络、精度格式或 collective 的固定倍率。<!-- source-family:SF-2026-ARXIV-2601-19132 -->
 
@@ -276,9 +414,21 @@ NCCL 的 CollNet 是“collective-capable network 如何进入 NCCL”的算法�
 
 同一层次还要分开 operation 与 algorithm。调用 ReduceScatter 已经确定参与 group、输入分区和每个 rank 应得到的结果，NCCL 只在合法实现中选择 Ring、Tree、CollNet、PAT、NVLS 等数据流；它不会因为某个矩阵“看起来不大”就擅自缩小 process group，也不必永远把它映射成一个物理大环。如果 payload 太小而 participants 太多，`alpha`、同步和 topology 成本确实可能高于 local compute；正确修复是重新选择 parallel degree、process-group scope、bucket/chunk 与允许的 algorithm，而不是把 ReduceScatter 语义本身当成 Ring。
 
+树算法的低轮次也受中间缓冲约束。对 AllGather，若合并后的数据能装进预分配的中转缓冲，[PAT 的有界聚合](https://arxiv.org/html/2506.20252v1#the-pat-algorithm)可以沿反向维度的 Bruck 调度，把多份小数据合并到对数级的网络依赖轮次中；单 rank 的数据变大、缓冲装不下时，就减少聚合层，切成独立子树，并在子树内线性推进，极端情况下只剩一棵线性推进的树。ReduceScatter 反向调度并执行归约，仍不能改变结果分片的归属。这里减少的是小消息的串行网络轮次，不是本地分块处理和计算调度的线性工作；后者会随 rank 数增长，也可能成为瓶颈。原文描述 NCCL 2.23 每节点一 rank 的跨节点实现，不替任意拓扑作性能保证。选择时应记录每 rank payload、可用中转缓冲、布局和实际算法，比对网络时延、本地开销与带宽；大消息或支持条件不合时，已验证的 Ring 仍是合理路径。<!-- source-family:SF-2025-ARXIV-2506-20252 -->
+
 卸载也可以留在 accelerator endpoint，而不进入交换机 aggregation tree。通用设备由计算核心与通信栈分别推进 collective，在算子多变、硬件支持有限时最容易保留可移植路径；有专用网络组件的 endpoint 则可把通信交给 message engine，把 reduction-heavy collective 放到 near-memory compute，并让通信库融合 compute 与 collective kernels、runtime 在同一图中捕获和调度两者。[MTIA 当前公开架构的 Communication and transport / Runtime and firmware](https://ai.meta.com/blog/meta-mtia-scale-ai-chips-for-billions/)披露了这条组合路线。NIC chiplet 等继承组件不是本次首次发明声明，这也不是 SHARP 的直接代际演进；它改变的是 endpoint 内执行位置及编排边界。
 
 相应的本书设计推断是：共同 capture 不能把 group、operator、依赖顺序或 completion 的正确性责任交给某个 message engine，runtime 仍须验证融合图与原 collective 语义一致，并记录 device/library/graph revision、支持的类型与算子、buffer 生命周期和资源占用。专用路径增加编译、通信资源与数值顺序耦合；支持矩阵、数值容差或恢复语义无法验证时，应回退未融合的通用 endpoint collective，而非静默改变操作。原文只是厂商架构披露，不提供 matched-workload 的端到端吞吐证明：300 的 R&R training 已生产，400 为实验室测试及部署路径，450/500 为未来计划；代际 MX8→MX4 峰值变化不能推出等精度 GenAI 训练或推理加速。<!-- source-family:SF-2026-META-MTIA-20260311 -->
+
+<!-- semantic-body-binding:SF-2025-ARXIV-2511-06605:start -->
+通信只需搬运、暂不需要一般归约算术时，还可以利用设备已有的 DMA engine，而不新增专用 message engine。但不占计算核心不等于小消息更快：host 生成命令、写队列并敲 doorbell、设备取得命令和各 engine 完成汇合都占时间；同时开更多 engine 虽增加复制并发，也增加控制与同步 fan-in。一条[受限 MI300X 分支](https://arxiv.org/html/2511.06605v1#S4)按消息尺寸选择命令组织：有硬件支持时，以一次读向两个目的写出的 broadcast 或双向原位 swap 合并复制，再比较单 engine 连续处理独立 copy 与多 engine 并行。它改变的是命令数、engine 数与数据依赖之间的取舍，不是任意 collective 都能化成同一种 copy；reduce-scatter 的归约算术仍须另有执行者。
+
+若 buffer 地址及操作序列可预知，还可先把 poll、copy 和 completion 命令排好，待 producer-ready 信号出现后才推进数据。提前准备控制路径不授提前读取未完成的 activation，跨 kernel/DMA 的信号、可见性及最终 consumer completion 仍是正确性边界；peer-accessible buffer 不可用时，还要支付 staging 与额外同步。上述单节点微基准中，最优命令组合随消息尺寸与 AG/AA 改变，小消息 AG 优化后仍可能慢于 RCCL；producer 启动后的局部计时也没有包含全部 host 发起费用或完整模型训练。命令/队列、注册与 staging、共享链路争用和端到端回归均计费。命令支持、依赖或净收益不合时，保留计算核心驱动的成熟 collective、显式同步及原 buffer 路径，而不是由 SM-free 或单次复制加速批准全程通信免费。<!-- source-family:SF-2025-ARXIV-2511-06605 -->
+<!-- semantic-body-binding:SF-2025-ARXIV-2511-06605:end -->
+
+DMA搬运之后还要选择通信与计算各自的粒度，而不把两者一同切到最小：全互连拓扑中，shard级P2P可能闲置其它链路，更细通信可形成all-to-all，再由较大或融合GEMM消费已到buffer。细分却分别增加小算子利用率损失与并发争用，DMA只消部分计算竞争，不能免除HBM干扰、gather/scatter和launch成本。[FiCCO的受限八MI300X对照](https://arxiv.org/html/2512.10236v1#S5)因此按矩阵形状、算术强度与memory traffic选择不同调度；其2D拷贝是同大小1D copy模拟，不是已实现二维DMA，含归约算术的路径也未覆盖。应分别验数据依赖、拓扑利用、算子效率和完整关键路径，不能将局部GEMM/collective倍率当完整训练收益；启发式失选、短操作或净成本不合时，保较粗计算、原collective与显式同步。
+
+<!-- source-family:SF-2025-ARXIV-2512-10236 -->
 
 可编程卸载也可以放进保留通用网络接口的 NIC，而不要求交换机或 accelerator 接管全部协议。一个分层分支由 FPGA 上的 stream compute unit 处理已映射的快速数据流，未支持的路径仍走通用 slow path；Arm/Linux 负责控制、配置和聚合状态，不承担每个线速 packet 的任意计算。Flow/QP 到处理单元的映射、地址翻译、bitstream 与驱动共同定义卸载接口，算子不支持或配置失配时必须保留原网络路径。这与只把 reduction 移进 fabric 不同，但上层 collective 的 group、operator 和结果依赖仍不能改变。<!-- source-family:SF-2026-ARXIV-2604-15128 -->
 
@@ -287,6 +437,8 @@ NCCL 的 CollNet 是“collective-capable network 如何进入 NCCL”的算法�
 网络还可以参与进度反馈而不执行 reduction。对 Ring 中不同 step/packet 进度的局部观测，可让 switch 为领先于慢流的流额外标记 ECN，并与普通拥塞标记作 OR，由端侧 DCQCN 调节发送。这改变的是反馈控制，不改变归约结果的算子或 collective completion owner；step/PSN proxy 只估计网络可见进度，不能直接当作所有 rank 已完成计算与通信的真值。metadata、观测窗口与标记策略必须同端侧 controller 一起版本化。<!-- source-family:SF-2026-ARXIV-2604-16880 -->
 
 进度反馈增加 switch 状态、warm-up 与调参成本，也可能惩罚正常领先流。原文大规模部分是 ASTRA-sim 与人为缩短 compute 的设置，Tofino2/ConnectX6 的双流原型不是完整 LLM 训练证明，MoE/非 Ring 与开放协议映射仍未验收；不能把模拟收益与小原型合成生产吞吐。观测不足、流标签失准或基线回归时，应停用额外标记，保留普通 congestion control、成熟 Ring/Tree 或 SHARP 路径。这样数据算子卸载与进度控制可以共存，不能因为都发生在 fabric 就混成同一机制。<!-- source-family:SF-2026-ARXIV-2604-16880 -->
+
+若交换机不能改，NIC 也不暴露足够的可编程逻辑，仍可把传输决策交给主机，而不把 GPU 数据绕经主存。[一种在现有 RDMA NIC 上的拆分](https://arxiv.org/html/2504.17307v1#S3.SS1)用 NIC 直接 DMA 搬 payload，控制信息交给 CPU 做拥塞和选路；在 UC 或 UD 路径，重传等可靠性由软件负责，RC 仍可保留 NIC 的可靠性逻辑。这改变谁做传输决策，不改 collective 的参与者、结果和完成条件。逐包决策会消耗 CPU；UC/RC 可按同路径的数据块合并控制，换掉一部分控制精度，不能把同样的 NIC 分段能力套到 UD。选择时同时比较 CPU、队列、反馈延迟及同负载 collective 完成时间；原型在特定 EFA 大消息 All-to-All 上获益，不代表同环境的大 AllReduce 也改善，更不等于完整训练加速。CPU 预算、NIC 暴露信号或负载不合时，保留硬件传输路径。<!-- source-family:SF-2025-ARXIV-2504-17307 -->
 
 ## MPI、NCCL、UCX、UCC 与 NIXL 的边界
 
@@ -330,6 +482,8 @@ versioned collective policy
 这条分支用探测、重排和更复杂的 failure handling 换取 degraded-but-live 条件下的完成时间；带宽估计过期、链路状态震荡或额外同步开销可能使它反而更慢。理论 lower bound 只约束给定故障模型与拓扑，不能证明未知网络上的全局最优，也不能把慢链路当成健康链路。状态不可信、故障超出模型或集群稳定时，应回退经过验证的普通 Ring/Tree/hierarchical collective，必要时由作业层重启或缩容。现有证据只覆盖论文披露的链路退化模型与实验环境。
 <!-- semantic-body-binding:SF-OPTCC-ASYMMETRIC-ALLREDUCE:end -->
 
+即使每条链路都正常，单次 AllReduce 是否需要同时启用两条网络路径也取决于消息大小。[Nezha 首版 §IV–V](https://arxiv.org/html/2405.17870v1#S4)在启动延迟占主导的小消息上只走测得最快的一条路径；大消息才按实测完成时间为各路径分片，同构 TCP 可等分，异构链路则要按消息大小和节点配置选择比例。每条路径各自推进所负责的那一段，运行时等结果缓冲全部就绪再交付，不能因快的一段完成就释放整个缓冲。分片、额外启动、线程同步与 CPU／内存争用都计入实际完成时间。作者的 Gloo 微基准用 CPU 做计算，训练证据来自有限节点上的 AlexNet／VGG-11；其中异构组合也有退步。新增路径在实测形状上盖不住这些开销时，继续用经过验证的单路径。<!-- source-family:SF-2024-ARXIV-2405-17870 -->
+
 #### Overlap 不是免费隐藏：Communication 与 Compute 共享资源预算
 
 把通信尽早异步发出，在通信引擎与计算单元互不干扰时，是最简单也最有效的 overlap 基线；现代 GPU 上的 collective、copy 与 kernel 却会共同消耗 SM、memory bandwidth、NIC injection 和调度队列。此时“把更多资源给通信”既可能缩短 exposed communication，也可能拖慢与它重叠的 compute，静态最大并发不再等于最短 step time。更稳健的 planner 先对同一 overlap group 建立 contention-aware cost model，再按边际收益排序并搜索 communication resource allocation：若最小通信配额已经被计算完全隐藏，就不再扩张；若最大配额仍无法隐藏，则在端点比较；中间区域才寻找通信时间与受干扰计算时间的平衡点。
@@ -337,6 +491,19 @@ versioned collective policy
 训练 schedule 拥有 dependency 与允许重叠的窗口，communication planner 只拥有窗口内资源分配，optimizer-step completion 仍是最终提交边界。它用 profiling、模型误差和搜索开销换取更短 critical path；workload、kernel、拓扑或并行度漂移后，旧模型可能造成反向干扰，必须重新 profile 或回退保守静态配额。`arXiv:2602.20656v1` 的 exact-v1 只支持 §3.1～§3.4 的 contention model、priority metric 与 search method，以及 §4 披露环境中的作者结果，不证明任意 collective、GPU 或训练图都能获得同类收益。
 
 <!-- source-family:SF-2026-ARXIV-2602-20656 -->
+
+当单机消费GPU不能直接peer访问时，host staging不必只是额外绕路：参数本来就要经过主存，便可在一次optimizer step后的首个forward更新host副本，让同step后续累积与backward复用；缓存的有效期绑定参数revision，不能跨更新静默沿用。这种拓扑下，应分别比较权重和梯度的分片顺序、传输dtype与实际搬运量，而不是把更高ZeRO stage当固定优先级。Host缓存和显存双buffer仍占内存，主存带宽或计算窗口不足时，搬运不能免费隐藏。
+
+通信kernel占用SM成为瓶颈时，还可把ReduceScatter拆为本地累加、copy-engine轮转搬运和最终SM归约；copy engine只移动字节，归约和结果readiness仍须显式完成。[消费卡的受限对照](https://arxiv.org/html/2512.15306v1#S3.SS2)中这一分工比NCCL更有效，peer可用的专业卡增益却小，不能推成通用库替代或无死锁保证。分片身份、参数时钟、scratch回收与collective入队顺序要共同保持；host驻留、拷贝/归约、低精度转换和完整step质量回归均计费。拓扑、同步或净收益无法验证时，保留普通collective与保守分片，不由较高MFU批准长期低精度等价。
+<!-- source-family:SF-2025-ARXIV-2512-15306 -->
+
+对纯数据搬运，还可把同步一并移出 SM：节点内用 copy engine，跨域由 CPU proxy 驱动 RDMA，再用 stream-ordered memory wait/write 连接源数据 ready、传输完成与后续 GPU 消费。[受限 zero-SM 实现](https://arxiv.org/html/2611.18075v1#S3)依赖对称注册窗口及后端的 payload-before-signal 顺序，不让 descriptor 已入队替源张量就绪；规约仍需另找算术执行者。普通 stream 的递增序号也不能原样交给重复 replay 的 CUDA Graph，因为捕获的固定等待值可能被上次信号满足，图内须另保本次 set/reset 与确认状态。这样释放 SM，却增加 host issue、proxy 核心、固定信号延迟和 CE/HBM 竞争；大搬运且 GPU-bound 才可能摊薄，深 pipeline 的额外收益还可能来自移除 rendezvous，而非只来自空出的 SM。图/窗口生命周期、并发流量或净 step 收益不合时，保原对称内存 kernel、两侧握手与显式等待，不由 zero-SM 名称批准无争用、任意图 replay 正确或统一加速。<!-- source-family:SF-2026-ARXIV-2611-18075 -->
+
+如果要搬的不是一份已经算好的结果，而是还要归约的梯度，CPU 也可以充当算术执行者。[Fire-Flyer 首版 §IV](https://arxiv.org/html/2408.14158v1#S4)在 PCIe A100 与 EPYC 约束下让 GPU 梯度先到主存，CPU 等分块到齐后用向量指令做节点内归约，节点结果经 RDMA 路径做跨节点归约，最后把完整结果送回 GPU。这样减少了 GPU SM 上的归约工作，却把压力移到了 CPU 内存及 NUMA 放置、PCIe 根端口和 NIC 路径；成对 NVLink 可以先处理一部分本地归约、减少入主存的流量，不能免掉剩余等待和搬运。这个分支对特定 P2P 弱、host 尚有余量的机器有意义；在快 GPU 直连或 host 已饱和的机器上，应保留 GPU collective 作为对照，比较同精度、同负载的完整 step、与计算的争用以及结果就绪顺序。<!-- source-family:SF-2024-ARXIV-2408-14158 -->
+
+若原图根本没有足够的独立计算，另一个分支是主动改变模型的依赖，而不只重排同一图。可让下一Attention或MLP先消费缺少相邻子层输出的旧/部分residual，通信完成后再把该结果加回后续状态；这样让一段计算跨过dispatch或combine等待，但不是跳过结果，也不是让所有未来层一直使用旧值。运行时仍须在真正消费者前等待相应collective完成，并保留路由、buffer和梯度依赖。参数形状不变不代表函数等价，这类结构转换不属于保持原operator的透明并行化。
+
+[受限残差改接研究](https://arxiv.org/html/2511.11505v1#S3)需要再以原模型自蒸馏恢复局部质量；直接转换可能严重退化，额外token、选参与早停不可从加速账单中删掉。质量恢复与runtime提速须分别绑定checkpoint、训练预算、模型层数、硬件、精度与输入/batch；局部prefill或通信隐藏率不替完整step和服务SLO，六层大模型切片也不替完整大模型训练。所有蒸馏、profiling、异步handle/同步与独立能力回归均计费；质量不稳、消费者readiness或buffer生命期无法验证时，保留原连接和普通显式等待，不由更多overlap批准无损能力、任意框架兼容或生产净速。<!-- source-family:SF-2025-ARXIV-2511-11505 -->
 
 一个更窄的runtime控制是用GEMM tile改变每block的shared-memory需求和驻留数，为collective留下可共驻资源，再把communication stream设为较高priority；优先级只在资源可用时生效，不会抢占已驻留的compute block。Events仍须保证本次tensor先算出，再启动其通信；后续GEMM能否与前次collective并行，要由真实训练依赖证明，而不能照搬独立microbenchmark的跨iteration流水。[四平台有限对照](https://arxiv.org/html/2606.09200v1#S3)显示，压低occupancy可能改善overlap ratio却损失GEMM吞吐，MI250X高block-count下priority也可更慢。Tile/profile搜索、共享资源与同步成本全计费；依赖、共驻或完整step收益不合时，保普通stream/event、保守配额与顺序执行，不由局部重叠率批准训练提速。<!-- source-family:SF-2026-ARXIV-2606-09200 -->
 
@@ -371,6 +538,8 @@ versioned collective policy
 DMA 也不应成为全 phase 统一规则。ThunderEP 在 decode 保留 SM 搬运，让 captured graph 按 device round 切换 staging buffer；细粒度 routing-aware DMA 又因 CPU 读 metadata 和小请求开销放弃，保留 AllGather/ReduceScatter。受限单 NUMA 六 consumer GPU 实验支持这些选择，但 N=2 无 dispatch traffic 优势、大 combine 接近原 bandwidth，CPU reduction 还会与 host DRAM 争资源。Chunk、pinning、polling 与 buffer 维护付费，平均通信/推理收益不替数值或生产 tail 验收；P2P 可用、拓扑变化、payload 很小或 profile 失准时，普通 NCCL 和显式阶段同步仍合理，而不是宣称 host staged ring 普遍失效。[必要机制与反证](https://arxiv.org/html/2609.40093v1)。<!-- source-family:SF-2026-ARXIV-2609-40093 -->
 
 小EP还有一条改变logical traffic而非只选物理路径的分支：当rank数少、每token仍激活多个expert且PCIe交换成为瓶颈时，可先AllGather未排序token，在每rank重复gate/sort，只计算本地expert，再把同token的本地加权贡献先归成一份partial后交换、最终合并。[SmallEP的受限设计](https://arxiv.org/html/2606.10493v1#S3.SS2)用输入复制和重复门控换掉部分按expert展开的dispatch/combine，收益依rank数、激活数与真实拓扑，不是大EP也应复制全batch。完整token驻留、gate/sort、partialbuffer、交换及dtype字节都计费，weightedpartial必须保原token/expert/route和归回位置；局部通信与20K单层延迟改善不签完整服务SLO，短前缀还可能由权重搬运主导。rank增多、稀疏收益不足、容量或质量回归时，保留普通路由后All-to-All与原collective，而不从小EP人口推导任意GPU数、tail或训练反向同样加速。<!-- source-family:SF-2026-ARXIV-2606-10493 -->
+
+不改变路由和 expert placement，也可以取消作为单独阶段的全局布局转换。Expert-major 的消费布局和 device-major 的传输布局不一致时，[FUSCO](https://arxiv.org/html/2512.22036v1#S3)用片段描述符把聚集读与目的写融进搬运，分别表达跨节点转发和 expert 末端落位；同一目的节点里的多个 expert 消费同一 token 时，可先减少跨节点副本，再分发给各逻辑消费者。这与重复 gate 或更改 router 不同：描述符必须保实际路由到最终 token/expert 的映射，共用传输不等于共享计算。描述符生成、转发缓冲、本地分派和完成信号仍计费；低流量时额外准备不易摊销，发送侧贪心打散也不保证接收端均衡。应保显式 pack 与已验 collective，按完整训练步或推理请求对照，不能用高压力通信点承诺普遍净速。<!-- source-family:SF-2025-ARXIV-2512-22036 -->
 
 MoE 的 token→expert skew 又把问题从“单条 P2P 有多条路径”推进到“同一 All-to-Allv 的多个目的地如何共同占用链路”。Expert placement 可以缓解计算热点，却不能独自保证 dispatch/combine 不撞上同一 GPU–NIC rail。通信层可按实测容量归一链路拥塞，在 collective 执行边界拆分较大的流量，经中间 GPU 与 rail-matched NIC 转发；路径规划只改变传输，token→expert、participant ordering、重组及 completion 仍归 collective runtime。这样增加 relay GPU 的 memory/compute 占用、buffer 与排序状态、测量时效和规划开销；小消息或轻微 skew 时应回退直接路径，不能因 microbenchmark 的通信增益宣称整段 MoE 等比提速。<!-- source-family:SF-2026-ARXIV-2604-00317 -->
 
@@ -422,11 +591,16 @@ alias 问题。PyTorch 2.11 的版本化实现说明 collective 可以进入 aut
 backend、subgroup 或图变换已经共享稳定语义。控制流动态、failure isolation 或调试透明度优先时，显式
 imperative collective 仍是合理分支。
 
+数据并行的全批对比损失还需要在没有物化全局相似度矩阵时保持相同的正例配对与归一范围。每个 rank 保持本地图像 anchor 行，沿环依次读取各 rank 的文本分片，以稳定的 log-sum-exp 累加每行的全局分母；正例分数仍由原全局样本配对取得，不能按局部下标重复认领。反向使用保存的同一分母重算当前 tile，再累加本地图像梯度；当前文本分片的梯度随轮转合并各 rank 的贡献，最终回到持有该分片的 rank 后才能交给编码器。[Inf-CL 的受限实现](https://arxiv.org/html/2410.17243v1#S3.SS2)在实数算术下保留原配对与目标，仍需完整遍历有效配对、搬运特征及梯度并遵守相同轮次。分块减掉的是中间矩阵的存储，重算、通信并没有消失，浮点归约也须配对回归。当分片身份、分母初值与梯度完成边界不可靠时，保留可验收的显式全局聚合与较小批次，由目标损失和完整训练步骤分别验收。<!-- source-family:SF-2024-ARXIV-2410-17243 -->
+
 普通异构 task wrapper 也不能把函数返回当作内部设备工作完成。每次 native async API 调用登记 event/counter，wrapper 返回后仍保留 dependency；polling 确认全部计数归零才释放下游，blocking API 则可改为非阻塞调用与 task suspend/resume，避免占住 CPU executor。Buffer、stream/context、event 寿命和异常仍由 runtime 拥有，不因 CUDA/SYCL/Triton 同处 DAG 就统一了编译与内存语义。共享 CPU executor 能缓解库线程 oversubscription，却不能消除细粒度 native kernel 的 launch 成本；有限 GPT2 对照中 PoCL 即使统一线程池仍差。注册/poll/scheduler 与 vendor call 共同核费，动态控制或调试优先时保留显式同步、fork-join 与较粗 task，而不从 DAG 可组合性授普遍更快。<!-- source-family:SF-2026-ARXIV-2602-21897 -->
 
 通信进度也可以反向留在CPU，以免reduction-free P2P占用GPU执行资源：host proxy推进网络，RNIC直接消费已注册的application buffer，但前序compute完成、传输完成与下游stream放行仍要显式排序。若主链路中断，再从receiver已完成、且双方确认的chunk frontier切换backup QP重传；最后posted或已发出不等receiver已完成接收，接收完成也不证明下游compute已消费，timeout也可能只是上游未产出数据，须分开链路探测与数据就绪。[ICCL的受限分支](https://arxiv.org/html/2510.00991v1#S3)把进度与恢复接入同一runtime，不等于任意collective无GPU开销、零停顿容错或optimizer更新exactly-once。<!-- source-family:SF-2025-ARXIV-2510-00991 -->
 
 这一runtime还可用一窗WR/WC的字节与起止时间估计吞吐，让单消息完成抖动不掩盖网络趋势；窗口太大又会滤掉真实短暂异常，因此它是有分辨率与延迟的sensor，不是瞬时链路真值或故障因果证书。CPU/NUMA、注册buffer与host回调活性、backup路径容量、重试等待和监测均计费；原Hopper/400Gbps与NCCL2.21.5对照中，port-down恢复前仍有重试停顿，不能把P2P收益或厂商运行记录外推为任意训练/推理SLO。边界、活性或可信恢复frontier未验时，保已验证的GPU/host进度、可靠重传与整组checkpoint恢复，不由“SM-free”标签批准跨层正确性。
+
+可移植P2P也可主动放弃transport跨操作顺序，只依赖可靠payload写入和显式完成计数：将paged/scatter写分片到多个NIC，在各CQ收到携带immediate值的完成事件后累加对应counter，由已知expected count触发callback或GPU可读flag。[TransferEngine的受限接口](https://arxiv.org/html/2510.27656v1#S3)把硬件特化留给各domain，将无序搬运和上层集合完成分开；某个payload完整接收不代整请求事务、下游已消费或policy版本原子切换。上层须绑定预期transfer集合、immediate/epoch复用、注册buffer/拓扑与consumer可见性，不能由计数相等掩盖迟到事件或错身份；UVM watcher只观察old/new也不保证每次中间store均有回调。取消必须停止新write、等pending排空并取得发送方确认后才复用目标页，heartbeat/timeout单独不证明迟到DMA已被隔离。CPU/NUMA workers、注册/收包池、全部分片/回调、KV布局转换或权重准备/量化与完整回归均付费，小Send还复制且仅走首NIC；同组NIC/GPU数等配置约束不因统一API消失。有限MoE decode优势仍伴低rank/prefill及64rank dispatch反侧，1.3秒权重更新的作者声明不代全训练/rollout同质量计时。完成/取消/布局资格或净预算不合时，保原collective或已验P2P、显式barrier与安全生命周期，不由无序、one-sided或少GPU占用批准无故障回收、exactly-once与普遍净速。
+<!-- source-family:SF-2025-ARXIV-2510-27656 -->
 
 ### 从 Collective Call 到 Kernel 内 Remote Memory
 
@@ -447,6 +621,22 @@ registration and symmetric layout
 目标 hardware/transport 支持相应 memory model 时，kernel-specialized path 才值得承担调试和
 portability 成本。PyTorch 2.9 的 Symmetric Memory 是这一分支的版本化证据，不代表该 API、
 性能或 failure semantics 已成为跨 runtime 稳定标准。
+
+设备发起还应拆成控制路径、传输进度与完成权限，而不简化成“CPU消失”。[一条统一device接口分支](https://arxiv.org/html/2511.15076v1#S3)仍让host建立communicator、集体注册window并分配资源；kernel既可经直接GPU-to-NIC后端发起，也可把描述符交给CPU proxy推进。两条路径可共用window/offset与signal接口，却有不同的硬件、拓扑、CPU/NUMA和驻留成本。更关键的是完成分层：local counter或context flush只说明源buffer可安全复用，不证明远端线程已经看见数据；远端signal才沿同一context、同一peer约束先前puts的到达和可见性。默认无全局顺序，跨context或GPU线程的依赖仍需显式同步，不能把一次通知当作所有rank、所有轮次的完成证明。
+
+将这种接口接入已有稀疏通信库时，还须把原pointer/PGAS与memory atomics转换为注册window/offset和signal-ID，并保留warp同步、head/tail或per-expert状态；相同函数名不证明两个runtime完整等价。原实现每communicator的context数有限，更多并行队列要增加communicator并重复注册buffer；设计允许地址/容量解耦，也不意味着该版本已经实现不同rank不同size。作者H100集群的微测与DeepEP高吞吐/低延迟kernel比较仅支持特定精度、token批量和NVLink/RDMA路径下的可行性，不是完整模型净加速或故障恢复证书。注册/队列/通知、CPU progress或GPU/NIC资源及正确性回归均计费；完成范围、signal复用、peer活性或净收益未核时，保普通collective、已验后端与显式barrier，不由GPU issuer或统一API批准零CPU、任意硬件兼容与生产SLO。
+
+<!-- source-family:SF-2025-ARXIV-2511-15076 -->
+
+窗口对调用方可以是一段连续地址，底层却不一定能按一个物理注册对象处理。全部用 GPU 内存作底层时，整窗注册简单；同一逻辑窗口开始纳入 host NUMA 内存后，注册方需要知道每一段的范围和内存类型。[NCCL 2.30.4 的 GIN 变更](https://github.com/NVIDIA/nccl/compare/v2.30.3-1...v2.30.4-1)保留纯 GPU 路径；若有 host 段，则逐段建立注册，并要求各 rank 的段数及对应段长一致。连续的 offset 不等于底层布局任意，也不改变谁拥有完成通知。多段路径增加注册和跨 rank 对账成本；不满足条件时，保留纯 GPU 窗口、显式搬运或 collective，不能从该接口推出任意 host 内存、任意 rank 成员变化都受支持。
+
+<!-- source-family:SF-2026-NCCL-2-30-4-GIN-SEGMENT-REGISTRATION -->
+
+地址注册成功之后，还要明确一次完成通知究竟覆盖哪些写入。[NCCL 2.30.7 的 GIN 接口](https://github.com/NVIDIA/nccl/blob/v2.30.7-1/src/include/nccl_device/gin.h#L23-L101)区分三种范围：强远端 signal 可见时，本上下文和对应 peer 的先前 put 已完成；弱远端 signal 只为与它绑定的那次 put 作证；弱本地计数只证明所绑写入的本地完成，不能让远端消费者提前读。只有一个独立 payload 时，弱通知已足够；多个片段合起来更新一个 head/tail 时，不能用最后一笔的弱通知替前面各笔签收。没有合适的强保证时，保留显式完成检查、同步或普通 collective；这些选项不是跨 peer 的全局顺序，也不承诺零 CPU 或更高吞吐。
+
+<!-- source-family:SF-2026-NCCL-2-30-7-GIN-COMPLETION-SCOPE -->
+
+远端 signal 的顺序也应只强到消费者需要的范围。低延迟 expert 路径只等同一来源与同一专家对应的 payload 写入达到已声明数量，再更新计数，不必把这些 token 排成全序；高吞吐 ring 的 head/tail 则必须等同一通道的先前写入完成，才可让读者前进或让写者复用槽位。[异构 EP 的有限对照](https://arxiv.org/html/2512.19849v1#S3.SS3)把依赖保在接收端的 CPU proxy：可靠但不保证顺序的传输可直接落 payload，控制通知等待对应条件，避免每次由发送端等待额外往返。它增加 CPU 核心、通知状态和可见性校验；作者的 AMD+Broadcom 训练对照是 379B 缩减模型与 RCCL，不能把整套收益归给排序。已有硬件能给足原语或代理容量不足时，保直接路径和显式 completion，不从 API 兼容推同吞吐或全局有序。 <!-- source-family:SF-2025-ARXIV-2512-19849 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2609-36954:start -->
 直接进入 remote memory 之后，仍不必让每个 collective 重新实现一套硬件专用协调。一个可复用分层先定义输入/输出的 packed、scattered 等 layout 与 copy/reduce 语义，再用共享 orchestration 安排 staging、ready、consume 和 buffer reuse，最后交给 hardware-specific primitive 执行搬运及 reduction。前后 collective 只有中间 layout 兼容时才能组合；chunk 的数据就绪也不授权复用 staging，仍需最后 consumer 的释放回执。这样解耦的是协调与 datapath，不是省略 memory ordering 或 numerical contract。
@@ -476,6 +666,10 @@ kernel 内同步会话又要求参与 group 共同收尾，而非由 host 析构
 
 <!-- source-family:SF-2026-VERL-0-9-1-WEIGHT-REFIT -->
 <!-- source-family:SF-2026-NCCL4PY-0-6-0 -->
+
+同一个通信 handle 有时既要建立长寿资源，又要反映每一步都变的路由。把两件事合在一次调用里，适合通信布局稳定、每轮不捕获执行图的路径；若每步专家选择不同而布局和容量要在 graph replay 间保持稳定，合并就可能让一次路由更新隐式变成分配或集体操作。[NCCL EP v0.1.0 的接口](https://github.com/NVIDIA/nccl/blob/nccl-ep-v0.1.0/contrib/nccl_ep/include/nccl_ep.h#L405-L466)分开 `InitHandle` 和每步的 `UpdateHandle`：建立期的自动 sizing 可能需要各 rank 以同样的布局约定同步重分配，不能放进捕获；每步更新仍是通信组上的 collective，消费当前 top-k 路由，不负责改变组或放宽容量。底层内存若由调用方传入，handle 只是包装，销毁它不会回收调用方的缓冲。预配容量会多占显存；形状越界、跨流顺序未证或布局需要重建时，显式同步后重新建立，或回退不捕获的路径，不把接口拆分当作任意配置的 replay 证明。
+
+<!-- source-family:SF-2026-NCCL-EP-0-1-0-HANDLE-OWNERSHIP -->
 
 ## 从 Collective 到 AI State Transfer
 
@@ -512,6 +706,20 @@ destination capacity observation
 跨域 AI state transfer 的 pacing authority 必须绑定可验证的 destination budget，而不能由 sender 单方面推断。
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-23932:end -->
 
+## 联邦协作：先定义共同对象，再定义 Merge
+
+固定训练组通常共享参数坐标和一次 step 的参与者；跨组织协作不一定满足这些条件。此时“少传一点 tensor”还不够，必须先决定哪些状态允许离开本地、哪些客户端对象可以比较、缺席贡献怎样进入分母，以及谁有权发布聚合结果。下面的协议分支沿这些问题展开，不把联邦训练等同于换一种 transport 的 DP。
+
+### 权限边界先于聚合与传输
+
+可信单域内，直接读取参数和梯度最容易实现；组织之间不允许跨越的数据与状态边界，却不能由更快的通信路径绕过。下面先区分允许交换的对象，再讨论这些对象怎样聚合；来源与审阅过程留在章末，影响取舍的限制仍在对应机制旁说明。
+
+<!-- semantic-body-binding:SF-ECHELON-AGGREGATE-ONLY-ADAPTATION:start -->
+Administrative boundary 把不可跨越的数据/状态所有权显式化，typed aggregate 与 audit log 因而成为训练协议的一部分。
+
+其工程含义是把“能寻址”与“允许读取”分开：传输方只能消费被边界 owner 准许导出的 aggregate，接收方仍须知道类型、来源、版本和采用范围。审计记录能说明谁在何时导出了什么，不能自动证明统计无偏、模型质量或隐私安全。额外授权、类型检查与审计有成本；单域可信训练仍可用较简单的完整状态通信，无法合法表达所需 aggregate 时则保留本地适配，不通过低层 P2P 绕开边界。
+<!-- semantic-body-binding:SF-ECHELON-AGGREGATE-ONLY-ADAPTATION:end -->
+
 ### Federated Tensor Type 定义一轮协议能表达什么
 
 普通 distributed tensor type 描述 device shard；federated computation 还必须区分 client-record axis 与 fixed-dimensional shared state。一轮协议可被约束为 `encode → merge → decode`：客户端只导出编码状态，merge owner 只组合声明的 shared state，decoder 再生成本地结果。类型系统拥有可表达通信边界，transport 不能用任意 payload 绕过它。
@@ -520,15 +728,35 @@ destination capacity observation
 
 <!-- source-family:SF-2026-ARXIV-2605-21103 -->
 
+联邦共享对象还可以是本地前向的选择约束，而不只是待平均的参数：客户端按层汇总相同位置的 token-block 重要度，server 为其中一部分给出必留或禁留锚，其余名额仍由各端按本地分数填满。[SMELL 的受限分支](https://arxiv.org/html/2611.19349v1#S3.SS3)由此把共同输入支持与局部适配分开，但位置相同不保证不同文本语义可比，必留/禁留比例还须与本地容量共同可行。训练时用过共同锚，也不意味着评价时应继续强制它；开关评价 mask 会改变模型读到的状态，须作为不同消费路径验收。重要度可导出并不提供隐私证书，较小 update payload 也不免去预测器、多次前向或恢复费用。统计上传、锚选择/广播、全部本地适配与独立各端质量回归均计费；坐标、容量或净质量失配时，保本地选择、原 dense 前向与已验聚合，不由部分共识、少分配内存或单次压缩批准无损训练和生产省费。<!-- source-family:SF-2026-ARXIV-2611-19349 -->
+
+Shared state 的边界还可以落在 adapter 内部，而不把‘本地训练’等同‘本地私有参数’：视觉与文本各保留自己的 down/up projection，中间一份低维投影跨模态共用；每个 client 本地更新全部这些参数，每轮却只上传并聚合共享投影。[受限多模态联邦分支](https://arxiv.org/html/2507.05394v1#S4)由此分开可写支集、通信支集与本地持久状态，不能误写成共享投影只在 server 更新。各端私有坐标不同，聚合后仍须分别验 local/base/novel 类别，所有 domain 都参与训练的结果不认证未见 domain 泛化；少上传矩阵也不提供 DP 或免去本地前后向/驻留。共同基座、层位、投影 shape、round/参与集合及私有状态必须绑定，全部训练/同步与各端回归计费；共享空间、异质性或净效用失配时，保冻结表示上的 head、显式本地 adapter 或原已验聚合，不由较小 payload 批准无损个性化与全局收敛。
+
 协议能编码一类对象，还不等于各client给出的第一个对象属于同一全局成分。冻结共同encoder后，客户端可能只释放一小组无序的回放分布；直接按list位置平均，会把不同语义模式混合。一个[受限canonicalization分支](https://arxiv.org/html/2606.00426v1)用同一组公开anchor在每个已释放分布上求log-density签名，先匹配并赋共同mode身份，再按mode聚合有界统计和回放目标。Anchor在这里提供可识别性，不是额外私有训练数据；encoder、anchor、匹配规则、mode与round必须绑定，不能让局部编号自行取得全局merge含义。
 
 这种可识别性有条件：公开anchor须能区分需要分开的候选，估计与噪声也会使匹配错误；没有anchor的不可识别结果只覆盖缺少共享参数/参考的抽象oracle，不排除共同坐标下的Hungarian或OT。现有实验只适配冻结表示上的小型任务head，更新encoder后需重新对齐，不能外推full LLM持续训练。签名仅由已私有释放的对象计算时才属于post-processing，回放释放的隐私预算也不覆盖另行上传的head更新，完整会计仍由[Ch72](../part-06-ai-infrastructure/72-security.md)负责。拟合、anchor评估/匹配、全部统计交换和回放训练均付费；身份不可辨、表示漂移或质量不合时，保留声明清楚的共同模式/可比较参数匹配与已验回放基线，不把局部utility提高签成端到端隐私或收敛保证。<!-- source-family:SF-2026-ARXIV-2606-00426 -->
+
+联邦训练还可把表示资产固定下来，只交换其上的分类head：客户端预编码共同foundationencoder的features，再以各类别独立binary目标训练和聚合head；positive-only初始化与后续正负样本阶段需分别保存。[OvA-LP的受限分支](https://arxiv.org/html/2511.05028v1#S3)去掉softmax分母的类别耦合，却不消除本地label频率、参与率和多步更新偏差，不能把更紧的feature簇或NonIID/IID比值当普遍无偏及绝对准确率。Encoder/预处理和缓存revision、标签定义、各client参与/样本权重与head目标须共同绑定；换表示后旧features/head不能自动兼容。预训与全量预编码/驻留、全部head训练/通信和每端/全局回归均付费，head阶段很短不等同质量全链倍速，也不自带隐私。新域feature不足、稀有client或净预算失配时，保原共同softmax/FedAvg、目标域适配与独立各端验收，不由冻结主干或小payload批准消除labelskew、任意参与率和全任务泛化。<!-- source-family:SF-2025-ARXIV-2511-05028 -->
+
+冻结表示后的head还可以通过充分统计量合并，而不平均各client已经求出的head参数：先让共同encoder、bucket和固定排列产生同一份one-hot feature，各端只累计feature Gram与feature–label乘积，server按声明正则计数合并后统一求解。[受限查表head分支](https://arxiv.org/html/2512.03336v1#S3)在线性平方目标、固定union及共同坐标下可与集中拟合对应；精确的是这份head目标的代数，不是共同训练非线性encoder，也不证明未知域或任意参与人口不受异质性影响。重复加入的正则必须按client数校正，有限精度的相减、伪逆和条件数还须另验；换encoder、排列、bucket或类别布局后，旧统计不能直接混用。一次通信轮也可能上传平方维的稠密相关矩阵，小head不保证小payload、隐私或更短总时间。预训/全量编码、统计驻留、传输与求解及各端独立质量回归全部付费；feature不足、数值或通信预算不合时，保共同softmax/head训练、目标域适配或多轮已验协议，不由one-round与partition不变批准完整训练同解和全任务泛化。<!-- source-family:SF-2025-ARXIV-2512-03336 -->
+
+多目标的权重还可在client内部每轮产生，而不由server对整份update统一决定：各reward分别提出局部policy梯度，再在simplex上寻找合成梯度范数较小的组合，并以权重正则限制退化，最后只聚合共同base上的adapter更新。[FIRM的有限联邦RL分支](https://arxiv.org/html/2511.16992v1#S3)把reward间协调与client间平均分开；正正则下局部凸子问题的唯一解不等真实PPO每个目标都改善，更不授全局Pareto、隐私或所有client公平。Reward版本、梯度支持/归一、正则强度、local轮次与round/base须共同绑定，零trace等未闭边界不补成完整recipe。各reward求值/反传、QP、全部本地rollout和adapter通信都付费，平滑reward曲线也不是seed置信区间；目标冲突、陈旧更新或净效用不足时，保声明清楚的固定reward权重、FedAvg与每端独立行为验收，不由较小合成梯度批准真实安全和全链收敛。
+
+<!-- source-family:SF-2025-ARXIV-2511-16992 -->
+
+各端的学习信号还可以来自本地探索后筛出的成功轨迹：跨round保存success-only buffer，以LoRA MLE更新，再同步聚合因子。[FedSE的受限分支](https://arxiv.org/html/2512.08870v1#S3)把探索、选择和监督更新分开，不因具有fixed-reference目标界就成为精确policy-gradient；旧buffer也非当前policy人口。平均A/B因子一般不等平均BA完整更新，空成功client与token mask未闭时不补统一算法。
+
+在线额外采样不能与静态baseline当同费，WebShop反侧及per-transfer与全round通信区别保留。全部探索/失败、成功驻留与训练、同步/聚合和各端独立回归均计费，未披露DP/HE不自带privacy。成功支持、陈旧轨迹或聚合质量失配时，保本地基线、可信固定监督与每端验收，不由成功过滤或小LoRA批准全局收敛、所有client获益与隐私。<!-- source-family:SF-2025-ARXIV-2512-08870 -->
 
 聚合工作集超过单个function内存时，增加client树深度未必能解决：若每个节点仍保留整份gradient，它只分散参与者，没有缩小单次状态。对逐坐标可分解的平均，可让同一round每个client按共同索引切成M份，各aggregator只流式处理同一坐标块，最后拼接结果；理想累加只需incoming与running两个块buffer，客户端仍要取得完整聚合结果。实数上的分块恒等不证明不同reduction顺序下浮点bitidentity，也不补出权重、重试、缺client或跨round对象的一致性协议。<!-- source-family:SF-2026-ARXIV-2604-22072 -->
 
 分片将每function的内存压力换成更多对象上传、读取与结果重组，M增大不等总费用下降。[GradsSharding的有限Lambda对照](https://arxiv.org/html/2604.22072v1)排除coldstart、用预生成更新测聚合，部分total还未计所列write分量；大模型某基线只是未部署而非已OOM，经验runtime内存配方不是任意实现下界。共享内存基线被改为S3后也不能代表原实现整体性能。对象存储I/O、客户端完整读回、调度与所有轮次仍付费；请求费用、尾部并行或一致性不合格时，保留小M、普通树/参数服务器与成熟collective，按真实完整round验收，不从局部工作集缩小批准无上限模型或全链训练加速。
 
 聚合还可以改变“各update占多大权重”，而不只改变同一个平均怎样分块。一个受限分支从最后一层update的Gram谱构造entropy信号，另以class方向的cosine作对照，再按当前与历史预测rank的一致性滤波并提议聚合权重；这些是三个producer，不是transport确认、独立贡献真值或原FedAvg的等价实现。[SpectralFed/SpectralFuse的有限对照](https://arxiv.org/html/2604.22562v1)中，Frobenius与trace归一不能视为固定倍数，零信号、负权重和tie-rank的完整guard也未闭合，故不照录完整recipe。稳定错序可能更受历史滤波信任，与client独立准确率相关也不等于该update的边际全局效用。Gram构造/谱分解、全update传输与历史维护均付费，datafree server仍可见update而不自带privacy；权重语义、稀有client支持或全局质量失配时，保留声明清楚的固定平均、独立heldout验收与完整参与记录，不用自一致或局部server-time签发无偏、公平、Byzantine安全或全链加速。<!-- source-family:SF-2026-ARXIV-2604-22562 -->
+
+聚合权重还可以成为训练变量，而不只由当前update的距离或谱统计打分：先用当前权重提出一次临时modelupdate，再向client收取临时位置的loss与update，以它们对权重的耦合响应提出新权重，最后用原update和新权重更新全局模型。[FedLAW的受限分支](https://arxiv.org/abs/2511.03529v1)把非负、cap与稀疏支持约束加入这一选择，因此改变学习目标和参与权，不是同一平均的transport优化。临时与正式modelrevision、两次client返回的实际位置/本地步数、权重cap/支持及刷新时钟须共同保存；多步localdelta并非原点无偏gradient，精确最优权重的条件界也不自动覆盖一次prox更新。低权重不等已认证恶意，clipping阈值更不自行取得未知honest集合的norm资格；零值/tie的投影与所印时点未闭时，不补成完整数值或安全recipe。有限模拟有LIE/部分配置反退，前期权重稳定后冻结也不能保证后来攻击仍被排除。二次本地计算/通信、两份gradient驻留、权重投影和全部搜索/攻击及稀有client回归均付费，等theta更新数不是等总通信或净预算。支持、攻击前提或全局质量失配时，保留固定声明的平均、已验鲁棒聚合与独立heldout/攻击检查，不由learnableweights、较少零权重或局部accuracy签发隐私、公平与Byzantine安全。
+
+<!-- source-family:SF-2025-ARXIV-2511-03529 -->
 
 同一轮协议里的权重还可能作用在两个不同位置：服务端按各client原始与增强观测的输出相似度提议聚合比例，客户端另以当前局部与历史全局表示统计的差异重权batch loss。[受限无标签联邦分支](https://arxiv.org/html/2510.12132v1)因此同时改变“哪些局部更新更被采用”与“各局部更新怎样产生”，不能把两处反馈合称一次更可信的平均，或由增强一致认定语义正确、由分布差异认定稀有样本必有益。应分别保存两权重producer、表示checkpoint、增强/统计人口、历史时点、实际loss归约和参与者，按各端及全局目标分别消融；表示更新会使旧统计改变含义，未闭的方向统计/指数归约不补成有界权重recipe。联邦阶段无标签也不抹去先前有标签预训练，上传统计/模型更不自带隐私保证。预训练、增强、统计拟合/历史驻留、全模型通信、本地训练与独立各端回归均付费，有限任务的相关系数反退不当显著性证明。统计、稀有支持或净质量失配时，保留普通本地目标、声明清楚的固定平均和独立held-out验收，不由相似度或差异proxy批准无偏聚合、隐私和任意域泛化。
 <!-- source-family:SF-2025-ARXIV-2510-12132 -->
@@ -577,6 +805,9 @@ update semantics。作者的解析通信比例与有限实验不能外推任意�
 aggregation/DP、Byzantine policy 与 held-out evaluation。
 <!-- semantic-body-binding:SF-BEYOND-PARAMETER-AGGREGATION-SEMANTIC-CONSENSUS-FOR-FEDERATED-FINE-TUNIN:end -->
 
+真正需要相同坐标的是**被聚合的那部分参数**，不必是整个模型。如果端侧只能放较小 encoder，但服务端需要用大 encoder 消费分类头，可先用公开数据训练端侧代理与 translator，使其特征尽量对齐服务端的固定特征。[FedPromo 的受限设计](https://arxiv.org/html/2508.03356v1#S4)随后冻结端侧 encoder 与 translator，只在本地数据上更新共享特征空间的分类头, 聚合后接回服务端 encoder。它不是跨架构平均整个模型，也不由特征维数相同推出语义对齐。需共同绑定特征版本、归一化、标签坐标和聚合规则，并分别验证端侧与服务端的同域质量、缺类 client 及新域回归。对齐训练与服务器部署都计费；特征漂移或没有可用公开对齐集时，保独立本地头或上段的行为证据交换，不由参数较少或原数据不离端推导隐私或任意迁移。
+<!-- source-family:SF-2025-ARXIV-2508-03356 -->
+
 ### 去中心化全参数微调必须显式切分 Optimizer Ownership
 
 共享 architecture 且存在可信中心聚合器时，集中式 full-parameter fine-tuning 最容易保持参数、梯度和 Adam moments 的单一提交顺序；资源受限、数据不能离开各 client 且不希望中心节点持有完整状态时，单纯把 FedAvg 换成 peer-to-peer 通信仍没有解决每个参与方无法驻留全部 optimizer state 的问题。
@@ -587,131 +818,11 @@ aggregation/DP、Byzantine policy 与 held-out evaluation。
 
 <!-- semantic-body-binding:SF-DECA-DECENTRALIZED-FPFT -->
 
-## 最简单的扩展：Data Parallel
+## 序列切分：容量、工作量与就绪窗口不是同一约束
 
-Data Parallel 在每个 rank 复制完整模型，切分 samples：
+回到保持原模型函数的并行执行。切 samples 只能分开不同样本，不能缩小单条超长序列；CP 必须把同一个样本的状态和工作分给多卡。难点随之变成：本地 query 还需要哪些远端状态、这些状态何时可读、输出及梯度怎样完整归回。短序列可继续留在较小通信组中，只有容量或工作量压力值得时才扩大协作范围。
 
-```text
-same theta on D ranks
-rank d processes local micro-batch
-local backward -> g_d
-aggregate gradients
-same optimizer update on every replica
-```
-
-平均梯度：
-
-```text
-g = (1/D) * sum_(d=1)^D g_d
-```
-
-若每个 rank micro-batch 为 `B_micro`，累积 `A` 次再更新：
-
-```text
-B_global
-= B_micro * gradient_accumulation_steps * data_parallel_degree
-= B_micro * A * D
-```
-
-该公式按 samples 计量；变长 sequence 还要检查每 rank 的有效 token 数和 loss normalization。若一个 rank 处理的 tokens 明显更多，它会成为 straggler。
-
-Gradient accumulation 必须完整送到实际 optimizer owner：CPU offload 不能只消费第一 micro-batch 的梯度，而要在一次 optimizer step 前收到全部 micro 的累积结果。变长 token objective 则应先跨所有 rank、所有 micro 聚合 loss sum 与有效 token count，再按总 count 归一；直接平均各 micro/rank 的均值，会给小分母样本过高权重。两种错误分别改变实际梯度与目标权重，不能混为同一 offload 性能问题。<!-- source-family:SF-2026-ARXIV-2604-23747 -->
-
-这需要 accumulation/transfer 完成证据、全局计数、版本及 matched loss/gradient 检查；修复也可能改变通信、CPU/GPU 状态与性能成本。作者定点纠正 DeepSpeed 0.18.9/OpenRLHF 0.9.10 的 SFT→RL 对照，ID/OOD 结果并不统一，不证明所有 mixed-policy 训练劣于单一路线。梯度 owner 或 loss 分母未核清时，保持原结果隔离、回退已验证训练链，不拿坏 baseline 决定算法优劣。
-
-联合训练多个 track 时，这个分母还必须属于具体目标，而不是属于整份 batch。语言 track 若采用 token mean，就应按本次 optimizer step 的全局有效 token 数 `N` 计量；图像 track 或 sequence mean 则可以继续按样本计量。在实际梯度会跨 `D` 个参与者取平均、一个 micro 已返回其 `n` 个有效 token 的均值时，乘数应为 `D*n/N`，才能恢复目标的全局 token mean；这里的 `D` 是实际梯度平均域，不必等于整个 job 的 GPU 数。误选 expert 子域、把 sample share 当 token share，都会悄悄改变目标。旧 sequence-weighted 分支并非错误，只是不能继续贴上 token-mean 的标签。<!-- source-family:SF-UNIRL-PR-566 -->
-
-`N=0` 又是另一种状态，不能通过除零修补掩盖参与语义：空 response 跳过反传可能留下 `None` gradient，全 mask 后以零 scale 反传则可能留下零 tensor；二者不自动具有相同的 optimizer/moment 更新行为，另一 image track 仍可继续 step。应分别记录 track 的有效计数、梯度参与和 step，再按同一 reduction 域汇报 loss；把 rank0 日志改为全局 loss 后，旧新曲线不能直接当算法改善。[UniRL 的定点修复](https://github.com/Tencent-Hunyuan/UniRL/pull/566)支持这组差额，其公开验证主要是作者 CPU/Gloo 检查，并未验证 GPU、EP8 mesh 或端到端训练。额外 count/loss collective 与 host 计数读取仍付费；域身份或空分支执行无法确认时，应保留已验证的单 track/明确 sequence-weighted 配方，而不是从修复合并推导任意并行配置已正确。
-
-## 一个两 Rank 梯度小例子
-
-假设两个 ranks 对同一参数向量得到：
-
-```text
-g_1 = [2,4]
-g_2 = [4,0]
-```
-
-平均后：
-
-```text
-g = (g_1 + g_2) / 2 = [3,2]
-```
-
-只要两边从相同 `theta` 开始，并使用相同 aggregated gradient 与 optimizer state，更新后 replicas 保持一致。
-
-如果实现执行 sum 而 learning rate 仍按 mean 语义配置，update 会放大 `D` 倍。Loss reduction、gradient accumulation 和 collective reduction convention 必须统一。
-
-## Data Parallel 获得与付出的东西
-
-DP 增加每步并行样本吞吐，却复制全部 model states。标准 DP 不会因为 `D` 增大而降低每卡 parameter、gradient 或 optimizer memory。
-
-它新增 gradient synchronization。对大小为 `M` bytes 的 gradient buffer，ring AllReduce 的每 rank 传输量可用一阶近似表示：
-
-```text
-~ 2 * (D-1) / D * M bytes
-```
-
-这不是端到端时间公式。实际 latency 还依赖 chunk、collective implementation、topology、contention 和 overlap。
-
-Bucketed gradient reduction 可以在 backward 尚未全部结束时启动 collective，尝试覆盖通信。但 bucket 太小会增加 launch/latency，太大又推迟 overlap。
-
-### Silent Corruption 需要按 Forward、Backward 与 Update 分开防护
-
-Crash、NaN 或 collective timeout 容易被 runtime 观察；偶发 bit flip 或错误算术却可能产生有限数值，并沿残差、
-attention、gradient reduction 和 optimizer state 静默传播。只在 checkpoint 写入时做 checksum 能保护持久对象，
-但无法证明刚刚提交的 optimizer step 来自正确计算；对每个 tensor 做冗余计算又会把训练成本推高到不可接受。
-
-防护应匹配错误进入的位置：forward 中对少量高放大路径做重算或一致性 guard；residual/activation 检查负责阻断
-异常增益；backward 中用 exponent/finite-range 与梯度统计识别会被 collective 扩散的异常；optimizer commit 前再以
-step identity、replica agreement 和 bounded retry 决定接纳、重算 microbatch 或回滚 checkpoint。不同 detector 只拥有
-告警或拒绝提案，optimizer/step coordinator 才拥有全局更新提交权。
-
-这种分层以额外 recompute、metadata、false positive 和 replay 成本换 silent failure 的可定位性。阈值随模型、精度、
-loss scaling 与训练阶段漂移，过度保护会比偶发错误更昂贵；短作业、可靠硬件或可接受重跑时，checkpoint + ordinary
-finite checks 仍是合理基线。TrainSDC 的注入实验覆盖披露的 0.6B/1B 模型、稀疏/稠密错误与给定训练栈，支持
-forward/backward failure mechanism 不同及其有限开销防护，不提供生产硬件自然故障率，也不证明检测完备。
-
-<!-- source-family:SF-2026-ARXIV-2608-30769 -->
-
-### 从 Layer Collective 到 Minibatch Commit
-
-Collective barrier 让所有 ranks 对每层状态达成共同进度，最适合负载均匀、通信库优化成熟和恢复语义优先的
-训练。变长 SFT/RL 中，各设备计算时间明显不同时，每层 barrier 会反复放大 straggler。一条中间路线保留
-同步 optimizer step，却把参数/梯度交换改成按需 point-to-point：
-
-```text
-authoritative parameter / optimizer shards
-→ worker fetches next parameters when ready
-→ worker pushes gradient contribution
-→ owner accumulates by minibatch identity
-→ minibatch commit gates optimizer update
-```
-
-这不是 async SGD，也不是回到 central Parameter Server：ownership 仍分散，算法同步点只是从 layer 推迟到
-minibatch。它获得独立 microbatch progress，却放弃 NCCL collective 的层级带宽优化，新增 gradient
-dedup、late/missing worker、minibatch commit、daemon recovery 与 backpressure。短序列、负载均衡或跨节点
-P2P 较慢时 FSDP collective 仍更好；故障/elasticity 未定义时也不能把吞吐重叠视为正确恢复。
-
-### Gradient 不必在 Backward 与 Optimizer 之间完整物化
-
-传统 reverse-mode 先把每层 weight gradient 写入全局内存，再由 optimizer 读回。这个两阶段边界让职责与调试都很清楚，却使大量 gradient 在 backward 与 optimizer 之间同时存活。条件允许时，可以在 backward 产生某层 gradient 时，由 fused optimizer path 立即消费、更新并释放；register 或 on-chip state 只拥有本层临时值，optimizer/step coordinator 仍拥有全局 step commit。TP shard、overflow、clipping、accumulation 与 checkpoint identity 必须共同版本化，不能因融合而省略。
-
-它用更低的 gradient materialization 和 memory traffic，换取更窄的 optimizer 支持面、更复杂的 kernel fusion、调试与低精度/累积顺序。需要完整 gradient inspection、optimizer 不兼容、数值分歧或 recovery 无法复现时，应回退 materialized-gradient 两阶段基线。作者的内存和速度结果只绑定披露的 optimizer、batch、GPU 与 Megatron 路径。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-22932 -->
-
-## 五个主要切分维度
-
-```text
-Data Parallel      split batch / samples
-Tensor Parallel    split tensors and operators inside a layer
-Pipeline Parallel  split layer depth
-Context Parallel   split sequence dimension
-State Sharding     split parameters / gradients / optimizer states
-```
-
-MoE 还引入 Expert Parallel，按 expert set 切条件计算。Sequence Parallel 常在 TP group 内分片部分 sequence-dimension activations，与完整 Attention 的 Context Parallel 不是同一个概念。
+多模态RL中的长序列还可分开两段并行：先按视频片段分摊vision encode、汇聚成共同表示，在同一观察与encoder版本不变的多次rollout中复用；随后按policy/reference的序列布局作padding与并行prefill。[LongVILA-R1的受限执行分支](https://arxiv.org/html/2507.07966v1#S3)改变视觉与语言阶段的工作分配，不允许跨vision更新、不同crop或新视频沿用旧embedding。其八A100的局部forward计时不等完整训练step或端到端收益，质量表文差也不能全归并行策略。视觉造数/筛选、全部encoder、汇聚缓存、padding/通信与rollout/update均计费；布局、表示身份或净预算不合时，保重新encode、固定SP/较短视频与单卡数值/梯度参照，不由可装更多帧批准无损训练或生产SLO。 <!-- source-family:SF-2025-ARXIV-2507-07966 -->
 
 上述维度不必总组成正交mesh。在权重和长序列同时压迫单卡容量时，还可沿同一D轴让每个rank只持有一份weight shard和sequence shard：Attention阶段广播所需weight，再all-gather K/V形成受测注意力计算；MLP阶段让weight沿ring传递，各rank在本地sequence上累计相应结果。这是两类状态在单轴上的联合分片，不是把普通TP×SP的两根独立轴换个名字，operator次序与数据布局必须绑定同一个execution plan。<!-- source-family:SF-2026-ARXIV-2604-26294 -->
 
@@ -719,10 +830,26 @@ MoE 还引入 Expert Parallel，按 expert set 切条件计算。Sequence Parall
 
 变长多模态样本还会使固定 Context Parallel degree 留下另一种浪费：长序列需要更多 ranks 才能容纳，短序列却不一定值得支付同样通信。一个受限分支保持 TP/PP 与模型副本的布局固定，先把样本组成 atomic groups，再给各组分配整数 Ring-CP degree，余下资源隐式承担 Data Parallel；Ring 不要求 degree 必须整除 attention heads，因此可出现 3、6 等分组。Runtime 用预建 group pool 避免逐步新建通信组，并在 CPU 上规划下一 global batch、与当前设备计算重叠。这里的近似 packing 加固定分组上的动态规划不等于整个样本分配问题全局最优，profile 的平均误差也不是最坏内存上界。64 张 Ascend 910B、GBS512 的有限短步测试支持这一调度分支，不认证长期训练质量；求解器至多 86ms 与包含 packing、profiling 等的至多 921ms 调度是不同成本。Lookahead 未及时完成、通信组资源不足或 profile 失准时，规划仍可能进入关键路径，须保留固定 CP/DP 分组与保守容量余量的回退，而不把 overlap 当作免费成本。<!-- source-family:SF-2026-ARXIV-2602-21788 -->
 
+另一条路径把「谁和谁做这条样本的 Attention」与「梯度在哪个域归约」分开。短样本在 HDP 维度可以只占一个 rank，长样本才按容量选一组 peers；同一批里的各组不必取同一个 CP degree，原有 TP/PP 布局不变。[ByteScale 的受限实现](https://arxiv.org/html/2502.21231v1#S5.SS1)在已建立的 HDP 通信域里复用点对点收发，不为每条序列创建临时通信组；参与计算的 ranks 仍须使用同一 peer 计划、次序和样本身份。各组累积的参数梯度仍在整个 HDP 域归约，再用本步的全局有效 token 数归一，不能把每个局部样本组当一个独立的优化器。动态组仍会支付调度、P2P 缓冲和尾部等待，Activation offload 并非在短序列也能藏住；收益要看完整训练步而非单卡 token 或名义最长窗口。短样本占主导、通信域难以维持或成本预测站不住时，固定 CP/DP 或受约束的组池依然能更简单地交付同一训练语义。
+<!-- source-family:SF-2025-ARXIV-2502-21231 -->
+
+长度变化也可以触发层内实现的选择，而不只调整 Context Parallel 的 degree。短序列未必值得支付长序列方案的通信，长序列又可能超出低通信方案的容量；一个受限分支先把各候选 MHA/FFN 的输入输出固定为相同 sequence-shard 视图，并统一权重切分、转置与函数签名，再按本批长度选择层上的实现。[ParaDySe 的受限机制](https://arxiv.org/html/2511.13198v1#Sx4)以每个模型/策略的 wall-clock 和峰值内存 profiling 建成本模型，已测长度内用回归插值、之外用多项式外推，在受限候选组合中按内存预测筛选并择时延较低的计划；预测差很小时可保留上次计划，减少频繁切换。这是经过改造的固定布局函数库，不是对任意现成框架改一个名称就能免重分片。
+
+共同 layout 只解决指定边界的表示相容，collective 顺序、rank 身份、反向/重算与 optimizer 状态仍须验收，临时 buffer 也会使切换有瞬时峰值。回归外推和层内存求和不是无 OOM 证明，heuristic 也没有遍历所有层策略组合；cache 除 batch/length 外还须绑定硬件、模型、精度、库与 profile revision，最小内存候选亦可能不可行。单节点八 A100、按长度排序的有限负载中存在去掉某策略更快、动态方案支持最长长度反而较短的反侧，累计时间的不同终点不能当同质量训练倍率；粗 memory 模型也会错过较好切换点。全部 profiling、计划/缓存维护、通信/重算、切换峰值和训练质量回归均付费；预测支持、状态一致性或净收益不合时，保固定已验策略、较保守容量余量与明确失败回退，不由热切或最优命名批准任意输入、完整模型收敛和普遍加速。
+<!-- source-family:SF-2025-ARXIV-2511-13198 -->
+
 Packed sequence中的document若彼此被mask隔开，CP也不必默认交换每个位置的完整KV。可先让短document尽量完整留在同一worker，只对被拆开的document发送其他query真正需要的prefix；再把这些片段压成连续buffer，避免逐doc小拷贝。划分同时满足每worker等token的非Attention成本与Attention最大负载，过长document仍用PerDoc切分，较短部分才走WholeDoc。它用doc边界、prefix metadata、packing与启发规划换较少通信，不改变原mask或反向梯度归属。[FlashCP受限对照](https://arxiv.org/html/2606.08476v1#S3)仅在单节点八H100与sampled packed序列/head配置中测时，heuristic仍落后ILP，不证明跨节点完整收敛或全局最优。无独立docmask、单doc占主导、计划来不及或净费用反退时，保普通PerDoc/Ring-CP与原同步/梯度验收。<!-- source-family:SF-2026-ARXIV-2606-08476 -->
+
+通信分块也不必同时规定Attention的计算任务大小。保留细粒度KV搬运后，可把已经完整写入、尚未分派的连续逻辑KV区间合成一个compute任务，跨越通信块或数据owner；任务领取时冻结区间，后到数据留给后续任务。每个Q–KV交互仍须恰好覆盖一次，局部输出要连同softmax归一统计合并，目标只在全部贡献齐备后完成；“已收到地址”不等数据可消费。[LiquidCP的受限训练分支](https://arxiv.org/html/2611.04401v1)以提交后的ready前缀、partial合并锁与独立完成计数维持这条依赖链，改变的是任务与通信边界，不是把局部Attention直接平均或取消同步。
+
+更大任务能摊薄调度，却须等待更多输入并占用更多资源；该分支的backward就因dK/dV寄存器压力保留一KV tile的任务粒度，不能直接照搬前向合并。Placement仍要兼顾token容量、Attention工作和短序列碎片，规划、锁、partial归并及梯度发布均付费。单机八H100的长文对照仍有backward反退，完整层计时也不等全训练收敛；代数可组合更不能替数值与梯度回归。就绪窗口不足、顺序或净费用失配时，保留固定Ring/PerDoc分块与原已验同步，不由细粒搬运或较高局部吞吐批准任意拓扑的训练加速。<!-- source-family:SF-2026-ARXIV-2611-04401 -->
 
 长序列切到多个rank后，跨边界对象也不一定是完整KV：若每段已知输入定义对既有状态的对角仿射更新，可以先在本地用零初态得到贡献和累计衰减，再用前段真实末态修正本段各chunk。一条[受限线性Attention分支](https://arxiv.org/html/2507.01004v1)按state坐标切tile，逐段传播接收方所需的prefix状态，并把不依赖该状态的局部计算放在重叠窗口；它不是取消通信、跳过原始输入，也不能把前向边界状态与反向梯度混作同一对象。算子/decay、序列与rank区间、tile布局、dtype和stream完成顺序必须共同绑定，先对单卡reference检验输出、边界和梯度，不照抄未闭的伪码当实现。少传冗余state不证明最短关键路径：分包/链路启动、HBM和逆向传播、重算与数值回归仍付费，固定每rank长度的弱缩放也不等同固定总序列加速。转移不满足分解条件、通信隐藏失败或净质量/费用回归时，保留普通P2P或AllGather后扫描、较粗tile和原已验ContextParallel，而不由“零overhead”名称签发无等待、完整等价或普遍吞吐保证。
 <!-- source-family:SF-2025-ARXIV-2507-01004 -->
+
+对最基本、可累加的因果线性 Attention，[LASP 的点对点分支](https://arxiv.org/html/2404.02882v1#S2.SS2)让每个 rank 做自己的片内因果计算，再用前一段发来的累计 \(K^\top V\) 状态补片间贡献，并把加入本段贡献的状态向下一段转发。反向传递的不是这份正向状态，而是后续片段对边界状态的梯度，沿相反方向累积。单份消息不随本段 token 数增长，却仍受 head 维度、batch 和链路启动成本影响；前缀依赖仍留在串行链上，本地计算重叠也不会取消反向或 DP/FSDP 的其他通信。普通 softmax 不能用这份前缀状态替代 K/V。段短、链在关键路径或实际梯度回归不合时，不只按消息字节选择，而应对照全量 K/V 路径或下面的并行状态交换。<!-- source-family:SF-2024-ARXIV-2404-02882 -->
+
+如果每个分片只需提供一个可相加的状态，分片之间也不必等前段算完再逐站转发。[LASP-2 的因果线性 Attention 分支](https://arxiv.org/html/2502.07563v1#S3.SS2)先并行算各段的 \(M_t=K_t^\top V_t\)，用一次 AllGather 交换状态；每个 rank 只把自己之前的状态加到前缀，并与本地因果 Attention 的贡献相加。段内计算可与交换重叠，反向则另行交换状态梯度、按后续段累积。每份状态的大小随 head 维度而不是该段 token 数增长，但每个 rank 仍要接收、保存并处理其他分片的状态。因而较长分片可能值得换取更短等待，通信组大或链路受限时则可能不划算；完整 step、梯度和峰值驻留都需校验。混合模型的 softmax 层仍须交换实际 K/V，不能复用这一摘要；拓扑或内存不合时，分段 P2P 与原有 Ring 仍是对照。<!-- source-family:SF-2025-ARXIV-2502-07563 -->
 
 对普通softmax attention，序列切分后的反向通信还可以重选谁驻留、谁绕环，而不改变每个query/key/value的梯度归属。前向让Q驻留、KV绕环之后，一条[受限反传分支](https://arxiv.org/html/2509.19836v1)让KV及其梯度留在owner，把Q、dQ、dO与每个query行的LSE和`D=rowsum(dO⊙O)`送过各KV分片；这项逐行统计不能换成跨query的完整`O dO^T`，原文打印展开式与逐行算法在此不一致，不能把它当完整正确性证明。按文中等宽向量计数，后向payload由4Nd变为3Nd+2N，不是整个训练step自动少25%时间。节点内外分层ring和三buffer可重叠部分搬运，但gradient必须先产生再发送，buffer复用也须等待最后消费者；activation的独立窗口不能直接批准反向提前消费。临时驻留、warmup/drain、FSDP竞争、通信启动与梯度/质量回归都付费，弱扩展的有限实测不签固定长度线性加速；布局、逐行统计、数值或净费用不合时，保留普通Ring/DoubleRing和保守重算，不从少一组宽向量授精确实现或普适吞吐保证。
 
@@ -731,6 +858,18 @@ Packed sequence中的document若彼此被mask隔开，CP也不必默认交换每
 当一个环不足以利用可用通信通路时，还可以保留局部Query，把不同KV片段分到多条ring并行传递，再按各分块的softmax归一统计合并局部输出；这不是平均若干局部attention，也没有改变允许的token交互。一条[受限拓扑分支](https://arxiv.org/html/2509.26541v1#S4)把交换图的多环分解与节点内All-to-All、节点间批量Send/Recv共同选择，试图让相同数学计算更贴近链路结构。逻辑边不重合不保证物理NIC/交换机不争用；causal区间、全覆盖与负载平衡须另核，不能由打印的划分式直接批准完整正确性。规划、细块/双缓冲、拼接物化、同步及输出/梯度回归都付费，小通信量或计算占主导时额外分环反而不合算，分层实现也可能慢于flat collective。原评价把独立计得的通信和计算时间相加，不等真实重叠墙钟；应以完整step的质量与净收益选择多环、单环或原Ulysses，而非把局部通信倍率当普遍训练加速。
 
 <!-- source-family:SF-2025-ARXIV-2509-26541 -->
+
+多条环仍可保住本地 Query；当 Q 和 K/V 都长时，还可以把同一 attention head 的两条 token 轴同时分片，让一个设备只算 `(Q片, KV片)` 的交点。[ATTENTION2D 的有限分支](https://arxiv.org/html/2503.15758v1#S3)在行内聚 Q、列内聚 K/V，按原因果范围计算局部块，再把每个 query 的最大值、归一分母和加权值分子统一尺度后合并，并行归约回原 query 分片；反向重算依然按行归并 `dQ`、按列归并 `dK/dV`，不能把前向输出分片直接当梯度归属。方形网格与等宽口径下，每 rank 的单样本、单层、单头交换主项随 `NH/√P` 增长（`N` 为序列长度、`H` 为头维、`P` 为参与设备数）；它不等整个网络字节或完整训练步时长。换布局、临时缓冲、归约与反向重算仍付费。有限集群里，流水方案因阶梯 mask 需多次调用并缺少拓扑感知优化，未总胜非流水；单流水级的优势也不代全模型。应逐布局验因果位置、全局归一、空块、输出与梯度以及整步费用；拓扑、内存或净收益不合时，保留成熟的一维环或已验 collective。<!-- source-family:SF-2025-ARXIV-2503-15758 -->
+
+分块归并还需要一份数值与写入合同，而不只是正确的数学公式。各后端传出的 LSE 必须注明对数底和 dtype：log2 与自然对数统计不能直接混合；空稀疏行也须定义输出、LSE 和梯度，而不能在全无有效 key 时继续计算未定义的归一化。[MagiAttention v1.1.7/1.1.8 的具体接口](https://github.com/SandAI-org/MagiAttention/releases/tag/v1.1.8)区分低层 reduce 梯度向调用者 buffer 累加与 single-writer 覆盖，公共 autograd 的默认 dtype 又不等于所有低层接口默认值；调用者必须按真正 writer 数量决定初始化、累加与归属。并行执行时 workspace 还应绑定 stream，复用前等待最后消费者，而不是由同名 buffer 推断依赖已经结束。额外转换、初始化、同步与输出/梯度回归都会付费；数值约定或所有权不一致时，回退已匹配的后端、显式 buffer 和单卡 reference。硬件 API 声明、日志未报错或 CI 通过不替代所用路径的数值验证。<!-- source-family:SF-2026-MAGIATTENTION-117-118 -->
+
+如果 attention 本身变成动态稀疏，之前给稠密算子设计的分片也要重算。[DSV 的视频 DiT 分支](https://arxiv.org/html/2502.07590v1#S7)先用稠密训练中的注意力学习近似打分，再让稀疏阶段只消费选出的 K/V。按 head 重排时，原有 All-to-All 可用，但各 head 的稀疏度不同会制造慢 rank；按序列切分则保留各 rank 的 Query，只取需要的远端 K/V，代价随实际选中位置、临时驻留和链路变化。它可以在快互联内按 head、跨节点再按序列，以画像选择组合，而不是把“稀疏度”直接当网络节省。预测、索引与反向仍需计费，并验近似注意力的质量；稀疏模式不稳、峰值装不下或慢链路抵消收益时，保留较保守的分片或原稠密路径。<!-- source-family:SF-2025-ARXIV-2502-07590 -->
+
+### Diffusion LM 的 Context Parallelism 应围绕 Corrupted Block State 设计
+
+自回归训练按连续 token shard context 容易维持 causal 边界；masked/block diffusion 每步只更新部分 corrupted blocks，若仍全量交换 KV，会让长上下文通信吞掉并行收益。Block-parallel 分支按 corrupted region 划分训练工作，只同步本步真实依赖的 KV/hidden state，并把 noise schedule、block ownership、mask revision 与 collective plan 共同版本化。<!-- source-family:SF-2026-ARXIV-2609-19242 -->
+
+localization 减少通信，却会引入跨 block 依赖遗漏、负载不均、mask 漂移和更复杂的 backward graph。作者结果只覆盖披露 diffusion LM、长度、GPU 与网络；依赖密集、block 分布倾斜或收敛偏离 dense baseline 时，应扩大交换范围或回退常规 sequence/context parallelism。
 
 ### Context Parallel 的 buffer 也有容量上限
 
@@ -753,6 +892,14 @@ all-head materialization
 避免结束时拼接各 chunk 带来的额外物化。GQA 还要求 head ordering 与 KV group 复用一致。传统一次性 Ulysses 在 buffer 可承受、短 context 或
 希望降低 orchestration cost 时仍成立。Untied Ulysses/UPipe 为这条 memory–throughput trade-off 提供了 H100
 实验性证据，不证明其 chunk 大小或长上下文倍率可跨 topology 与 framework 外推。
+
+当一个 head 需要处理的完整序列也装不下时，分块轴可以转向序列。按因果次序重排各 rank 的 token 分片，并让标签沿同一位置映射进入 loss。[FPDT 的同层流水](https://arxiv.org/html/2408.16978v1#S4)将每一块的 Q/K/V 从序列布局换到 head 布局。当前块的 query 用完后，后续块仍须从主存取回先前的 K/V，才能按原因果关系累积完整 Attention。训练反向可直接预取前向保留的换位后 Q/K/V，绕过一次额外换位。得到的 dQ/dK/dV 仍须归还原分片，才能继续本地投影的反向计算。流水的同步边界应跟着这些实际的读写关系走。前块最后一个消费者完成之前，下一块不得覆盖其缓冲。
+
+这种分块把峰值显存换成主存驻留和重复取回，双缓冲也会占用额外空间。较短块虽然更容易装下，却可能让计算无法盖住预取和交换。多卡共享 PCIe 带宽或跨 NUMA 访问时，要按实际拓扑分别计入拷贝、Collective 和完整训练步。FPDT 在所测路径中为 FFN 选用更细粒度的块，保留其显存内执行，因为逐 token 计算不足以覆盖卸载成本。先对同一序列、精度和有效标签核对输出、梯度与整步耗时，再单列容量上限。若搬运和同步抵消收益，而常规 Context Parallel 已有足够容量，则可沿用原布局。<!-- source-family:SF-2024-ARXIV-2408-16978 -->
+
+配得下 Attention 的临时 buffer 后，仍要找出完整 step 中下一份活得太久的张量。[ALST 的长序列训练实例](https://arxiv.org/html/2506.13996v1#S3)把三件事分开：MLP 和 logits/loss 的中间张量可按本地 token tile 缩小工作集，但须归并到同一有效 token 分母；Attention 仍有跨 token 依赖，需要 Ulysses 在 sequence 与 head 布局间交换；跨层保留的 activation 则可移到 CPU，到反向再取回作为重算起点。三种节省对应不同峰值，不能用“切小 Attention buffer”替代。
+
+扩张 sequence parallel 的 rank 数也不保证所有状态等比例变小。以该实现的 GQA 为例，Q head 仍须合法分片；当 rank 数超过 KV head 数且分组允许时，K/V 要复制到消费它的 Q 分片，通信和驻留账须重新核算。移出 activation 也只是把容量与传输压力交给主存和链路。若普通 Ulysses 已能运行，新的 tiling 或 offload 未必值得；比较收益时先做同长度、同精度、同有效样本的完整 step 对照，再另报能装入的最大长度。更长序列能跑通，不是相同任务的吞吐或收敛证明。<!-- source-family:SF-2025-ARXIV-2506-13996 -->
 
 低带宽链路上，另一条受限分支先把需要交换的 activation 投影到动态选择的若干低维 subspaces，再传输系数并在接收端重构。它把通信 bytes 换成 projection compute 和有损误差，因此 subspace basis、selector revision、重构误差、训练 step 与 fallback 必须共同进入 activation identity；只比较压缩率会掩盖收敛漂移。网络带宽充足、表示快速变化或误差超界时，应停用 projection 并回退原始 Context Parallel。作者在特定模型和低带宽设置中的结果不证明任意 topology 或训练阶段都能保持质量。
 
@@ -797,11 +944,15 @@ sequences、mbs=1 与 NVIDIA NVLink/RoCE，且没有证明 bitwise-equivalent gr
 packing + Ulysses 仍更合理；统一高带宽域内，global pool 也仍是可比较分支。数据 packing identity 归第 27 章，
 PP bubble 与 schedule 归第 38 章，本章只拥有跨并行维度的 workload redistribution contract。
 
+保持本 step 的样本不变并不是唯一选择。若特别长的文档让流水线等待，并且允许调整样本进入训练批的时点，sampler 可以把到达的离群文档按长度分桶暂存，桶内凑齐一轮的微批份数时每个微批分一篇；其余文档仍按各自的 attention 工作与线性算子成本装包。组内 context parallel 是另一层决定：按文档对称切分能让各 rank 的有效 attention 工作更接近，却可能让 tile 变细、降低 kernel 效率，因此用实际 shape 的 profile 比较逐序列与逐文档切分，而不只比 FLOPs。[WLB-LLM v1](https://arxiv.org/html/2503.17924v1#S4) 的有限训练对照没有证明延后后的每步样本权重和恢复轨迹相同。应用这条路线时要约束等待、记录排队文档及归属，并用相同数据预算检查训练与恢复；不能保证这些条件或较细切分没有净收益时，保留固定 step 样本的重排与原 kernel。<!-- source-family:SF-2025-ARXIV-2503-17924 -->
+
 另一种拆分不是扩大固定pool，而是把不含模型参数的core attention从投影和MLP路径中逻辑分离：query可切成较细工作项，分别读取所需完整K/V，再按预计算量、传输与当前负载重批和放置；含参数路径仍维持自己的训练布局。[CAD的受限分支](https://arxiv.org/html/2510.18121v1)还允许GPU在原地切换执行角色，因此逻辑独立池不等于两套永久隔离硬件，也不免除KV驻留和双缓冲成本。调度只改变算子执行位置，不能改变样本、梯度依赖与step身份；query小片过细或上下文较短时，首尾通信与规划可能盖过均衡收益。原H200/TP8及指定长序列负载支持这一替代，不把重实现且未含全部延期执行优化的基线差额当通用领先或逐bit梯度保证。Profiling、重批、传输、驻留和角色切换均计费；拓扑、依赖或净收益失配时，回到原训练布局、有界pool与成熟Attention执行。
 
 <!-- source-family:SF-2025-ARXIV-2510-18121 -->
 
-有界 pool 仍常按互不相交的 SP groups 执行；当一个 step 同时包含少量超长与大量短样本，选择组大小又会把长样本的容量需求传给短样本。一条不同的执行分支把 rank 排成对齐的二叉 SP tree，允许同一 GPU 在同一 attention pass 参与路径上多个层级的 nested groups：长序列用上层大组，短序列填下层小组。Planner 在 token budget 内以模型 profiling 的 communication prologue、compute、epilogue 代价搜索长前缀并贪心放置短尾；executor 再用各自保持 issue order 的 compute/communication queues 交错不同节点，防止后发 collective 抢走前发关键路径带宽。<!-- source-family:SF-2026-ARXIV-2609-22755 -->
+不拆出独立 Attention pool，也可以先放松“每组并行度相同”。同一训练步的一个 micro-batch 有少量超长和大量短样本时，最长样本需要较大的 SP 组才能放下激活，短样本若沿用同样的组也要付通信成本；但一律选能放下它的最小组，又可能让某组负担过重、拖慢这批样本。[FlexSP 的做法](https://arxiv.org/html/2412.01523v1#S4)以实测的各组显存、算量和链路代价为输入，在固定卡数下为该 micro-batch 选择几组互不相交、大小可以不同的 Ulysses 组，再按实际长度安排其中的样本，目标是缩短最晚完成的组而非让单条序列最快。变化的是放置与通信，不是本步样本、Attention 依赖或梯度同步。作者在长尾训练样本与指定 A100 拓扑上验证了这项取舍；长度接近、估时漂移或换组收益不足以覆盖规划与交换时，固定分组仍更简单。<!-- source-family:SF-2024-ARXIV-2412-01523 -->
+
+如果互不相交的大小组仍难填满空闲容量，一条不同的执行分支把 rank 排成对齐的二叉 SP tree，允许同一 GPU 在同一 attention pass 参与路径上多个层级的 nested groups：长序列用上层大组，短序列填下层小组。Planner 在 token budget 内以模型 profiling 的 communication prologue、compute、epilogue 代价搜索长前缀并贪心放置短尾；executor 再用各自保持 issue order 的 compute/communication queues 交错不同节点，防止后发 collective 抢走前发关键路径带宽。<!-- source-family:SF-2026-ARXIV-2609-22755 -->
 
 Nested groups 增加重叠机会，也增加必须共同满足的状态约束。保存昂贵上层节点的 activation、重算较便宜下层节点可以节省重算，但同组 ranks 要使用一致的 save/remat 决定，否则某个 rank 跳过 collective 就可能使其他 rank 等待。输入 all-to-all 将已有样本重排到 tree，返回 all-to-all 在 loss 前恢复原布局；planner 只拥有执行位置，不拥有样本、objective 或 optimizer-step membership。Token budget 是规划目标而非所有 heuristic 输出的安全证明：NSP Algorithm 1 的 greedy tail 在找不到满足预算的 unit 时仍选择当前 token 最少的 unit，因此执行前验证容量并在不可行时回退或重规划，是额外的工程要求。
 
@@ -809,30 +960,31 @@ Nested groups 增加重叠机会，也增加必须共同满足的状态约束。
 
 不允许跨 rank 协调时，还有只在本 rank 的 `K×B` 有界窗口内，将记录分成 `K` 个各含 `B` 条的 pack 的分支：按预先校准的长度成本先放入较轻且未满的 pack，再只接受保持条数、降低最大估计成本的交换。它保窗口记录，却改变每个 optimizer step 的共批人口，与前面冻结本 step multiset 的 pool 不同。单条最大成本、窗口平均成本及 rank 间窗口总量差，均不能靠局部排列消除；低 CV 不认证内存可行或收敛质量。[受限 lookahead 对照](https://arxiv.org/html/2610.21162v1)只有同一 reader 路径的 `K=1/32` 隔离了该旋钮，跨 campaign packing 比较另含 loader 差异，尚未验证 LLM heldout 与 exact restart。Host staging、首包等待、排序与 shuffle/窗口恢复都付费；必须保存合法顺序和恢复状态，以完整 step 与质量验收，轻偏斜或成本代理失配时保留原固定条数流或显式跨 rank 调度。<!-- source-family:SF-2026-ARXIV-2610-21162 -->
 
-这些维度不是互斥开关：
+### 长上下文训练负载不能只按 Token 数均衡
 
-```text
-N ~= D * TP * PP * CP * EP
-```
+样本 token 数相近时，Attention 工作仍近似随序列长度平方变化；按 token balance 分 shard 会让长样本集中设备成为 straggler。调度应同时保留 token/activation 容量约束与 `sum(length^2)` 的 attention-work 估计，再结合 sequence/context parallel 的实际 kernel 校准。
 
-这是逻辑 rank-group 乘积，不是性能公式，也可能因具体 expert/tensor layout 存在额外约束。
+二次 proxy 不覆盖 sparse/linear attention、padding、通信和 kernel saturation。系统必须以实测 step time 修正模型；短序列或线性算子场景仍可使用 token-count 简化，不能把 proxy 当硬件无关真值。
 
-## 每种并行直接切什么
+<!-- source-family:SF-2026-ARXIV-2607-23250 -->
 
-| 机制 | 直接缓解 | 新主要代价 | 后续章节 |
-| --- | --- | --- | --- |
-| DP | 样本吞吐 | Gradient synchronization、状态复制 | 本章 |
-| TP | 单层 parameter/compute | Layer 内高频 collective | 第37章 |
-| PP | 模型深度与 stage capacity | Bubble、activation send/recv | 第38章 |
-| ZeRO/FSDP | DP model-state redundancy | Gather/reshard lifecycle | 第39章 |
-| CP | 长序列 activation/Attention workload | KV/Attention communication | 第40章建立组合边界 |
-| EP | Expert weights/compute | Dynamic token All-to-All | 第21、40章 |
+如果超长样本只占少数，不必让每个长度档共用为最大样本准备的 SP 与重算深度。可以先按 pack 长度实测可装入显存的并行度和 activation checkpoint 组合，再从短样本开始按 rank 的 shard 边界组装，尽量不让本可留在单个 shard 的样本支付跨 shard attention；训练在有准备的配置间切换。这是不同 pack 档选用不同执行配置，不是同一次 attention pass 内把同一 rank 发到多个树节点。[同一 128K 档的受限 profile](https://arxiv.org/html/2503.07680v1#S3)中 SP4 越过显存，SP8 要重算更多层却比 SP16 略快，因而既不能只追更大并行度，也不能只追更少重算。分桶、额外配置、collective 以及重算都计入 step；原实现还调整课程和 loss 归一，吞吐差额不说明训练目标或收敛相同。长度偏斜轻、拓扑变化或不足以摊薄切换时，保留已验固定 SP/重算配置与常规 packing。<!-- source-family:SF-2025-ARXIV-2503-07680 -->
 
-一项机制可能产生次级收益，但选择时应先匹配其直接作用对象。
+负载均衡还能跨过一个必须显式承认的边界：调度样本只是重排既定工作，调整每个 microbatch 的稀疏 Attention budget 则会改变实际训练计算及近似程度。一个条件分支先 profile 目标硬件上的 kernel 时间，用瓶颈 microbatch 减少 Attention 工作、非瓶颈增加预算来靠近运行时 anchor；再按近期预算的平滑估计做 CPU 长度分桶、data-parallel 分配和 microbatch 装箱。运行时预算控制与预批次重排因此分责，不能把后者的一次预测当成前者的真实测量，也不能声称 budget 改变后仍是完全相同 objective 的执行。
+
+累计 routing-score coverage 只约束 Attention 选择代理，不保证任务质量；profile anchor 的可行集可能空，运行时必须保留固定 budget 与只重排的路径，而非默认总能补齐目标。作者受限长上下文实验中组合控制优于单独调度，但单独调度并未始终胜出，平均质量接近也遮住 summarization、code 与更激进预算的退步。额外 CPU 控制、profile、预算历史和预测漂移都进入训练状态，需共同保存，并在目标 task slices 上验收；稀疏近似不可接受、预测失配或控制成本高时，既定计算量的长度均衡仍更可靠。<!-- source-family:SF-2026-ARXIV-2604-13847 -->
+
+## 从布局边界到 Expert 执行计划
+
+序列切分展示了 shape 相同为何仍可能有不同数据含义：一份张量可能是完整值、局部 slice，也可能是尚待归约的 partial sum。进入多维并行前，应先让 producer 和 consumer 对这份含义达成一致，再决定如何编译和验证通信。
 
 选择并行维度之后，还要决定 layout 语义在什么位置执行和验证。一条条件分支用同一份 module-boundary placement plan 描述输入、输出和参数布局，却保留两种执行模式：验证模式用 DTensor 暴露不合法转换并 fail fast；生产模式在边界编译 collectives，内部使用 local tensors，避免逐 operation 的分布式 metadata 路径。共享的是逻辑 plan，不是验证 backend 与生产 backend 必须执行完全相同的 primitive。
 
 这种分工把语义检查和 hot path 成本分开，却增加 compiler、边界 coverage 与 fallback 的维护。opaque 域、具体 collective 或尚未支持的布局不能因同一 plan 就标已验证；一步 gradient 对照和 16 Ascend 上有限 60-step 运行，也不证明所有 optimizer 状态 bitwise 一致或长程收敛等价。不同 mode 的速度对照不能把全部差异唯一归因于原生 DTensor metadata。边界无法表达、梯度/状态不符或收益不足时，保留验证执行、显式通信与成熟分布式 runtime。 [必要机制与反证](https://arxiv.org/html/2609.21594v1)。<!-- source-family:SF-2026-ARXIV-2609-21594 -->
+
+自动规划还可把决策粒度降到 joint forward–backward 图中的 operator，而不先给整个 module 固定一个并行角色。每个 operator 从语义许可的 placement 集合中选取输入、输出和参数分片，相邻布局不合时显式插入 redistribution；forward 与 backward 只须对跨边界传递的张量保持合同，内部算子不必沿用同一布局。这允许一条投影的前向按 head 分片、反向按 sequence 分片，却仍须保存真实通信与梯度依赖，不能将布局不同解释成更新目标可以变化。<!-- source-family:SF-2026-ARXIV-2611-08660 -->
+
+[这条受限组合分支](https://arxiv.org/html/2611.08660v1#S3)不把所有动态行为塞进静态搜索：对 data-dependent MoE routing 或专用 context-parallel Attention，由用户实现内部计算/通信，只向外围 planner 暴露固定输入输出 placement；外围自动选择须服从这份边界。固定权重分片后的近似图优化、成本校准与重规划均付费，不证明任意显存预算或全局最优。不同编译粒度与 overlap 仍可能解释部分性能差异，单个 plan 中出现的新组合不等该组合独立贡献全部加速；动态边界、梯度或完整 step 净费用失配时，保留手写区域、原稳定 recipe 与实跑验收。
 
 ### MoE 多维并行必须共享一份 Token Dispatch Contract
 
@@ -852,13 +1004,28 @@ token identity + router decision
 
 固定 permutation 后，也不必把“所有 token 已到达”当作开始 expert 计算的唯一门槛。可以先用各 source rank 的 token counts、排他前缀和本地稳定排序确定逻辑 buffer 地址，再由 tile readiness 推动物理执行：payload 写入完成后发布 release 信号，消费者 acquire 后才读取对应 tile。这样，传输到达顺序可以变化，而 token identity 与目标位置不变；但 combine 仍须等齐同一 token 的 Top-k expert 贡献，并按约定顺序归约，不能因某个 rank 先完成就先局部累加。浮点加法的结合顺序属于数值合同，不由网络调度器接管。<!-- source-family:SF-2026-ARXIV-2604-19241 -->
 
-这条分支用 persistent workers、relay 与 scoreboard 把 dispatch、GroupGEMM 和 combine 的局部阶段重叠起来，代价是 SM/HBM 预算、原子队列、发布协议和调优状态；固定地址并不独自证明所有 GEMM 或完整训练轨迹逐 bit 相同。UniEP 的受测 forward/backward 形状提供了这种分离的实现证据，但调优需要摊销，放宽数值一致性的配置也有反收益。无法验证资源互锁、payload 可见性或归约顺序时，顺序 reference 仍是回退；若改用统计验收，则应明确这是另一份合同，而非宣称精确复现。这里处理的是一次 MoE 执行的 readiness 与数值次序，[Checkpoint](./35-checkpoint.md) 继续负责持久恢复，[Tensor Parallel](./37-tensor-parallel.md) 继续负责局部算子的分片与数学信息重建。
+Tile readiness 还要回答“沿哪个维度切才有人能消费”。输入侧的 GroupGEMM 可独立处理已就绪 token 行，因此能先把本地 token 整成计算 tiles，再等远端行。输出侧不能照抄这个切法：同一 token 的 Top-k expert 贡献在归约前彼此关联，但不同 hidden 列块可以独立合并。让多个 expert 优先生成同一列块，等这一列块所需贡献齐备后就可以归并和发送，而不必等所有列。切得过细会损伤 GEMM 效率并增加同步；重排、缓冲区和协调也可能吃掉重叠收益。[Comet 的受限前向对照](https://arxiv.org/html/2502.19811v1#S3.SS1)支持这两个依赖轴的区分，不证明跨节点全训练获益。
+
+执行层可用 persistent workers、relay 与 scoreboard 把 dispatch、GroupGEMM 和 combine 的局部阶段重叠起来，代价是 SM/HBM 预算、原子队列、发布协议和调优状态；固定地址并不独自证明所有 GEMM 或完整训练轨迹逐 bit 相同。UniEP 的受测 forward/backward 形状提供了这种分离的实现证据，但调优需要摊销，放宽数值一致性的配置也有反收益。无法验证资源互锁、payload 可见性或归约顺序时，顺序 reference 仍是回退；若改用统计验收，则应明确这是另一份合同，而非宣称精确复现。这里处理的是一次 MoE 执行的 readiness 与数值次序，[Checkpoint](./35-checkpoint.md) 继续负责持久恢复，[Tensor Parallel](./37-tensor-parallel.md) 继续负责局部算子的分片与数学信息重建。
+
+persistent worker 也不必永久绑定通信或计算角色：[KOSMOS 的受限分支](https://arxiv.org/html/2611.07477v1#S3)让 resident workgroup 按 consumer-ready 队列领取 mover 或 builder 工作，没有就绪工作时临时或永久切换角色，而不只静态划分计算单元。领取次序可以变化，数值 fold 与归约次序仍须固定，不能由原子队列接管浮点合同。队列、payload 可见性、occupancy、功率/链路与资源互锁继续付费，24-layer/9-MoE proxy 的端到端实测不等完整生产模型。就绪性、资源预算或净收益不合时，保静态分工与顺序 reference，不由动态换工签发跨节点完整训练保证。
+<!-- source-family:SF-2026-ARXIV-2611-07477 -->
 
 上述流程保持已经训练好的 token→expert 图；如果模型架构本身允许把投影后的 hidden 拆成各自拥有 router 与 expert 集合的独立 MoE heads，通信位置也可以改变：先按 head 把 subtoken 重分布到负责的 GPU，再在本地路由、执行并逆交换。在固定 head 数与 tensor shape 下，这条路径的通信量不随每个 head 的 Top-k 增长；它不是给任意现有 MoE 换一个 collective 的透明加速。设备数须不超过 head 数且能整除它，latent projection 与两次 All-to-All 仍付费，本地 expert 分配与计算也仍可能偏斜；这里的 O(1) 只相对于 k，不是总通信或计算常数，更不是无失衡保证。设备数超出 head 可独立切分的范围时，还可与 EP 组合；不能接受架构更改、shape 条件或网络成本时，标准 EP 及下文的 spill 分支继续成立。[受限机制与评价](https://arxiv.org/html/2602.04870v1)。<!-- source-family:SF-2026-ARXIV-2602-04870 -->
 
 前面的独立-head 分支改变了架构；若必须保留已经训练好的 router 图，还能改变中间态的生命周期。All-to-All 保持 expert 放置与梯度 owner 清楚，却可能同时保留 Top-k 展开的 dispatch buffers 和 backward expert intermediates；checkpoint 丢弃 forward activations 也不消除这次执行峰值。另一条分支让 expert partition 或 token partition 沿 ring 逐 hop 相遇，只为当前匹配构造中间态；backward 在同一 hop 重构、计算梯度并及时释放，而非先恢复整层展开状态。搬 experts 时 tokens 留本地，权重与累积 weight gradients 环传并最终归回 authoritative owner；搬 tokens 时权重与 weight gradients 本地，tokens、metadata、输出及相关梯度回到 origin。计划按完整并行布局比较传输量，仍保留输入、累加器、current/prefetch buffers 和梯度完成责任，不改变 router 语义，也不把总内存变成与 Top-k 或 EP 无关的常数。<!-- source-family:SF-2026-ARXIV-2610-07333 -->
 
 这种路径用多 hop、P2P 与局部重构换较小 MoE 执行峰值，重叠和 GroupedGEMM 还需计算、通信与临时空间预算。权重较宽、tokens 不足或互联不合适时，搬权重可能慢于成熟 All-to-All；[RelayMoE 的有限对照](https://arxiv.org/pdf/2610.07333v1)也有更大 microbatch 仍不更快的配置。省下内存可以选更大 batch、少重算或更长可运行序列，三者却争同一预算：最大可用 batch 不等于最高吞吐，运行长度不授有效 context，有限 loss 对照不授逐 bit 或任意长训练等价。应分别验执行峰值、dispatcher 时间、完整 step 与数值合同；收益不足或梯度归属无法确认时，All-to-All、checkpoint 与下文的热点 spill 继续成立。
+
+若完整layer即使checkpoint仍因本次dispatch的展开中间态OOM，还可保持expert placement不变，把同一层的token分块，依次dispatch、expert计算和combine，再按原token identity拼接结果；backward只重建当前块的expert中间态。[受限chunked-dispatch分支](https://arxiv.org/html/2511.21431v1#S3)用离线profile和在线显存估计选择块数，减少的是activation峰值，不是参数/optimizer常驻量，也不是所有预算都能运行的预留证明。所有EP ranks须一致决定块数和collective顺序，并保router/容量策略、梯度归属及数值验收；更多块增加collective、重算与同步，小块也会降低GEMM利用率。所测BF16/32卡裁剪模型支持这一局部权衡，静态43GB状态未变，最大activation节省不能当总显存减半；估计失配、质量或完整step净收益不合时，保固定块数、原dispatcher与checkpoint，不由可装下较大microbatch签发训练等价或更高吞吐。<!-- source-family:SF-2025-ARXIV-2511-21431 -->
+
+不改变 router 的语义选择，也不必在每个微批搬动 expert 权重：已有副本提供多个执行位置时，可以先按当前 expert 总 token 数，为每个副本分配负载，再把具体 token 路由到这些配额。一个连续模型以每个 expert 的副本负载之和等于其总需求、负载非负为约束，最小化最忙 GPU 的总负载；随后先满足本地 token 与本地副本的交集，再为剩余 token 分配远端位置。这把“副本放在哪里”与“本轮各副本做多少工作”拆成两个时间尺度，已有的静态 EP、动态 spill 和低频 placement 调整仍可共存。
+
+连续最优不是可直接执行的整数 token 计划，更不是最短 step time：均分三个 token 到两个副本即可产生 1.5 的连续目标，整数配额、完整 token identity 与梯度合并仍须由实现验证。所有 rank 使用同一计数及确定性算法才能得到相同计划；计数 collective、CPU 求解、路由、较大的 dispatch group 和副本同步都付费。[MicroMoE 首版的受限对照](https://arxiv.org/html/2511.16947v1#S5)只在节点内 EP、跨节点 PP 的 BF16/H100 条件下支持这条分支，移植基线和额外调度时间不能抹掉；极端偏斜仍需改变副本布局，调整时须暂停训练以迁移参数和optimizer状态。整数执行、同步或净收益不合时，保留静态 EP、较低频规划或已经验证的 spill，不由均衡目标批准无开销、全拓扑最优或完整训练逐 bit 等价。
+
+<!-- source-family:SF-2025-ARXIV-2511-16947 -->
+
+异构卡不只可以按整层分工。如果旧卡跑 experts 仍合算、但跑 attention 的相对代价更高，可把同一 MoE 层的两类算子先放进不同设备组，用独立微批重叠就绪的 attention、expert 和 dispatch/combine；同一微批仍要等上一层 expert 输出。分组后若快卡在短序列持续等 experts，不必每层都搬一个：先汇总数层的空闲预算，再只在选定层静态放回整数块 experts。[作者这一步的放置方案](https://arxiv.org/html/2504.03871v1#S4.SS2)假定一组卡数能整除另一组，且有足够微批掩盖通信；目标是避免把等待转给另一组，不是按 token 热点动态 spill。[HeterMoE 的受限对照](https://arxiv.org/html/2504.03871v1#S6)中，短序列朴素拆分可比原 EP 慢，弱链路的通信也可能盖过重叠；模拟更快链路不替真实互联。前向画像不能推出任意反向布局最优，画像、微批驻留、权重放置、双向通信和完整训练步/梯度验收都要计入。若空闲不足、内存或链路不合，保留固定 EP 或粗粒度异构 PP，不由单卡利用率推通用吞吐或收敛。<!-- source-family:SF-2025-ARXIV-2504-03871 -->
 
 ### Expert Parallel 从静态放置到动态 Token + Weight Spill
 
@@ -886,9 +1053,17 @@ per-batch planning、weight P2P、temporary memory、gradient merge、topology s
 H200 实验不能证明多机弱互联仍有净收益，因此平台必须用真实 router trace、forward/backward 和恢复路径
 共同验证。
 
+临时替别人算一批，与将 expert 的持久放置迁到另一张卡，是两个不同的变更。后一种即使搬对了参数、AdamW moments 和 step counter，也可能改变全局梯度裁剪：浮点归约先按本地 launch 和 scratch slot 累加，再跨 rank 合并；改了 expert 所在 rank，就可能改范数的舍入及所有梯度共用的裁剪系数。
+
+[保留原裁剪次序的受限实现](https://arxiv.org/html/2612.01222v1#S3)让新位置按原 kernel 的逻辑分块产生平方和部分量，把它们送回原 rank 及原 launch/slot，重建原来的局部累加和全局归约。还须保留梯度写入及缩放的先后、原 rank group、同槽几何和优化器是否跳步等决策；仅保梯度的数学式或最后范数的近似值不能替代逐步验核。状态迁移、部分量通信、临时空间与恢复成本都影响能否摊销；论文在有限布置中检查迁移前后逻辑梯度、范数和优化器状态，并未认证任意 shard、集群拓扑或内核。数值合同无法重现、热点驻留太短或等价验证不过时，保留静态位置或把临时计算结果还给原 owner。<!-- source-family:SF-2026-ARXIV-2612-01222 -->
+
+临时 spill 只能缓解本轮的热点；若某个 expert 的唯一状态随节点故障消失，其他 GPU 足够空闲也不能接着训练。更在意继续训练时，可把有限显存分成 expert 参数与 optimizer 状态的副本槽位：先按路由负载和最少副本数决定每个 expert 的复制数，再安排放置，使可能发生的节点故障之后仍有机会覆盖全部逻辑 expert。还有完整状态时，可以在幸存设备上重建通信组和执行计划，不必凑齐原先固定大小的 EP 组；热 expert 得到更多槽位虽可减轻负载偏斜，也会挤占其他 expert 的冗余。[Lazarus 首版 §§4–6](https://arxiv.org/html/2407.04656v1#S4) 的 10 GPU 逻辑节点实验显示通信超时和重配也是主要恢复成本，不能外推为物理故障域保证或固定恢复时限。副本存活不是同一训练 step 的一致性证明；任一必要状态缺失或无法验证一致恢复边界时，仍应回退到[已提交的持久 checkpoint](./35-checkpoint.md)。<!-- source-family:SF-2024-ARXIV-2407-04656 -->
+
 保持同一router图时，spill还能先按硬件资源拆成两阶段：标准EP完成跨域dispatch，机内把少量expert标为本轮可迁移，在固定expert计算期间由CPU按当前计数生成whole-expert搬运计划，再由NVLink Copy Engine复制相应权重和tokens。这样不必把GroupedGEMM切成很小的每expert流水，临时执行位置改变而logical expert不变；仍须以native weight/optimizer为权威，并把远端梯度合回原owner，该协议需另验，不能从搬运图推定已实现。静态expert的计算时间同时成为隐藏planning与复制的窗口。
 
 这份窗口不是免费资源：Copy Engine不占SM仍可能争用NVLink/HBM，whole-expert粒度在低EP或小热点时不够细，额外weight buffer也占显存。[FEPLB的H100/截层GLM5对照](https://arxiv.org/html/2604.19654v1#S2)有低EP backward反退，仅报告所测per-layer/straggler而非全训练收敛；约50us CPU与576MiB示例buffer须进成本账。复制无法被static compute隐藏、拓扑/梯度owner不兼容或净step收益不成立时，保留静态EP、原spill/replication或较低频规划，不由SM-free批准完全无竞争或全程等价。<!-- source-family:SF-2026-ARXIV-2604-19654 -->
+
+执行位置也可由本轮临时物化决定，持久分片不必随每个 batch 搬迁。[Hecate 首版 §3–4](https://arxiv.org/html/2502.02581v1#S3) 把每个专家的权重与优化器状态放在唯一 home shard；根据前几轮负载估计，本轮先用 `SparseAllGather` 只在需要的设备上物化部分副本。前向用后释放，反向需要时重取，`SparseReduceScatter` 将所有副本梯度归约回 home，由它更新参数和优化器。这与见到溢出后才搬运不同：用持久位置和短寿命工作副本解耦，换取可与 Attention 重叠的提前通信，但负载预测、两次物化和归约仍付费。当前路由的二次调整只有在所省等待超过新增通信时才值得；低偏斜、互联较慢或重取无法隐藏时，保留静态 EP 或只在极端热点发生时 spill。<!-- source-family:SF-2025-ARXIV-2502-02581 -->
 
 Reactive spill 等到 overflow 已经出现才搬运 token 或 weight；当下一批 router outputs 在 expert compute 前已经
 可见时，另一条分支可以提前规划少量 redundant experts，把热点权重预取到临时副本，并把不规则接收压力规整为
@@ -932,7 +1107,18 @@ precision、multi-node fabric、batch/concurrency、SLO 和独立复现并未完
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-19025 -->
 
+同步训练最容易保持单机语义，但在 MoE reinforcement learning 中，rollout 已经暴露下一批 token 的 expert routing。若仍等训练 forward 才发现热点，placement 只能被动承受 all-to-all imbalance。一个增量分支把已知 routing replay 当作下一批的 placement input：跨 batch 重排负责把样本移向更合适的 expert layout，批内 replication 负责吸收仍然存在的热点。调度器获得了未来负载提示，却必须把 policy/model revision、replay batch identity 与 placement epoch 绑定；routing 漂移或复制成本超过通信节省时，回退静态 EP placement。[受限证据：arXiv:2605.08639v1]
+
+<!-- source-family:SF-2026-ARXIV-2605-08639 -->
+
+### Expert Placement 与 Sample Packing 可以共享 Rollout Routing State
+
+RL rollout 已经产生 token-to-expert 路由；若训练系统仍分别优化样本 packing 与 expert placement，可能同时放大 attention padding 和 all-to-all。联合 planner 可以在 sealed planning window 内重放路由并共同选择两者，但 forward/backward 必须保持 logical routing、placement revision 和 sample assignment 一致。收益来自复用真实状态，代价是更强的 step sealing、元数据和 planner 开销。
+<!-- source-family: arxiv:2608.12146v1; semantic-body-binding: joint-expert-placement-sample-packing -->
+
 ### Owner-oriented Collective：通信算法也可以随参数所有权重写
+
+前面的 EP 分支改变执行位置，但一直保留 authoritative parameter/optimizer owner。这个 owner 不只是恢复元数据，也决定梯度最终需要送到哪里；因而布局优化还可以继续深入更新协议本身。
 
 标准 reduce-scatter/all-gather 先保持规则分片和 collective 对称性，最利于通用实现与故障推理。超大 MoE 或
 不规则参数布局下，若 optimizer state 已有明确 owner，仍按逻辑 tensor 均匀切分可能产生多余中转和拓扑错配。
@@ -982,6 +1168,12 @@ SCAPE 的作者实验只在 AdamS、GPT-345M/Llama-500M 的 32 张 GH200 完整�
 尺度或不同互联。因此长期结论不是“梯度可以固定在某个极高稀疏率”，而是：**通信压缩若改变 optimizer 的有效更新，
 support identity 与 optimizer state 必须共同成为 correctness contract，并由 loss、下游能力与系统时间联合验收。**
 
+支集也可以由节点共识变量的结构约束先产生，而不等全局同步后才剪枝：各节点先完成本地更新与节点级投影，leaders 协调活跃组的并集，按共同索引把值打包成连续 dense buffer，再做较小的跨节点 collective，随后回填并向节点内广播。[PruneX 的受限分支](https://arxiv.org/html/2512.14628v1#S3)把稀疏发生的位置移到慢链路之前，代价是改变优化协议、增加节点/全局共识与 dual 状态，而不是原 DDP 的无损传输替换。并集可比各节点的局部支集更稠密，必须按真实共同 buffer 计字节；多个结构投影依次执行也一般不交换，不能由各单约束合法继承交集精确投影或通用非凸收敛。其 ResNet/CIFAR-10 多 GPU 对照不证明 LLM 加速，剪枝仍有质量损失，去层级且去缩形状的消融不隔离单一收益。共同支集/排列、投影顺序、共识/dual 与 local-step 身份须一起保存，所有本地训练、mask 协商、packing/复制、同步回填及达标质量回归都计费；并集膨胀、质量或总费用失配时，保较低剪枝、较短本地周期或 dense 同步，不由少传参数批准原优化轨迹与净加速。
+
+不愿依赖上一轮mask稳定性时，还可以在同一步先协商当前更新的支集：各rank用同一随机矩阵投影局部梯度，先归约线性sketch，再按这份共同结果的row能量选出相同支集，最后归约这些位置的真实值。这样局部大项在全局相消后不必仍占传输预算，共同seed、reshape/row布局、选择次序与packed值一起定义collective输入；index-free只表示不需逐rank发送不同支集，不表示无需localindices、mask或两次同步。它以当前sketch测量换取对旧mask时间稳定性的较少依赖。
+
+[共享sketch的受限提案](https://arxiv.org/html/2510.26709v1#S4)给出这条两次归约接口，但无偏row能量不保证选中真实top-K；共享投影令不同行的测量相关，其所宣K/m期望收缩界存在合法重复row反例，因此不能由该界继承完整优化收敛或linear-speedup。较弱压缩资格、残差/momentum和实际质量仍须独立核验。投影、seed协商、排序/packing、两次collective、残差驻留与达到目标质量的全部训练均计费；关闭NVLink的有限单机计时不代真实多机或全程净速。支集一致性、压缩误差或净质量费用不合时，保共享随机支集、更高保留率与dense collective，不由少传标量或局部短step批准原SGD等价、普遍最优或生产扩展。<!-- source-family:SF-2025-ARXIV-2510-26709 -->
+
 共享低秩 basis 的梯度压缩还带来另一种延迟：server 必须先收到一批当前 updates，才能从它们估计共同子空间并发给 clients，供后续轮投影。因而“不同 clients 的 updates 在这一轮相关”不够；下一轮仍需足够的时间稳定性，且 reshape、中心、basis revision 与刷新轮次必须一致。完整 update 刷新、basis/均值下行、历史与残差维护都是通信合同的一部分，不能只按每个 client 送出的短系数计算节约。<!-- source-family:SF-2026-ARXIV-2604-14751 -->
 
 [联邦更新相关性的有限对照](https://arxiv.org/html/2604.14751v1)显示，不同层的 reshape 没有统一最优选择，更多 local steps 也会削弱某些模型的时间相关；更短的单轮表示可能因收敛更慢而增加总传输量。LeNet/ResNet 与小线性模型的元素数统计，不是带真实链路、拓扑和端到端训练的速度保证，某些 PCA 构造本身也不实用。应共同结算达到目标质量的轮次、所有上下行、basis 计算与临界路径；子空间漂移、维度或净费用失配时，保留 dense updates、已验证的固定压缩/残差方案或更频繁但明确付费的刷新，不由空间相关自签下一轮无损。
@@ -995,34 +1187,96 @@ support identity 与 optimizer state 必须共同成为 correctness contract，�
 
 以 element-wise optimizer state 做 ZeRO/FSDP 式分片，在更新可按参数局部计算时是合理的。矩阵级 Newton–Schulz optimizer update 却耦合整块矩阵，局部 post-processing 会让相同 checkpoint 在不同 layout 下产生不同语义。训练状态因此必须增加 matrix layout、collective algorithm、worker group 与 optimizer-step identity，把更新本身作为分布式矩阵操作并与 checkpoint 原子提交。论文在 embodied foundation model 与 LLM 训练中报告加速且性能接近 AdamW，但没有证明任意拓扑、矩阵形状或长程收敛与集中式实现等价。collective 中断、layout 漂移或数值分歧时应恢复最近一致 checkpoint，并退回已验证的 AdamW/旧 optimizer 路径；局部优化器与矩阵耦合优化器按更新结构共存。
 
-## 分布式训练必须保持哪些不变量
+## 更新提交：正确结果、完整状态与可重放执行
 
-**数学不变量：**
+通信完成只证明某一协议阶段结束，不证明本轮计算、梯度与 optimizer 都正确。前面的 owner-aware 执行还需要一条验收链：算子产生正确贡献，所有需要的贡献完整接纳，更新状态共同提交，随后才允许 checkpoint 或下一轮消费。检测、重放和融合更新分别守住这条链的不同边界。
 
-- Global batch 的 loss reduction 与单机定义一致。
-- 被切分算子组合后等价于原 operator。
-- Gradient 对应同一 parameter version。
-- Optimizer step 只在所需 gradients ready 后发生。
+### Silent Corruption 需要按 Forward、Backward 与 Update 分开防护
 
-**执行不变量：**
+Crash、NaN 或 collective timeout 容易被 runtime 观察；偶发 bit flip 或错误算术却可能产生有限数值，并沿残差、
+attention、gradient reduction 和 optimizer state 静默传播。只在 checkpoint 写入时做 checksum 能保护持久对象，
+但无法证明刚刚提交的 optimizer step 来自正确计算；对每个 tensor 做冗余计算又会把训练成本推高到不可接受。
 
-- Pipeline forward/backward dependency 正确。
-- Collective 在正确 process group 与相同顺序执行。
-- Padding、mask、RNG 与 dropout 在分片后符合模型语义。
+防护应匹配错误进入的位置：forward 中对少量高放大路径做重算或一致性 guard；residual/activation 检查负责阻断
+异常增益；backward 中用 exponent/finite-range 与梯度统计识别会被 collective 扩散的异常；optimizer commit 前再以
+step identity、replica agreement 和 bounded retry 决定接纳、重算 microbatch 或回滚 checkpoint。不同 detector 只拥有
+告警或拒绝提案，optimizer/step coordinator 才拥有全局更新提交权。
 
-**状态不变量：**
+这种分层以额外 recompute、metadata、false positive 和 replay 成本换 silent failure 的可定位性。阈值随模型、精度、
+loss scaling 与训练阶段漂移，过度保护会比偶发错误更昂贵；短作业、可靠硬件或可接受重跑时，checkpoint + ordinary
+finite checks 仍是合理基线。TrainSDC 的注入实验覆盖披露的 0.6B/1B 模型、稀疏/稠密错误与给定训练栈，支持
+forward/backward failure mechanism 不同及其有限开销防护，不提供生产硬件自然故障率，也不证明检测完备。
 
-- Checkpoint shards 属于同一 logical step。
-- Resume 后 parameter、optimizer、scheduler、data cursor 一致。
-- Resharding 不丢失或重复 global tensor regions。
+<!-- source-family:SF-2026-ARXIV-2608-30769 -->
 
-### Phase-linked Run Identity 连接系统优化与模型证据
+同样的分层判断也适用于软件语义错误，而不只硬件bit flip。Loss能够下降，只说明当前实现沿某条可优化路径运行；它不能证明加载的是正确checkpoint、resume保住了状态，或Attention/路由等算子实现了原模型。可分别以官方资产或保存状态核生命周期不变量，以独立数值reference核关键算子，再观察训练recipe的收敛与能力，不能让后一层代签前两层。[一项受限训练栈审计](https://arxiv.org/html/2611.13393v1#S4)确实发现能通过convergence的静默故障，但少数层/一步匹配不证明长期全图正确，共用reference也会共漏。缺可信reference、检查未完成时应记未判，而不是pass；规则与参考实现还须绑定版本。独立重算、噪声阈值校准、故障注入、长程回归和人工诊断都有费用，常规训练仍可保分层抽检与成熟基线，不把有限故障发现率变成检测完备或自动修复保证。
 
-大规模 post-training 的系统优化不能只由 MFU 或 step time 验收。一次 CPT→SFT 链应把 data contract、run/checkpoint lineage、parallel/kernel/topology revision、matched evaluation 与最终 artifact 连接起来；某阶段更快、数据更多或 domain score 更高，都不能静默覆盖 general-capability gate。
+<!-- source-family:SF-2026-ARXIV-2611-13393 -->
 
-该 contract 用更高的 registry 与复测成本，换取跨阶段归因和 rollback。小规模或单阶段实验仍可保留更轻的 run record，但只要 checkpoint 被跨阶段消费，生产者与消费者就必须共享不可歧义的 artifact、data 和 runtime identity；数据与 SFT objective 的语义分别回到第 27、29 章。
+### Exact Training Replay 需要冻结 Operation Schedule
 
-只看“每张卡分到了什么”不足以判断训练正确。
+参数、optimizer state 与随机种子不足以重放一次分布式训练：kernel reduction order、sample/batch order、collective operation order 和 rank assignment 都会改变数值轨迹。可审计路径应冻结这些 schedule identity，并允许从任意 step checkpoint 重放局部区间；collective auditor 的 coverage 与样本分配也必须随 artifact 保存。<!-- source-family:SF-2026-ARXIV-2609-17380 -->
+
+固定顺序、密集 checkpoint 和 audit artifact 会降低吞吐、增加存储且限制硬件 portability。生产训练可以保留非 deterministic 高吞吐路径，但必须把 statistical reproducibility 与 exact replay 分开声明；作者 1B-scale artifact 只证明可行性。
+
+固定operation顺序还不足以保证跨实现得到同一bits：每个基本运算的舍入、允许的中间精度，以及复合算子怎样展开成原语图，也必须相同。一个受限路径先要求基本运算正确舍入，再分别固定顺序求和或pairwise tree，并为不同复合图保留不同API；这样绑定的是算术语义与执行schedule两层，不是任意归约顺序都得到精确和。[RepDL的FP32设计](https://arxiv.org/html/2510.09180v1)禁unsafe重排但仍启用FMA contraction，因此不能把规则简化为禁止所有融合，也不能静默混用乘加与两次舍入。默认顺序求和可利用多个独立输出并行，独立任务少时仍会损吞吐；原文没有完整跨硬件性能矩阵，低精度/TensorCore也未获同一保证，不能由设计说明批准通用轻微开销。原语实现、图/API、dtype、舍入/编译规则、RNG与分布式顺序须随artifact共同冻结，替换原语、固定归约、测试/重放与维护都计费；覆盖或预算不足时保留成熟高吞吐路径与声明范围内的统计复现，需要exact replay的局部则另用已验算术/图，而不把固定seed、某个deterministic开关或局部bitwise一致当整次训练可移植证书。
+<!-- source-family:SF-2025-ARXIV-2510-09180 -->
+
+### Generated Training Engine 必须沿 Evidence Ladder 晋级
+
+面向场景自动生成 kernel/execution plan 可以超越通用框架，却不能让优化 Agent 同时充当 correctness oracle。Admission 先以冻结 golden reference 与 harness 建立 bit-for-bit anchor，再按预声明 gate 单调放宽到 trajectory parity、最终 downstream parity；每次放宽都保存失败探索、编译器、硬件与数据顺序，不能让失败方案污染下一 baseline。<!-- source-family:SF-2026-ARXIV-2609-13645 -->
+
+Harness 与长程重跑成本高，training-quality parity 也不等于数值等价。作者七个 H100/Ascend 设置和三个 engine 只证明受限可行性；reference 不可信、轨迹无法比较或硬件漂移时，应回退成熟通用框架与更严格 gate。
+
+### 从 Layer Collective 到 Minibatch Commit
+
+Collective barrier 让所有 ranks 对每层状态达成共同进度，最适合负载均匀、通信库优化成熟和恢复语义优先的
+训练。变长 SFT/RL 中，各设备计算时间明显不同时，每层 barrier 会反复放大 straggler。一条中间路线保留
+同步 optimizer step，却把参数/梯度交换改成按需 point-to-point：
+
+```text
+authoritative parameter / optimizer shards
+→ worker fetches next parameters when ready
+→ worker pushes gradient contribution
+→ owner accumulates by minibatch identity
+→ minibatch commit gates optimizer update
+```
+
+这不是 async SGD，也不是回到 central Parameter Server：ownership 仍分散，算法同步点只是从 layer 推迟到
+minibatch。它获得独立 microbatch progress，却放弃 NCCL collective 的层级带宽优化，新增 gradient
+dedup、late/missing worker、minibatch commit、daemon recovery 与 backpressure。短序列、负载均衡或跨节点
+P2P 较慢时 FSDP collective 仍更好；故障/elasticity 未定义时也不能把吞吐重叠视为正确恢复。
+
+### Gradient 不必在 Backward 与 Optimizer 之间完整物化
+
+传统 reverse-mode 先把每层 weight gradient 写入全局内存，再由 optimizer 读回。这个两阶段边界让职责与调试都很清楚，却使大量 gradient 在 backward 与 optimizer 之间同时存活。条件允许时，可以在 backward 产生某层 gradient 时，由 fused optimizer path 立即消费、更新并释放；register 或 on-chip state 只拥有本层临时值，optimizer/step coordinator 仍拥有全局 step commit。TP shard、overflow、clipping、accumulation 与 checkpoint identity 必须共同版本化，不能因融合而省略。
+
+它用更低的 gradient materialization 和 memory traffic，换取更窄的 optimizer 支持面、更复杂的 kernel fusion、调试与低精度/累积顺序。需要完整 gradient inspection、optimizer 不兼容、数值分歧或 recovery 无法复现时，应回退 materialized-gradient 两阶段基线。作者的内存和速度结果只绑定披露的 optimizer、batch、GPU 与 Megatron 路径。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-22932 -->
+
+不必把这条路径做成 on-register 融合：对 AdamW 这类逐元素、独立参数更新，也可在每层 batched expert tensor 梯度完成后由 hook 更新并释放，把专家梯度驻留从全层求和压到最大一层；hook 粒度是执行条件，同一 MoE 每层两份 tensor 给出 $2L$ 次回调，逐 expert 切片却为 $2EL$ 次，省同样内存也可能更慢。代价不是免费保持原算法：专家不能再参与需要全部梯度的 global-norm clipping；每 microbatch 触发 hook 还会把一次累积更新变成多次参数与 Adam 状态更新。单 microbatch、不裁 expert 梯度时的等价，不可外推为原全参裁剪或 gradient accumulation 等价。[受限单 GPU 对照](https://arxiv.org/html/2611.03577v1#S4)中，相同更新规则下一个模型几乎不加速，activation 主峰时内存收益消失；allreduce 后更新尚未实现。回调、optimizer kernel、完整质量回归与恢复费均计入；需要全局裁剪、累积或分布式同步时，保留 materialized 梯度与 step 末更新，不由小 batch 省显存批准普遍提速。<!-- source-family:SF-2026-ARXIV-2611-03577 -->
+
+### Optimizer State 的压缩必须验收更新误差
+
+分布式训练中的 optimizer state 往往比参数本身占用更多内存；低比特或非均匀表示可以降低驻留与通信压力，但压缩率不是正确性合同。真正需要约束的是解码后的 update error、不同 state 分布和 scale 下的稳定性，以及最终训练 loss。只有这些量在目标优化器、精度和训练阶段上成立，压缩 state 才能视为可替代的训练状态，而不只是更小的文件。
+<!-- source-family: arxiv:2608.22322v1; semantic-body-binding: optimizer-state-update-error-contract -->
+
+### 二阶 Optimizer State 可以移出关键路径，但一致性成为 Runtime 状态
+
+把全部二阶统计留在 GPU 并同步更新，语义最直接但会占用显存和 step critical path。异构内存与 hook-driven overlap 可以把部分状态、预条件计算和更新移到 CPU/其他 memory tier，并以 bounded staleness 消化延迟：
+
+```text
+gradient event
+→ versioned second-order state update
+→ overlapped heterogeneous execution
+→ bounded-staleness preconditioner
+→ parameter commit
+```
+
+这用显存与 overlap 收益换取传输、hook 顺序、陈旧统计和故障恢复。Runtime 因而必须拥有 state version、接受窗口和回退路径，不能让异步完成静默改变 optimizer 语义；模型较小、二阶状态可驻留或收敛对 freshness 敏感时，同步 device-local update 仍更可靠。
+
+<!-- source-family:SF-2026-ARXIV-2605-16184 -->
 
 ## 并行策略怎样消费通信原语
 
@@ -1068,6 +1322,9 @@ TP collective 高频且延迟敏感，通常优先放在节点内高速互联；
 
 数学上合法的 rank grid 可能把最频繁 collective 放到最慢链路，造成 GPU 大量等待。
 
+去中心化训练还要共同选择“谁与谁混合”和“每轮链路给它多少容量”，而不只把既定collective映射到设备：对固定无向图，把非负对称双随机mixing的共识收缩代理、逻辑边数与node/link/port资源放入同一建图问题，再比较更多邻居减少的迭代数是否抵消更慢的单轮。[BA-Topo的有限分支](https://arxiv.org/html/2512.07536v1#S4)采用整数/谱约束分裂与局部求解；资源使用等式、整数度数、连通性及各副本残差仍须验收，返回一个数值解不证任意预算可行或全局最优。共识谱代理也不直接等训练到同质量的时间，固定图条件不能转给异步、动态带宽或任意LLM。实测单卡/链路常数校准出的多节点时间仍是模拟估算，有限CIFAR对照有更差稀疏度/目标口径，不充作真实多机端到端提速。全部容量测量、初始化/建图与PSD/稀疏求解、拓扑分发/恢复状态、逐轮通信和独立同质量回归均付费，短任务还须摊销准备费。图可行性、质量或净预算不合时，保已验证的固定mixing、较保守连接或同步collective，不由较小谱半径、少边或求解器收敛批准无损扩展与生产SLO。
+<!-- source-family:SF-2025-ARXIV-2512-07536 -->
+
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-24326:start -->
 单机房内固定 rank placement、hierarchical collective 和经验调优，在 failure domain 单一、路径稳定时最容易复现。训练跨越楼宇或园区后，链路层级、可用 path、尾延迟和故障相关性同时改变；只调 collective algorithm 而不改变 placement，往往把最频繁通信放进最不稳定的域。此时 planner 需要在同一冻结输入上联合搜索 placement、path 与 collective schedule，并把 topology revision、failure domain、带宽/延迟模型和 plan epoch 写入执行身份；communication runtime 仍拥有 collective 语义与 completion，搜索器只提出候选计划。
 
@@ -1079,7 +1336,25 @@ TP collective 高频且延迟敏感，通常优先放在节点内高速互联；
 
 [必要模型与 packet 仿真](https://arxiv.org/html/2602.10468v1)把无同轮同hop link-sharing作为下界可取等的条件；等大小流、固定hop与重配时间的特例不授通用最优，贪心packing也有反例。应将重配次数、传输瓶颈、contention及测得的重配费用一起选计划，而不是只择短路径。扫费用后挑出的最大模拟收益不是GPU训练提速或真实光交换器验证；模型、拓扑或净收益失准时，静态hierarchy与已验证collective继续作为回退。
 
-### Teacher 与 Student 不应共享一份并行 Plan
+### 可重构 Fabric 要让 Topology Revision 进入 Collective Plan
+
+固定拓扑上的 collective schedule 易部署且可复现，但在链路可重构时会浪费临时可用带宽。复用 subring 并结合 Bruck-style 交换，可以为 AllReduce、AllGather、ReduceScatter 与 All-to-All 重组通信路径；执行资产必须绑定 topology revision、rank mapping 和 collective semantics。<!-- semantic-body-binding:SF-2026-ARXIV-2605-12766 -->
+
+重配置控制、计划生成与故障恢复会增加复杂度，收益也受具体 fabric 和消息规模限制。拓扑变更过快、计划成本超过通信节省或容错性下降时，应回退稳定 ring/tree schedule。
+
+另一个复用边界来自训练阶段，而非拓扑随意重连：当 context parallel 的序列交换与 expert parallel 的 token 交换在计划中不同时占用链路时，可以让两种 phase 复用同一受约束 rail/port 的可切换光通路，避免为峰值不重叠的通信各自预留一套物理资源。复用许可来自实际 phase 的互斥和链路容量约束，不能把同一条带宽同时记给两个 collective；CP/EP 的逻辑切分、rank 与 collective identity 仍由原并行计划保持，物理 planner 只决定何时连接哪些端点。
+
+这条路径要把切换时间、phase 重叠、端口/封装内资源和 plan revision 一起纳入 step 成本；流水线或计算通信 overlap 改变后，原先互斥的 phase 可能竞争同一链路。作者在 chiplet、HBM 与光端口联合规划中的模拟结果只支持所测训练配置和假设，不是已部署集群吞吐，也不保证交换故障后可恢复。切换成本超过节省、实际流量偏离规划或无法验证互斥时，应保留独立链路、静态 ring/tree 或更保守的共享时段；持久恢复仍交给 checkpoint 合同，而不从光通路可重构性推导状态安全。<!-- source-family:SF-2026-ARXIV-2604-18909 -->
+
+有了 phase 计划，实际 dispatch 还需在错峰的 ranks 之间确认连接已经可用。一个受限光通路接口将通信 group、operation index 与受影响 stage sub-mapping 绑定：相关 ranks ready 后，controller 请求重配并等 OCS ACK，再向该组发 ACK 允许通信；当前 CUDA 通信 completion 才触发下一安全窗口的 provisioning。[Opus 的必要协议](https://arxiv.org/html/2602.12521v1)中，异步推进的 PP stage 不能只用一个 phase lock，每次 Send/Recv 两端都要登记，未受影响映射继续使用。前几个 step 的 profile 能提出下一连接，却不证明后续流量或任意故障下不会丢包。真实可用延迟还含 NIC firmware：受测 switch 控制约 200ms，但 firmware 约 3–10s；排除此瓶颈的 emulation 不是生产端到端验收，只有 PP、无需重配的配置仍有约 6.46%逐 operation 控制开销。同步、profiling、重配和恢复都要计入 step，漂移或 ACK 失败时停止 speculative 切换，回退稳定 ring/独立链路、重试或 checkpoint/restart，不由 ready/ACK 顺序自授形式化容错安全。<!-- source-family:SF-2026-ARXIV-2602-12521 -->
+
+MoE 的 expert parallel 又提供了一个更窄的重配时机：同一层的专家仍在同一组内，同轮前向分发、回收及对应反向用的是同一批 token 路由。gate 之后才知道这一轮的收发计数，不能据此事前预测首个前向分发；后续可沿用同层同轮的收发需求，为重流量端点对开区域光路，未分配光路的传输仍走电网络。这里复用的是同轮的流量需求，不是跨轮的路由决策，也不把原专家身份交给网络控制器。[mFabric v1 §3–7](https://arxiv.org/html/2501.03905v1)区分了三层证据：128 个 Hopper GPU 的观察来自既有生产网络，不是 mFabric 部署；32 张 A100 原型的迭代对照排除了实测较慢的 NIC 激活；大规模收益来自仿真。只在本地热点明显、光路可用后的净节省为正时重配；热点分散或就绪晚于可隐藏窗口时，静态电网络仍有价值。<!-- source-family:SF-2025-ARXIV-2501-03905 -->
+
+光通路计划还可以从单个 collective 扩展到整个 iteration 的 compute/P2P dependency graph：消息何时 ready、何时开始和 switch 连到哪些端点必须共同选择。同一对端点的电路可跨消息延续，计算窗口有时能隐藏重配；只汇总流量会丢失 readiness，重配次数最少也不等于 makespan 最短。这里新增的是既定 DAG 上的时间—拓扑联合计划，不改变前面的 collective 语义与状态提交职责。
+
+[Flux 的受限调度模型](https://arxiv.org/html/2609.25949v1)只在 atomic message、已知 duration/DAG 等约束中求解最优；MILP 最坏指数成本、8 GPU 模拟及无限 NIC buffer 假设不是集群运行事实，低重配延迟时简单 Rotor 仍有竞争性。数据依赖的 expert 路由、profile 漂移和真实 buffer backpressure 会破坏先验，额外求解/重配必须计入 step。先验不足或收益不抵计划成本时，保留静态 collective、既有互斥 phase 复用或反应式调度，不把模型内最优授权成任意训练的在线最优。<!-- source-family:SF-2026-ARXIV-2609-25949 -->
+
+### Teacher 与 Student 何时需要不同的并行 Plan
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-27797:start -->
 知识蒸馏在 teacher 与 student 规模接近、激活生命周期相似时，可以复用同一份并行布局；当 teacher 主要执行推理、student 还要保存反向与 optimizer state 时，对称切分会把两类不同的显存和通信 critical path 强行绑在一起。更合适的做法是分别规划 teacher 的推理分片与 student 的训练分片，并把版本化 teacher output、buffer ownership 和消费顺序定义为两者之间的显式 handoff，而不是假定它们共享 rank topology。
@@ -1104,6 +1379,8 @@ weak scaling    workload grows with device count
 
 只报告 GPUs 增加后的 samples/s，可能把更大 batch 当成系统加速。
 
+低带宽下还可减少同步频率：让各副本从共同参数做若干 local steps，再把本地位移当作 pseudo-gradient 聚合给外层 optimizer；这已改变了逐步同步 SGD 的优化路径，不能仅按相同 global batch 宣称等价。外层聚合仍会阻塞时，一条[受限双状态分支](https://arxiv.org/abs/2611.17991)交替计算两份参数的 local trajectory，让前一阶段的通信与后一阶段计算重叠，再以同一组全局聚合量提交各副本共同的 outer update，而不让各副本用自己的 fresh correction 各自更新。这里的一致只指 outer 参数在副本间相同，作者的无陈旧也针对这套 current-pair 算法，不是复现原同步轨迹或让两份参数始终相等；两阶段样本数、inner/outer optimizer 状态及动量平均必须共同分账。额外 state 的 CPU 搬运只有在 local compute 窗口足够时才能隐藏，所给 SGD 收敛条件不自动担保实际 AdamW/Nesterov；不满足带宽、容量或独立质量目标时，保普通同步、较少 local steps 或已验 local-update 路径，不以较短通信轮时间批准同质量训练净速与故障容忍。<!-- source-family:SF-2026-ARXIV-2611-17991 -->
+
 ### 并行策略的目标不能停在最短单步时间
 
 为整个训练固定一套 DP/TP/PP 与 batch 配置，在模型 shape、网络和优化动力学稳定时最容易复现；离线搜索最短
@@ -1120,6 +1397,10 @@ GPT-2/Llama 类配置与特定集群上支持“领先策略会随训练阶段�
 模型、数据、optimizer、网络或目标指标。
 
 <!-- source-family:SF-2026-ARXIV-2609-07236 -->
+
+即使固定训练步数和质量目标，最短 step 也未必给出最短作业时间：不同节点数、保存开销与恢复方式会改变正常运行之外的账单。可把有效计算、checkpoint 保存、故障恢复和重放工作共同计入候选 plan，再绑定故障人口与测量单位比较。[一个受限成本模型](https://arxiv.org/html/2511.09837v1#S3.SS4)按节点故障率和总运行时长估计故障数，并用分层恢复均值与半保存间隔估算中断成本；这不是任意相关故障的概率定律，较短 step 的条件单调性也不能跨不同节点数或故障率直接搬用。原策略相关故障概率和全局端到端最优仍待验证，局部预测准确不等整次长训练已获最优计划。可靠性校准、保存与恢复profile、搜索及真实回放均付费；历史故障人口、正可行区间或预测失配时，保留较保守的固定plan与可信checkpoint，不以吞吐或一条闭式间隔批准全局最优和生产完工时间。
+
+<!-- source-family:SF-2025-ARXIV-2511-09837 -->
 
 ## Scaling Efficiency
 
@@ -1154,11 +1435,21 @@ efficiency = 6000 / (8*1000) = 75%
 
 平均 GPU utilization 可能掩盖少量 ranks 的关键路径等待。需要 per-rank step time、collective timing 和 input wait distribution。
 
+同步放大也可在不改变交换结果时缓解，但条件比“collective 支持非阻塞”更强：如果相邻 batch 既不消费彼此结果，也不更新共同查表状态，快 rank 可带着有限个未完成的交换先推进下一批。每个结果仍绑定原批次，超过滞后窗口要等待最老未完成项，尾部必须排空，不能用上一批结果补当前批。[BLS all-to-allv 的受限 DLRM 对照](https://arxiv.org/pdf/2512.19342v1)用 FIFO 请求与结果缓冲实现这一边界；这不是允许训练梯度陈旧，也不跨有前一 token 依赖的解码。
+
+额外缓冲和通信进展会争 CPU、内存与链路。在八 ARM 节点的测试中，随机不均与抖动可从重叠获益，但真实均衡查表没有一致改善，持续的慢 rank 仍会在窗口耗尽时阻塞。独立性、约定容量或实测收益不成立时，保留每批同步或同迭代内非阻塞重叠，按完整延迟和吞吐验收。 <!-- source-family:SF-2025-ARXIV-2512-19342 -->
+
+热差异还可能通过同步与资源争用放大，而不只在 step 末尾表现为等最慢卡：较快 GPU 先进入 collective，可能与本地 compute 重叠更久；若两者争用执行资源，leader 的计算核反而被拖长。应联合看逐核开始时间、compute/communication 重叠、温度/频率与整步耗时，而不把一个 overlap ratio 当作收益。[两台 MI300X 节点的受限诊断](https://arxiv.org/html/2511.09861v1)据此用跨 GPU 的 kernel lead 轨迹提出功耗重新分配候选；相同工作负载下的相关与局部调节结果，不证明所有硬件的唯一热因果，也不使提高 straggler power 成为通用修复。采样、稳定期、调节和硬件功耗边界均有成本，原按 kernel duration 汇总的吞吐不是完整训练完工时间；同 lead 的退化输入还须显式处理，不能由伪码默认可靠收敛。热状态、争用或节点预算失配时，保留原功耗控制与保守通信重叠，重新profile而非直接移用一次校准，更不把局部省电比例外推成数据中心或设备寿命保证。
+
+<!-- source-family:SF-2025-ARXIV-2511-09861 -->
+
 若局部时延会抖动，规划器还可把算子成本保存为分布，而不只把平均值代入关键路径：按训练DAG组合串行和并行部分，再通过采样处理pipeline重叠，比较放置与局部波动对整体分位的影响。[PRISM的受限模型](https://arxiv.org/html/2510.15596v1)用Gaussian近似及独立性简化方差相加与CDF乘积，相关网络拥塞、共同降频或非Gaussian尾部不自动满足；平均误差小也不表示分布误差小。64H200上的验证与更大规模投影必须分开，模拟减少某个kernel方差或更换节点位置不是实际部署收益。Profile人口、DAG/并行计划、分布/相关假设与预测版本须共同保存，采样、拟合和真实回放回归均计费；相关性、尾部或调度身份失配时，保留实测per-rank/collective分布与保守计划，不从模型p95签发集群SLO或任意规模净速。
 
 <!-- source-family:SF-2025-ARXIV-2510-15596 -->
 
-异构切分也不能只用整题耗时的倒数分配 rows：kernel 的 tile 数与可同时驻留的 programs 决定离散 waves，小切片可能与大切片同价，或被特定kernel的固定floor主导。应测目标shape下的分段 $T_d(r)$，以最慢设备完成时间和真实communication联合选择切片，允许某设备分到零行，而不是把每个设备都加入当作并行性的证明。该问题不同于前面异构worker更新频率的优化语义；这里尚未改变模型更新，只改变一次算子的合法输入分区。<!-- source-family:SF-2026-ARXIV-2610-22769 -->
+异构训练模拟还需把layout变化转成通信成员与数据块，而不只给每个算子换设备延迟：沿layer边界识别同步group，按不同TP切分的公共chunk组织resharding/ring，再为各设备group生成trace并显式保pipeline barrier。[Xsim的受限模型](https://arxiv.org/html/2606.26633v1)把布局、collective和straggler等待接起来，但GPipe实现不等已支持1F1B，LCM界还依赖TPdegree≤8。节点内同构、scale-up近无排队与多ring理想并发不保证真实NCCL竞争，孤立collective小误差也不能替混合训练准确性。单iteration/混合硬件协议和同构surrogate基线各有边界，模拟计划获益不是实测加速或完整TCO。Profile/trace、layout/chunk身份、拓扑/ring与模拟校准均付费；并发、trace或尾部失配时保实测per-rank/collective回放、规则同构plan与较窄模拟人口，不由预测均值或模拟器runtime签发生产容量/SLO。<!-- source-family:SF-2026-ARXIV-2606-26633 -->
+
+异构切分也不能只用整题耗时的倒数分配 rows：kernel 的 tile 数与可同时驻留的 programs 决定离散 waves，小切片可能与大切片同价，或被特定kernel的固定floor主导。应测目标shape下的分段 $T_d(r)$，以最慢设备完成时间和真实communication联合选择切片，允许某设备分到零行，而不是把每个设备都加入当作并行性的证明。该问题不同于后文异构worker更新频率的优化语义；这里尚未改变模型更新，只改变一次算子的合法输入分区。<!-- source-family:SF-2026-ARXIV-2610-22769 -->
 
 [三vendor attention 的纠错与shape扫描](https://arxiv.org/pdf/2610.22769v1)以固定kernel/版本重跑发现两个独立混杂：四ranks共用同一GPU抬高compute，default MPI transport即使GPU已正确绑定仍抬高Gatherv。原job缺hash/sampler，不能反推它各项成因占比；CUDA可能在MPI_Init过早初始化也仍是假说。A100 staircase支持tile-wave模型，MI100约600ms的旧floor可由worker/key-chunk配置大幅改变，不能贴为设备固有属性；tuned后的完整ensemble尚未重跑。物理UUID/PID、pre-Python绑定、transport/编译/warmup和barrier后仅计通信的窗口需共同保留，profile/收集/合并全付费。单次attention、不同fp32/fp64实现和有限重复不签训练加速；模型或环境失配时保留同构切分与重新测量，不把较佳局部曲线当已测ensemble结果。<!-- source-family:SF-2026-ARXIV-2610-22769 -->
 
@@ -1175,6 +1466,8 @@ efficiency = 6000 / (8*1000) = 75%
 Elastic membership 对纯 DP 相对容易；TP/PP/EP layout 改变通常需要 reshard 或重建模型。第 35 章的 checkpoint correctness 是分布式容错的前提。
 
 启动恢复之前，还应先解释一次健康 iteration 本来应有多慢。固定 token 总量并不固定 Attention 成本：采用阻断跨文档注意力的 packing、各段长度为 l_i 时，相关工作随各段平方和 Σl_i² 变化，而 MLP 更接近总 token 数的线性项；再沿真实 forward、activation-backward 与 weight-backward 的 pipeline 依赖组合，才得到当前 workload 的健康时间预期。一个[受限故障诊断分支](https://arxiv.org/html/2605.06374v1)先用 warmup 校准该模型，将仍不能解释的 changepoint 送进一步 validation，而不是把长度变化或每次时延 spike 直接当 fail-slow；作者使用的25%只属其配置，不是通用诊断阈值。它增加 profiling、预测失配与漏检成本，不能识别没有可见时序信号的 silent corruption。检测成立后，改变 TP/PP/DP 仍须重建 communicator、连同 parameter/optimizer 一起迁移或重分片；缺少可信当前 state 时回最近 committed iteration。有限注入故障与短程 loss 重合不证明任意重配或最终收敛等价，模型失配、状态不全或恢复费用过高时，保留原检测、静态 plan 与 checkpoint 重启。 <!-- source-family:SF-2026-ARXIV-2605-06374 -->
+
+训练步已经变慢时，collective 计时只能先缩小排查范围，同组其他 rank 可能在等待真正的慢点。[FALCON 初版的验证流程](https://arxiv.org/html/2410.12588v1#S4.SS3)先利用重复的通信调用估计 iteration 间隔，再短时启用 CUDA events 找可疑组。在能够安全暂停训练的条件下，以相同 payload 分批探测已知通信拓扑，每批覆盖互不共用端点的点对点路径。论文所设的单 ring 为偶数 rank 两轮、奇数 rank 三轮，树为四轮。设备算力另用并行 GEMM 验证。轮数限定的是探测排程，实际暂停时长还受链路、排队和探测扰动制约。未知拓扑、共享拥塞在暂停后消失或无法确认安全停点时，应保留作业记录，回到受控诊断。探测结果只定位慢点，恢复训练仍要独立验证共同 step 和状态。<!-- source-family:SF-2024-ARXIV-2410-12588 -->
 
 但成员没有消失、只是部分 NIC 或链路失效时，重建整个 group 可能扩大恢复范围。若同一 GPU buffer 已向备用 NIC 预注册，通信 runtime 可以先诊断故障路径，再以 chunk completion 和 ACK 界定最后可信进度：发送端退回首个未完成 chunk，接收端重置到最后确认的进度，再迁移重传，接收 kernel 不消费尚未完整写入的 RDMA 数据。保留原 participant、tensor 和 step identity 才使这条分支不同于 elastic membership；“发现备用路径”本身不能授权从任意位置继续 collective。
 
@@ -1198,6 +1491,20 @@ best-effort cancellation 不能安全地强杀已阻塞在 native collective 的
 二次阻塞，不是自动恢复 peer。低风险单进程任务仍可直接等待全部结果；分布式失败后必须重建或显式恢复 process group。
 
 <!-- source-family:SF-2026-UNIRL-258 -->
+
+### Live Reconfiguration 需要 Target World 与显式 Commit
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-22014:start -->
+传统弹性训练通过 checkpoint、退出旧 world、再用新 world 重启，恢复边界清楚，却把存储和重新初始化放进关键路径。Live handoff 可以在当前 world 继续训练时并行准备 target world，以有界额外内存传输参数、optimizer 与并行状态；只有目标布局、版本和状态完整性通过验证后，controller 才提交切换。源 world 在 commit 前仍拥有训练进度，target world 只拥有候选执行状态。
+
+双 world 会临时消费显存、初始化容量、网络带宽，并可能干扰正在运行的 step；混合并行布局还要求明确 rank mapping、state transform 和切换点。现有 exact-v1 只支持作者披露的 workload 与条件，不证明任意模型、故障或拓扑都能无停顿迁移。准备错过 warning window、传输校验失败或 commit 无法原子化时，应中止 handoff，继续旧 world，并回退既有 checkpoint/restart 路径。
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-22014:end -->
+
+能够切换 world，不等于值得让同一 GPU 池里的健康作业也停下来重配。[Unicron 首版的重配目标](https://arxiv.org/html/2401.00134v1#S5.SS1)将作业优先权乘以该配置下可达的聚合 FLOP/s，记为 WAF；低于最低资源要求则计零。用新配置的 WAF 乘预期可维持时长，再按旧 WAF 乘过渡时长扣除停顿损失；后一个成本只记给 worker 数改变或有 worker 故障的作业，不能向未受影响的作业一律收费。这样，借卡能否让故障作业更快恢复，要同健康作业为让卡而失去的进展一起比较。验收时在同一观察窗对照只重配受影响作业与跨作业重配，记录作业权重、受影响集合、实际停顿和目标配置持续时间；指定并发负载与故障轨迹上的累计 WAF 不代表等质量训练进展，也不替代上面的状态提交校验。若吞吐曲线、恢复停顿或持稳时间估不准，保留仍健康的分配，先按已验路径恢复受影响作业。<!-- source-family:SF-2024-ARXIV-2401-00134 -->
+
+Target world状态齐全还要说明随机性跟谁迁移。失败后把原microbatch分给幸存DP ranks、再把层移到另一PP stage，即使globalbatch和weights相同，目标rank本地dropout流也可能让同一样本走不同计算；一条受限分支为迁移样本保留原数据分区的RNG，为迁移层逐次移交对应随机进度，并按真实microbatch人口恢复梯度归一。[ElasWave的精确v1](https://arxiv.org/html/2510.00606v1#S4.SS4)因此把逻辑sample/layer与RNG的对应纳入弹性计划，而不只保存一组物理rank seed；这仍不消除浮点归约顺序变化。
+
+该机制用额外RNG备份/传输、snapshot与重分状态换更接近原run的计算，不能把参数恢复、统计同分布、loss接近和bitwise相同混作一次验收。原96Ascend吞吐测试与8→7NPU的LoRA一致性测试范围不同，剩余任务差异和全部host/迁移/回归费用仍保留；目标映射、随机进度或可恢复冗余不可信时，停止live切换，回已提交checkpoint及已验静态world，不由恒globalbatch或局部更低loss差批准任意故障恢复。<!-- source-family:SF-2025-ARXIV-2510-00606 -->
 
 ### 从同步重启到有提交边界的异步追赶
 
@@ -1226,9 +1533,14 @@ phase + tensor/round identity + admitted loss budget
 这里“模型能容忍”不能由网络层自行推断，单个 workload 的经验阈值也不能写成通用 40%。该机制以更复杂的收敛证据、bitmap state 和 silent-corruption 风险换较短 tail；scale、optimizer、compression 或数据分布改变后必须重验。高精度小模型、稀有 loss 或没有独立 convergence audit 时，可靠重传仍是默认。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-01989:end -->
 
-### 通信对象从无类型字节演进为有版本的训练状态
+## 通信对象从无类型字节演进为有版本的训练状态
 
 把训练通信看成 tensor bytes 的搬运，在同步 step、固定 collective 和单一权重布局中最容易验证：发送完成、字节一致，所有 rank 就可以进入下一阶段。训练进一步解耦为 rollout、trainer、异构 Context Parallel 与可恢复 collective 后，仅校验 bytes 已经不够。接收方还需要知道这批数据属于哪个 model 或 policy revision、哪个 collective round、哪一种布局，以及它是否满足下一阶段的 commit 条件。通信语义由此从 payload 传输上升为 **typed state transition**。
+
+训练状态身份正确之后，还须说明它在传输两端怎样物化。一个[受限联邦消息分支](https://arxiv.org/html/2511.16450v1)在server发task、client收task、client发result与server收result四个方向挂量化/反量化filter：线上的低比特表示减少payload，本地训练与聚合转回原dtype，但反量化不恢复已丢信息。序列化则可按container成员逐项传送，或把文件拆成有界chunks，避免先把整个大object编码成同一份驻留buffer；网络已分包不等应用没有全量物化，item路径仍受最大单项大小限制，file路径又支付磁盘读写。应共同保存model/base、四向编码规则与metadata、成员/文件边界、重组与完成身份；分块不替原状态发布事务，也不自动提供零拷贝或故障恢复。
+
+Llama3.2-1B/Dolly15k的single-client/single-site评价与一次权重传输，只支持局部payload和系统峰值取舍，不证多站non-IID多轮收敛。4bit还有metadata，不能只用位宽比算全网络收益；file路径虽比普通/按item路径占更少峰值，却把所测job从47/50秒拉到170秒，流式不保证更快。量化、反量化、重组/拷贝、全部磁盘/网络、训练聚合与质量回归都计费，hardware/网络bandwidth、训练precision和完整重复统计未齐，不授WAN净速、全任务常数内存、DP或secure-aggregation兼容。数值、最大item、I/O或质量预算不合时，保原高精度消息、普通序列化或较粗分块与显式完成核验，不由wire变小批准训练无损。
+<!-- source-family:SF-2025-ARXIV-2511-16450 -->
 
 第一条变化出现在 trainer 向 rollout worker 发布新 policy。完整 weight snapshot 具有最直接的身份与恢复语义，但参数规模和更新频率上升后，重复复制未变化权重会占用网络和发布窗口。若优化器更新确实呈现可验证的稀疏性，传输对象可以改为：
 
@@ -1275,6 +1587,13 @@ committed trainer revision + canonical tensor manifest
 
 抽取与编译计划增加 loader/version 耦合、一次性准备和 metadata，dtype/precision 不同还需要独立的数值变换合同。[WeightBridge 的必要方法与限制](https://arxiv.org/html/2609.25442v1)支持固定 worker/layout 的这条分支，traffic 下界不是全控制面的最优证明；在线 transfer 时间和包含准备的同步阶段时间应分别验收，也不是训练端到端吞吐或弹性容错。布局漂移、精度不匹配或计划验证失败时，回退 canonical/full snapshot；部分原地装载失败仍要沿前述 poison/rebuild 规则处理，不能因为搬得更快就发布不完整 revision。
 <!-- source-family:SF-2026-ARXIV-2609-25442 -->
+
+即使两端分片布局与传输路线已确定，重叠搬运也要看通信路径是否真正独立。仍走全量广播时，可以按参数逐次发出、由接收端只装自己的分片，代价是传输量大于按目标分片直送。[Kimi K2 报告描述的共置 H800 路径](https://raw.githubusercontent.com/MoonshotAI/Kimi-K2/776a8c9afefa83429412a0f8fcea402f284bab6c/tech_report.pdf#page=32)中，主机到 GPU 的复制与 GPU 广播争用同一 PCIe 路径；作者因此先完成同步 H2D，再重叠广播与装载。应按实际链路、暂存及等待计完整换权时间，并与已验直送或显式同步比较；多一个流水阶段不一定缩短关键路径，搬完也不代表可以发布或恢复这版权重。 <!-- source-family:SF-2025-MOONSHOT-KIMI-K2 -->
+
+当推理 loader 不仅重排，还要改 dtype 或量化时，可先问能有多少步骤只改地址、不改数据。[Prime Intellect 的实现](https://www.primeintellect.ai/blog/nixl-modelexpress-weight-transfer)初始化时用无实际权重数据的包装张量执行训练格式转换及真实 vLLM 装载路径，记录从原 tensor 到目标写入的 offset、shape、stride 与操作。最长的不分配新存储、不改 dtype 的前缀，只编成跨训练分片的读取地址；从第一次物化或改 dtype 开始，剩余操作在接收 GPU 重放，结果再写入实际算子缓冲区。相比发送端预先转换整份权重，这避免复制对面 loader 的逻辑，但接收端仍要支付 staging、量化和核对成本。只对可追踪且版本已绑定的转换有效；模型、并行布局、精度或 loader 变化后须重算计划，无法核验时仍用已验证的完整 snapshot 路径。作者的同步窗口还包含 pause 协议，不证明收益都来自直接搬运，也不改变下一版何时可发布。<!-- source-family:SF-2026-PRIME-NIXL-LOADER-REPLAY -->
+
+布局映射之后，转换依赖也可成为传输计划的一部分，而不先物化整份重排或低精度副本：量化一个block需要完整源值，目标却可能分散为codes、scale和多个shard，计划须把这些读写与实际发送字节共同绑定。[ShardFly的受限同步分支](https://arxiv.org/html/2611.00646v1#S3)跨tensor组织有限FIFO工作，让持久GPUkernel边读native storage、转换、转发同一payload并写目标；数据可见后才发ready，所有本地与下游读者完成才归还slot，省去大暂存不等消除依赖或全部重读。其资格仍是源权重冻结、rollout暂停且全新版本安装完再恢复；地址、layout或成员改变必须重新准备，当前update结束且新成员prepare、离开者drain/retire获共同确认后才换plan，不是并发live更新或任意故障下的原子发布。完整block读、跨边界重算scale、FIFO驻留、prepare/新实例加载及全部校验都付费，较快字节传输和FP8参考字节吻合不保证模型质量或端到端同幅收益。计划、数值或净资源不合时，保已验layout迁移/独立转换与全量snapshot；部分原位覆盖失败仍沿前述poison/rebuild规则处理，不因persistentkernel返回便发布不完整policy。
+<!-- source-family:SF-2026-ARXIV-2611-00646 -->
 
 第二条变化出现在 Context Parallel。固定 All-to-All 在规则 head/sequence shard 和均匀 topology 中简单可靠；当链路层级、buffer capacity 与 head ownership 不再均匀时，通信图可以由规则 collective 演进为 topology-aware fully-connected exchange plan。此时 plan 不只是性能提示，而是由 `(sequence/head ownership, topology revision, buffer budget, plan epoch)` 标识的执行状态；任一 rank 使用旧 plan 都可能破坏 ordering 或产生错误 view。它获得更贴近物理链路与容量约束的机会，却增加建图、缓冲、同步与重配置成本；fabric 能力不足或 plan 无法一致提交时，规则 Ulysses-style collective 仍是正确 fallback。[受限证据：arXiv:2605.08524v1]
 
@@ -1336,11 +1655,15 @@ facility queue / allocation observation
 
 ## Variable-length Batch 让并行计划成为 Runtime State
 
-离线 bucket 依赖 tokenization 前即可预测样本成本；当模板、augmentation、multimodal token expansion 或 preprocessing 完成后才知道真实长度，预先固定 batch 会持续产生 padding 或 OOM。此时 DataLoader 可以把已经完成变换的样本放入在线 queue，由 batch scheduler 按可见成本、等待时间与资源上限形成下一步，同时保持所有 DP ranks 的 step alignment。
+离线bucket在样本成本可预估时简单且容易复现；模板、augmentation或多模态展开完成后才知道真实长度时，也可由DataLoader把已变换样本放入buffer，按当前可见成本排序组batch，再让各DP rank对齐下一步的batch数。这里的长度上限只是activation成本proxy，单个超长样本仍可能OOM；CPU/collate进程与独立collective也不是免费。训练语义还要求各rank执行一致的同步轮次，并按实际tokens加权loss，不能把batch对齐等同同样的sample身份或bitwise相同梯度。
 
-在线决策提高 packing 效率，却会引入 arrival-order bias、公平性、队列状态和非平稳估计；形式化等待或效率界也只在其到达/成本假设内成立。训练必须记录 queue policy、sample order、batch membership 与拒绝原因，假设不成立或严格复现实验优先时回退静态 bucket。
+其[有限sampler保证](https://arxiv.org/html/2606.19989v1#S2.SS3)针对每轮所有rank均能到达约定collective的终止与覆盖，不是任意到达、rank故障或I/O永挂下的等待/效率界。Join模式排尽各sampler视图，但原sampler的padding仍可重复；non-join以累计emit配额终止，一般不保证unique identity。应保存sampler、sample order、batch membership、终止模式和loss权重；吞吐还须区分emitted与unique samples，并与完整训练质量及CPU/通信费用同验。受测配置没有iso-token/matched-update因果消融，部分质量反退；长度稳定、队列成本抵消收益或严格复现优先时，静态bucket/可行的packing仍合理。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-19989 -->
+
+即使序列等长，**每张卡处理多少样本**与**每张卡长期持有多少训练状态**也可以分开。等分 FSDP 在设备规格接近时简单；异构卡的算力与显存不成比例时，按快慢分 local batch，再按显存独立分权重、梯度和优化器状态，能避免为降低计算等待而让某张卡超出容量。[Cephalo §2.1–2.2](https://arxiv.org/html/2411.01075v1#S2)把每 rank 的 local mean 还原为其应有的全局样本权重，再汇总同步梯度；变长训练若以有效 token 为分母，应使用实际 token 权重，而不是沿用样本数。改变 shard owner 不改变 loss 的权重或优化器提交顺序。
+
+该分支还倒置了累积循环：在同一 FSDP 单元内处理多个 microbatch，再换下一单元。一次前向或反向可以让这些 microbatch 共用一次参数 AllGather，却需要保存多批边界激活；重算和异步 CPU 卸载能缓解压力，又新增主存、传输和同步成本。作者的异构对照中，仅平衡计算会在更大 batch 时 OOM，仅平衡状态并极小化 microbatch 又会让 GPU 吃不满。保留这两条失败边界，不把所测精度、集群和固定长度结果移给生产；卡型接近、链路或主存无法覆盖新增费用时，等分状态和原本已验的累积顺序仍合理。<!-- source-family:SF-2024-ARXIV-2411-01075 -->
 
 模型 shape 固定时，一个静态 parallel plan 容易验证，也能复用 process group；但训练数据长度高度变化时，最慢
 microbatch 会决定 iteration，统一 sequence-parallel degree、gradient accumulation 与 recompute policy 会在短样本
@@ -1359,6 +1682,33 @@ Plan selection 不能改变未记录的 effective batch 或 optimizer step；动
 profile drift 和 checkpoint resume 都是新 failure modes。长度分布稳定或重配成本高时，bucketed static plans 仍更
 简单。Data-Centric Parallel 的作者实验只支持其 32×H200、两个模型与合成长度分布中的条件收益，不构成通用
 加速结论；长期原则是 **runtime adaptability 必须守住训练语义不变量**。
+
+多模态训练进一步暴露了单一 batch-size 抽象的不足：encoder 与 language backbone 的算子、激活和并行方式不同，sample reshaping 会改变两侧负载，modality mixture 又随 batch 波动。runtime 因而要联合拥有 modality-aware packing、encoder/LLM placement 与动态负载反馈，而不是由数据层单独“凑满 batch”。代价是更复杂的 shape identity、调度与重放；模态固定、shape 稳定时，静态并行仍更容易复现。[受限证据：arXiv:2605.08962v1]
+
+两侧共享GPU时，执行计划还要把“encoder插在何处”与“它为哪个microbatch产生数据”分开：挂载点可以复用既有LLM pipeline代码，样本到PP rank及前后LLM microbatch的映射则显式维持数据依赖。若仅为填当前bubble而给后面的stage安排更多encoder工作，编码负载增长会按各stage的microbatch数差异放大延迟，原先贴合的pipeline反而错位。均匀插入的成立条件是hybrid packing使LLM阶段耗时相对稳定，且encoder侧已经负载均衡；它不是任意调度的死锁自由保证。
+
+把所有encoder forward提前算完可简化后续LLM依赖，却增加GPU或host上的activation驻留，也放弃细粒度重叠。另一分支在消费点前按需编码，并在反向后尽早回收；与此同时，loader只在有界分组内重排以控制跨节点样本搬运。扩大组虽增加均衡空间，也增加通信、缓冲和等待，不能以更高平均吞吐保证尾部、训练质量或故障安全。负载稳定、收益不足或依赖映射难以校验时，固定布局与保守schedule仍应共存。[必要机制与反向条件](https://arxiv.org/html/2605.08962v1)见§4.2～5.1、§7.2～7.4；这是当前可复查May版本的技术证据，不宣称其全文在官网Apr26摘要发布时已可得。
+
+<!-- source-family:SF-2026-ARXIV-2605-08962 -->
+
+多模态输入变化还可能让统一并行网格不再合算：视觉 encoder 的有效 patch batch 与 language backbone 的 packed sequence 驱动不同的算子、激活和吞吐曲线。可先把硬件/model profile 与目标数据的 shape 分布分开，离线选择两侧各自的 TP/PP/DP 计划；再在该计划内按每个样本对两侧的实测估时重排下一 global batch，降低批间和批内 skew。这样改变的是原有工作如何放置，不是给 scheduler 权力改变 loss、样本资格或 optimizer step；稳定 shape 和较小训练仍可保留统一网格与简单 packing。
+
+两个 module 使用不同 DP 组后，边界传输必须显式改变：encoder 端先按原 sample/activation 归属 gather，再 scatter 到 LLM 组，backward 沿对应映射反向搬运 gradients，不能假定相同 rank 编号就是相同数据身份。更自由的 mesh 增加 communicator、shape/profile 与 microbatch 映射状态，也可能把瓶颈移到边界 rank；预测失配、CPU 计划无法被计算 slack 隐藏或搬运成本抵消收益时，应保留固定网格和原 schedule 回退。[受限 v1 消融](https://arxiv.org/html/2603.25120v1)支持离线计划与在线重排的贡献随模态计算比和 shape 分布变化，但 manual baseline tuning、合成 delay 与大规模投影不证明同质量通用提速或生产故障安全。
+
+<!-- source-family:SF-2026-ARXIV-2603-25120 -->
+
+最后，减少反向通信也可以从模型边界本身入手：若网络显式提供 bounded interface，跨 region 的 adjoint transport 可重写为 exact suffix scan，使 depth-parallel backprop 获得可组合的数据流。交换条件是模型表示自由度被 architecture constraint 限制，并需要证明 scan 与原梯度语义等价；普通网络或需要任意跨层依赖时，传统 pipeline/tensor parallel 仍是正确路径。[受限证据：arXiv:2605.09204v1]
+
+<!-- source-family:SF-2026-ARXIV-2605-09204 -->
+
+<!-- semantic-body-binding:SF-TURBOGR-AN-ACCELERATED-TRAINING-SYSTEM-FOR-LARGE-SCALE-GENERATIVE-RECOMM:start -->
+生成式推荐把 jagged sparse feature 与 dense sequence compute 放进同一 step；在偏好 dense 的 NPU 上照搬 GPU operator 会形成 layout conversion、padding 和 load-imbalance bottleneck。执行计划应让 jagged operator、packing、parallel layout 和 device kernel 共同选择，并以 convergence-equivalent step time 验收。专用 kernel 获得吞吐，却降低 portability、扩大 shape specialization 和 fallback 维护；规则长度或成熟 GPU stack 下旧路径仍可能更经济。
+<!-- semantic-body-binding:SF-TURBOGR-AN-ACCELERATED-TRAINING-SYSTEM-FOR-LARGE-SCALE-GENERATIVE-RECOMM:end -->
+
+当一批样本长短相差很大，Context Parallel 还要决定在切分前是否物化全批。[HSTU 的变长训练对照](https://arxiv.org/html/2508.04711v1#S2.SS3)用按目标 rank 的 AllToAll 直接发各样本所需片段，避免每个 rank 先 AllGather 完整串接序列。值以外还需让消费者知道样本偏移、分配后的长度和原位置，才能恢复顺序及正确的因果 mask 和时间 bias。因果计算不平衡仍须单独处理；移除重复搬运的收益，不能当相对普通 DDP 的扩卡效率，也不能由 HSTU 推一般 softmax 路径。长度规则或通信/排序预算不合，保已验证的 padding 或原 CP，完整 step 质量和成本另测。<!-- source-family:SF-2025-ARXIV-2508-04711 -->
+
+即使在同一个训练 step 内，并行组也不必对两类参数一视同仁。Dense 参数的重建和梯度分片，可以让高流量的 collective 在带宽更高、参与者更少的组内完成，在上层只同步各 rank 持有的梯度分片。稀疏表的查表请求和结果则适合用另一组较小的 all-to-all 来分发；缩小组靠复制时，通信省下来的代价会转成 HBM。进一步切分这些副本，可以在使用前按需重建，并把重建与另一类计算重叠、在显存峰值前释放；额外 collective、并发争用和驻留仍需按整个 step 验证。[Meta GEM 的受限生产案例](https://engineering.fb.com/2026/08/03/ml-applications/training-gem-at-llm-scale-meta-ads-recommendation-foundation-model/)说明要按参数访问模式把通信量和组规模映射到实际链路；参数同质、组间切换开销较高或没有可供重叠的计算时，统一并行组仍是合理退路。
+<!-- source-family:SF-2026-META-GEM-TRAINING -->
 
 ### Compound Section 的计划与恢复必须共享训练语义
 
@@ -1380,6 +1730,24 @@ section graph + shape / activation profile
 
 这样把性能计划接到更新语义上：planner可以改变placement、parallel degree或schedule，却不能静默改变effective batch、gradient归一或optimizer commit。若本次合同要求保留原sample order与RNG，恢复就必须另有能守住它们的证据；前文ReCoVer在可交换数据流下的同分布替换不能授权failure-free轨迹复现。Compound规划用section profile、plan epoch与状态检查换取不同section不被一套最坏配置绑住；profile漂移、算子含不可重放副作用、训练合同或状态无法保持时，回退单一静态plan与可信committed checkpoint。配置规划的受限证据不提供任意故障模型或bitwise equivalence保证。[Compound工作负载的受限依据](https://arxiv.org/abs/2605.10501v1)。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-10501:end -->
+
+### Variable-length Video Batch 是 Memory 与 Compute 的双约束装箱
+
+只按 token/frame 数排序和 packing，在长度差异温和的文本训练中足够；video diffusion 的空间分辨率、帧数与 attention 形状会让相近 token count 仍产生不同 activation memory 和计算量。batch builder 因而要同时估计 memory footprint 与 compute cost，再把执行计划和 fused kernel shape 一起冻结，避免“显存能放下但某 rank 成为长尾”或“计算均衡却 OOM”。
+
+这种自适应装箱提高设备利用率，却支付估计器误差、重排、padding/fusion 复杂度和数据顺序扰动；估计失准时必须保留保守 capacity margin 与简单 length bucket fallback。exact-v1 只在其披露 video-DiT/MMDiT、混合数据、硬件与训练设置中支持收益，不证明跨模型、分辨率或网络拓扑的通用最优 batching。
+
+<!-- source-family:SF-2026-ARXIV-2605-17923 -->
+
+### 多模态 Module 的空间复用必须带 Interference Budget
+
+把视觉、音频和语言 module 独占放在不同 GPU 上，隔离清楚但会在阶段性空闲时浪费容量。空间复用允许多个 module colocate，并由 runtime 同时拥有 placement、GPU share、memory quota 和 execution overlap；收益来自填补异构 module 的空洞，而不是简单提高进程数。
+
+代价是显存碎片、cache/SM 争用、通信重叠和更复杂的性能模型；平均利用率上升也可能恶化 step tail。干扰超过预算、module shape 不稳定或隔离要求更高时，应退回独占/时间复用。exact-v1 仅支持其选择的多模态架构、module mixture 与 GPU，未证明任意训练图或大规模拓扑都能保持相同收益。
+
+<!-- source-family:SF-2026-ARXIV-2605-18710 -->
+
+当训练 collective 进一步进入 fused、device-initiated kernel 时，计算与通信的联合 code generation、合法性验证和执行计划搜索不再由训练并行策略拥有；这些责任交给第 49 章。训练侧只提供 dependency、并行语义、topology 与 correctness contract，并继续用收敛、恢复和端到端 step time 验收生成的执行计划。
 
 ### 从手写 Plan 到可校准的并行规划器
 
@@ -1403,6 +1771,14 @@ Planner 只拥有候选 plan；runtime telemetry 才拥有 predicted memory/thro
 cost model 分数更高就越过训练语义、restore 与 convergence gate。
 <!-- semantic-body-binding:SF-2025-GALVATRON:end -->
 
+校准代价模型时，可以保留可解释的分层计算和collective估计，再用计算图学习它们在整次执行中的修正，而不把各layer的独立耗时直接相加。[ScaleDL的受限分支](https://arxiv.org/html/2511.04162v1#S4)先由类型专属预测器与all-reduce模型给baseline，再以layer节点、依赖边和全局配置预测计算/通信缩放；这些系数拟合跨层与重叠效应，不唯一识别fusion或真实瓶颈。给有限profiling预算按feature信息矩阵做D-optimal选测，可扩大已测配置覆盖，但交换heuristic与非线性预测器不因此取得全局最优或最坏误差证书。原评价只是在两台H20服务器上五类模型的有限配置及留一模型测试，GPT2的一项RMSE仍劣于层基线；稳态epoch又排warmup和启动，不能当完整job时长或新硬件保证。选测、通信校准、图构建、预测器训练及漂移重校均付费；形状、kernel、topology或误差支持改变时，保直接profile、较保守模型与已验静态plan，不由低平均预测误差签发真实训练提速和SLO。
+
+<!-- source-family:SF-2025-ARXIV-2511-04162 -->
+
+显存还可以在满足hard-fit后成为软目标，而不只是“能否运行”的过滤器。异构stage分别选择full/selective/no recompute，再把预计时间、峰值驻留与跨stage不均衡交给用户声明的偏好函数；同一plan可以更慢，却在这份资源偏好下更合适。[MemX的受限搜索](https://arxiv.org/html/2610.41525v1#S3)支持可行性与偏好排序分开，不使加权分数成为质量真值或全局最优证明；若搜索也改变sequence、head或query-group数，须另记model/workload变化，不能算原artifact的无损并行重排。<!-- source-family:SF-2026-ARXIV-2610-41525 -->
+
+Sparse profiling、插值与缓存减少搜索，却仍受误差和未测非线性限制；搜索秒数还漏采样、拟合与失败试跑。作者真实小集群的偏好最优plan也比另一合法plan更慢，较大模拟不等实机容量验收。应保存目标权重、hardcap、硬件/网络与重算plan，核真实peak、完整step和训练语义；偏好不明、预测失准或收益难摊销时，保已验静态plan、较保守重算与原资源边界，不由更高综合分批准最快、最低费或训练质量。
+
 自动搜索获得的是更大的设计空间覆盖，付出 profiling、搜索成本和版本化 plan identity。它也不能跨硬件、
 kernel、拓扑拥塞或 elastic failure 无条件复用预测。因而 TP/PP 后续章节仍拥有各自的算子与调度正确性；本章
 只拥有这些机制如何被组合、验证和回退。
@@ -1411,82 +1787,7 @@ kernel、拓扑拥塞或 elastic failure 无条件复用预测。因而 TP/PP �
 
 显式DAG之外，stage-local runtime还可在不改1F1B与gradient accumulation的前提下搬移状态生产时机：只保activation checkpoint，在可用forward/idle窗口提前恢复backward所需张量，并在该layer最后一次累积完成后依次同步梯度、更新shard、预取新weight，赶在下一次合法读取前ready。[RATrain的受限实现](https://arxiv.org/html/2606.10415v1#S3)让队列/事件和短生存恢复buffer承担这份合同，不是每microbatch更新，也不靠重排取消数据依赖；窗口、共享memory或传输资源不足时仍须现场恢复/等待。Planner须同时计inflight checkpoints、恢复buffer/workspace、暴露通信与profile误差，预分配复用也不能跨未完成读写复用。所测MT3000内存层级与共用operator backend下的策略对照，不授GPU通用收益、bitwise更新等价或完整收敛；各关闭组件倍率不相乘。Profiling、恢复、weight搬运与完整loss/运行回归均计费，deadline、内存或净吞吐失配时保原backward重算、较保守静态plan与已验runtime，不以更高MAC利用率批准全训练加速。<!-- source-family:SF-2026-ARXIV-2606-10415 -->
 
-### 从 Phase 串行到依赖驱动的跨 Phase 重排
-
-当rollout还要运行simulator时，资源计划必须把环境推进、视觉渲染、动作生成与learner更新分别计量，不能继承纯文本生成的固定比例：CPU环境与GPU环境、单步动作与action chunk会改变瓶颈，因此colocated、分离与pipeline应在同一环境语义下比较。[RLinf-VLA的受限对照](https://arxiv.org/html/2510.06710v1#S5)中，某GPU环境的两级流水收益不能移给模拟耗时占优的chunk模型，CPU环境又可由合置更好；整体baseline改进还混入vectorization、重复logprob和通信变化。环境reset、跨episode chunk的有效action mask与success_once/at_end须进入trajectory身份，不能为吞吐静默删等待或改终点，再把差额叫同任务训练更快。全部render/reset、状态搬运/offload、LoRA与更新、重配及独立质量回归都计费；一epoch的frames/墙钟不等time-to-quality，少量实机成功也不是安全。资源比、episode语义或净质量费用失配时，保原合置/静态分配和已验reset协议，不由高GPU利用率批准收敛等价、全模拟器兼容和生产扩展。<!-- source-family:SF-2025-ARXIV-2510-06710 -->
-
-#### RL Phase 资源可以成为弹性函数，但训练语义不能随实例伸缩
-
-为 rollout、reward 和 learner 长期保留固定服务，在负载稳定且模型常驻成本可接受时最容易保证版本一致；RLHF 的阶段性 burst 会让大量 actor 在更新阶段闲置，而冷启动又可能把 serverless 节省变成新的 critical path。一个弹性分支将 actor/rollout 封装为可预热、可扩缩的执行单元，用共享 prompt 的 deduplicated Prefill 降低重复工作，并按成本与 locality 调整 actor 数量和 placement。orchestrator 拥有实例生命周期，data plane 必须为每条 trajectory 保留 policy、prompt-prefix、environment/reward 和 actor revision，learner 仍只接纳满足 freshness 与 objective contract 的样本。
-
-弹性化降低空闲资源，却增加 cold/prewarm prediction、image/model loading、remote state、重复执行、函数配额和 prefix-sharing identity；按成本扩容还可能改变 domain/sample mixture。持续高负载、checkpoint 很大、网络隔离严格或 prewarm miss 频繁时，常驻 actor pool 仍更可验证。吞吐收益必须扣除启动、Prefill、数据传输和 staleness rejection，并在 scale event 后重新检查训练分布，而不能把基础设施利用率当作收敛证明。
-
-<!-- SF-2026-ARXIV-2602-22718 -->
-
-常驻 generation pool 内部也有不同时间尺度：一波请求开始时适合高吞吐的并行配置，尾部只剩少量长请求时，原配置可能放大 straggler。受限分支用剩余工作分布和可见进度规划 parallel mode，显式计入 weight remapping、KV 搬运或重算成本；短周期的 queue、服务率和 KV headroom 只用于拥塞排序与迁移可行性，不是逐请求长度 oracle。新布局节省的 makespan 必须抵扣重配置成本，并保持 policy/trajectory 身份；headroom 不够、估计不稳或迁移收益消失时，静态 pool 与较保守的请求调度仍合理。<!-- source-family:SF-2026-ARXIV-2601-01209 -->
-
-阶段内的并行配置与阶段间的数据交付还可以分开控制：启动时按context范围测不同rollout TP的吞吐，后续依据已见平均长度选择下一次配置；对无全局聚合依赖的reference logprob，再按目标worker的layout从producer直接分发，而不先回单一controller聚齐重切。[EARL的受限实现](https://arxiv.org/html/2510.05943v1#S3)只把动态并行落实在rollout、把直接dispatcher测在该类logprob，不能顺推training已联合优化、reward/advantage都不聚合或异步replay已经可用。平均context落桶不约束长尾峰值，TP切换仍须支付权重/KV重配、同步与profile更新，并保持trajectory和tensor身份。原TCP局部传输倍率不等训练端到端倍率；profile、buffer/网络、全部experience/update和质量回归都计费。长度漂移、依赖或净收益失配时，保静态TP、合法长度预算与原聚合路径，不由取消controller中转批准无限context、一致性或稳定训练。
-
-<!-- source-family:SF-2025-ARXIV-2510-05943 -->
-
-并行模式的改变还可提出阶段级 fabric intent：Train 的跨域 collective、Gen 的局部通信和周期 weight sync 不必长期共用最坏情况的带宽布局。混合电/光分支让低延迟电网络始终承载细粒度通信，只在预计 slack 大于光路切换与 traffic-steering 的完整开销、端口和带宽约束通过时，在 safe point 提交下一 circuit plan；规划不可行或错过 deadline 就保留旧 plan/电路径。Gen 的短 kernel 因而宜用部署边界的较粗调整，而不逐 token 改光路。Profile 缓存、预测漂移、重配置延迟和控制面新增成本均需验收；原证据的 H800 实体测试只验证 compute scheduler，RFabric 的大规模结果是 RLSim 仿真，不能合成物理光网络或生产故障恢复保证。
-
-<!-- daily-20260621:train-distributed-training:start -->
-### Sampling quality feedback 与通信 freshness
-
-### 异步训练必须分开 Throughput、Freshness 与 Objective Ownership
-
-<!-- semantic-body-binding:SF-D-VLA-A-HIGH-CONCURRENCY-DISTRIBUTED-ASYNCHRONOUS-REINFORCEMENT-LEARNING:start -->
-Embodied RL 的 simulator、rollout、reward 与 trainer 速度差异大；同步 barrier 保持 policy freshness，却让慢环境阻塞 accelerator。异步 actor-learner 可并发收集与更新，但 trajectory 必须绑定 behavior policy、environment、reward revision 与 consumed checkpoint，trainer 按 staleness budget admission。它用更高并发换 off-policy bias、队列状态和恢复复杂度；安全关键或 correction 不可靠时回退同步/有界异步。作者 VLA 配置不构成任意机器人训练吞吐保证。
-<!-- semantic-body-binding:SF-D-VLA-A-HIGH-CONCURRENCY-DISTRIBUTED-ASYNCHRONOUS-REINFORCEMENT-LEARNING:end -->
-
-若 rollout 的环境也由可训练模型提供，异步边界就不止 behavior policy 一种版本。[一条受限分支](https://arxiv.org/html/2603.18464v1)分别训练并发布 observation、reward 与 policy 模型：真实环境转移进入预测模型的监督 buffer，真实 episode 的观测提供短 horizon 想象起点，而由预测观测、奖励和终止信号组成的合成轨迹进入 policy buffer。三个更新频率可以不同，这让模型内采集不必等待完整真实环境 episode；本文真实采集对照是 MuJoCo/LIBERO，而非真实机器人试验。一次梯度因而同时依赖行为策略和两个预测器的状态。Runtime 因而应保留真实/合成来源、起点、horizon 与对应模型身份；仅重算最新 critic 或修正 policy ratio，不能把预测 reward/termination 变成真值，也不能消除成功短 episode 先到的样本 mix 偏差。独立常驻池又增加模型训练、权重发布、跨池请求、buffer 和预测误差费用；所测超线性 trainer 吞吐同时增大 micro-batch，较少在线环境步也预付了离线 world-model 数据与训练，不等端到端免费加速。奖励差分保持原 policy 最优的条件与完整版本提交协议没有由该接口得到认证。预测支持、版本或全账不可信时，限制想象 horizon，补真实 replay，并保留固定预测器、直接环境采集和已有同步/有界异步路径，不能让快到的合成轨迹越过 objective admission。<!-- source-family:SF-2026-ARXIV-2603-18464 -->
-
-在真实机器人 fleet 中，异步更新还要服从物理 episode 边界：actor 先在本地缓冲已执行轨迹，再将完整 episode 上传；learner 发布新 checkpoint 不意味着它已在 actor 生效，actor 宜把更新排队，在 episode 之间验证并切换策略，避免一次轨迹中途改变 behavior policy。自主动作、人工接管片段与 offline 示教及其采样配比应分别绑定来源，在线新增数据也不自动满足同一 θ 的严格 on-policy 目标。这个提交边界减少动作与训练版本混淆，却增加边缘缓冲、对象存储、通知、参数传输与策略陈旧度；不能拿 policy 侧完成 episode/h、排除 human reset/scene setup 后的数值代替完整人力与物理吞吐，监督不足或无法安全切换时保留人工接管、固定策略与有界异步。<!-- source-family:SF-2026-ARXIV-2601-03044 -->
-
-若完成时间与任务难度相关，按完成顺序贪婪消费 trajectory 还会改变一段训练时间内的样本 mix；全 FIFO 保留生成次序，却可能被单个长任务拖住。一个有界折中让 scheduler 维护全局生成序列、未消费队头 `i` 与窗口宽度 `W`，只允许消费 `[i, i+W-1]` 内已完成项，并在队头被消费后前移窗口。窗内可以乱序，窗外即使完成仍不可消费；它以保留一部分 straggler 等待换取较小的消费序号偏离，不是用到场频率重加权修正同一种误差。<!-- source-family:SF-2026-MINIMAX-FORGE-CN-20260212 -->
-
-窗口限制的是生成序号，而非 behavior-policy 年龄或 wall-clock 等候时间：最慢队头未被消费时，窗口仍不能前进，既不能称彻底消灭队头阻塞，也不保证无偏采样。Queue identity、完成/消费状态、`i/W` 与 policy freshness admission 要分别保留；超时、取消、丢弃和恢复如何移动队头还需单独协议。[公开 windowed FIFO 说明](https://www.minimax.cn/blog/forge-scalable-agent-rl)只披露这条调度规则，没有同预算 FIFO/FFFO/window 的质量与吞吐消融，不能把另一项 prefix merging 的加速声明移作调度收益。新增窗口状态、等待与分布/freshness回归均有代价；完成时长近似、确定顺序或同步边界优先时，全 FIFO 仍合理，窗口/恢复协议不可核时应回退全 FIFO 或已有可验证的有界异步路径。
-
-批内补采样的停止条件还应与消费窗口分开：生成完成后即可并发计算reward，并按已确认有效的样本数和当前通过率决定是否补发，但“样本已够”不代表所有剩余请求都可取消。一个[受限rollout分支](https://github.com/XiaomiMiMo/MiMo/blob/0f485cc820d855f38a7878fad338f02f4a2f38da/MiMo-7B-Technical-Report.pdf)按启动次序选样，只有有效样本达到训练batch要求、且排在所选样本之前启动的任务都已完成，才停止更晚的在途生成，避免直接用完成速度筛掉长响应。它仍可能等待较早长任务，批内reward并发也不等跨policy更新无陈旧；工程上须分别记录启动顺序、生成与reward完成、有效性、消费及取消确认，未确认回收的资源不能立即复用。额外reward服务器、补采与已取消计算都计费，短trace的利用率/速度不证明无偏或长期质量；顺序、有效性或取消状态不可核时，保留全批完成后再选择、明确policy边界和原有同步路径，不让快到的样本自行改变训练人口。<!-- source-family:SF-2025-XIAOMI-MIMO-7B-ROLLOUT -->
-
-<!-- semantic-body-binding:SF-RESCALED-ASYNCHRONOUS-SGD-OPTIMAL-DISTRIBUTED-OPTIMIZATION-UNDER-DATA-AN:start -->
-异步 SGD 若按更新到达顺序直接应用，会让快 worker 在 heterogeneous data 下获得更大 objective 权重。Runtime 因此要记录 worker sampling probability、arrival frequency 和 intended global weighting，并对 update 做 rescale；否则系统优化已静默改写学习目标。Rescaling 可修正特定假设下的 bias，却增加方差并依赖频率估计；数据近同分布或同步成本可接受时，普通同步聚合仍更稳定。
-<!-- semantic-body-binding:SF-RESCALED-ASYNCHRONOUS-SGD-OPTIMAL-DISTRIBUTED-OPTIMIZATION-UNDER-DATA-AN:end -->
-
-边际到达频率还不能代表参与集合的联合可用性：若共享故障让持有相近非 IID 数据的 worker 同时缺席，本轮可能根本没有某些类别的更新，对已到梯度重加权无法凭空恢复缺失支持。同步或客户端选择因此要把共同失效与数据支持一起检查，分别报告参与率、被选数据的类别覆盖，以及仅对已覆盖类别计算的质量；三者不能互相代替。若协议允许取得合规的聚合标签统计，可据此调整参与集合或延后聚合；否则必须承认本轮覆盖不可证，而不能假设协调端可见每个客户端的私有标签。长时间有正 inclusion probability 且联合抽样设计得当时，旧的频率校正仍可能成立；这条有限时段边界不证明所有联邦估计都必然有偏，也不把小型图像模型的 trace 模拟外推成大模型集群的收益。<!-- source-family:SF-2026-ARXIV-2604-16090 -->
-
-到场偏差之前还可能存在更早的population偏差：从未加入训练的用户，与已加入但某轮没有到场的用户属于两层抽样。只对每轮update按到达频率重加权，至多修正已enroll集合内的选择，不能恢复未enroll群体的数据支持；两阶段IPW应分别绑定population enrollment与round participation的inclusion概率，并声明mean-ignorability、positivity及概率可知前提。非enrolled群体的合规聚合统计可作calibration辅助，却不保证有限aggregate足以完全修正支持缺失。额外人口统计、权重方差与估计误差都是代价；前提不足时只能报告已参与population的结果或扩大真实采样，原有限合成logistic实验不证明LLM集群的总体代表性。<!-- source-family:SF-2026-ARXIV-2604-26604 -->
-
-#### Arrival Bias 与 Stale Direction 是两种独立误差
-
-按 worker 到达频率重加权，能把快设备在 heterogeneous data 中被过度采样的问题拉回 intended objective；它不能修复
-较旧 checkpoint 产生的 pseudo-gradient 已偏离当前优化轨迹。进一步的有界分支让 aggregator 保存当前 outer momentum
-作为 trajectory reference，只对与参考方向冲突或偏离过大的 incoming pseudo-gradient 做方向校正，再进入 outer update。
-因此 arrival estimator 拥有 sampling-frequency correction，outer optimizer 拥有 direction reference 与最终 commit，
-worker message 必须携带 source checkpoint、local step 与 correction epoch；三者不能合并成一个“staleness weight”。
-
-方向校正可在低通信异步训练中减少一类 stale update，却用 momentum lag、角度/尺度阈值、额外方差和 correction bias
-换取吞吐；错误 reference 还可能压掉真正的新域信号。应同时报告 arrival rescaling 后的 objective bias、direction
-alignment、correction magnitude 与收敛，并保留周期同步或丢弃过旧 update 的 fallback。数据近同分布、设备差异小或同步
-collective 可接受时，原来的同步/仅重加权方案仍更可验证。`arXiv:2606.00271v1` 的 §3、§4 只支持 HeLoCo 在
-作者 Non-IID 与设备异质实验中的 direction-aware correction；Limitations 不证明 outer momentum 对任意 optimizer、
-staleness 或模型尺度都是可靠的当前轨迹代理。
-
-<!-- source-family:SF-2026-ARXIV-2606-00271 -->
-
-<!-- semantic-body-binding:SF-TURBOGR-AN-ACCELERATED-TRAINING-SYSTEM-FOR-LARGE-SCALE-GENERATIVE-RECOMM:start -->
-生成式推荐把 jagged sparse feature 与 dense sequence compute 放进同一 step；在偏好 dense 的 NPU 上照搬 GPU operator 会形成 layout conversion、padding 和 load-imbalance bottleneck。执行计划应让 jagged operator、packing、parallel layout 和 device kernel 共同选择，并以 convergence-equivalent step time 验收。专用 kernel 获得吞吐，却降低 portability、扩大 shape specialization 和 fallback 维护；规则长度或成熟 GPU stack 下旧路径仍可能更经济。
-<!-- semantic-body-binding:SF-TURBOGR-AN-ACCELERATED-TRAINING-SYSTEM-FOR-LARGE-SCALE-GENERATIVE-RECOMM:end -->
-
-FeLoG 用 embedding-quality feedback 优先 undertrained node；activity-aware sequence compression/选择同步降低 PCIe 与网络通信，round-interleaved pipeline 重叠下一轮 sampling 与当前 training。
-
-**Trade-off、failure、共存与回退。** quality feedback 可能偏置 sampling，选择同步会制造 stale embedding；graph workloads 与硬件不证明 LLM training 或最终收敛等价。 旧路径在原假设成立时继续保留；新 sensor、router、artifact 或 private runtime 未通过自身 contract 时，回退到现有 deterministic owner、supported path 或人工审批。
-
-#### Source evidence boundary
-
-- `SF-2026-ARXIV-2606-22180` — primary `arXiv:2606.22180v1`；exact-v1 URL=`https://arxiv.org/html/2606.22180v1`；Method=`https://arxiv.org/html/2606.22180v1 — §5 FeLoG; §5.1 Feedback-coupled Sampling-Training Model; §5.2 Activity-aware Communication`；Evaluation=`https://arxiv.org/html/2606.22180v1 — §6 Experimental Results; §6.1 Experimental Setup`；Non-proof=`https://arxiv.org/html/2606.22180v1 — §7 Conclusions and experimental generalizability boundary`。
-<!-- daily-20260621:train-distributed-training:end -->
+## 从 Phase 串行到依赖驱动的跨 Phase 重排
 
 同步 RL post-training 通常按 rollout、reference scoring、actor forward/backward、optimizer update 串行执行。
 这种 phase barrier 在文本任务以 Decode 为绝对主耗时时合理：顺序容易验证，旧 policy snapshot 的读写边界也
@@ -1494,11 +1795,11 @@ FeLoG 用 embedding-quality feedback 优先 undertrained node；activity-aware s
 当前参数版本的 prefix 也推迟到 response 生成结束。
 
 更细的调度应先从 dependency graph 推导，而不是先追求 GPU utilization。若 reference prefix 与 training prefix
-只依赖输入和只读快照 `theta_k`，它们可以与 rollout Decode 重叠；response-dependent suffix、backward 和
+只依赖输入和各自的只读快照——reference 的 `theta_ref`、actor 的 `theta_k`——它们可以与 rollout Decode 重叠；两者不必是同一模型，也不能因此跨模型复用 KV。response-dependent suffix、backward 和
 update 仍保留原来的同步顺序：
 
 ```text
-publish and freeze theta_k
+publish and freeze actor theta_k; bind read-only reference theta_ref
 → overlap rollout decode with response-independent prefixes
 → wait for response and prefix boundaries
 → run suffix scoring / loss / backward
@@ -1523,241 +1824,55 @@ tensors 共享物理存储，只重建不兼容 layout。它获得 phase-specifi
 validation、snapshot publication 与 failure recovery。输入 prefix 较短、Decode 没有可用 spatial slack、host
 offload 成本高或独立 GPU pools 足够时，原来的串行 colocation / disaggregation 仍更稳健。
 
+各阶段的布局确实不同，就要把函数之间的传输纳入同一个执行计划。以[模型函数图的受限实现](https://arxiv.org/html/2406.14088v1#S6)为例，生成、打分与训练各用自己的并行布局。传权重时先按共同层匹配 Pipeline Stage，参数在 TP 维切分，DP 侧持有副本或分担传输；传生成结果时，样本沿 DP 分片，在同一 TP 组内复制。读取者可在本设备通过别名读取同版本的常驻状态时，可以省去搬运，其余情况要按真实读者布局与驻留安排传输和就绪检查。移动参数不转移 optimizer 对训练状态的更新责任；临时缓冲、新旧布局共存、重分片和通信都占关键路径或显存。论文的 LLaMA-2、8–128 张 A100 对照和另列的模拟都依赖给定训练图与资源，布局收益抵不过搬运时保留已验证的静态放置。<!-- source-family:SF-2024-ARXIV-2406-14088 -->
+
 Rollplex 在 Qwen2.5-VL-32B、32×H800、指定 GRPO、长度与 batch contract 上为这条路线提供实验性证据；它
 证明的是依赖允许的重排在该 workload 可行，不证明所有 RLHF、模型、硬件或生产故障条件都会获得同样收益。
 
-### 无中心异步聚合必须守恒在途质量
+当rollout还要运行simulator时，资源计划必须把环境推进、视觉渲染、动作生成与learner更新分别计量，不能继承纯文本生成的固定比例：CPU环境与GPU环境、单步动作与action chunk会改变瓶颈，因此colocated、分离与pipeline应在同一环境语义下比较。[RLinf-VLA的受限对照](https://arxiv.org/html/2510.06710v1#S5)中，某GPU环境的两级流水收益不能移给模拟耗时占优的chunk模型，CPU环境又可由合置更好；整体baseline改进还混入vectorization、重复logprob和通信变化。环境reset、跨episode chunk的有效action mask与success_once/at_end须进入trajectory身份，不能为吞吐静默删等待或改终点，再把差额叫同任务训练更快。全部render/reset、状态搬运/offload、LoRA与更新、重配及独立质量回归都计费；一epoch的frames/墙钟不等time-to-quality，少量实机成功也不是安全。资源比、episode语义或净质量费用失配时，保原合置/静态分配和已验reset协议，不由高GPU利用率批准收敛等价、全模拟器兼容和生产扩展。<!-- source-family:SF-2025-ARXIV-2510-06710 -->
 
-在有向、异步网络中直接平均收到的参数，会因发送频率与拓扑不对称产生偏置。push-sum 为每个参与者维护 numerator、denominator，并把 buffered message 与 in-flight mass 纳入同一守恒账本；centroid dictionary 可压缩消息，但压缩误差和 staleness 也必须进入收敛条件。收益是无中心聚合仍能逼近正确平均，代价是恢复协议、消息状态和诊断复杂；可靠同步 collective 仍是更简单 baseline。现有证据依赖 bounded staleness、mixing 与 compression-error 假设，并只在 event-driven 模拟和较小视觉模型上验证。
+### Agentic RL 的弹性单位是可恢复 Rollout
 
-<!-- source-family:SF-2026-ARXIV-2605-26162 -->
+同步训练按固定 rank 划分工作时，长尾 trajectory 会让大量设备等待。Agentic RL 可以依据 rollout readiness、可恢复状态与有效样本 goodput 动态分配 rank，但调度器必须保留 policy version、采样概率和 staleness 边界，否则“更高利用率”会改变 on-policy 语义。弹性伸缩解决的是等待与故障恢复，不会自动解决奖励偏差；旧的同步批次在严格同策略、短轨迹场景仍更容易验证。
+<!-- source-family: arxiv:2608.10402v1; semantic-body-binding: elastic-rank-allocation-by-recoverable-rollout-state -->
 
-无中心学习也可选择不维持多份并行模型，而让一份 model 与 momentum 沿节点顺序更新。这里的具体扩展不在“模型环行”本身：根据已使用的累计 label histogram 分配各 node 的整数 mini-batch 数，必要时跳过 node；route 按分配的 batch 数降序，并让上一轮最后的 node 成为下一轮首站，再把量化 momentum 随模型传递。这用更接近均衡的 label exposure 限制连续局部更新偏移，却改变数据的使用权重；均衡 label 是所选目标，不自动等于自然 population objective。它是并行 consensus 的替代分支，不是以同一同步训练语义获得免费通信减少。<!-- source-family:SF-TRAMFL-CCNC2024:extension-2610-07859 -->
+允许 rollout 与更新并行后，还须分开限制积压与限制单条轨迹的年龄。[AReaL](https://arxiv.org/html/2505.24298v1#S5.SS1)按累计已生成样本折算批次，限制其与训练版本的差来约束生产超前；这不是批内平均年龄。[RollArt](https://arxiv.org/html/2512.22560v1#S5.SS3)在样本缓冲中以启动版本与当前 actor 的版本差约束单条轨迹，超界时中止未完轨迹或拒收过期样本。跨集群发布可与在途轨迹重叠，但 rollout 侧切换仍需暂停、装载权重并重算继续生成所需的 KV；这不改写已生成动作的行为版本。过期拒绝和冗余轨迹提前停止都会改变样本组成，年龄门不等于重要性校正。长尾差异不大、弃样或重算昂贵、质量回归不合格时，保留更严边界或同步批次；步时下降不能代替达到同等质量的时间。<!-- source-family:SF-2025-ARXIV-2512-22560 -->
 
-这种计划支付 label 统计、整数分配、route 状态和串行循环时间；[Tram-FL 的小规模图像模型评价](https://arxiv.org/html/2610.07859v1)比较通信字节与更新次数，不授 wall-clock time-to-quality，momentum 降到更少 bits 也增加收敛所需更新。其 reliable-link/no-churn 假设没有处理动态失联、异构带宽或全资源联合调度；传递 model/momentum 时绑定版本、在失联时停止并从有效状态恢复是工程要求，不是论文已证明的容错协议。不上传 raw data 仍不能证明共享 histogram 的隐私。串行成本、目标重加权或统计泄露不可接受时，原有并行 consensus、合规聚合或集中训练继续成立。
+资源已能同卡并发时，仍应把 learner 完成更新与 rollout 获得新策略分成两个事件。[CTRL 的受限分支](https://arxiv.org/html/2611.27119v1#S3.SS3)让 host 保存不可变策略版本及在途租约，learner 只在 GPU 维护有界 layer 窗口；等待期间 rollout 仍用已发布的版本；发布后未完请求用新版本重做 prefill，已生成 token、log-prob 与最早 behavior 版本不改。消费侧按有序轨迹中实际用过的最早 behavior 版本检查年龄，发布侧则在下一版本会使待完成 cohort 达到发布侧的派发跨度阈值时等待，等待期间也不再放入新 cohort。这与每轮训练做完立即覆盖，或只限制队列里的样本条数不同。额外 host 权重、跨总线搬运、SM 争用与发布等待可能吃掉重叠；零陈旧容忍时须先排空再发布。作者的同 learner 并行对照不等同最终收敛验证；模型驻留或发布时限不合时，仍用分相位运行或独立池，不把同卡利用率当作同策略训练保证。<!-- source-family:SF-2026-ARXIV-2611-27119 -->
 
-### Long-context RL 先证明 State Lifetime，再证明 Gradient Boundary
+#### RL Phase 资源可以成为弹性函数，但训练语义不能随实例伸缩
 
-把多百万 token 的 prompt、scratch reasoning、response 与完整 backward graph 同时留在 HBM，最直接也最容易验证；固定 accelerator budget 下容量不再允许时，系统必须先区分哪些状态需要梯度、哪些只需在 response 时恢复、哪些可以在生成后丢弃。
+为 rollout、reward 和 learner 长期保留固定服务，在负载稳定且模型常驻成本可接受时最容易保证版本一致；RLHF 的阶段性 burst 会让大量 actor 在更新阶段闲置，而冷启动又可能把 serverless 节省变成新的 critical path。一个弹性分支将 actor/rollout 封装为可预热、可扩缩的执行单元，用共享 prompt 的 deduplicated Prefill 降低重复工作，并按成本与 locality 调整 actor 数量和 placement。orchestrator 拥有实例生命周期，data plane 必须为每条 trajectory 保留 policy、prompt-prefix、environment/reward 和 actor revision，learner 仍只接纳满足 freshness 与 objective contract 的样本。
 
-一种 replay/offload 路线在 prompt prefill 结束时捕获 boundary state，把不进入 objective 的 scratch 当作 disposable state，将长 prompt page 化并 offload，在 response ready 后只重放 objective 所需 suffix，再由 context/expert parallel owners 完成 backward。证明顺序必须分层：`allocation fits → restored forward state matches → response loss matches → every required gradient path exists → distributed update commits`。前两层只证明存储可行，不能替代 dK/dV、global attention 或 CP/EP collective 的梯度审计。
+弹性化降低空闲资源，却增加 cold/prewarm prediction、image/model loading、remote state、重复执行、函数配额和 prefix-sharing identity；按成本扩容还可能改变 domain/sample mixture。持续高负载、checkpoint 很大、网络隔离严格或 prewarm miss 频繁时，常驻 actor pool 仍更可验证。吞吐收益必须扣除启动、Prefill、数据传输和 staleness rejection，并在 scale event 后重新检查训练分布，而不能把基础设施利用率当作收敛证明。
 
-收益是固定 GPU 下延长 context，代价是 host/storage bandwidth、page identity、replay time、failure recovery 与更长 state lifetime。短 prompt、足够 HBM 或无法证明 gradient boundary 时，完整常驻 graph 仍更可靠。LongStraw 的 Qwen/GLM、8/32×H20 receipt 支持部分容量与 replay contract；论文明确未闭合的 Qwen CP dK/dV 和 GLM global DSA/CP gradient semantics 必须保留为边界。
+<!-- SF-2026-ARXIV-2602-22718 -->
 
-反过来，若生成和更新共用可微执行路径、optimizer step 前 policy 不变，重复前向也未必必要。对使用终局 advantage 的 diffusion trajectory-logprob objective，可保留选定 denoising steps 的 graph，等 reward 到达再 backward；也可先以单位 advantage backward、释放 activation，保存每条轨迹的临时梯度。设轨迹 $i$ 的临时梯度为 $G_i$、终局权重为 $A_i$，真正需要的是 $\sum_i A_iG_i$，不是对已混合的 $\sum_iG_i$ 乘一个共同权重。因此必须先逐样本校正，再 reduce-scatter；同 prompt 的跨 rank 布局只是在分摊状态，不是让不同生成共享同一份激活。
+类似地，long-tail rollout bubble 可以暂借给 speculative rollout，但 draft trajectory 不能直接取得训练权威。只有在 current policy/version verification 后，结果才进入 learner；验证失败必须丢弃或重新生成。这个分支用闲置算力换更高 rollout overlap，同时增加 draft state、校验计算和无效工作；严格 on-policy 或 bubble 很小时，同步 rollout 仍更清楚。[受限证据：arXiv:2605.08862v1]
 
-前者的显存随保留步数增长，后者转而保存完整的样本梯度，micro-batch 增大也会 OOM。实数算术下的重排等价不保证低精度逐位一致；policy 已更新后再复用旧 rollout、生成与训练 backend 不同，或 objective 不使用这类 transition log-probability 时，都不能直接采用该优化。原来的 no-grad rollout 加更新期重算因此仍有明确成立区间。[LeanGRPO 的机制、消融与适用边界](https://arxiv.org/html/2609.03528v1)
+<!-- source-family:SF-2026-ARXIV-2605-08862 -->
 
-## 正确的并行策略选择顺序
+常驻 generation pool 内部也有不同时间尺度：一波请求开始时适合高吞吐的并行配置，尾部只剩少量长请求时，原配置可能放大 straggler。受限分支用剩余工作分布和可见进度规划 parallel mode，显式计入 weight remapping、KV 搬运或重算成本；短周期的 queue、服务率和 KV headroom 只用于拥塞排序与迁移可行性，不是逐请求长度 oracle。新布局节省的 makespan 必须抵扣重配置成本，并保持 policy/trajectory 身份；headroom 不够、估计不稳或迁移收益消失时，静态 pool 与较保守的请求调度仍合理。<!-- source-family:SF-2026-ARXIV-2601-01209 -->
 
-<!-- source-family:SF-2026-ARXIV-2605-27678 -->
+MoE rollout还须把本地请求完成与worker可以释放分开：某rank虽然已没有待生成token，它持有的专家仍可能被其他长回复调用，直接退出会改变剩余请求的可执行算子。一个条件分支先准备当前policy版本的resident expert副本，再同时核实际完成quorum、survivor的全expert可达性与KV容量，满足后才切换通信组并释放rank；预测失准只延迟或跳过切换，不丢未完成请求。冗余专家本身会挤占KV，group创建、sidecar借用、全world恢复及新权重同步也都计费。应分别比较完整rollout吞吐与occupied rank-time效率，不能由某段idle消失推最终训练更省或reward保持；缺专家、容量或恢复条件时保原固定EP组。[06984 §3–6](https://arxiv.org/html/2611.06984v1)
+<!-- source-family:SF-2026-ARXIV-2611-06984 -->
 
-多模态模型若把 vision encoder、projector 与 language backbone 当作一个同构 Transformer 做统一 TP/PP，控制面最简单；但各模块的算子形状、activation 规模与通信方向不同，同一布局会在某些边界产生不必要的重分片或显存峰值。更一般的方案让每个 module 拥有自己的 parallel layout，并把跨模块边界表示成显式 communicator：forward 负责 activation transform，backward 负责对应 gradient transform，二者共享可验证的 tensor/layout identity。
+阶段内的并行配置与阶段间的数据交付还可以分开控制：启动时按context范围测不同rollout TP的吞吐，后续依据已见平均长度选择下一次配置；对无全局聚合依赖的reference logprob，再按目标worker的layout从producer直接分发，而不先回单一controller聚齐重切。[EARL的受限实现](https://arxiv.org/html/2510.05943v1#S3)只把动态并行落实在rollout、把直接dispatcher测在该类logprob，不能顺推training已联合优化、reward/advantage都不聚合或异步replay已经可用。平均context落桶不约束长尾峰值，TP切换仍须支付权重/KV重配、同步与profile更新，并保持trajectory和tensor身份。原TCP局部传输倍率不等训练端到端倍率；profile、buffer/网络、全部experience/update和质量回归都计费。长度漂移、依赖或净收益失配时，保静态TP、合法长度预算与原聚合路径，不由取消controller中转批准无限context、一致性或稳定训练。
 
-这样可让每个模态模块选择更匹配的切分，却把 layout graph、双向通信、初始化顺序和 failure recovery 变成 runtime state；任一边界错配都可能在 forward 正常、backward 才失败。结构接近、规模较小或跨模块流量不主导时，统一布局仍更容易复现；异构模块规模与瓶颈明显时才值得承担独立布局。作者结果证明的是披露模型与拓扑上的受限收益，不是所有多模态训练都应拆分布局。
+<!-- source-family:SF-2025-ARXIV-2510-05943 -->
 
-1. **建立最小配置 profile**：model-state、activation、workspace、step time。
-2. **识别首要约束**：capacity、compute、communication 或 data input。
-3. **选择最小直接机制**：能用 DP 不先引入 PP，activation OOM 不误用 ZeRO。
-4. **确定数学 layout**：tensor/layer/state 怎样切，保持哪些不变量。
-5. **映射物理 topology**：高频 communication 放在合适链路。
-6. **验证 memory 与 performance model**：估算不是只看启动成功。
-7. **验证 convergence 与 restore**：固定 batch loss、短程训练、checkpoint resume。
+并行模式的改变还可提出阶段级 fabric intent：Train 的跨域 collective、Gen 的局部通信和周期 weight sync 不必长期共用最坏情况的带宽布局。混合电/光分支让低延迟电网络始终承载细粒度通信，只在预计 slack 大于光路切换与 traffic-steering 的完整开销、端口和带宽约束通过时，在 safe point 提交下一 circuit plan；规划不可行或错过 deadline 就保留旧 plan/电路径。Gen 的短 kernel 因而宜用部署边界的较粗调整，而不逐 token 改光路。Profile 缓存、预测漂移、重配置延迟和控制面新增成本均需验收；原证据的 H800 实体测试只验证 compute scheduler，RFabric 的大规模结果是 RLSim 仿真，不能合成物理光网络或生产故障恢复保证。
 
-并行策略不是一次性静态答案。Model shape、sequence length、MoE、cluster topology 和目标 batch 变化后，需要重新 profile。
+### Hybrid-attention Rollout Tree 需要联合管理多种状态
 
-## 可观测性要同时覆盖模型与系统
-
-至少记录：
-
-- Global/effective tokens、loss 与 gradient norm。
-- Step time 及 forward/backward/optimizer breakdown。
-- Collective type、bytes、duration 与 overlap。
-- Per-rank memory peak、OOM headroom。
-- Pipeline bubble、stage imbalance。
-- Input wait、straggler 和 hardware errors。
-- Checkpoint pause、throughput 和 restore result。
-
-Model FLOPs Utilization 可以描述硬件计算单元使用情况，但不等价于 end-to-end tokens/s 或训练经济性。更高 MFU 若伴随更差收敛或不可恢复 checkpoint，仍不是有效训练。
-
-训练框架的取舍还包含完成维护实验的成本，而不只包含训练本身的吞吐。[一条受限框架对照](https://arxiv.org/html/2605.31463v1)固定 coding agent 与任务，分别记录会话时间、活跃 GPU 时间、回合、上下文和输出量；较扁平、少隐式解析的代码可降低本地定位压力，却牺牲跨模型共享更新和功能覆盖，未测传播任务不能按较少代码行宣布胜出。程序化 skill 在固定流程下可减少 agent 侧反复探索，而 GPU 工作未必减少。所有任务成功只说明相应验收通过：finite loss/score、trace shape 或几个代码规则不等完整训练语义和模型质量。环境制备、失败运行、profile、独立核验及跨模型回归仍须计费；任务覆盖、数值/质量或总费失配时保留成熟框架与原共享抽象，不让维护便利替第35–41章的训练不变量签证。<!-- source-family:SF-2026-ARXIV-2605-31463 -->
-
-### 条件化机制分支与共存边界
-
-主线之外仍存在若干只在特定前提下成立的设计分支。下面按状态与控制权的变化说明它们解决的问题、新增代价及回退边界；来源身份和实验限制统一留在章末 Review notes。
-
-<!-- semantic-body-binding:SF-ECHELON-AGGREGATE-ONLY-ADAPTATION:start -->
-新增 administrative boundary 作为不可跨越的数据/状态 owner，并把 typed aggregate 与 audit log 变成训练协议。
-<!-- semantic-body-binding:SF-ECHELON-AGGREGATE-ONLY-ADAPTATION:end -->
-
-### 通信压缩必须把编解码写进 Critical Path
-
-Tensor Parallel 的 activation codec 还必须针对数值分布定义变换链：低能量输入先以 RMS scale `α` 缩放，再做 FWHT 分散幅值，变换后以 absolute maximum scale `s` 量化。`α` 与 `s` 是两个不同 metadata 身份，receiver 必须用匹配的 inverse transform、精度与版本恢复；它是有损 activation 通信，不改变 collective 的同步和完成责任。<!-- source-family:SF-2026-ARXIV-2604-24088 -->
-
-额外 transform、量化与解码进入 critical path，应以通信加 codec 总时间和训练质量联合验收。作者设置中的 FP8 与 INT8 表现不同，不能外推 INT8 普遍不可用或某个低比特格式普遍安全；低能量假设失配、重建误差超界或 codec overhead 支配时，回退原 BF16/FP32 TP 通信。
-
-存储和通信精度不必等于 GEMM 精度。没有原生 FP4 Tensor Core 的 Hopper 仍可在 MoE 前向 dispatch 前把 activation 打包为 MXFP4，并以低比特保存重计算副本，接收端再直接转换为 FP8 计算操作数；combine 保留 BF16，反向通信则可继续用 FP8。这样减少的是驻留与传输字节，不是获得原生 FP4 算力。直接转换还要同时对齐 E2M1/E4M3、32/128 元素的 scale 粒度及 row/column layout；若绕经 BF16 或把转置拆为额外全局读写，编解码成本可能抵消通信节省。前向和反向的收益也不同，不能把一种 codec 无条件铺满训练图。
-
-这条选择的端到端价值还取决于 activation memory 是否限制重计算策略。[受限的 Hopper MoE 证据](https://arxiv.org/html/2603.02731v1#S4)中，671B 模型在相同重计算范围下并没有吞吐加速，收益来自内存余量允许少重计算；236B 的若干同范围比较甚至更慢。因此需同时验收 codec 时间、memory headroom、重计算范围与数值误差，而不是把较少字节换算成同比吞吐。代价是额外 scale/layout 状态、转换 kernel 和量化误差；稠密投影、反向梯度或内存不紧张时，原 FP8/BF16 路径仍可能更合适。其收敛比较只覆盖 16B 模型和 160B tokens，不能据此保证 671B 完整训练轨迹或任意路由配置。<!-- source-family:SF-2026-ARXIV-2603-02731 -->
-
-带宽昂贵时，压缩 collective payload 是合理选择；但若只计算网络字节而忽略 GPU 上的 encode/decode，瓶颈只是从链路迁移到计算 critical path。更完整的 contract 需要同时记录 tensor 分布假设、bit-exact requirement、collective-aware layout、编解码 kernel 时间与 adaptive fallback。基于 exponent 的无损编码在观测分布接近假设时可以减少通信，却以额外 kernel、格式切换状态和 workload-specific normality 假设为代价；当压缩后端到端步时没有下降时，应回退原 collective，而不能用压缩率替代训练吞吐证据。
-
-<!-- source-family:SF-2026-ARXIV-2604-27844 -->
-
-梯度压缩进一步下沉到 CXL memory controller 时，host/GPU 不再独占 collective 的数值语义。Controller 可以在 memory-side 进行低比特聚合以减少搬运，但 admission 必须按 workload、layer 与 training phase 选择，并保留逐 tensor 的 FP32 All-Reduce recovery path。它以 controller 状态、量化误差和更复杂的 failure recovery 换带宽；某些更难 workload 的失败说明近似路径不能无条件覆盖全部层。没有足够数值监控、CXL controller 不可验证或重放成本过高时，标准 FP32/BF16 collective 仍是正确基线。公开结果只覆盖论文的 ResNet/DistilBERT、模拟与 FPGA plausibility，不构成大模型训练的通用吞吐结论。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-15045 -->
-
-<!-- semantic-body-binding:SF-NCCLZ-COMPRESSION-ENABLED-GPU-COLLECTIVES-WITH-DECOUPLED-QUANTIZATION-AN:start -->
-进一步把 quantization、entropy coding 与 collective primitive 解耦，可以让 device-side selector 按 tensor/phase 选择
-codec，并把编码、传输和解码重叠起来。它改变的是 communication execution plan，而不是 collective 的数学语义：
-runtime 必须保留 logical tensor identity、允许的误差或 lossless contract、codec revision、fallback 与完成顺序。
-选择器若只追求压缩率，可能因 kernel overhead、不可压缩分布或数值误差让 step 更慢甚至改变收敛；因此验收单位
-必须是端到端 collective/step time 加训练质量。小 payload、高带宽互连或分布漂移时，原生 NCCL path 仍更合适。
-作者在科学数据、梯度和合成 workload 上的峰值加速只属于其硬件、payload 与 codec 合同。
-<!-- semantic-body-binding:SF-NCCLZ-COMPRESSION-ENABLED-GPU-COLLECTIVES-WITH-DECOUPLED-QUANTIZATION-AN:end -->
-
-多跳 AllReduce 还要区分压缩本地梯度与压缩沿途 partial sum：receiver 先解码、累加，再重新量化发往下一跳，后续值域与误差因而取决于已经合并多少贡献及拓扑，而不只是最初的 bit width。group budget、scale 与 hop 顺序要共同核验；metadata allreduce、解码/累加/重编码的 HBM 访问和 kernel fusion 都进入总成本，最终仍以训练质量与 step 时间验收。[DynamiQ 的受限证据](https://arxiv.org/html/2602.08923v1)比较了有限 Ring/Butterfly 路径，但到64worker的是模拟，不证明扩容保证；compute-free 等流量下界也不是低比特算子已执行的 benchmark。它用更多 codec 与数值管理换带宽，低比特误差或额外访问抵消收益时，应提高通信精度或回退完整 collective，不由压缩率直接选择拓扑。<!-- source-family:SF-2026-ARXIV-2602-08923 -->
-
-### Collective Tail 迫使网络拥有显式故障路径
-
-单路径、单平面网络在规模较小和拥塞稳定时易于运维；同步训练扩大后，一个流碰撞或链路故障就会被 collective barrier 放大为全局 step tail。多路径 transport、冗余 Clos plane 与显式 failure bypass 能降低相关故障和热点，但会引入路径重排、额外容量、控制面一致性与更复杂的观测。网络优化必须以 collective completion time 和恢复语义验收，而不是只看平均带宽；规模不足或故障域简单时，单平面仍可能是成本更低的选择。[受限证据：arXiv:2605.04333v1]
-
-<!-- source-family:SF-2026-ARXIV-2605-04333 -->
-
-增加可选路径后，路由策略还必须装得进交换机的执行域。共享 round-robin 指针可以协调不同输入 pipe，却会引入跨 pipe 的原子访问；一种实现分支把指针按目的 edge 与 packet-size class 分组，分别放进各 pipe，以本地 atomic read-modify-write 选择路径。它降低协调要求，却失去跨输入 pipe 的合并调度能力，并增加映射与指针状态。交换机只拥有本地 forwarding 选择，训练 runtime 仍拥有 collective 的归约、完成与故障提交，不能因 packet 已转发就释放 step barrier。<!-- source-family:SF-2025-ARXIV-2507-21372:extension-2610-07230 -->
-
-[Ofan 的当前实现扩展](https://arxiv.org/html/2610.07230v1)支持这种共享策略到 pipe-local 实现的取舍，不把既有 disjoint routing 原理重新视为新贡献。Tofino/P4 资源评估与限定 Clos、链路和 collective 的 htsim 结果是不同证据，后者不是完整训练实测；指针、映射表及 pipe 数付出 SRAM 和控制成本。故障后的负载要按存活路径重新归一，混合升级的收益也不必线性增长。硬件无法实现原子选择、路径状态不可靠或整体 completion 未改善时，既有路由与传输恢复仍是合理基线，不由仿真保证任意集群的吞吐或故障安全。
-
-<!-- semantic-body-binding:SF-AVOIDING-CROSS-DATACENTER-COLLECTIVE-CONGESTION-VIA-DISAGGREGATED-BUFFER:start -->
-跨数据中心 collective 还会遇到另一种尺度错配：远端链路发生短时丢包或拥塞时，传统端到端 congestion control 的
-反馈周期可能长于同步 step 可容忍的 tail。Switch-disaggregated buffer 可以在 destination domain 暂存被丢弃的
-packet、拥塞消退后再 drain，使恢复控制靠近故障位置；但 buffer owner 必须携带 flow/collective identity、容量、
-ordering、expiry 和 failure semantics，不能把暂存成功当作 collective completion。收益是隔离瞬态拥塞，代价是
-交换机/外置内存、buffer exhaustion、重排与新的故障域。单数据中心、稳定链路或硬件不可控时，端到端 transport
-与保守 topology 仍是正确回退。当前证据不覆盖任意 WAN、长期分区或完整训练收敛。
-<!-- semantic-body-binding:SF-AVOIDING-CROSS-DATACENTER-COLLECTIVE-CONGESTION-VIA-DISAGGREGATED-BUFFER:end -->
-
-### Activation Compression 必须服从 Operator 语义
-
-activation memory 成为瓶颈时，直接压缩所有张量看似比 checkpoint/rematerialization 更省计算，但反向传播并不会以同样方式消费每个 activation。在线性路径中，无偏压缩误差有机会被纳入梯度方差分析；跨越非线性、归一化或离散路由后，同一误差可能改变执行分支，不能再被当作普通噪声。可维护的计划因此是 operator-aware 的：只对满足误差契约的路径压缩，其他路径保持精确、重算或使用更保守的表示。
-
-低秩因子复用减少存储与通信，却增加编码开销、秩选择和梯度方差；rematerialization 保持数值语义，却用额外 FLOPs 与更长 critical path 换内存。两者不是线性替代关系，应按 layer、operator 与硬件带宽共同选择，并保留未达到误差或收敛阈值时的精确/重算 fallback。旧的全精度保存对于小模型、计算昂贵但内存充足的 workload 仍可能是最简单且最稳定的方案。
-
-<!-- source-family:SF-ACTIVATION-GRADIENT-COMPRESSION -->
-
-选择压缩位置时，还须分清当前前向计算与留给反向的保存表示：先用完整输入算出原输出，再把求导所需的activation分解为低秩因子，反向重建近似值来计算导数，可以不扰动这一次forward，却仍改变后续梯度和训练轨迹。对pre-norm单元，归一化的输出同时是下游算子的输入，因此可让两者共享一份压缩后的保存值，并另存较小的RMS统计，而不是分别保存两份大张量；缩放因子非零、归一化细节与反向消费方式仍须独立核验。[受限保存路径对照](https://arxiv.org/html/2509.23472v1#S3)支持这类复用，不把它升级为任意算子的精确或无偏反传：均匀抽行可能漏掉高能方向，较小rank也可能明显损伤语言或视觉质量。原activation的瞬时峰值、抽样与QR、因子驻留、反向重建及checkpoint重算都要计费；少存activation不等总训练显存或墙钟同比下降。误差、分解开销或质量不合算时，保留精确保存、重算或较保守rank，不由前向输出未改认证整次训练无损。
-
-<!-- source-family:SF-2025-ARXIV-2509-23472 -->
-
-在线性 operator 的误差合同内，纯 principal 截断会丢 tail，纯随机投影又会把主空间能量转成方差；令 $n$ 为 activation 特征维度，保留 $r_1$ 个主方向组成 $Q_1$，在其正交补重新采样 $r_2$ 个正交基组成 $Q_2$，以 $\widetilde X=XQ_1Q_1^T+kXQ_2Q_2^T$、$k=(n-r_1)/r_2$ 重建。固定 $X,Q_1$ 且 fresh isotropic sampling 才给条件均值 $X$；低 tail-energy 假设支撑局部方差界，不认证每个 optimizer 或所有压缩器最优。上游 gradient 固定时，activation 的无偏性可传给线性 weight gradient；非线性、FlashAttention 与归一统计不能自动套该保证。<!-- source-family:SF-2026-ARXIV-2602-23111 -->
-
-[受限 hybrid-rank 消融](https://arxiv.org/html/2602.23111v1)支持保主空间与随机补空间的组合，但工程上每500步复用 basis 与每步 fresh 的条件不同：旧 $Q_2$ 可能与后续 activation 相关，若只更新 $Q_1$ 也不保证旧 $Q_2$ 仍处于其正交补。因此 lazy/nonlinear 只保作者经验，不借定理签逐步无偏；实现应另核重新采样与同步basis的条件。SVD/QR、projection 与basis存储付费，4×A800 的 Llama-1B 固定 batch64 实际由156h变179h，扩大到96才117h，收益是 memory headroom 改变batch，不是同batch免费提速。不同LR、OOM半batch和未给seed数量/CI也限制归因；误差或总成本不合算时，保留精确保存、重算或更保守的rank，不能把activation节省改写为通信梯度压缩收益。
-
-内存压力也可以通过改变哪些分支参与反向来缓解，而不把前向读取范围一起缩小：先预训练可逐区域执行的局部编码器/解码器，在较低分辨率的latent上交换全局context，再把区域条件送回decoder；所有区域仍可提供前向信息，但微调时可以冻结encoder，或只让随机选定的部分区域保留反传。[受限训练对照](https://arxiv.org/html/2509.10186v1#S4.SS3)中，全量context微调的峰值反而高于整域训练；只训context与部分decoder虽省显存，却需更多epoch，预计算latent也仅被提出而未在该实验执行。这不是保持原梯度的重算，未给抽样重权就不能自动承诺无偏更新；应分别绑定前向支持、冻结参数与encoder版本、反传抽样及条件注入路径，计入局部预训、全域forward、context、缓存生成和达到同质量所需的全部更新。局部质量、边界一致性或总费用不合时，保留完整反向、精确保存或重算及原整域训练，不从较小显存峰值签发无损或净加速。
-
-<!-- source-family:SF-2025-ARXIV-2509-10186 -->
-
-### Collective 故障诊断与 MoE 资源计划必须进入 Runtime Owner
-
-collective 慢或 hang 时，只有 job-level timeout 无法定位哪一个 rank、链路或 phase 首先偏离。训练 runtime 可以注入低开销 rank probe 并形成 fault fingerprint；这证明的是诊断与归因能力，不自动证明重试、拓扑绕行、rank 隔离或 checkpoint 恢复都安全。任何 remediation 仍需由拥有 collective consistency 与 checkpoint contract 的 controller 单独验证和提交。probe 自身会增加通信和状态量；证据不足时回退到全局停机与一致 checkpoint，而不是依据诊断猜测局部继续并造成 silent divergence。
-
-MoE 扩展又把 expert placement、pipeline stage、communication 与 memory 绑在一起。resource model 可以联合生成 hybrid-parallel plan；运行时若观测到 token imbalance，受限机制是在同一资源组内迁移 expert，以重新平衡计算，而不是凭链路状态任意在线改写整条 pipeline。收益是减少局部 expert 空洞，代价是迁移开销、路由/参数版本对齐和更复杂的更新一致性。Cost model 不可信、迁移窗口不安全或状态无法原子切换时，应回退静态布局，保证训练语义优先于利用率。
-
-Colocated training/rollout 还会共享同一 Python 进程里的 backend 全局状态。第三方 runtime 的 import 若静默关闭
-cuDNN SDPA、切换 allocator 或修改默认 kernel policy，训练 actor 即使没有调用该 runtime，也会沿新的执行路径运行；
-这类变化既不属于模型配置，也不会出现在普通 batch trace 中。runtime owner 应在加载 foreign subsystem 前后显式
-snapshot/restore 可变 backend state，或把不同 execution policy 隔离到独立进程，并在启动验收中比较实际 operator path。
-
-共享进程减少模型副本、IPC 与启动成本，却扩大 import-order、global flag 和 library-version 的 blast radius；无法枚举
-被修改状态时，进程隔离是更可靠的旧方案。UniRL #426 在 HunyuanVideo-1.5、8×H800 的同一 recipe 中定位到
-vLLM import 对 PyTorch SDPA 的进程级副作用，并在恢复原设置后将 attention 时间从约 31.2 秒降到 16.2 秒；
-该单一 workload 没有证明所有 colocated runtime 都受同一 flag 影响，也不能把局部恢复数字外推为通用训练加速。
-
-<!-- source-family:SF-2026-UNIRL-426 -->
-
-<!-- source-family:SF-CCL-D-A-HIGH-PRECISION-DIAGNOSTIC-SYSTEM-FOR-SLOW-AND-HANG-ANOMALIES-IN- -->
-<!-- source-family:SF-PIPER-EFFICIENT-LARGE-SCALE-MOE-TRAINING-VIA-RESOURCE-MODELING-AND-PIPEL -->
-
-## Compute-optimal 不等于 Cluster-optimal
-
-先按 scaling law 选择模型和数据，再让系统“尽量跑快”，可能得到无法在目标集群高效放置的 shape。MoE sparsity、activated parameters、MFU、通信、内存和并行布局应在同一可行域中求解：模型 loss frontier 只是输入，真实目标还要满足 hardware topology、wall-clock 与预算。
-
-联合搜索依赖 scaling fit 和系统校准，超出训练规模或更换硬件时会漂移；小规模实验仍可采用简单 compute-optimal 设计。重要的是把算法 shape 与执行计划的耦合显式化，而不是把某个搜索器的输出当普遍最优。
-
-### Rollout 与 Update Pool 的边界可以移动，但 Policy Identity 不能漂移
-
-异步 RL 将 rollout generation 与 parameter update 固定在两组资源上，部署简单，却会在两侧 backlog 不平衡时同时出现空闲与 staleness。双向调度允许节点在生成和更新之间迁移；scheduler 只拥有容量租约与 phase transition，trainer 仍拥有 checkpoint、optimizer 和 policy version，进入 update 的 trajectory 必须携带生成它的 policy identity。
-
-跨互联网异构节点进一步要求 contributor、update、验证与聚合都有独立身份。节点快慢、断连和恶意更新不能仅靠最终平均梯度掩盖；staleness window、贡献证明、异常隔离与可回滚 aggregate 必须进入 protocol。两条路径都以更高控制面复杂度和迁移成本换取利用率；规模小、phase 比例稳定或信任边界封闭时，固定资源池与同步聚合仍更可控。
-
-<!-- source-family:SF-2026-ARXIV-2607-09207 -->
-<!-- source-family:SF-2026-ARXIV-2607-13332 -->
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2609-36899:start -->
-即使rollout与update的资源比例合适，单个rollout pool内部仍有另一层冲突：大active batch适合吞吐，长context轨迹却可能因共享带宽而拖慢尾部。持续让所有轨迹驻留最简单；一种条件分支改为控制worker resident set，把长轨迹暂存到按policy version组织的pending set，以KV headroom将短工作紧凑放置，逐渐形成吞吐worker和tail worker。当前版本的fresh-work准入额度耗尽后，再按硬件的长context优势集中残余尾部，使清空的worker推进下一policy；暂停不等于少做工作，目标是把有限decode时间放到更适合的工作组成中。
-
-Departure与destination分离要求KV先保存、后绑定加载位置；只有表示和版本兼容的workers才能复用准备好的prefix，不兼容时仍须token transfer与重新Prefill。Pacing可不显式标硬件类型，但尾部集中需要affinity rank；准入credit控制在途样本数量，不是单轨迹年龄硬上限。迁移、pending等待与tail specialization都可能牺牲吞吐，[CadenceRL v1 §4–6](https://arxiv.org/html/2609.36899v1)的同构大模型对照保留了这种取舍，trainer留余量及有限reward曲线也不是任意staleness的收敛证明。短轨迹、硬件同质或转移开销不可摊销时，固定resident set与原有异步策略仍更合适。
-<!-- semantic-body-binding:SF-2026-ARXIV-2609-36899:end -->
-
-### 跨地域电力约束会把全局同步改成层级且有陈旧度的聚合
-
-所有站点每步参加 WAN barrier，在单故障域或一致性优先时最容易推理；跨地域带宽、时延和电力可用性成为主要约束后，它会让最慢站点决定全局进度。层级方案可在区域内频繁同步，由区域聚合器异步向 canonical global state 提交，并随训练阶段、电力和网络条件调整提交频率。
-
-它以较低 WAN/能耗压力换 update staleness、区域偏置和更复杂 checkpoint ownership。模拟结果不能证明真实大模型收敛、optimizer 语义、故障恢复或隐私边界。系统必须记录 local/global revision、staleness budget、aggregation weight 与 canonical checkpoint owner；一致性或可恢复性比能源套利更重要时，单域同步仍应作为基线。
-
-<!-- source-family:SF-2026-ARXIV-2607-25650 -->
-
-异步跨站聚合还可以把“足够继续推进”与“尽量吸收更多贡献”拆开。独立 learner 保留局部优化状态，syncer 对每个参数 fragment 先等待最小到场数量 `K`，达到 quorum 后只利用计算与通信重叠中尚可用的 slack 延长一个有界 grace；它不是重新等待全员 barrier。聚合时，fragment 的来源 revision、局部 steps 与 tokens 决定这次更新究竟代表哪些工作。作者采用的 `tokens × (tokens / steps)` 权重也不同于普通 token 平均，不能自动解释为无偏或公平的样本权重。<!-- source-family:SF-2026-ARXIV-2604-21428 -->
-
-这一分支用 update staleness、到场采样偏置与更复杂的 fragment 恢复状态换取故障和异构节点下的推进能力；完整恢复仍由第35章的 checkpoint 合同承接。slack 不足、迟到更新失配或质量更重要时，应保留更小 grace 与全员同步路径。[受限研究](https://arxiv.org/html/2604.21428v1)把百万 chip 规模用于故障模拟，不是百万卡实训；真实异构实验的 TPU 型号在正文与 Table5 caption 中存在歧义，且有 grace 的部分质量切片仍低于同步基线。quorum 满足只证明到场条件成立，不证明集中式 optimizer 语义等价、所有切片无损或生产 SLO。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2610-03457:start -->
-成员能够加入/离开，仍不代表 epoch 数据覆盖正确：静态分片会让慢站点留下未完成 shard，而各站点独立走同一 loader 又会重复训练。一个中心 lease ledger 可把数据 block 分为 unassigned、leased、committed，以一致的 corpus/block/seed digest 与全局 shuffle 定义共同空间，按实测消费率发放有限 lease，靠 heartbeat/TTL 回收失联站点未提交的尾部。站点先保存与数据进度匹配的 checkpoint，再提交 block consumption；delta 另绑定生成它的 merge round，旧 round 拒绝。这使数据消费身份与 outer-update 身份分别可查，但持久恢复与故障原子性仍归第35章，有限 lease ledger 不是任意故障下 exactly-once 的证明。
-
-队列预测只能决定向哪里提交 job，不拥有数据 lease：迟开作业启动后才取数据，规划变化不应重写已运行工作的消费记录。[三设施 Cross-Facility 的小 Qwen3-0.6B/C4 实验](https://arxiv.org/html/2610.03457v1)展示有限 departures 下的回收账本，但三站点 perplexity34.7 仍差于集中式28.2；queue-aware 100B token 时间表是零 barrier/无重排队间隙假设下的投影，不是已测部署加速。更长 local phase 降低通信比例，也扩大失联 lease 的重做成本与模型 drift；coordinator、heartbeat 或 checkpoint/commit 边界不可信时，应停止重新发放并从已提交状态核对覆盖，必要时回退静态可恢复分片/单站训练。共享池提高碎片资源可用性，不以此替质量或 durability 签字。
-<!-- semantic-body-binding:SF-2026-ARXIV-2610-03457:end -->
-
-### Rollout 与 Training GPU 角色切换必须是有语义的状态迁移
-
-固定划分 rollout/training 资源在负载稳定时简单；两阶段 backlog 变化后会产生空闲。动态 resize 不能只是把 GPU 标签换掉：必须 drain 当前工作、保存 policy/checkpoint revision、重建 communicator 与 memory layout、验证新角色 ready，再原子提交 capacity。失败时回退原分区或从已知 checkpoint 重建。
-
-弹性提高利用率，却引入切换延迟、在途 sample 归属、版本错配和 collective failure。只有收益超过 transition cost 且 rollout provenance 保持完整时才切换，短阶段或强同步 workload 仍适合静态分区。
-
-<!-- source-family:SF-2026-ARXIV-2607-22614 -->
-
-<!-- source-family-binding:start SF-2026-ARXIV-2609-34645 -->
-当 actor generation、reward inference 和 learner 同时共享近满 GPU 池时，分别做好各自 resize 仍可能互等：一个 stage 的新副本需要的 GPU，还由另一 stage 的旧状态占着。可以把一个 model-stage replica 作为迁移单位，把紧耦合 TP/PP 的参数与 optimizer 分片封在单位内，把 DP 数量表示为单位复制；再将各 stage 的拆分、删冗余、复制、合并依赖连接成同一资源 DAG。必须先完成 source 读取、保住最后逻辑副本，再释放 GPU 允许其它 stage 取得；同步 step 或异步 weight-sync 边界仍由训练框架保证在途 policy 归属，而不是迁移器改变样本语义。
-
-全局 target 省时不等于值得切换，应以全 RL step 节省偿还完整 transition 成本，并检查中间副本、workspace 和 collective 峰值；急迫资源撤回也不能跳过 feasibility。成本校准、历史 drift 间隔和 DAG heuristic 增加控制状态，预测错误或频繁变化会使迁移反而更慢。[Nereus v1 §4–7](https://arxiv.org/html/2609.34645v1) 仅在给定同构 stage/TP-PP-DP 空间、真实数据构造 trace 与有限训练步骤核验，不授全并行形式、任意故障或收敛保证；数值归约变化也不是逐 bit 复现。最后副本丢失或无可执行 target 时保留 [Checkpoint](./35-checkpoint.md) 恢复；短阶段、弱 drift 与迁移不划算时继续固定 pool 或原有局部切换。
-<!-- source-family-binding:end SF-2026-ARXIV-2609-34645 -->
-
-### 长上下文训练负载不能只按 Token 数均衡
-
-样本 token 数相近时，Attention 工作仍近似随序列长度平方变化；按 token balance 分 shard 会让长样本集中设备成为 straggler。调度应同时保留 token/activation 容量约束与 `sum(length^2)` 的 attention-work 估计，再结合 sequence/context parallel 的实际 kernel 校准。
-
-二次 proxy 不覆盖 sparse/linear attention、padding、通信和 kernel saturation。系统必须以实测 step time 修正模型；短序列或线性算子场景仍可使用 token-count 简化，不能把 proxy 当硬件无关真值。
-
-<!-- source-family:SF-2026-ARXIV-2607-23250 -->
-
-负载均衡还能跨过一个必须显式承认的边界：调度样本只是重排既定工作，调整每个 microbatch 的稀疏 Attention budget 则会改变实际训练计算及近似程度。一个条件分支先 profile 目标硬件上的 kernel 时间，用瓶颈 microbatch 减少 Attention 工作、非瓶颈增加预算来靠近运行时 anchor；再按近期预算的平滑估计做 CPU 长度分桶、data-parallel 分配和 microbatch 装箱。运行时预算控制与预批次重排因此分责，不能把后者的一次预测当成前者的真实测量，也不能声称 budget 改变后仍是完全相同 objective 的执行。
-
-累计 routing-score coverage 只约束 Attention 选择代理，不保证任务质量；profile anchor 的可行集可能空，运行时必须保留固定 budget 与只重排的路径，而非默认总能补齐目标。作者受限长上下文实验中组合控制优于单独调度，但单独调度并未始终胜出，平均质量接近也遮住 summarization、code 与更激进预算的退步。额外 CPU 控制、profile、预算历史和预测漂移都进入训练状态，需共同保存，并在目标 task slices 上验收；稀疏近似不可接受、预测失配或控制成本高时，既定计算量的长度均衡仍更可靠。<!-- source-family:SF-2026-ARXIV-2604-13847 -->
-
-## 本章在知识树中的位置
-
-```text
-training state + checkpoint
--> single-device bottleneck classification
--> DP / TP / PP / CP / EP / state sharding
--> topology-aware process groups
--> Megatron / DeepSpeed runtime
--> Training Operator / GPU Scheduler
-```
-
-本章是能力生产算法进入分布式执行的总入口。第 37～39 章拆开算子、深度和状态三种核心切分；第 40 章组合多维并行，第 41 章收束 runtime policy。
+RL rollout 同时使用 attention prefix、recurrent state、MoE routing 与多分支采样时，调度对象不再只是 token 数。runtime 要共同拥有 prefix compression、state handoff / replay、microbatch、DP slot 和同一 prompt 下的语义 multiplicity，才能避免错误复用或重复计算。联合规划可提高吞吐，但作者 speedup 只属于特定 workload；任何跨设备迁移都必须验证 state identity 与 step sealing。
+<!-- source-family: arxiv:2608.28158v1; semantic-body-binding: hybrid-rollout-tree-state-scheduling -->
 
 ### Training-time Prefix Sharing 需要不可变更新视图
+
+Agent RL 的 rollout 常形成共享 system prompt、repository state 或任务前缀的树。逐 trajectory 独立执行 update
+forward 最容易证明正确，在树很小、prefix 短或 policy freshness 经常变化时仍合理；当共享前缀占主导，update
+阶段会重复 materialize 相同 KV/activation，成为新的吞吐与显存瓶颈。
 
 共享还必须区分 prompt prefix 与 response-derived state。前者在同一 policy revision、tokenizer、mask 与 adapter 下可以复用；后者携带每条 trajectory 的 action、reward、advantage 与 loss mask，不能因为 token 前缀相同就合并 gradient owner。可实现路径是让 prefix cache 只物化共同 forward state，suffix 仍按 trajectory 保持独立 attribution，并在 backward 前验证因果依赖：
 
@@ -1772,10 +1887,6 @@ shared prompt identity
 它用 cache metadata、细粒度调度和更复杂 backward 依赖换去重复计算；共享率低、response 很长或 update view 经常改变时，逐 trajectory forward 仍更可靠。任何加速都必须绑定 rollout 数、prefix/response 长度、kernel、并行策略与 backward 成本，不能把 inference KV reuse 的收益直接外推到训练。
 
 <!-- source-family:SF-2026-ARXIV-2605-15422 -->
-
-Agent RL 的 rollout 常形成共享 system prompt、repository state 或任务前缀的树。逐 trajectory 独立执行 update
-forward 最容易证明正确，在树很小、prefix 短或 policy freshness 经常变化时仍合理；当共享前缀占主导，update
-阶段会重复 materialize 相同 KV/activation，成为新的吞吐与显存瓶颈。
 
 共享的前提不是“字符串相同”，而是同一 optimizer update 内所有消费者看到同一不可变 policy/data view：
 
@@ -1810,7 +1921,13 @@ policy revision
 
 <!-- source-family:SF-2026-ARXIV-2605-15565 -->
 
+同步 RL 也能按样本的实际依赖减少阶段等待。若 reward、reference 和 value 的前向计算只读同轮内已完成的样本，进入解码尾部后可把未完成序列集中到少数实例，用腾出的 GPU 提前给同轮已完成的样本打分和估值。训练更新的 mini-batch 仍须从整轮样本中抽取，保留同步边界。[RLHFuse v1 §4 与 Fig.5](https://arxiv.org/html/2409.13221v1#S4)在确定尾部迁移时机时比较剩余解码量、搬运 KV 与传 token 后重做 Prefill 的代价。GPU 改派还要计入权重和布局切换。下游需要全组数据、目标实例显存不足，或迁移和切换耗尽重叠收益时，可保留原串行阶段。<!-- source-family:SF-2024-ARXIV-2409-13221 -->
+
 把 rollout 暴露为独立服务后，trainer 收到的不能只是可重新分词的最终文本。可让初始化、生成与评价各由独立 worker pool 消费明确的阶段结果，生成侧保留原 prompt/response token IDs、逐 token log-probabilities 和已有 assistant turns；新的环境消息另行编码，再以这份原始轨迹表示交给 learner。它把资源阶段的排队与训练样本的语法身份分开，避免文本往返改变采样序列；但 token 一致仍不等于 policy revision、mask 或 log-probability 口径一致，模型后端换代和跨迭代续做必须另验旧 prefix 与新 policy 能否共同采用。<!-- source-family:SF-2026-ARXIV-2603-18815 -->
+
+<a id="rl-stage-consumption-layout"></a>
+
+轨迹身份不变，不等于下游可以按上游的切片直接读。若上下游在已验证的同一节点映射上消费相同的样本切片，本地共享内存可以避免跨节点重分片；只看两边的 DP 数值相等，不能确认 rank、样本与节点仍对应。[DistFlow 的阶段数据缓冲](https://arxiv.org/html/2507.13833v1#S6.SS2)在其受测布局下使用本地快路径；DP 从 2 变 4 的示例里，同一批 64 条样本改由四个 rank 各消费 16 条，节点缓冲区通过分片、all-to-all 和拼接交付新布局。工程上还要在读之前确认对应迭代的切片已就绪，在覆盖缓冲区之前确认旧消费者已读完；这是消费与回收约束，不是论文已验证的故障恢复协议。原有集中转发或显式同步在拓扑简单、布局未证或搬运收益不足时仍更易核验；改变的是数据交付，不是 Planner、阶段依赖、policy 身份或训练目标。<!-- source-family:SF-2025-ARXIV-2507-13833 -->
 
 这种边界新增阶段 queue、镜像/工具状态、结果序列化和取消清理成本。[受限 ProRL Agent 实现说明](https://arxiv.org/html/2603.18815v1)把 timeout 只累计在活跃阶段，不能把排队除外后的 execution time 当端到端 deadline；错误结果能够返回也不取得训练资格，取消请求亦不证所有容器或副作用已回收。局部工具与负载对照只支持所测配置，不能把 RL 总分提升归因接口、或由 rootless 签发生产隔离。完整初始化、推理、工具、评价与等待均记账；阶段产物、policy 身份或清理无法确认时，保留同步 trainer loop、固定后端与原 token 轨迹，丢弃不合格结果，而不是让更高吞吐覆盖样本一致性。
 
@@ -1830,7 +1947,255 @@ Scheduler 只拥有 rollout execution order 与 placement，不能改变 action�
 
 长尾也可以从训练组的产生规则处理，而不只移动既定 trajectory 的执行位置：同一 prompt 先生成冗余候选，再选多数短路径和少数有效长路径组成 GRPO 组，用历史长度差异提出各 prompt 的冗余预算；预算饱和时可改成只收最先完成的有效路径并取消剩余候选。[DARTS 的受限分支](https://arxiv.org/html/2605.30859v1)因此改变采样人口与组内 reward baseline，不是保持原分布的纯 runtime 调度。长度 variance 不是校准 uncertainty，保留少量长解也不证明所有必要深度都被保存，固定长度或极稀疏 reward 可能无益。Token streaming 可先做增量 forward，但 reward 与 backward 仍等完整轨迹；冗余/弃选和已取消前缀、profile/历史状态、KV 与完整训练都计费。代理、质量或净预算失配时，保留原采样组、prompt-level 调度与普通 sample streaming，不让较短 rollout 或有限平均准确率批准无偏更新与通用提速。<!-- source-family:SF-2026-ARXIV-2605-30859 -->
 
-### 小规模仿真只能验证 Control Path，不能替代真实规模证据
+若系统已按完成组数同步更新，与其把「不值得继续」直接解释成永久丢弃，不如给未定的组一个有界恢复路径。[ARC 的同步 rollout 对照](https://arxiv.org/html/2611.29156v1#S3)先按已见奖励与剩余生成成本决定是否继续，用新组补空位，对可能有价值的暂停组保留恢复位置。收益要按真正进入更新的组计算，同时核对 accepted population：所测 math 负载中，只做提前停止会改变进入训练的回复长度分布；有界恢复减小了这种偏移，却不保证保留了所有学习信号。暂停组跨过策略发布时，样本需记录行为版本，若保留旧策略生成的部分前缀，则屏蔽该前缀的策略梯度；线上实验未实际遇到这种陈旧部分前缀，作者只以单元测试覆盖该路径，已完成样本也可能来自旧策略。暂停队列、恢复次数、重算和跨版本样本都进入账本。校准不足或必须严格同一行为策略时，保留整组完成的同步基线。<!-- source-family:SF-2026-ARXIV-2611-29156 -->
+
+### Long-context RL 先证明 State Lifetime，再证明 Gradient Boundary
+
+把多百万 token 的 prompt、scratch reasoning、response 与完整 backward graph 同时留在 HBM，最直接也最容易验证；固定 accelerator budget 下容量不再允许时，系统必须先区分哪些状态需要梯度、哪些只需在 response 时恢复、哪些可以在生成后丢弃。
+
+一种 replay/offload 路线在 prompt prefill 结束时捕获 boundary state，把不进入 objective 的 scratch 当作 disposable state，将长 prompt page 化并 offload，在 response ready 后只重放 objective 所需 suffix，再由 context/expert parallel owners 完成 backward。证明顺序必须分层：`allocation fits → restored forward state matches → response loss matches → every required gradient path exists → distributed update commits`。前两层只证明存储可行，不能替代 dK/dV、global attention 或 CP/EP collective 的梯度审计。
+
+收益是固定 GPU 下延长 context，代价是 host/storage bandwidth、page identity、replay time、failure recovery 与更长 state lifetime。短 prompt、足够 HBM 或无法证明 gradient boundary 时，完整常驻 graph 仍更可靠。LongStraw 的 Qwen/GLM、8/32×H20 receipt 支持部分容量与 replay contract；论文明确未闭合的 Qwen CP dK/dV 和 GLM global DSA/CP gradient semantics 必须保留为边界。
+
+反过来，若生成和更新共用可微执行路径、optimizer step 前 policy 不变，重复前向也未必必要。对使用终局 advantage 的 diffusion trajectory-logprob objective，可保留选定 denoising steps 的 graph，等 reward 到达再 backward；也可先以单位 advantage backward、释放 activation，保存每条轨迹的临时梯度。设轨迹 $i$ 的临时梯度为 $G_i$、终局权重为 $A_i$，真正需要的是 $\sum_i A_iG_i$，不是对已混合的 $\sum_iG_i$ 乘一个共同权重。因此必须先逐样本校正，再 reduce-scatter；同 prompt 的跨 rank 布局只是在分摊状态，不是让不同生成共享同一份激活。
+
+前者的显存随保留步数增长，后者转而保存完整的样本梯度，micro-batch 增大也会 OOM。实数算术下的重排等价不保证低精度逐位一致；policy 已更新后再复用旧 rollout、生成与训练 backend 不同，或 objective 不使用这类 transition log-probability 时，都不能直接采用该优化。原来的 no-grad rollout 加更新期重算因此仍有明确成立区间。[LeanGRPO 的机制、消融与适用边界](https://arxiv.org/html/2609.03528v1)
+
+## 降低同步频率：先定义局部更新，再定义聚合
+
+前面的重排尽量保持同一参数快照，只提前执行已经具备依赖的工作。Local update 则跨过另一条边界：worker 先改变自己的参数，后续梯度在不同位置求值，最后再合并，因而不能只用“少了几次 AllReduce”描述它。
+
+以无 momentum 的 SGD 为说明，令 `w_r` 是预先声明且和为 1 的 worker 权重，`H` 是本地步数，`eta_in` 和 `eta_out` 分别是内外步长。各 worker 从共同 `theta` 开始：
+
+```text
+theta_r^(0) = theta
+theta_r^(h+1) = theta_r^(h) - eta_in * g_r(theta_r^(h))
+delta = sum_r w_r * (theta_r^(H) - theta)
+theta_next = theta + eta_out * delta
+```
+
+当 `H=1`、`eta_out=1` 时，这回到同一参数点的加权梯度更新；`H>1` 时，后续梯度通常已经偏离共同起点，平均末态不能自动复原同步轨迹。更少等待换来了 drift、内外 optimizer history 和参与权重问题；下列分支分别处理这些问题，而不是彼此可叠加的免费开关。公式只解释这条 SGD 分解，不替任一带 momentum、adaptive state 或局部 surrogate 的论文证明等价。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-20866:start -->
+异构 worker 还会打破“每个 rank 做相同步数、再同步完整更新”的默认节奏。Local SGD 分支可以让不同 worker
+执行不同数量的 local steps，只通信稀疏坐标，并让优化与传输重叠；它用较少同步等待换取 model staleness、坐标
+选择偏差和更复杂的收敛条件。worker step count、sparsifier、residual/error-feedback、通信中的 update revision 与
+聚合顺序必须成为 checkpoint lineage。论文实验不证明任意大模型或拓扑都受益；漂移、稀疏误差或恢复复杂度
+超过收益时，应回退同步 dense collective 或有界 local steps。
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-20866:end -->
+
+如果每个本地副本本身也已分片，低频同步不必先把完整模型搬进一个慢同步组。[EDiT 的受限分支](https://arxiv.org/html/2412.07210v1#S3.SS1)将快域内的模型分片组与跨域同步组分开：到外层同步步，先在各副本的同一分片之间聚合当前模块，再由本地组 AllGather 出该模块供前向；可在当前模块计算时开始下一模块的外同步。反向仍要按本地分片组重新收集参数、归约并分发梯度；论文 warmup 还会同步跨组梯度。它移动的是外同步的位置与可重叠时段，并未取消传输、反向或外层优化状态。
+
+应分别核同步组的分片布局和版本、前向模块消费正确性及未被遮住的等待。参数更新惩罚规则和异步服务端是另一组变量，整体结果不能全归到预取，也不能视为复原逐步同步的参数轨迹。链路快、模块前向太短或聚合顺序难以恢复时，仍可保留批量同步、较短本地间隔或同步分片训练。<!-- source-family:SF-2024-ARXIV-2412-07210 -->
+
+按block更新时，重叠还可让本轮计算与前轮通信并行：本地先保留自己对前一block的更新，聚合到达后再以“全局delta减本地delta”替换其临时贡献，结束时排空最后一份待聚合更新。[ParaBlock的受限设计](https://arxiv.org/html/2511.19959v1#S4)因此增加pending block、delta身份和校正次序，而不是简单把同步点删除；这一替换须与本轮更新正确合成，连续选中同一block时，不能照抄从旧状态二次赋值而覆盖当前delta，原伪代码的重叠/索引与收尾口径不作为已验可执行配方。checkpoint共同保存这些状态是由协议推出的工程要求，并非论文已实现故障恢复。校正某block不使已在stale状态求出的梯度变成同步SGD，局部SGD分析也不能自动覆盖实际AdamW或任意部分参与；低带宽/计算不足时仍有等待，更长延迟会损质量。双线程、待更新驻留、全部通信/收尾、调参与独立质量回归都付费；覆盖、顺序或净收益不合时，缩短延迟、排空后再切换或保同步block更新，不由相同渐近rate批准相同轨迹、隐私或任意网络无损加速。<!-- source-family:SF-2025-ARXIV-2511-19959 -->
+
+聚合式还要分清 base 与增量各自的分母。若各节点从同一 base 出发，先平均 base、却对本轮 delta 求和，便不是普通参数平均：在相同局部更新下，总增量是 delta 平均的参与数倍。把额外系数随参与数调整，可以抵销或改变这份有效步长；更快若干轮不能独立证明聚合方式提供了额外信息。应共同记录 base revision、真正参与者、delta 的累计区间与归一系数，并另验重复/漏交、参与变化及切回完整参数平均的状态边界。<!-- source-family:SF-2025-ARXIV-2512-01549 -->
+
+[Delta Sum 的受限证据](https://arxiv.org/html/2512.01549v1#S4)是在一台 CPU 主机模拟节点的小型 MNIST 训练，不把进程数当真实多机、通信外推当网络测量，sleep 协调也不认证任意异步和故障收敛。手设系数、主机饱和及末期切回模型平均都限制归因；全部本地训练、base/delta/优化器驻留、交换与重复处理、调参及真实网络/质量回归仍计费。参与、身份或有效步长不稳时，保原归一平均、较短同步周期与已验恢复，不由更陡 loss 曲线、delta 更小或仿真轮数批准同轨迹、普遍规模律和容错净速。
+
+即使所有worker按同步round聚合，outer optimizer也不应独立于本地更新调参：每个worker从共同参数出发执行H步inner更新，聚合位移再由outer步长缩放，因此inner步长、H与outer步长共同决定一次round的移动和噪声；增加outer momentum还引入须共同恢复的历史状态。[受限理论与语言模型实验](https://arxiv.org/html/2509.10439v1#S3)提示outer放大有时能补过小inner步长，却不是修复过大本地步长的通行证；凸、同分布无偏有限方差SGD的条件也不能直接认证非凸AdamW或异构数据。实际大H下高outer步长可退化，增replica的计算效率会平台化，schedule-free仍需搜索。应把inner/outer参数、local间隔、局部moments、聚合与数据身份一起冻结，联合比较同质量下全部训练、调参与同步费用；通信轮数或FLOPs下降不等墙钟净加速，漂移或调参收益不合时保留较短local间隔、同步平均与原已验证optimizer，不只恢复全局权重便续跑。
+
+<!-- source-family:SF-2025-ARXIV-2509-10439 -->
+
+低频同步方案的收益应先拆开：保留局部步数和内外两层优化，只用一个副本检查无跨副本通信时的两层更新，再增加副本比较实际质量与运行费用。不同配置各自选优，损失差不能单归于外层优化或通信。即使训练 token 总数相同，更大全局 batch 也意味着更少串行更新，原先选出的内外超参或适用的副本数不能直接迁移。[受限 DiLoCo 对照](https://arxiv.org/html/2503.09799v1#S4)中，一些较大模型可在同 token 下容忍更大 batch，但四副本仍可能比原 DP 的验证损失高；跨站墙钟是模型，不是实测。把质量、训练 token、设备数、调参和真实同步全费放在同一对照中，失配时保原 DP、较少副本或缩短同步间隔，不把少同步轮数直接换成同质量净加速。 <!-- source-family:SF-2025-ARXIV-2503-09799 -->
+
+<a id="sparselo-co-outer-momentum"></a>
+
+有损的外同步还可能让本地残差承担一部分原由 outer momentum 提供的历史方向。各 replica 将本地误差记忆与本轮参数位移合入发送候选，只对各块保留的少量坐标发送低位近似，再按最终实际发送的量化值扣账。[SparseLoCo 的受限对照](https://arxiv.org/html/2508.15706v1#S3.SS3) 把本地外动量、删去其大坐标但仍密传、以及实际稀疏发送分开。方向近似不等于全局动量的代数替代，过稀或接近密传也可退步。同一密度下再叠全局 Nesterov 反而损失质量；方向冲突只是作者解释，是否叠加仍须与误差记忆、同步间隔联合验收。索引与压缩尺度、残差恢复、聚合后支持并集、编解码及达到同质量的完整训练时间都计费。拓扑、恢复身份或质量预算不合时，保留原 dense 同步、原 outer optimizer 或较保守的压缩，不从单消息大小推出实际网络净速。<!-- source-family:SF-2025-ARXIV-2508-15706 -->
+
+本地间隔还会改变inner optimizer的记忆尺度，而不只改变outer聚合强度：EMA经过K步后，共享旧状态的系数变为β^K，原同步训练合适的快moment可能在下次同步前已基本遗忘。[MT-DAO的受限分支](https://arxiv.org/html/2510.05361v1#S2)把慢moment与快moment或当前gradient混合，分别保存参数、一阶与二阶状态的同步时钟；慢项保方向，快项补响应，不能只把β推近1便期待稳定。其SGDM理论受光滑、噪声、异质性、概率同步及步长条件约束，不直接认证实验ADOPT或任意跨地域训练；少moment的内存性质也不属于所有多moment配置。应共同恢复moments、混合权重、local步数与聚合版本，在同质量下比较调参、训练和同步全费；实测Ethernet与不含重叠的带宽估时分别报告。数据漂移、步长/质量或总成本失配时，保留较短local间隔、原optimizer与同步DDP，不由高cosine、少通信或强于较弱baseline批准普遍收敛和净加速。
+
+<!-- source-family:SF-2025-ARXIV-2510-05361 -->
+
+跨轮共享自适应统计时，还可以压缩二阶状态的交接，而不压缩本地每步的完整向量：各client在本地累积逐坐标v，轮末按共同parameter-block布局求均值并上传，server聚合这些block统计，再按相同布局展开给下一轮初始化；一阶moment则另按每轮归零的规则处理。[FedAdamW的受限状态接口](https://arxiv.org/html/2510.27486v1)因此把本地精细状态、上行摘要与跨轮初值分成三个对象，不证明block内曲率完全相同或完整AdamW行为无损。Block边界/大小、参与人口、v初始化/展开、bias-correction时钟、model base与另行广播的global方向须共同保存，数据或参数布局变化不能只恢复权重便续跑。打印的decay更新在正系数下反而扩张，理论算法又与实际local/global混合和moment配置不同，故此处不补完整更新recipe，也不借收敛/PAC名称批准实际联邦训练的泛化或任意异质稳定性。额外v上行从d压到B不等全round只有O(B)：modeldelta仍为d，下行还可能含model与global方向的两个dense向量，应按真实序列化/复用核全双向字节。全部本地训练、分块/状态处理、上下行/重传、调参与独立各端和全局回归均付费，少通信轮数不等同质量下墙钟净快，部分修正强度仍反退。状态、时钟或净质量费用失配时，保完整moment同步、原本地/中心optimizer与较短local间隔，不由摘要小、未传原数据或有限均分批准无损自适应、隐私与普遍扩展。
+<!-- source-family:SF-2025-ARXIV-2510-27486 -->
+
+从全同步训练切到低频全局同步时，还须管理切换瞬间的优化器历史，而不只选择周期。可先保持全局 DP 的 AdamW 路径，同时按未来 outer interval 累积模型差分的 momentum、暂不把它用于更新；切换后再用这份预热历史和逐段动量/outer learning-rate 调度，减缓重新起步的失稳。组内梯度通信与同 TP shard 的跨组模型同步应分别映射到快慢链路，不能把减少全局通信叫作原 AdamW 轨迹等价。[Pier 的受限对照](https://arxiv.org/html/2511.17849v1#S4)支持这条过渡分支，但同 token 下扩大 global batch 仍会损质量，额外旧参数和 outer moment 也要驻留或经 CPU 搬运。其完整 GPT2 质量实验与2000步后投影全程的时间估计是两层证据，不能拼成任意7B/拓扑都已测的无损加速。预热、调参、存储/全部同步和重配后质量回归均计费；切换不稳、网络或预算失配时，缩短 outer interval、重校调度或保全局同步，不由较少 collective 直接批准全程训练收益。<!-- source-family:SF-2025-ARXIV-2511-17849 -->
+
+少做通信并不允许任意交换本地优化器与共识更新的顺序。一个受限分支在每轮先以固定校正量完成Q次local gradient steps，再平均本轮随机梯度、更新一次momentum，并让tracking变量和邻居交换后的校正量继续跟踪该momentum；配合带辅助记忆的加速共识。若改成每个local step都先更新momentum再平均，就会改变梯度的时间权重，不能继承原来抑制噪声的系数和收敛界。因此local step、momentum、tracking/correction和共识辅助状态是同一更新协议的组成，不是几个可独立打开的加速开关。
+
+[LMT精确v1](https://arxiv.org/html/2510.24155v1)在无偏有界方差梯度、smooth目标、连通无向图及对称PSD双随机mixing等条件下支持这条算法分支；一般非凸结论考察stationarity，另加PL的分支考察function gap，步长、动量、初始误差和local步数条件必须分别满足，不能将任意网络/任意Q都称双最优。后续v4保留了此处采用的更新顺序，但已改写复杂度比较并补充下界，不能把v1的最优性宣传当最新结论。其50/100节点ring上的logistic实验不是LLM训练或实机通信加速。更少通信轮仍支付Q倍local采样、额外tracking/共识状态及谱参数维护；恢复时共同保存这些状态是由协议推得的工程要求，不是论文已实现容错。拓扑、噪声或优化条件不合时，保留较短local cycle和经验证的同步路径，不从轮数界批准wallclock净提速。<!-- source-family:SF-2025-ARXIV-2510-24155 -->
+
+间歇通信也可由相邻两步的参数与梯度差组成递推，而不另传一份tracking向量：本地保当前/前一参数，通信轮只交换本轮组合更新，再按带保守权重的mixing推进。[受限MILE构造](https://arxiv.org/html/2511.05242v1#S3)要求初始化、local周期和混合权重共同满足协议；只恢复当前参数或任意拉长local间隔会改变平均更新及共识稳定性。其一般非凸分析分别考察平均驻定性与节点分歧，不是全局最优或每个末态同点；随机梯度在固定步长下还有噪声地板。一个消息向量不等全部通信减半，两份参数也不免前梯度cache/重算、模型与优化器状态；谱相关步长、全部local求值、调参与真实网络/质量回归都付费。拓扑、噪声、恢复身份或净收益不合时，缩短周期、保已验tracking协议或同步更新，不由小CNN曲线和较少向量批准大模型训练净速与容错。<!-- source-family:SF-2025-ARXIV-2511-05242 -->
+
+减少通信还可以改变全局目标的读取方式，而不只是延长local cycle：在共同初始化处收集各节点的梯度，以“全局梯度减hub本地梯度”校正hub的局部loss，再只在hub推进低秩因子更新。[DANIEL的受限构造](https://arxiv.org/html/2511.02754v1#S3)让一次统计交换支撑一个surrogate；离开该参数点后，固定校正量并不成为新位置的真实全局梯度，节点间曲率差、样本组成与移动距离仍决定误差。共同参数快照、cohort/目标版本、校正统计、低秩基与平衡正则因此须共同保存；数据或目标变化后，旧校正不能自动沿用。其低秩Ising估计只在初始化、光滑/曲率、梯度矩与样本—节点规模等受限条件下讨论统计误差，小型仿真的计算时间不证明LLM或慢网净加速；不传raw data也不等梯度不泄漏。Hub初始化/SVD、完整梯度统计、驻留和全部后续优化均计费。统计或目标失配时，刷新全局校正、缩短有效区间或保留持续同步/已验local更新，不由“一轮通信”批准同一训练轨迹、全程全局梯度、隐私或任意异质数据下的等价。
+
+通信也可随一次优化迭代内部的依赖分成两轮，而不总以少同步轮为唯一目标：用互相约束的两份primal与两个dualblock，把prox更新与半步dual更新交错，再分别发送另一组所需的组合载荷。[受限对称ADMM分支](https://arxiv.org/html/2511.05283v1#S3)每轮仍传两份向量，两轮的时序和字段共同定义算法，不可只保最终参数便恢复同一轨迹。该分支针对凸可分目标与固定mixing，额外metric-subregularity才讨论更快率；打印谱常数未闭处不当通用收敛或拓扑无关证书。少优化iteration可能支付更多消息、prox求解和dual驻留，必须比较同质量下总轮数、bytes与实际时间。所有局部求解、通信/状态与调参及真实网络回归都付费；凸性、依赖或完整费用不合时，保成熟单轮proximal方法、原tracking或同步路径，不由双轮设计和较陡曲线批准一般神经训练净速与最优。<!-- source-family:SF-2025-ARXIV-2511-05283 -->
+
+减少同步频率也不必要求每个节点在本地更新全部参数：节点仍驻留全模型并执行完整前向，只为固定的MLP参数切片或部分Attention输入投影维护参数梯度和本地优化器状态，其余参数在本轮局部步骤中冻结；冻结的是参数更新，不是该分支对更早层的输入Jacobian，因此不能把未更新的切片直接从反向链中删掉。完成若干本地步后，各坐标的参数差值只按真正负责更新它的节点数归一，再交外层优化器；参与集合、非零计数、共同base、内外步数和优化器版本必须一同恢复，不能用缺席零更新稀释分母，也不能把它当原同步DDP轨迹或权重分片。[受限训练对照](https://arxiv.org/html/2509.22418v1)支持用较少训练状态和参数梯度计算换内存，却保留全模型前向、完整输入梯度与重算费用；切片过细会损害PPL，补回质量可能需要更多token，改变分组或截掉冻结分支的Jacobian还会退步乃至发散。慢网墙钟来自带宽与重叠假设下的模拟，不是实测网络加速；assignment迁移、delta归约、外层状态和同质量训练全部计费，质量、参与支持或总成本不合时保留完整局部更新、较少切片与已验证的同步路径，而不由显存较小批准无损训练或普遍净提速。
+
+<!-- source-family:SF-2025-ARXIV-2509-22418 -->
+
+若部署也要消费较窄的dense模型，可把子网选择提前到训练：在每层成组选择Attention heads及配对输入/输出投影、FFN中间通道及回投影，保留共同embedding、归一层和必要首尾层，让每个worker独立训练一条同深度但更窄的路径，若干步后按真实包含该坐标的参与者合并，再重新分配各层块。[受限实体子网分支](https://arxiv.org/html/2511.03983v1#S3)要求训练时全部块有覆盖、每子网满足容量；部署时另取目标宽度，不再要求单个子网覆盖全模型。这改变了每次前向的函数与局部优化轨迹，不是冻结切片的全模型计算，也不是原DDP的无损分片。只mask输出仍可能驻留full参数，实体切拼则仍有central完整副本；相同loss不证明optimizer moments、weight decay或迁移状态相同。残差前补幅只是一项需独立校准的数值选择，原初始化二阶矩动机不能升级为训练后expected norm或函数等价保证。训练宽度/分配、共享参数、参与计数、重分轮次及状态版本须绑定，全部子网训练、切拼/搬运/聚合、central驻留和目标宽度回归都计费。有限GPT2微调中有激进剪枝受益，也有较温和配置弱于既有剪枝、宽训窄测明显退步；免部署再校准不等全部随机子网合格、同质量净加速或真实worker故障可无损继续。覆盖、目标宽度质量或完整预算不合时，保较少重分、已验宽度、原后训练剪枝或完整同步模型，不让一条较低PPL代所有子网和部署条件验收。
+
+<!-- source-family:SF-2025-ARXIV-2511-03983 -->
+
+还可以改变训练目标，使一个worker不必为本地loss执行完整前后块，而不只冻结全模型中的参数切片：从监督目标embedding构造带噪状态，让每个block在自己的noise区间读取输入、带噪目标和σ，经共享读出预测目标token。[BlockTrain的受限分支](https://arxiv.org/html/2606.24722v1#S2)由worker训练block replica及必要shared interface，轮内发送delta、按块接纳及时参与者并平均，某块无人被接纳时保留旧值；shared state并未因此冻结，组合后的模型还须另作validation与sampling。这是不同的local objective与更新轨迹，不是原端到端反传的无损分片，不能从少一段反向链批准同模型质量。Snapshot、block/noise区间、shared接口、local步数、acceptedset与聚合revision应共同恢复，另验过时块/缺席和完整任务结果。原500×内存数字未绑到同一训练模型，byte/fromnoise质量也不与randomweight大模型的整段网络吞吐拼成可用语言服务；训练任务的目标切分/自由生成mask资格仍需独立验收。所有目标制备、shared更新、delta/activation传输、组合/刷新与完整质量回归均计费；参与支持、目标或质量失配时，保全模型训练、较短local步和已验同步路径，不由低驻留或一次WAN sweep批准普遍便宜训练、生成质量和生产SLO。
+
+<!-- source-family:SF-2026-ARXIV-2606-24722 -->
+
+另一条分支并非每个 rank 独立计算并应用 local gradient：各 rank 保留不同 `θ_r`，每一步仍 All-Reduce 共享梯度，再周期性平均参数。因此共享梯度是在不同参数点求得，不能按普通同步 SGD 或独立 Local SGD 的同一更新语义恢复。Checkpoint 应绑定各 rank 参数、optimizer state、共享梯度轮次与参数平均 cadence。<!-- source-family:SF-2026-ARXIV-2604-24708 -->
+
+该选择用参数多样性换额外优化状态与一致性复杂度，周期平均仍有通信，恢复不一致也会改变后续轨迹。证据只来自单推荐任务、单 epoch 设置，不证明 LLM 收敛或任意同步间隔有效；质量漂移、状态无法恢复或协调成本超过收益时，回退共同参数点的同步 SGD 或有明确 local-gradient 合同的 Local SGD。
+
+去中心化的 adaptive local updates 还要明确通信的共识对象。每个节点可以保留自己的 momentum、二阶矩与本地参数，连续推进若干步后，只发送相对于已重构模型估计的压缩差值；邻居据此更新各自的模型估计，再作 gossip correction。被压缩的是模型重建增量，不是一个共同 Adam 的原始梯度；节点的 optimizer history 与邻居共识估计因此是两组需要分别恢复的状态。Checkpoint 必须绑定本地步数、moments、重建估计、compressor 与 mixing revision，否则只恢复参数会改变下一轮更新。
+
+这减少同步与传输，却叠加 local drift、压缩误差和拓扑混合误差；有偏但 contractive 的压缩器也只有在相应假设下可用。作者的有界、独立无偏随机梯度、固定连通 mixing、特定 adaptive 参数及步长条件不覆盖任意 Adam、动态故障网络或重尾梯度。小型 GPT 的四 A100 与 CPU 视觉实验支持受限可执行性，通信轮数或字节节省不等于生产 wall-clock 加速。收敛偏离、估计不同步或恢复无法保持身份时，应缩短 local interval、减弱压缩或回退同步完整状态；下一章的 tensor partition 不能替本协议证明 optimizer 等价。
+
+<!-- source-family:SF-2026-ARXIV-2604-09970 -->
+
+压缩反馈还可围绕一份server共识的momentum估计组织，而不让各节点独立适配后再作模型gossip：master先用旧global估计的归一方向推进参数，worker在相应新点或transport点更新本地momentum，再只压缩新估计相对旧本地重建的差值，累加到本地与平均global重建。[受限normalized EF21分支](https://arxiv.org/html/2511.14501v1)将这个反馈时钟与不需预知problem常数的时变schedule结合；压缩对象、重建状态和归一更新不能交换次序，也不能把有偏compressor当作丢误差后仍等价的普通SGD。不同momentum用单梯度、外推、同样本双梯度或HVP换取不同误差控制，因而参数、momentum、本地/global反馈、schedule和oracle身份须共同恢复。
+
+不需预知常数仍以smooth/lowerbound、α-contractive压缩及具体噪声/二阶条件为前提；原方差条件围绕global梯度，不能简化成任意异质性下只有局部采样噪声。γ0仍要选择，条件界仍含平滑/噪声/压缩与初态常数；作者定理度量γ加权随机历史点的expected gradient norm，不认证最后输出或每步质量。本次未独立验证全套有限T常数，已见证明求和/下标与RHM描述口径差异不补成通用执行recipe。单GPU模拟10client的CIFAR10对照实际又经grid选constant步长，η按epoch，不能改名为实测免调参或真实通信净速；HVP方法较高best-epoch质量也付更长time-to-best。全部梯度/HVP与反传图、旧权重/momentum/反馈驻留、TopK值/索引、聚合广播、网格与独立质量回归都计费。零范数处理、异质条件、oracle或净费用不合时，保普通SGDM/已调步长、较弱压缩或完整同步梯度，不由理论阶或parameter-agnostic名称批准生产训练SLO。<!-- source-family:SF-2025-ARXIV-2511-14501 -->
+
+降低gossip频率也不只是把原通信调用每隔H步执行一次：在H步本地更新之后，用旧起点参数作共识纠偏，与从本地起点到邻居更新后参数构造outer pseudo-gradient，是两种优化轨迹。[受限预训练对照](https://arxiv.org/html/2606.11081v1#S3)将后一接口与随机对称peer交换结合，说明inner/outer optimizer、pre/post-local状态和通信图须共同定义，不能让延迟混合的派生baseline继承原每步算法名称。随机稀疏图减少每轮邻居数，仍支付拓扑协调、共识误差与本地漂移；减少慢worker的localsteps也改变其数据曝光，不授同步Adam等价、任意异步或故障恢复。百M模型的同token对照仍有质量差额，70B利用率只是模拟，SGD条件下的界不证明实际AdamW/Nesterov全部配置。内外moments、H、peer schedule与数据进度共同恢复并结算调参/通信费用；混合或质量失配时缩短local interval、加密交换或保留DiLoCo/同步完整collective，不由少peer与估算墙钟签发无损扩展。<!-- source-family:SF-2026-ARXIV-2606-11081 -->
+
+随机换peer还会改变压缩消息能否被解释。若消息只是相对某份旧重建的差值，新receiver没有那份base便不能照搬；另一条分支传稀疏的绝对parameter endpoint，并把sender尚未发送的误差反馈折进去。每个receiver相对自己的本轮起点构造pseudo-gradient，只在实际收到该坐标的贡献者之间平均，再交outer optimizer；未传坐标不能算另一个零更新。这样以共同坐标和轮次身份代替逐neighbor重建历史，并非抹去local drift或所有压缩都要求固定图。
+
+[SPICE的有限对照](https://arxiv.org/html/2611.23053v1#S3)支持这条消息表示，但index/packing、反馈驻留、peer协调与训练搜索仍付费，同bytes增加peer会牺牲每peer密度。128逻辑副本的质量模拟与8实卡限带计时不同，time-matched多训tokens不能归为纯机制质量提升；仍不及exact DDP的loss，single seed和worker存活的限带实验也不认证真实WAN故障收敛。参数顺序、反馈或质量失配时，缩短local interval、增加密度或保dense gossip/同步collective，不由动态peer能力批准无损训练。<!-- source-family:SF-2026-ARXIV-2611-23053 -->
+
+不同节点的更新参数不同时，还可先组合它们的稳定性证书，而不逐套推导所有闭环：将本地更新写成LTI系统与gradient/prox oracle反馈，以真实sector bound约束oracle，用本地二次storage/supply的不等式，再结合实际互连矩阵检验网络总供给。[受限incremental-dissipativity分支](https://arxiv.org/html/2510.27645v1#S3)给出的是给定well-posed闭环的充分收缩资格，block-diagonal/sector松弛不可行不证明算法必失败；拓扑、维度或通信模式变后不能沿用旧certificate。稳定也不证明收敛到原优化解：两个不同局部二次目标的常步长DGD可以稳定在互不相同的节点值，故fixedpoint存在/正确解码、consensus与全局最优性须在收缩之外核验，不能靠LMI消掉优化偏差。Gamma作用在二次storage上，转成Euclidean误差另有metric条件数与平方根指数，不直接拿来算生产迭代数；gamma1下额外strict/detectability条件也不授统一次线性阶。固定gamma的LMI/bisection、局部常数、全部oracle/通信及独立原约束/任务回归都付费，四节点模拟不代真实GPU/异步/量化网络。模型、sector或数值残差资格不符时，保已验同步更新/更保守参数与真实最优性检查，不由浮点可行flag、轨迹靠近或更大局部步长批准无偏最优、任意大模型稳定和净扩展。
+<!-- source-family:SF-2025-ARXIV-2510-27645 -->
+
+若目标不是找到一个参数最小点，而是从分片数据对应的posterior采样，共识状态和噪声还须按采样律共同定义。一条受限分支在local potential梯度之外加入共同凸域的Moreau–Yosida距离惩罚、邻居mixing与独立Gaussian噪声；网络混合、离散步长和软化域分别引入误差，不是给普通SGD加噪声就得到正确全局posterior。有限软化保留域外概率，每步并非硬投影可行。[必要机制与条件](https://arxiv.org/html/2605.00723v1)仅在强凸smooth局部potential、固定连通对称mixing及受控gradientnoise等前提下讨论分布距离，不能外推非凸LLM或动态丢包。投影oracle、通信、噪声流/seed、局部链状态、步长与软化参数均计费并共同恢复；采样质量或假设不合适时保留集中式/其他已验证采样器，需要点估计时仍用原同步或local优化，不由节点均值接近批准后验正确或数据隐私。<!-- source-family:SF-2026-ARXIV-2605-00723 -->
+
+重尾梯度还要求改变被混合的下降方向，而不只是压缩 payload。有向 row-stochastic mixing 通常收敛到由左特征向量 `π` 加权的平均，直接套用普通平均会偏离等权目标；一个同步分支用 Pull-Diag 校正梯度 tracker，再在每次优化更新之间执行 `K` 轮 gossip，并归一化 tracker 的方向。理论以固定强连通拓扑、L-smooth 且下有界目标、无偏局部梯度和 `p∈(1,2]` 的有界 p 阶中心矩替代必须有限方差的条件，minibatch 与混合步数还须随精度、节点数和 spectral gap 设置；它不证明动态丢包、异步 stale update 或任意重尾噪声下都有效。<!-- source-family:SF-2026-ARXIV-2601-11435 -->
+
+[必要复杂度与对照](https://arxiv.org/html/2601.11435v1)将 overall sample complexity 与 communication rounds 分开，只对随机返回 iterate 的期望梯度范数作保证；节点线性 sample speedup 不是 wall-clock 提速，near-optimal communication 也隐藏拓扑 skewness 等对数费用。额外 gossip、tracker 与对角校正状态必须进入通信和恢复预算；PTB 上六层 Transformer-XL 的受限实验中，强连通指数图增加 `K` 并未进一步改善，而 ring 需要更多混合。普通有界方差方法、同步完整梯度和较小 local interval 在原条件下仍成立；噪声条件、混合谱或恢复状态不可核时，不照搬理论 batch/步数，回退保守同步与实际质量—端到端费用对照。
+
+把向量归一化换成矩阵方向时，还要固定非线性操作发生在哪次混合之前：先在本地平滑gradient，再由邻居交换平滑量的增量来跟踪全局方向，随后对各自tracker取矩阵sign，最后混合参数减去该方向的结果。[DeMuon首版的有限接口](https://arxiv.org/html/2510.01377v1#S2)不等于先平均tracker再取sign；即使1×1的两个值为1与−3，两种次序也分别给0与−1，因此不继承集中式Muon轨迹。恢复须同时绑定本地平滑量及前态、tracker、参数、mixing与步数，原精确msgn也不自动授权有限Newton–Schulz迭代或零矩阵处理。固定双随机且primitive的图仍须另核所用一步谱收缩，前两条件本身不保证`||W-J||2<1`，不能直接照搬原收敛界；3M模型/八节点仿真又有稀疏图接近既有tracker基线、完整图后期不稳的反侧。矩阵方向计算、两类邻居payload、状态与完整训练回归均付费；图条件、数值或同质量预算不合时，保留已验的向量tracker或同步Muon/AdamW，不由少连接或较少round批准生产净速。
+
+<!-- source-family:SF-2025-ARXIV-2510-01377 -->
+
+归一化方向还不能把各节点的局部平滑条件自动变成全局条件。若局部梯度变化界中的系数随当前梯度范数增长，平均时相反梯度可能抵消；即使各局部函数满足同一 relaxed-smoothness 参数，平均目标也未必继承它。一条[受限去中心化分支](https://arxiv.org/html/2509.08726v1)另外约束局部梯度偏离全局梯度的统一界 ζ，才将全局常数放宽为 L0+L1ζ，并把随全局梯度范数变化的参数共识误差与 gradient-tracker 误差一起控制；固定连通、对称双随机混合和无偏有限方差仍是独立前提，不由 normalized update 消失。它与放宽噪声矩条件的分支解决不同压力，不能互换假设；随机返回点的期望 stationarity、样本数与通信轮数也不认证最后一步质量或墙钟线性提速。初始化混合、每步多轮 gossip、tracker 驻留与参数更新均付费；异质性界、混合谱或零范数处理不可核时，保留原 L-smooth 同步路径、保守步长与独立训练回归，不由小型分类对照批准任意大模型或动态网络收敛。
+
+<!-- source-family:SF-2025-ARXIV-2509-08726 -->
+
+另一种通信对象是可由共同随机种子重建的零阶更新，而非压缩模型差值。各节点共享初始化与 RNG 合同，仅传种子、标量方向导数及消息身份；收到未见消息就传播，并且每个节点只应用一次同一系数的扰动更新。连通且可靠送达、种子重建一致并完成去重时，所有更新最终以相同权重进入各节点，区别于 gossip 反复混合时的权重变化；这不保证任意时刻参数相同，延迟期间本地梯度仍在不同参数点求得。若扰动在共同低秩坐标中生成，还可先汇总坐标内标量再重建更新，减少逐消息应用的计算。消息日志、已应用集合、种子/初始化、低秩基及刷新轮次应进入 checkpoint/replay，不能仅恢复最终参数。[受限 SeedFlood 对照](https://arxiv.org/html/2602.18181v1#S3.SS3)的低维 payload 不等于全网成本与模型大小无关：转发跳数、重复包、参数重建和低秩刷新仍付费，延迟与 rank 设置也有反侧；FO 500 与 ZO 5000 步的局部比较及更新微基准不认证同预算训练提速。RNG 失配、丢包/replay 不完整、延迟漂移或低秩偏差失控时，保留同步完整更新、可靠日志恢复与有界 local steps，不由最终送达共识推出收敛或部署收益。<!-- source-family:SF-2026-ARXIV-2602-18181 -->
+
+未知局部平滑常数时，各节点也可以先为自己的primal-dual更新试步，再以全局scalar max-consensus统一收缩，而不预先把一个共同Lipschitz上界写进固定步长。[D-APDB的受限凸分支](https://arxiv.org/html/2512.07085v1)仍有全体接受边界：局部不通过会拖慢共同轮次，邻边向量交换与跨图scalar聚合是两种通信，不能称无barrier的全异步。静态无向连通图、compact convex prox域、局部smooth/K-convex约束和解存在仍是前提；非affine分支另需dual解的已知上界，未知L不等没有其它参数或准备费用。Affine未设该界时，不能在原证明中直接复用固定dual增量界，算法能执行也不等原稿全部rate已成立；后到证明修补须绑定其自身版本，不替原结果追认。只不共享函数/data不等差分隐私。全部prox/oracle、失败试步、可行性准备、dual状态、max聚合与邻边通信/真实任务验证均费；小型模拟的少梯度调用或少round不是生产墙钟收益。图、约束或净预算失配时，保有明确常数/域的同步方法、较保守试步与独立可行性核验，不由有限凸设计批准非凸LLM训练全局收敛、每步安全或隐私保证。
+
+<!-- source-family:SF-2025-ARXIV-2512-07085 -->
+
+黑盒节点也可以交换约束协调状态，而不估计并同步同一个全模型梯度：对带线性coupling的可分目标加入slack，由内层近似求各块、更新协调变量，再让外层乘子/penalty推动slack缩小。[受限两层ADMM-DFO分支](https://arxiv.org/html/2510.27396v1#S3)把局部函数查询、内层求解误差与全局可行性分开；其中协调块仍要求convex并有唯一闭式解，不是任意非凸黑盒都能直接并行。TR模型与采样集、各块参数代次、slack/dual/penalty和内外容差须共同恢复；小radius本身不证明小gradient/Clarke残差，原radius证书推导与内外容差口径未闭，不据此签收敛或补完整停止recipe。串行proof消费已更新块，旧块Jacobi或线程并行须另验，不能只换执行器继承下降保证。分别验局部模型质量、原约束残差和真实任务，KKT亦非全局最优；最大单块求值只能近似并行关键路径，不是全部采样费用之和。全部插值/改模型、失败查询、所有块/内外迭代与同步和独立质量回归都付费，低维还可能协调更慢；误差资格、执行代次或净预算不合时，保已验局部solver/原串行分解、集中式查询优化或可用的一阶同步路径，不由无梯度交换批准大模型扩展、隐私或净加速。
+<!-- source-family:SF-2025-ARXIV-2510-27396 -->
+
+上述分支仍在协商原模型怎样同步；显存不足时，也可以选择改变训练函数，而非只改变通信方式。一条 MoE 替代分支让每个训练单元保留完整 shared backbone，但在每层只留一个 expert、移除 gate，并以分配的数据簇独立训练；结束后拼接 experts、平均各自更新过的 shared parameters，再用全数据进行完整 MoE 的 joint fine-tune。这不等于在同一参数点实现原 MoE 的 EP 或 DP，也不是一般稀疏路由必然对全部专家执行反传。Expert/data 配对、各分支 shared/optimizer revision、平均权重及重接后的训练预算必须记录，不能从局部独训或参数平均继承全局最优、无偏梯度或原训练轨迹。它将单设备容量压力换成 backbone 复制、数据聚类、合并及联合校正成本；有限四专家、消费级 GPU→A100 的实验不支持专家数增加时成本近常数，也有 PPL 退步。若配对偏差、重接质量或完整预算不成立，保留原模型函数的同步训练与 EP 路径仍应是回退。<!-- source-family:SF-2026-ARXIV-2601-06857 -->
+
+不共享backbone的生成专家还可以走另一条分支：先按clean样本的语义特征分区，各denoiser完全独立优化，再用全数据单独训练读取noisy state和时间的cluster router，采样时组合对应专家，而不平均参数或重新joint fine-tune。[一项受限diffusion实现](https://arxiv.org/html/2510.03434v1#S2)因此消除的是专家优化期间的相互同步，不是数据制备、全数据router和推理协作；它也不保持原monolithic模型的函数或optimizer轨迹。真实条件field与对应cluster posterior才支持混合恒等式，学习到的router和重归一top-k并不自动保该field，文本条件还需匹配可见信息；原时间尺度/预测target与sampler未闭时，不照搬完整速度recipe。全部专家容量、VAE/DINO/文本条件制备、router训练、权重驻留或加载及每步被选专家都付费。所测top-1与full ensemble可弱于monolithic，较少训练图/等效GPU-days又伴不同FID参考集和较差FID，不能签同质量净省算或任意异构网络收益。分区支持、路由/条件身份或总质量费用不合时，保留共享/联合校正的专家分支、原集中式生成器与同步训练，不把“专家间无梯度交换”写成全流程零协调、隐私或生产扩展保证。<!-- source-family:SF-2025-ARXIV-2510-03434 -->
+
+<!-- daily-20260621:train-distributed-training:start -->
+## 异步训练必须分开 Throughput、Freshness 与 Objective Ownership
+
+低频同步仍可在 round 末等待共同 barrier；异步进一步允许到场和提交顺序不同。现在必须同时回答三个问题：旧状态产生的更新是否仍可接纳，快 worker 是否被过度计权，以及未到场的数据支持是否已经缺失。时间、方向和人口是不同误差源，不能由一个 staleness 标量代替。
+
+<!-- semantic-body-binding:SF-D-VLA-A-HIGH-CONCURRENCY-DISTRIBUTED-ASYNCHRONOUS-REINFORCEMENT-LEARNING:start -->
+Embodied RL 的 simulator、rollout、reward 与 trainer 速度差异大；同步 barrier 保持 policy freshness，却让慢环境阻塞 accelerator。异步 actor-learner 可并发收集与更新，但 trajectory 必须绑定 behavior policy、environment、reward revision 与 consumed checkpoint，trainer 按 staleness budget admission。它用更高并发换 off-policy bias、队列状态和恢复复杂度；安全关键或 correction 不可靠时回退同步/有界异步。作者 VLA 配置不构成任意机器人训练吞吐保证。
+<!-- semantic-body-binding:SF-D-VLA-A-HIGH-CONCURRENCY-DISTRIBUTED-ASYNCHRONOUS-REINFORCEMENT-LEARNING:end -->
+
+联邦本地训练还可以在一轮内部接收较新的global参数，再与当前local参数混合后续训，而不只在上传时给旧更新降权。[受限刷新分支](https://arxiv.org/html/2507.06031v1)以额外downlink和请求时机选择换取较小陈旧差，因而这份local更新不再只由启动版本决定；runtime应保启动与中途读入版本、混合时点和实际训练量，不能仅用原version编号解释全部轨迹。较新参数不自动改善local目标，额外等待、传输和selector历史/训练都有成本，原有限虚拟设备对照也不能认证任意带宽或非凸NN收敛。未闭合的merge权重与selector公式不在此补成通用配方；刷新、来源或净质量预算不合时，保固定local起点、已有staleness admission与同步/有界异步路径，不由‘更fresh’批准等价优化或免费加速。<!-- source-family:SF-2025-ARXIV-2507-06031 -->
+
+若 rollout 的环境也由可训练模型提供，异步边界就不止 behavior policy 一种版本。[一条受限分支](https://arxiv.org/html/2603.18464v1)分别训练并发布 observation、reward 与 policy 模型：真实环境转移进入预测模型的监督 buffer，真实 episode 的观测提供短 horizon 想象起点，而由预测观测、奖励和终止信号组成的合成轨迹进入 policy buffer。三个更新频率可以不同，这让模型内采集不必等待完整真实环境 episode；本文真实采集对照是 MuJoCo/LIBERO，而非真实机器人试验。一次梯度因而同时依赖行为策略和两个预测器的状态。Runtime 因而应保留真实/合成来源、起点、horizon 与对应模型身份；仅重算最新 critic 或修正 policy ratio，不能把预测 reward/termination 变成真值，也不能消除成功短 episode 先到的样本 mix 偏差。独立常驻池又增加模型训练、权重发布、跨池请求、buffer 和预测误差费用；所测超线性 trainer 吞吐同时增大 micro-batch，较少在线环境步也预付了离线 world-model 数据与训练，不等端到端免费加速。奖励差分保持原 policy 最优的条件与完整版本提交协议没有由该接口得到认证。预测支持、版本或全账不可信时，限制想象 horizon，补真实 replay，并保留固定预测器、直接环境采集和已有同步/有界异步路径，不能让快到的合成轨迹越过 objective admission。<!-- source-family:SF-2026-ARXIV-2603-18464 -->
+
+在真实机器人 fleet 中，异步更新还要服从物理 episode 边界：actor 先在本地缓冲已执行轨迹，再将完整 episode 上传；learner 发布新 checkpoint 不意味着它已在 actor 生效，actor 宜把更新排队，在 episode 之间验证并切换策略，避免一次轨迹中途改变 behavior policy。自主动作、人工接管片段与 offline 示教及其采样配比应分别绑定来源，在线新增数据也不自动满足同一 θ 的严格 on-policy 目标。这个提交边界减少动作与训练版本混淆，却增加边缘缓冲、对象存储、通知、参数传输与策略陈旧度；不能拿 policy 侧完成 episode/h、排除 human reset/scene setup 后的数值代替完整人力与物理吞吐，监督不足或无法安全切换时保留人工接管、固定策略与有界异步。<!-- source-family:SF-2026-ARXIV-2601-03044 -->
+
+若完成时间与任务难度相关，按完成顺序贪婪消费 trajectory 还会改变一段训练时间内的样本 mix；全 FIFO 保留生成次序，却可能被单个长任务拖住。一个有界折中让 scheduler 维护全局生成序列、未消费队头 `i` 与窗口宽度 `W`，只允许消费 `[i, i+W-1]` 内已完成项，并在队头被消费后前移窗口。窗内可以乱序，窗外即使完成仍不可消费；它以保留一部分 straggler 等待换取较小的消费序号偏离，不是用到场频率重加权修正同一种误差。<!-- source-family:SF-2026-MINIMAX-FORGE-CN-20260212 -->
+
+窗口限制的是生成序号，而非 behavior-policy 年龄或 wall-clock 等候时间：最慢队头未被消费时，窗口仍不能前进，既不能称彻底消灭队头阻塞，也不保证无偏采样。Queue identity、完成/消费状态、`i/W` 与 policy freshness admission 要分别保留；超时、取消、丢弃和恢复如何移动队头还需单独协议。[公开 windowed FIFO 说明](https://www.minimax.cn/blog/forge-scalable-agent-rl)只披露这条调度规则，没有同预算 FIFO/FFFO/window 的质量与吞吐消融，不能把另一项 prefix merging 的加速声明移作调度收益。新增窗口状态、等待与分布/freshness回归均有代价；完成时长近似、确定顺序或同步边界优先时，全 FIFO 仍合理，窗口/恢复协议不可核时应回退全 FIFO 或已有可验证的有界异步路径。
+
+批内补采样的停止条件还应与消费窗口分开：生成完成后即可并发计算reward，并按已确认有效的样本数和当前通过率决定是否补发，但“样本已够”不代表所有剩余请求都可取消。一个[受限rollout分支](https://github.com/XiaomiMiMo/MiMo/blob/0f485cc820d855f38a7878fad338f02f4a2f38da/MiMo-7B-Technical-Report.pdf)按启动次序选样，只有有效样本达到训练batch要求、且排在所选样本之前启动的任务都已完成，才停止更晚的在途生成，避免直接用完成速度筛掉长响应。它仍可能等待较早长任务，批内reward并发也不等跨policy更新无陈旧；工程上须分别记录启动顺序、生成与reward完成、有效性、消费及取消确认，未确认回收的资源不能立即复用。额外reward服务器、补采与已取消计算都计费，短trace的利用率/速度不证明无偏或长期质量；顺序、有效性或取消状态不可核时，保留全批完成后再选择、明确policy边界和原有同步路径，不让快到的样本自行改变训练人口。<!-- source-family:SF-2025-XIAOMI-MIMO-7B-ROLLOUT -->
+
+<!-- semantic-body-binding:SF-RESCALED-ASYNCHRONOUS-SGD-OPTIMAL-DISTRIBUTED-OPTIMIZATION-UNDER-DATA-AN:start -->
+异步 SGD 若按更新到达顺序直接应用，会让快 worker 在 heterogeneous data 下获得更大 objective 权重。Runtime 因此要记录 worker sampling probability、arrival frequency 和 intended global weighting，并对 update 做 rescale；否则系统优化已静默改写学习目标。Rescaling 可修正特定假设下的 bias，却增加方差并依赖频率估计；数据近同分布或同步成本可接受时，普通同步聚合仍更稳定。
+<!-- semantic-body-binding:SF-RESCALED-ASYNCHRONOUS-SGD-OPTIMAL-DISTRIBUTED-OPTIMIZATION-UNDER-DATA-AN:end -->
+
+### 异步更新要纠正 Worker Frequency Bias
+
+ASGD 让快 worker 无需等待慢 worker，但当 worker 速度与数据分布相关时，模型会过度吸收高频 worker 的样本。按各 worker 的贡献频率重标度 arriving gradients，可以恢复目标数据权重；frequency estimator 和 rescaling state 因而成为 optimizer contract 的一部分。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13434 -->
+
+重标度会提高方差，频率估计也会随故障和资源变化漂移。理论与实验只覆盖其假设范围；估计不稳定或尾部 worker 权重爆炸时，应截断权重、重新采样，或回退 bounded-staleness/synchronous training。
+
+边际到达频率还不能代表参与集合的联合可用性：若共享故障让持有相近非 IID 数据的 worker 同时缺席，本轮可能根本没有某些类别的更新，对已到梯度重加权无法凭空恢复缺失支持。同步或客户端选择因此要把共同失效与数据支持一起检查，分别报告参与率、被选数据的类别覆盖，以及仅对已覆盖类别计算的质量；三者不能互相代替。若协议允许取得合规的聚合标签统计，可据此调整参与集合或延后聚合；否则必须承认本轮覆盖不可证，而不能假设协调端可见每个客户端的私有标签。长时间有正 inclusion probability 且联合抽样设计得当时，旧的频率校正仍可能成立；这条有限时段边界不证明所有联邦估计都必然有偏，也不把小型图像模型的 trace 模拟外推成大模型集群的收益。<!-- source-family:SF-2026-ARXIV-2604-16090 -->
+
+可达性若有可预测的时间窗口，选择器还可以按“取得模型后何时能带更新回来”安排参与者，而不只接纳最先出现的client。[受限接触驱动训练分支](https://arxiv.org/html/2511.14889v1#S4)先预计算下载接触与后续回传窗口，选择预计回传更早的成员；同cluster的可达peer还可中继更新，但这不等任意点对点链路始终存在。模型下载、local训练、合法上传和同轮聚合是四个时钟，已接触或已经算过梯度都不是server已取得可消费更新。
+
+过快回传还会减少local训练量：原调度使部分FedProx配置质量下降，另加minimumepochs才缓解，因此最短round/最低idle不代相同质量最早完成。应共同绑定接触表/传输容量、实际训练量、source revision、回传/聚合集合与独立评价人口；原Prox伪码和Buff陈旧阈值/权重集合未闭，本处不补完整优化协议。STK/Flower、FEMNIST小模型与名义链路的有限仿真不是在轨或大模型实测，局部模拟时间倍率也非完整墙钟净速。全部轨道预测/选择、ground/中继通信、各client训练和server/质量回归均计费；窗口、版本、训练量或质量预算失配时，保固定已验参与集、较保守轮次和明确拒收/重试，不由可预测轨道或少等待批准无损异步、隐私/安全及通用加速。
+
+<!-- source-family:SF-2025-ARXIV-2511-14889 -->
+
+到场偏差之前还可能存在更早的population偏差：从未加入训练的用户，与已加入但某轮没有到场的用户属于两层抽样。只对每轮update按到达频率重加权，至多修正已enroll集合内的选择，不能恢复未enroll群体的数据支持；两阶段IPW应分别绑定population enrollment与round participation的inclusion概率，并声明mean-ignorability、positivity及概率可知前提。非enrolled群体的合规聚合统计可作calibration辅助，却不保证有限aggregate足以完全修正支持缺失。额外人口统计、权重方差与估计误差都是代价；前提不足时只能报告已参与population的结果或扩大真实采样，原有限合成logistic实验不证明LLM集群的总体代表性。<!-- source-family:SF-2026-ARXIV-2604-26604 -->
+
+异步聚合也不能把所有迟到 update 等价接收。除 wall-clock staleness 外，outer optimizer 可以使用 update cosine 作为方向一致性 signal，对冲突或过旧增量衰减、拒绝或延后；它减少破坏性合并，却会把阈值、reference update 和估计噪声引入聚合语义。分布快速变化或 cosine 失真时，应回退 bounded-staleness 或同步 round。[受限证据：arXiv:2605.09126v1]
+
+<!-- source-family:SF-2026-ARXIV-2605-09126 -->
+
+#### Arrival Bias 与 Stale Direction 是两种独立误差
+
+按 worker 到达频率重加权，能把快设备在 heterogeneous data 中被过度采样的问题拉回 intended objective；它不能修复
+较旧 checkpoint 产生的 pseudo-gradient 已偏离当前优化轨迹。进一步的有界分支让 aggregator 保存当前 outer momentum
+作为 trajectory reference，只对与参考方向冲突或偏离过大的 incoming pseudo-gradient 做方向校正，再进入 outer update。
+因此 arrival estimator 拥有 sampling-frequency correction，outer optimizer 拥有 direction reference 与最终 commit，
+worker message 必须携带 source checkpoint、local step 与 correction epoch；三者不能合并成一个“staleness weight”。
+
+方向校正可在低通信异步训练中减少一类 stale update，却用 momentum lag、角度/尺度阈值、额外方差和 correction bias
+换取吞吐；错误 reference 还可能压掉真正的新域信号。应同时报告 arrival rescaling 后的 objective bias、direction
+alignment、correction magnitude 与收敛，并保留周期同步或丢弃过旧 update 的 fallback。数据近同分布、设备差异小或同步
+collective 可接受时，原来的同步/仅重加权方案仍更可验证。`arXiv:2606.00271v1` 的 §3、§4 只支持 HeLoCo 在
+作者 Non-IID 与设备异质实验中的 direction-aware correction；Limitations 不证明 outer momentum 对任意 optimizer、
+staleness 或模型尺度都是可靠的当前轨迹代理。
+
+<!-- source-family:SF-2026-ARXIV-2606-00271 -->
+
+方向参考用来判断如何接纳更新；另一项选择是参数何时提交、动量何时刷新。[一个受限的异步 Local-SGD 对照](https://arxiv.org/pdf/2401.09135v1)在每次接纳 worker 的更新时都推进全局参数，同时累积伪梯度；只有达到约定的更新次数才刷新动量，间隔内保留旧动量状态。这不同于等缓冲满了才提交参数，也不意味着外层动量始终反映最新参数轨迹。恢复时要分别知道参数版本、上次动量刷新位置和尚未用于刷新动量的累计量；更低的等待时间不能代替同质量对照，模拟时间也不能当作真实集群净加速。<!-- source-family:SF-2024-ARXIV-2401-09135 -->
+
+### 异步异构优化必须把 Runtime Heterogeneity 与 Objective Heterogeneity 分账
+
+快慢 worker 并不只是调度问题：当不同 worker 同时拥有不同 local objective 或数据分布时，first/second-order similarity 与 weak interpolation 仍不足以保证异步算法恢复同构训练的时间复杂度。只有显式验证 strong interpolation、local PL 等更强前提后，系统才可采用接近 homogeneous 的乐观 wall-clock bound；平均 gradient 接近不能替代这个 Gate。<!-- source-family:SF-2026-ARXIV-2609-17483 -->
+
+更强假设换取更紧上界，也缩小适用 workload。前提不成立时，应回退保守异构 bound、matched synchronous baseline，或重新平衡 shard/data ownership，而不是只把更多工作分给快 worker。现有结论受 convexity、smoothness、interpolation 与 computation model 约束，也不证明任意 LLM optimizer 或真实集群都达到理论 wall-clock。
+
+### Sampling quality feedback 与通信 freshness
+
+前面的到场机制改变实际参与人口，采样器也可以主动改变下一轮关注谁。对图训练，节点表示的训练充分程度与通信活动可提供反馈，但这个反馈必须与本来希望优化的样本目标区分；更常选某些节点，本身就会改变有限时间内的数据曝光。
+
+FeLoG 用 embedding-quality feedback 优先 undertrained node；activity-aware sequence compression/选择同步降低 PCIe 与网络通信，round-interleaved pipeline 重叠下一轮 sampling 与当前 training。
+
+这些选择把采样、同步与下一轮准备连在一起，也使质量 proxy、缓存版本与采用的样本人口相互耦合：quality feedback 可能偏置 sampling，选择同步会制造 stale embedding，流水只隐藏依赖允许的工作。需要分别观察采样权重、表示 freshness、完整训练质量与墙钟成本；graph workloads 与所测硬件不能证明 LLM training 或最终收敛等价。反馈失准或陈旧表示的误差无法验收时，固定采样、完整同步和原顺序执行仍是回退，而不是由局部通信节约批准新的优化目标。
+
+<!-- daily-20260621:train-distributed-training:end -->
+
+### 无中心异步聚合必须守恒在途质量
+
+在有向、异步网络中直接平均收到的参数，会因发送频率与拓扑不对称产生偏置。push-sum 为每个参与者维护 numerator、denominator，并把 buffered message 与 in-flight mass 纳入同一守恒账本；centroid dictionary 可压缩消息，但压缩误差和 staleness 也必须进入收敛条件。收益是无中心聚合仍能逼近正确平均，代价是恢复协议、消息状态和诊断复杂；可靠同步 collective 仍是更简单 baseline。现有证据依赖 bounded staleness、mixing 与 compression-error 假设，并只在 event-driven 模拟和较小视觉模型上验证。
+
+<!-- source-family:SF-2026-ARXIV-2605-26162 -->
+
+无中心训练若还要求保护节点内的单样本信息，必须声明消息在哪条边界已经被允许发布。可先在节点内完成有审计范围的随机私有化，再压缩相对双方参考值的增量；用于消除有向混合偏置的 push-sum 分母另行维护，不把压缩同隐私或网络混合归为一次操作。[DP-CSGP 的受限设计](https://arxiv.org/html/2512.13583v1#S3)只在发送内容是获准发布量的后处理、没有旁路放出额外信息时，才可沿用相应会计；实际保护单位、采样、轮数、参考状态和观察范围须明确。重试和恢复须保持参考与迭代身份、核对是否新增发布，不把所有重复与丢包自动算作原机制的后处理。零初态、固定并连通的有向图、混合矩阵及压缩误差条件也不能省，原论文的会计域与更强效用命题需分开。有限逻辑节点实验以通信 bits 比较，不给真实多机时延或隐私上线证明；稀疏索引、分母、同步与恢复、训练和独立审计都计费。任一条件不合时，保原已验私有训练或合规集中式聚合，不让少通信替代实际隐私与质量验收。<!-- source-family:SF-2025-ARXIV-2512-13583 -->
+
+无中心学习也可选择不维持多份并行模型，而让一份 model 与 momentum 沿节点顺序更新。这里的具体扩展不在“模型环行”本身：根据已使用的累计 label histogram 分配各 node 的整数 mini-batch 数，必要时跳过 node；route 按分配的 batch 数降序，并让上一轮最后的 node 成为下一轮首站，再把量化 momentum 随模型传递。这用更接近均衡的 label exposure 限制连续局部更新偏移，却改变数据的使用权重；均衡 label 是所选目标，不自动等于自然 population objective。它是并行 consensus 的替代分支，不是以同一同步训练语义获得免费通信减少。<!-- source-family:SF-TRAMFL-CCNC2024:extension-2610-07859 -->
+
+这种计划支付 label 统计、整数分配、route 状态和串行循环时间；[Tram-FL 的小规模图像模型评价](https://arxiv.org/html/2610.07859v1)比较通信字节与更新次数，不授 wall-clock time-to-quality，momentum 降到更少 bits 也增加收敛所需更新。其 reliable-link/no-churn 假设没有处理动态失联、异构带宽或全资源联合调度；传递 model/momentum 时绑定版本、在失联时停止并从有效状态恢复是工程要求，不是论文已证明的容错协议。不上传 raw data 仍不能证明共享 histogram 的隐私。串行成本、目标重加权或统计泄露不可接受时，原有并行 consensus、合规聚合或集中训练继续成立。
+
+## 正确的并行策略选择顺序
+
+<!-- source-family:SF-2026-ARXIV-2605-27678 -->
+
+多模态模型若把 vision encoder、projector 与 language backbone 当作一个同构 Transformer 做统一 TP/PP，控制面最简单；但各模块的算子形状、activation 规模与通信方向不同，同一布局会在某些边界产生不必要的重分片或显存峰值。更一般的方案让每个 module 拥有自己的 parallel layout，并把跨模块边界表示成显式 communicator：forward 负责 activation transform，backward 负责对应 gradient transform，二者共享可验证的 tensor/layout identity。
+
+这样可让每个模态模块选择更匹配的切分，却把 layout graph、双向通信、初始化顺序和 failure recovery 变成 runtime state；任一边界错配都可能在 forward 正常、backward 才失败。结构接近、规模较小或跨模块流量不主导时，统一布局仍更容易复现；异构模块规模与瓶颈明显时才值得承担独立布局。作者结果证明的是披露模型与拓扑上的受限收益，不是所有多模态训练都应拆分布局。
+
+1. **建立最小配置 profile**：model-state、activation、workspace、step time。
+2. **识别首要约束**：capacity、compute、communication 或 data input。
+3. **选择最小直接机制**：能用 DP 不先引入 PP，activation OOM 不误用 ZeRO。
+4. **确定数学 layout**：tensor/layer/state 怎样切，保持哪些不变量。
+5. **映射物理 topology**：高频 communication 放在合适链路。
+6. **验证 memory 与 performance model**：估算不是只看启动成功。
+7. **验证 convergence 与 restore**：固定 batch loss、短程训练、checkpoint resume。
+
+并行策略不是一次性静态答案。Model shape、sequence length、MoE、cluster topology 和目标 batch 变化后，需要重新 profile。
+
+## 小规模仿真只能验证 Control Path，不能替代真实规模证据
 
 直接占用完整集群最接近生产，却昂贵且难以复现故障。另一条分支只执行少量真实 ranks，其余参与者由通信/计算模型虚拟化，使 process-group、collective schedule 与 failure-control path 能在小硬件上重放。Emulator 拥有虚拟时间和 participant state，训练语义仍由真实 rank 与冻结 graph 决定。
 
@@ -1838,9 +2203,15 @@ Scheduler 只拥有 rollout execution order 与 placement，不能改变 action�
 
 <!-- source-family:SF-2026-ARXIV-2605-15617 -->
 
-若连一次完整集群 trace 都难以取得，还可在编译前端已完成 AOTAutograd、而后端优化尚未发生的位置，取得各 rank 的 FX graph；用 CPU fake/meta tensor 执行形状与算子路径，再导出带 host/device 依赖的 workload DAG，交给计算和网络模型估时。Capture 的位置决定哪些选择已经冻结、哪些后端 pass 仍可作为搜索变量；standard collective 也不必预先固定成 Ring。这使执行前的规划更便宜，却不产生真实 tensor 值，也不能覆盖未被捕获的数据相关控制流或 custom operator。<!-- source-family:SF-2026-ARXIV-2604-17550 -->
+拿不到完整集群 trace 时，还可以在一张设备上逐个执行 rank，采下真实计算路径，把通信留为带组别和消息大小的占位符。[Echo v1 §4–6](https://arxiv.org/html/2412.12487v1#S4)把 collective 的同步等待与执行分开建模，再沿跨 rank 依赖拼接时间线，例如流水线下一阶段的前向必须等上一阶段的激活。即使通信与计算落在不同 stream，也可能争用 SM、cache 或 DRAM，不能用两者单跑耗时的最大值代替重叠耗时，所以还要按测量校准的模型修正重叠段。作者以 H800 上的 Megatron-LM GPT 配置对照单步时间（§8.5、图 13），这不是训练吞吐提升，也不证明收敛、任意拓扑或 MoE 专家并行已通过验证。估时适合筛并行计划；框架路径、同步规则或资源竞争变了，仍要重新采样并用实跑验收。<!-- source-family:SF-2024-ARXIV-2412-12487 -->
+
+若连逐 rank 执行的成本都需要避免，还可在编译前端已完成 AOTAutograd、而后端优化尚未发生的位置，取得各 rank 的 FX graph；用 CPU fake/meta tensor 执行形状与算子路径，再导出带 host/device 依赖的 workload DAG，交给计算和网络模型估时。Capture 的位置决定哪些选择已经冻结、哪些后端 pass 仍可作为搜索变量；standard collective 也不必预先固定成 Ring。这使执行前的规划更便宜，却不产生真实 tensor 值，也不能覆盖未被捕获的数据相关控制流或 custom operator。<!-- source-family:SF-2026-ARXIV-2604-17550 -->
 
 [Flint v1 的必要对照](https://arxiv.org/html/2604.17550v1)将真实 GPU、执行后 trace 加模拟器、执行前 graph 加同一模拟器三路比较，用来区分 capture 误差与成本模型误差；operator 数接近不能替代数值或完整 runtime 验收。Compute duration 仍可依赖单 GPU 离线 profile，meta SDPA 的错误 lowering 还需修改接口，因此 cluster-free 不等于没有测量或维护成本。多 rank CPU 执行、重捕获、profile 与搜索全部计费；模拟的 64-rank reorder 或特殊网络倍数不授真实训练提速。动态路径、后端或拓扑失配时，保留真实 trace/emulation 和原训练计划，再用实跑校准，而不把编译图当作生产性能证书。<!-- source-family:SF-2026-ARXIV-2604-17550 -->
+
+若要探索的模型或并行组合还不能在现有前端执行，也可先从符号模板合成workload，而不把缺少trace当作已有性能证据：给tensor同时标明shape、replica/partition/partialsum，分别推导producer产出的布局与consumer需要的布局，再按收集/分发语义匹配collective，graph分区边另生成send/recv。[受限符号图生成器](https://arxiv.org/html/2511.10480v1)将图结构与数值实例化分开，使shape/并行旋钮可复用；插入通信只满足所建模板的布局义务，不验证真实kernel、数据相关分支或训练数值。成本仍须接实测profile/网络模型，最后use立即释放的理想内存也不同于allocator保留、初始化和workspace峰值。应分别校准算子/通信volume、时序和真实peak，更多模拟ranks或较小生成器内存不是同规模实机验证；模板、实例化、profile、模拟/搜索与真实回放全部付费。缺失动态路径、融合/路由/内存假设或拓扑支持时，保真实trace、框架capture/emulation与已验静态plan，不由一张自洽DAG或小平均误差签发任意集群SLO和收敛等价。
+
+<!-- source-family:SF-2025-ARXIV-2511-10480 -->
 
 单rank分析还要把“通信何时完成”与“完成后读到什么值”分开。结构/计时回放可用recorded或estimated duration模拟异步Work的submit→complete→wait，让本rank真实计算继续；若要复现远端扰动在本rank的数值症状，则必须另有与该execution对应的post-communication payload和本地输入/state，在消费者读取前恢复。估算时间不能补造缺失peer的数值执行，value replay也不重建远端根因。[RankLens的受限实验](https://arxiv.org/html/2610.18009v1#S3)支持这种边界：wait重排预测快23.60%，实跑仅14.75%，说明contention仍可遗漏；它不是任意规模job的等价或性能证书。真trace/payload先要由真实运行取得，采集、存储和事件匹配均付费；执行路径或payload不匹配时只保结构诊断，回到真实多rank replay验数值与性能。<!-- source-family:SF-2026-ARXIV-2610-18009 -->
 
@@ -1848,21 +2219,132 @@ Scheduler 只拥有 rollout execution order 与 placement，不能改变 action�
 
 这些加速交换了 detector/window/threshold、局部时间恢复与抽象 cache 的复杂度。仅含 rate/link-overlap 的图不是完整 CCA/packet state，图同构不自动授任意路径或外部状态等价；局部稳定也不能保证无限未来稳定。[Wormhole 的有限对照](https://arxiv.org/html/2602.10615v1)中，加入 memo 比只跳 steady-state 有更高误差，真实训练 trace 的端到端时间估计误差为 3.02%，模拟器运行更快不是 GPU 训练更快。拓扑、CCA、共享 buffer、流形态或尾部问题改变后，需重新校准误差并保留完整 packet 仿真/真实 replay；不能拿模拟器倍数替代模型收敛或生产性能证据。
 
-### 二阶 Optimizer State 可以移出关键路径，但一致性成为 Runtime 状态
+## 可观测性要同时覆盖模型与系统
 
-把全部二阶统计留在 GPU 并同步更新，语义最直接但会占用显存和 step critical path。异构内存与 hook-driven overlap 可以把部分状态、预条件计算和更新移到 CPU/其他 memory tier，并以 bounded staleness 消化延迟：
+至少记录：
 
-```text
-gradient event
-→ versioned second-order state update
-→ overlapped heterogeneous execution
-→ bounded-staleness preconditioner
-→ parameter commit
-```
+- Global/effective tokens、loss 与 gradient norm。
+- Step time 及 forward/backward/optimizer breakdown。
+- Collective type、bytes、duration 与 overlap。
+- Per-rank memory peak、OOM headroom。
+- Pipeline bubble、stage imbalance。
+- Input wait、straggler 和 hardware errors。
+- Checkpoint pause、throughput 和 restore result。
 
-这用显存与 overlap 收益换取传输、hook 顺序、陈旧统计和故障恢复。Runtime 因而必须拥有 state version、接受窗口和回退路径，不能让异步完成静默改变 optimizer 语义；模型较小、二阶状态可驻留或收敛对 freshness 敏感时，同步 device-local update 仍更可靠。
+Model FLOPs Utilization 可以描述硬件计算单元使用情况，但不等价于 end-to-end tokens/s 或训练经济性。更高 MFU 若伴随更差收敛或不可恢复 checkpoint，仍不是有效训练。
 
-<!-- source-family:SF-2026-ARXIV-2605-16184 -->
+训练框架的取舍还包含完成维护实验的成本，而不只包含训练本身的吞吐。[一条受限框架对照](https://arxiv.org/html/2605.31463v1)固定 coding agent 与任务，分别记录会话时间、活跃 GPU 时间、回合、上下文和输出量；较扁平、少隐式解析的代码可降低本地定位压力，却牺牲跨模型共享更新和功能覆盖，未测传播任务不能按较少代码行宣布胜出。程序化 skill 在固定流程下可减少 agent 侧反复探索，而 GPU 工作未必减少。所有任务成功只说明相应验收通过：finite loss/score、trace shape 或几个代码规则不等完整训练语义和模型质量。环境制备、失败运行、profile、独立核验及跨模型回归仍须计费；任务覆盖、数值/质量或总费失配时保留成熟框架与原共享抽象，不让维护便利替第35–41章的训练不变量签证。<!-- source-family:SF-2026-ARXIV-2605-31463 -->
+
+## 通信压缩必须把编解码写进 Critical Path
+
+前面的稀疏 support 决定“传哪些位置”，这里再问“这些位置怎样编码”。带宽主导时减少字节有价值；高带宽或小消息下，编码、同步和 metadata 反而可能成为新瓶颈。有损路径还改变实际更新，必须将数值误差与纯传输成本分开。
+
+低精度传输不要求低精度逐跳归约。对于已完成本地 FP32 累积的 DP 梯度，[MegaScale-MoE](https://arxiv.org/html/2505.11432v1#S5)先把欲发送的梯度转为 BF16，以 All-to-All 把各源 rank 的未归约分片送给拥有该分片的 rank，再用 FP32 求和。相对直接在环上反复传递并舍入低精度 partial sum，这一路径只在输入网络前一次转低精度；已经丢掉的位不会因接收端转回 FP32 而恢复。接收峰值也不是自动下降：该实现复用原 FP32 缓冲的两半来装压缩输入与交换输出，换了布局、消息大小或硬件仍须重算峰值、同步及计算成本。受测 loss 曲线只验证指定配置；带宽足够、低精度误差不合格或 All-to-All 的代价抵消时，完整精度 ReduceScatter 仍是合理路径。
+
+<!-- source-family:SF-2025-ARXIV-2505-11432 -->
+
+Tensor Parallel 的 activation codec 还必须针对数值分布定义变换链：低能量输入先以 RMS scale `α` 缩放，再做 FWHT 分散幅值，变换后以 absolute maximum scale `s` 量化。`α` 与 `s` 是两个不同 metadata 身份，receiver 必须用匹配的 inverse transform、精度与版本恢复；它是有损 activation 通信，不改变 collective 的同步和完成责任。<!-- source-family:SF-2026-ARXIV-2604-24088 -->
+
+额外 transform、量化与解码进入 critical path，应以通信加 codec 总时间和训练质量联合验收。作者设置中的 FP8 与 INT8 表现不同，不能外推 INT8 普遍不可用或某个低比特格式普遍安全；低能量假设失配、重建误差超界或 codec overhead 支配时，回退原 BF16/FP32 TP 通信。
+
+存储和通信精度不必等于 GEMM 精度。没有原生 FP4 Tensor Core 的 Hopper 仍可在 MoE 前向 dispatch 前把 activation 打包为 MXFP4，并以低比特保存重计算副本，接收端再直接转换为 FP8 计算操作数；combine 保留 BF16，反向通信则可继续用 FP8。这样减少的是驻留与传输字节，不是获得原生 FP4 算力。直接转换还要同时对齐 E2M1/E4M3、32/128 元素的 scale 粒度及 row/column layout；若绕经 BF16 或把转置拆为额外全局读写，编解码成本可能抵消通信节省。前向和反向的收益也不同，不能把一种 codec 无条件铺满训练图。
+
+这条选择的端到端价值还取决于 activation memory 是否限制重计算策略。[受限的 Hopper MoE 证据](https://arxiv.org/html/2603.02731v1#S4)中，671B 模型在相同重计算范围下并没有吞吐加速，收益来自内存余量允许少重计算；236B 的若干同范围比较甚至更慢。因此需同时验收 codec 时间、memory headroom、重计算范围与数值误差，而不是把较少字节换算成同比吞吐。代价是额外 scale/layout 状态、转换 kernel 和量化误差；稠密投影、反向梯度或内存不紧张时，原 FP8/BF16 路径仍可能更合适。其收敛比较只覆盖 16B 模型和 160B tokens，不能据此保证 671B 完整训练轨迹或任意路由配置。<!-- source-family:SF-2026-ARXIV-2603-02731 -->
+
+带宽昂贵时，压缩 collective payload 是合理选择；但若只计算网络字节而忽略 GPU 上的 encode/decode，瓶颈只是从链路迁移到计算 critical path。更完整的 contract 需要同时记录 tensor 分布假设、bit-exact requirement、collective-aware layout、编解码 kernel 时间与 adaptive fallback。基于 exponent 的无损编码在观测分布接近假设时可以减少通信，却以额外 kernel、格式切换状态和 workload-specific normality 假设为代价；当压缩后端到端步时没有下降时，应回退原 collective，而不能用压缩率替代训练吞吐证据。
+
+<!-- source-family:SF-2026-ARXIV-2604-27844 -->
+
+梯度压缩进一步下沉到 CXL memory controller 时，host/GPU 不再独占 collective 的数值语义。Controller 可以在 memory-side 进行低比特聚合以减少搬运，但 admission 必须按 workload、layer 与 training phase 选择，并保留逐 tensor 的 FP32 All-Reduce recovery path。它以 controller 状态、量化误差和更复杂的 failure recovery 换带宽；某些更难 workload 的失败说明近似路径不能无条件覆盖全部层。没有足够数值监控、CXL controller 不可验证或重放成本过高时，标准 FP32/BF16 collective 仍是正确基线。公开结果只覆盖论文的 ResNet/DistilBERT、模拟与 FPGA plausibility，不构成大模型训练的通用吞吐结论。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-15045 -->
+
+<!-- semantic-body-binding:SF-NCCLZ-COMPRESSION-ENABLED-GPU-COLLECTIVES-WITH-DECOUPLED-QUANTIZATION-AN:start -->
+进一步把 quantization、entropy coding 与 collective primitive 解耦，可以让 device-side selector 按 tensor/phase 选择
+codec，并把编码、传输和解码重叠起来。它改变的是 communication execution plan，而不是 collective 的数学语义：
+runtime 必须保留 logical tensor identity、允许的误差或 lossless contract、codec revision、fallback 与完成顺序。
+选择器若只追求压缩率，可能因 kernel overhead、不可压缩分布或数值误差让 step 更慢甚至改变收敛；因此验收单位
+必须是端到端 collective/step time 加训练质量。小 payload、高带宽互连或分布漂移时，原生 NCCL path 仍更合适。
+作者在科学数据、梯度和合成 workload 上的峰值加速只属于其硬件、payload 与 codec 合同。
+<!-- semantic-body-binding:SF-NCCLZ-COMPRESSION-ENABLED-GPU-COLLECTIVES-WITH-DECOUPLED-QUANTIZATION-AN:end -->
+
+多跳 AllReduce 还要区分压缩本地梯度与压缩沿途 partial sum：receiver 先解码、累加，再重新量化发往下一跳，后续值域与误差因而取决于已经合并多少贡献及拓扑，而不只是最初的 bit width。group budget、scale 与 hop 顺序要共同核验；metadata allreduce、解码/累加/重编码的 HBM 访问和 kernel fusion 都进入总成本，最终仍以训练质量与 step 时间验收。[DynamiQ 的受限证据](https://arxiv.org/html/2602.08923v1)比较了有限 Ring/Butterfly 路径，但到64worker的是模拟，不证明扩容保证；compute-free 等流量下界也不是低比特算子已执行的 benchmark。它用更多 codec 与数值管理换带宽，低比特误差或额外访问抵消收益时，应提高通信精度或回退完整 collective，不由压缩率直接选择拓扑。<!-- source-family:SF-2026-ARXIV-2602-08923 -->
+
+稀疏表示的收益还取决于 collective 进行到哪里，而不只取决于输入零值比例。AllGather 的 shard 可压一次后原样转发；ReduceScatter 的 partial sum 会逐跳填入其他 rank 的非零值，继续使用同一稀疏格式便可能得不偿失。[Pici/SpCCL 的受限实现](https://arxiv.org/html/2607.04676v1#S4)用 bitvector 与分块 prefix metadata 减少位置成本，并按实际稀疏度、inter/intra-node链路与RS→AG阶段决定 sparse/dense 转换，消息还需携带格式和大小身份。这种无损 codec 只在既定算法与数值约定下保持输入张量的归约语义，不承诺任意 NCCL 实现的 bitwise 等价，也不等于训练前的有损 gradient pruning 已无损；后者及 error-feedback 仍须独立验收。encode/decode、staging、更多channel占SM和调参都进入完整步时，小消息或稠密化抵消收益时回退dense collective，不由少bytes或局部同步加速批准收敛、任意拓扑或生产净速。<!-- source-family:SF-2026-ARXIV-2607-04676 -->
+
+无偏通信估计也可以由一组本来有偏的压缩表示构造，而不要求每个压缩器单独无偏：以零表示作为level0（非零base须另加），把相邻level的重建差组成望远镜和，随机选择一份差额并除以其正的选择概率；只有最高level真正回到原向量、各所需差额都有正概率时，其条件期望才还原原更新。[受限多层估计分支](https://arxiv.org/html/2507.05508v1)因此改变的是estimator，不是让任意现有quantizer自动取得无偏资格；Top-k的某些配置还等价于重要性采样。稀少level的大权重可能放大variance，应共同验期望bit数、方差、完整优化质量与墙钟，不能由不用额外error-feedback状态推零成本。双level压缩、排序/索引、概率维护、传输及独立训练回归都计费；identity端点、概率或净质量预算不合时，保已核无偏压缩、可信误差补偿或完整精度collective，不由较少bits/epochs批准生产净速与任意训练收敛。<!-- source-family:SF-2025-ARXIV-2507-05508 -->
+
+有损gradient的压缩强度还可以消费各pipeline stage实际拥有的同步窗口，而不让所有阶段共用一个rank：先用采样统计提出本窗rank候选，再按实测编解码/网络成本及DP就绪时点，给较早就绪、等待余量较多的stage保留更大rank，以较少信息损失换取仍不延长整步的传输。[受限阶段对齐分支](https://arxiv.org/html/2511.10333v1)保warmup、rank上下界与相邻窗口变化限制，但这只是候选分配，不是entropy下降就已证明训练信息减少或实际误差受控。边际entropy/variance不决定矩阵谱尾，Gaussian或iid近似、绝对重建误差与最终质量亦不能互相替代；须绑定gradient/base与stage身份、采样/统计口径、rank/刷新时钟、实测允许窗口及真实codec，再同时验各stage重建误差、完整step和达到同质量所需步数/下游任务。更高带宽、profile漂移或clip后的窗口不匹配仍可能使对齐失效；采样与模型/profile、warmup/重分配、编解码通信和全部质量回归都计费。谱形、窗口或净质量预算不合时，保较保守固定rank、可信误差补偿及完整BF16/FP32 collective，不由较少通信时间或局部相同PPL批准所有任务无损、最优rank与完整训练收敛。
+
+<!-- source-family:SF-2025-ARXIV-2511-10333 -->
+
+### Collective Tail 迫使网络拥有显式故障路径
+
+单路径、单平面网络在规模较小和拥塞稳定时易于运维；同步训练扩大后，一个流碰撞或链路故障就会被 collective barrier 放大为全局 step tail。多路径 transport、冗余 Clos plane 与显式 failure bypass 能降低相关故障和热点，但会引入路径重排、额外容量、控制面一致性与更复杂的观测。网络优化必须以 collective completion time 和恢复语义验收，而不是只看平均带宽；规模不足或故障域简单时，单平面仍可能是成本更低的选择。[受限证据：arXiv:2605.04333v1]
+
+<!-- source-family:SF-2026-ARXIV-2605-04333 -->
+
+故障路径也可以在分配任务之前由物理拓扑一起决定。[InfinitePOD 首版 §4–7](https://arxiv.org/html/2502.03885v1#S4) 提议用可切换光收发器把若干相邻计算节点接成 TP 所需的高速环；若有预留的跨跳链路，可绕开隔离故障节点。这样，调度器不只挑空闲 GPU，还须为 TP 选可构环的节点顺序，并将其他并行流量的跨交换机代价算进去。光路连通只证明剩余节点可以通信，不恢复失效 rank 的模型状态或提交在途 collective；备用链与相关故障、重配置时间和运行时恢复仍须分开验。论文小集群用固定光模块手工重接，较大部署依赖模拟；不能据此宣称在线切换、任意多任务或训练吞吐已验。能选连续高速域且故障模式可控时可考虑这一路径；否则静态拓扑、通用网络分流和已有重启路径仍成立。<!-- source-family:SF-2025-ARXIV-2502-03885 -->
+
+增加可选路径后，路由策略还必须装得进交换机的执行域。共享 round-robin 指针可以协调不同输入 pipe，却会引入跨 pipe 的原子访问；一种实现分支把指针按目的 edge 与 packet-size class 分组，分别放进各 pipe，以本地 atomic read-modify-write 选择路径。它降低协调要求，却失去跨输入 pipe 的合并调度能力，并增加映射与指针状态。交换机只拥有本地 forwarding 选择，训练 runtime 仍拥有 collective 的归约、完成与故障提交，不能因 packet 已转发就释放 step barrier。<!-- source-family:SF-2025-ARXIV-2507-21372:extension-2610-07230 -->
+
+[Ofan 的当前实现扩展](https://arxiv.org/html/2610.07230v1)支持这种共享策略到 pipe-local 实现的取舍，不把既有 disjoint routing 原理重新视为新贡献。Tofino/P4 资源评估与限定 Clos、链路和 collective 的 htsim 结果是不同证据，后者不是完整训练实测；指针、映射表及 pipe 数付出 SRAM 和控制成本。故障后的负载要按存活路径重新归一，混合升级的收益也不必线性增长。硬件无法实现原子选择、路径状态不可靠或整体 completion 未改善时，既有路由与传输恢复仍是合理基线，不由仿真保证任意集群的吞吐或故障安全。
+
+<!-- semantic-body-binding:SF-AVOIDING-CROSS-DATACENTER-COLLECTIVE-CONGESTION-VIA-DISAGGREGATED-BUFFER:start -->
+跨数据中心 collective 还会遇到另一种尺度错配：远端链路发生短时丢包或拥塞时，传统端到端 congestion control 的
+反馈周期可能长于同步 step 可容忍的 tail。Switch-disaggregated buffer 可以在 destination domain 暂存被丢弃的
+packet、拥塞消退后再 drain，使恢复控制靠近故障位置；但 buffer owner 必须携带 flow/collective identity、容量、
+ordering、expiry 和 failure semantics，不能把暂存成功当作 collective completion。收益是隔离瞬态拥塞，代价是
+交换机/外置内存、buffer exhaustion、重排与新的故障域。单数据中心、稳定链路或硬件不可控时，端到端 transport
+与保守 topology 仍是正确回退。当前证据不覆盖任意 WAN、长期分区或完整训练收敛。
+<!-- semantic-body-binding:SF-AVOIDING-CROSS-DATACENTER-COLLECTIVE-CONGESTION-VIA-DISAGGREGATED-BUFFER:end -->
+
+## Activation Compression 必须服从 Operator 语义
+
+activation memory 成为瓶颈时，直接压缩所有张量看似比 checkpoint/rematerialization 更省计算，但反向传播并不会以同样方式消费每个 activation。在线性路径中，无偏压缩误差有机会被纳入梯度方差分析；跨越非线性、归一化或离散路由后，同一误差可能改变执行分支，不能再被当作普通噪声。可维护的计划因此是 operator-aware 的：只对满足误差契约的路径压缩，其他路径保持精确、重算或使用更保守的表示。
+
+低秩因子复用减少存储与通信，却增加编码开销、秩选择和梯度方差；rematerialization 保持数值语义，却用额外 FLOPs 与更长 critical path 换内存。两者不是线性替代关系，应按 layer、operator 与硬件带宽共同选择，并保留未达到误差或收敛阈值时的精确/重算 fallback。旧的全精度保存对于小模型、计算昂贵但内存充足的 workload 仍可能是最简单且最稳定的方案。
+
+<!-- source-family:SF-ACTIVATION-GRADIENT-COMPRESSION -->
+
+选择压缩位置时，还须分清当前前向计算与留给反向的保存表示：先用完整输入算出原输出，再把求导所需的activation分解为低秩因子，反向重建近似值来计算导数，可以不扰动这一次forward，却仍改变后续梯度和训练轨迹。对pre-norm单元，归一化的输出同时是下游算子的输入，因此可让两者共享一份压缩后的保存值，并另存较小的RMS统计，而不是分别保存两份大张量；缩放因子非零、归一化细节与反向消费方式仍须独立核验。[受限保存路径对照](https://arxiv.org/html/2509.23472v1#S3)支持这类复用，不把它升级为任意算子的精确或无偏反传：均匀抽行可能漏掉高能方向，较小rank也可能明显损伤语言或视觉质量。原activation的瞬时峰值、抽样与QR、因子驻留、反向重建及checkpoint重算都要计费；少存activation不等总训练显存或墙钟同比下降。误差、分解开销或质量不合算时，保留精确保存、重算或较保守rank，不由前向输出未改认证整次训练无损。
+
+<!-- source-family:SF-2025-ARXIV-2509-23472 -->
+
+在线性 operator 的误差合同内，纯 principal 截断会丢 tail，纯随机投影又会把主空间能量转成方差；令 $n$ 为 activation 特征维度，保留 $r_1$ 个主方向组成 $Q_1$，在其正交补重新采样 $r_2$ 个正交基组成 $Q_2$，以 $\widetilde X=XQ_1Q_1^T+kXQ_2Q_2^T$、$k=(n-r_1)/r_2$ 重建。固定 $X,Q_1$ 且 fresh isotropic sampling 才给条件均值 $X$；低 tail-energy 假设支撑局部方差界，不认证每个 optimizer 或所有压缩器最优。上游 gradient 固定时，activation 的无偏性可传给线性 weight gradient；非线性、FlashAttention 与归一统计不能自动套该保证。<!-- source-family:SF-2026-ARXIV-2602-23111 -->
+
+[受限 hybrid-rank 消融](https://arxiv.org/html/2602.23111v1)支持保主空间与随机补空间的组合，但工程上每500步复用 basis 与每步 fresh 的条件不同：旧 $Q_2$ 可能与后续 activation 相关，若只更新 $Q_1$ 也不保证旧 $Q_2$ 仍处于其正交补。因此 lazy/nonlinear 只保作者经验，不借定理签逐步无偏；实现应另核重新采样与同步basis的条件。SVD/QR、projection 与basis存储付费，4×A800 的 Llama-1B 固定 batch64 实际由156h变179h，扩大到96才117h，收益是 memory headroom 改变batch，不是同batch免费提速。不同LR、OOM半batch和未给seed数量/CI也限制归因；误差或总成本不合算时，保留精确保存、重算或更保守的rank，不能把activation节省改写为通信梯度压缩收益。
+
+内存压力也可以通过改变哪些分支参与反向来缓解，而不把前向读取范围一起缩小：先预训练可逐区域执行的局部编码器/解码器，在较低分辨率的latent上交换全局context，再把区域条件送回decoder；所有区域仍可提供前向信息，但微调时可以冻结encoder，或只让随机选定的部分区域保留反传。[受限训练对照](https://arxiv.org/html/2509.10186v1#S4.SS3)中，全量context微调的峰值反而高于整域训练；只训context与部分decoder虽省显存，却需更多epoch，预计算latent也仅被提出而未在该实验执行。这不是保持原梯度的重算，未给抽样重权就不能自动承诺无偏更新；应分别绑定前向支持、冻结参数与encoder版本、反传抽样及条件注入路径，计入局部预训、全域forward、context、缓存生成和达到同质量所需的全部更新。局部质量、边界一致性或总费用不合时，保留完整反向、精确保存或重算及原整域训练，不从较小显存峰值签发无损或净加速。
+
+<!-- source-family:SF-2025-ARXIV-2509-10186 -->
+
+## Training Memory Contract 必须覆盖组合峰值
+
+压缩或 offload 一份张量，只降低它在特定区间的驻留。整步是否可行取决于同一时刻所有 live objects 的和，而不是各组件单独测得的最大节约；共享 tensor 的最后 consumer 未退出前，也不能因为某条分支已搬出就记成释放。下面把局部节省重新放回完整生命周期。
+
+只测 steady-state activation 或 optimizer state，会漏掉 expert dispatch、vocab projection、checkpoint boundary 与 optimizer update 在不同阶段形成的峰值。更可靠的合同记录每类峰值的 owner、lifetime、并行 layout 和组合顺序，再选择 streaming、recompute 或分块；局部优化若把流量转移到 host/network，必须在同一 step budget 中结算。<!-- source-family:SF-2026-ARXIV-2609-14306 -->
+
+组合策略增加 host traffic、重算和执行顺序复杂度，且作者模型/parallel layout 不能外推。无法同时验收 correctness 与 peak bound 时，应回退逐项 bounded baseline，而不是叠加多个优化后只看是否 OOM。
+
+即使同一时刻的 live objects 装得下，在线 caching allocator 也可能因空闲块分散而无法满足下一次分配。训练步骤的分配顺序稳定时，可以从 trace 记录请求大小、分配与释放时点，在预分配池中规划地址：生存期重叠的对象不能占同一段地址，不重叠的对象才可复用。[STWeaver 的受限实例](https://arxiv.org/html/2507.16274v1)把稳定请求走计划、动态请求只在安全可用的区间复用、放不下再走原 caching allocator 分开。微批顺序、重算或 MoE 路由改变后，要重验请求和最后 consumer 的时序，不能把 trace 中的释放当成跨流完成保证。验收时分开看同一时刻的活对象、allocator 的预留峰值和动态回退；峰值 allocated / 峰值 reserved 不是逐时碎片率，较少预留也不等于较少活张量。trace 采集、计划合成和回退都计入预算；轨迹不稳或摊不平时，普通在线分配仍合理。能让原本 OOM 的配置跑起来是容量收益，不能把相对另一套配置的吞吐差写成同配置 allocator 提速。<!-- source-family:SF-2025-ARXIV-2507-16274 -->
+
+阶段切换调用成功，也不证明资源已经交还给下一 owner。Colocated training/rollout 用 sleep 复用同一 GPU 时，若 backend 安装的是 no-op memory saver，API 可以返回成功却不释放物理 HBM；启用实际 saver 与 CPU weights backup 又会增加 host 常驻副本和搬运成本。[一项具体修复](https://github.com/Tencent-Hunyuan/UniRL/pull/528)因而在配置入口检查 saver 合同，并指出 wake 发生在训练侧完成 offload 之前，恢复权重、KV 与 allocator 保留块会构成另一个组合峰。应验收完整 sleep→train→wake 时间线的实际 residency 和余量，而不是只测 rollout 峰或以开关名称证明释放。作者 Qwen3-4B、fp32、2×H20 的有限运行中，某个较小 memory fraction 可完成，而更大值在 wake OOM；这只证明该配置的相位边界，不能推出通用 fraction 常数或所有 engine 的容量保证。释放、恢复或峰值无法核实时，应降低容量、按已验证顺序串行切换，必要时回到独立 pools，不能让局部 sleep 成功替整步可行性签字。<!-- source-family:SF-2026-UNIRL-20261005 -->
+
+Host offload 也可以从独立的搬运策略进入执行图：把 pooled DRAM 作为较大状态池、HBM 作为工作缓存，将 read、prefetch 与 offload 表达为图中的操作，才可能由编译器联合安排计算、通信和缓存生命周期。此时 shard layout 声明的是设备矩阵与 tensor 维度的映射关系，不等于已经物理切好每个 tensor；并发的 modality 子图或不同工作组也必须在同一资源计划中结算，不能分别估算峰值后假定可以同时驻留。
+
+这个分支把显存压力转成 host traffic、预取准确性与编译计划复杂度，并可能增加缓存依赖和跨工作组争用。联合计划应绑定 layout、cache operation、resource group 与数值验收；预测失配或硬件变化时保留普通分片、显式 offload 与较保守的串行计划。[HyperParallel v1 §3.2–3.4](https://arxiv.org/html/2603.03731v1)披露了这种图级机制，但 §4 的性能描述缺少完整硬件、batch 与匹配质量条件，不能据此承诺通用利用率或训练加速幅度。<!-- source-family:SF-2026-ARXIV-2603-03731 -->
+
+Activation offload不是容量缺多少就向host搬多少：forward结束前可隐藏的D2H bytes受host bandwidth乘forward时间限制，晚完成的swap也来不及降低峰值。可用一次匹配profile先把可行link时间留给最昂贵/不可单算重建的tensor，再用廉价recompute覆盖剩余缺口；FIFO offload与deadline prefetch仍须同时满足buffer生命周期和峰值，出现等待或shape漂移后repair并保留no-swap计划。它用host流量、重算、pinned buffer与计划验证换容量，不取消最后reader和transfer completion再释放的条件。[SlackSwap v1](https://arxiv.org/html/2610.13003v1)仅以单GPU、无碎片allocator和模型化DMA的事件仿真支持此预算，不是实机半显存/近理想吞吐证书。profile不可靠、真实host竞争或重算依赖失配时，原block checkpoint/显式offload及更保守容量仍合理。<!-- source-family:SF-2026-ARXIV-2610-13003 -->
+
+如果卸载路径改为本地 NVMe，搬运何时开始也会改变峰值：反向已经能读到尚在写盘的原张量时，可以直接交回活动引用，并撤销已排队但尚未发出的冗余写；已经发出的 I/O 和仍在使用的引用不能当作已释放。[TBA 的受限实机对照](https://arxiv.org/html/2408.10013v1#S3.SS3)用前向画像寻找最后一个可卸载的模块，要求此前的写入与该模块自己的写入和读回，均能在其反向开始前完成。后续模块留在 HBM，因为多搬一些反而可能延迟释放。其 ROK 曲线只在双 A100、专用 SSD RAID、FP16/SGD 和受测 BERT 配置下比较保留、重算和卸载；估时、双向 I/O、SSD 写入寿命和整步峰值均需计入。读写等待超出画像或链路与别的流量争用时，重算、HBM 驻留和更保守的 microbatch 仍合理。<!-- source-family:SF-2024-ARXIV-2408-10013 -->
+
+在eager训练中，swap计划还须随执行序列变化而失效：loss-scale跳过更新、插入validation或条件分支，都可能让上一轮的tensor生命周期和搬运时点不再适用。[受限的动态swap分支](https://arxiv.org/html/2509.11076v1#S4)把逐步轻量序列监测、稳定后必要详细画像和计划重建分开，用较少画像信息换持续观察，而不是永久复用第一次profile。跨轮压缩特征或模糊匹配只提出待搬tensor的位置，不替代实际身份与依赖核验；模拟器也只选择插入时点，跨流record/wait事件仍须保证搬出完成才可覆写、搬入完成才可消费，不能把预测完成当成真实释放。组均时近似、匹配漂移、host竞争及warmup被动swap仍可能引入等待或失败，原Ascend/PyTorch-NPU有限对照不批准任意动态模型等价或无overhead。监测、详细画像、候选试跑、host副本与传输/碎片整理均计费；计划无法校准或身份/完成条件不稳时，回退已验静态计划、重算或保守驻留容量，不以模型能继续跑替最终训练质量签字。
+<!-- source-family:SF-2025-ARXIV-2509-11076 -->
+
+路由完成后才可见的 MoE activation 还要求把预算决策放回 pipeline 相位。Warmup 可用当前实际占用修正后续 microbatch 的额度，并为未启动项预留全重算的最小状态；steady phase 遇到突发时则须在 gate 已算、experts 未执行前退到 MoE 全重算，不能拿“下一批再调整”抵消本批已发生的峰。选择重算、offload 或量化时还应追踪同一源 tensor 的全部 consumers：不同 precision 会留下多份表示，一个 consumer 仍在 GPU 保存就不能把另一 consumer 的 offload 算成释放。按 operator 的 GB-saved/time 模型产生候选后逐次重算收益与拒绝冲突，是局部贪心，不是全局最优或量化无损证书。<!-- source-family:SF-2026-ARXIV-2610-23064 -->
+
+内存可行之后，才可在受限窗口重排不同 microbatch 的 forward、backward、前一 forward 的 offload 与下一 backward 的 recovery，并保持各队列 prefix 顺序。[BaGuaLu-2 的构造](https://arxiv.org/html/2610.23064v1)还依赖相邻调度点 barrier 和四项属于不同批次的条件 $x-y>2$；不能移植为任意浅 pipeline 的异步重排。其128–12288张未命名64GB GPU评价共用离线平衡计划，baseline含OOM重启而未计人工恢复，收益不能只归于调度；预算/策略/DP缓存、额外重算、host流量及量化质量都需付费与另验。路由信号太晚、consumer不一致、窗口不独立或总费用失配时，保留足额静态预算、全重算与原屏障顺序，不由低模型误差批准训练质量或所有峰值安全。<!-- source-family:SF-2026-ARXIV-2610-23064 -->
 
 ### Split Fine-tuning 把 Activation Compression 变成训练协议
 
@@ -1872,11 +2354,149 @@ gradient event
 
 <!-- source-family:SF-2026-ARXIV-2605-23988 -->
 
+拆分也可以围绕冻结层与任务专有状态，而不只围绕模型前后半段：把共同冻结的逐token线性投影交给base executor，adapter、Attention与KV/optimizer状态继续由各client拥有。对冻结线性映射 `Y=XW`，反传输入梯度 `dX=dY*W^T` 不依赖该层原始 `X`；因此同批forward的clients不必在backward再次结成同一批，推理请求也不必陪训练请求做无用反传。这里省掉的是这类层在服务端的输入/输出留存与锁步约束，不是client整条训练图或任意非线性层的activation；请求、层、权重revision与返回梯度仍须对应原计算。
+
+[Symbiosis的受限分支](https://arxiv.org/html/2507.03220v1#S3.SS6)再以逐层有限等待合并不同client已就绪的token，让独立进度与batch效率共存；token可展平只适用于声明的逐token线性consumer，不能让Attention忽略序列边界。每次跨进程调用、共享buffer或设备间传输和等待都有费用，单client反而可慢于独占模型，多client聚合吞吐也不是各请求同倍率提速。其随机输入性能对照未验证微调终局质量，噪声可线性抵消更不等对服务商保密的证明。支持层、身份、质量或净预算不合时，保留普通独立adapter、原autograd留存与较保守batch，不由共享base批准免费隔离、任意模型透明等价或隐私保证。
+
 端侧若也必须适配前段参数，冻结 front 的协议就不足够，而把 server 的完整 backward 传回又恢复了客户端 activation 压力。另一条[受限拆分训练分支](https://arxiv.org/html/2601.09076v1)在 client front 后附局部 auxiliary head，以 base/perturbed forward 的 zeroth-order 更新训练 front 与 head；周期性发送 smashed activations，server 对后段做 first-order 更新。客户端 front/head 可聚合，server tail 的更新责任另行保持；局部目标因此解耦了 client 更新与 server backward，不意味着与全模型 BP 等价。<!-- source-family:SF-2026-ARXIV-2601-09076 -->
 
 它增加扰动 forward、auxiliary 参数与目标偏差，周期更新也引入 client drift、版本恢复和 activation 隐私侧信道。必须分别核 client memory/FLOPs、通信与 server 工作和完整训练质量；同通信轮数下的 GPT-2/LoRA 资源点，不是 matched 总训练成本或普遍精度保证。原文扰动分布、归一化与平滑梯度公式存在未解一致性问题，相关无偏/收敛子命题保持隔离，不能暗中修正公式后授予理论保证。auxiliary 信号失准、扰动成本过高或协议不匹配时，保留普通 first-order split、冻结前段或集中训练基线，并独立检查隐私而非由不上传原数据推导安全。
 
+如果前段能先完成适配，此后不必由后段更新，就不需要周期性发送新的 activation。[受限的两段训练分支](https://arxiv.org/html/2507.07130v1#S3)先让各端用本地辅助头训练和聚合前段，冻结同一 revision，再由这个前段生成一次 activation 并随附原标签；服务端可随接收与落盘开始训练后段，不必等全部收到。一次交付改变的是传输时钟和数据责任，不是恢复跨端反传：更新前段要重算旧 activation，仍需处理非 IID 分布、服务端驻留、标签授权与版本恢复。前段必须服从全局目标、无法交付全部数据或不满足隐私要求时，保留周期切分、冻结基座的本地适配或有权限约束的反传。
+<!-- source-family:SF-2025-ARXIV-2507-07130 -->
+
+若客户端前后向依赖仍完整保留，减少等待还可以从返回activation梯度的链路入手，而不改为局部surrogate。在一类[受限split-federated分支](https://arxiv.org/html/2511.15404v1#S3)中，server为每个client保留独立后段副本并并行计算，回传时让一份梯度独占共享下行；已就绪梯度按该client的前后向、上行和server计算构成的lag排序，链路空闲即发送，不等待同轮所有server计算都结束。队列可混有不同client的局部iteration，但每份梯度仍消费对应activation与模型副本，轮末仍聚合全部client/server更新。这改变的是资源排程与轮内屏障，不等于允许任意陈旧梯度更新同一个共享参数版本。
+
+优先长lag只是该排程条件下的选择，不是对移动网络的普遍最优性：常量channel、等GT时长和可忽略末端参数上传等假设须与动态仿真分开。集中带宽可以减少固定分额空闲，却引入梯度队列/activation驻留、每client后段副本、传输完成与轮末聚合的状态责任；重选切点还须另计模型状态和权重迁移。作者Swin-LoRA的通信/计算成本模拟与每轮时延改善，不认证真实GPU执行、相同收敛质量或完整训练净速；目标里的最坏client能量也不是全系统能耗，标签和smashed data上送不提供隐私保证。全部副本、广播/上下行、调度与控制器训练、切点变更和质量回归均付费；通信不占主导、version/队列支持或收益不足时，保固定切点、同步split、原并行传输或集中训练，不由更短一轮批准数值等价和可靠交付。
+<!-- source-family:SF-2025-ARXIV-2511-15404 -->
+
 保留任务反传也可不等待每个远端梯度立即回传：将跨 block 的 forward/backward 与块内更新拆开，先缓存 activation/gradient，再用当前 local weights 重算局部 surrogate；远端信息可以陈旧，局部参数则是新的，两者不能混称当前全网梯度。[CommuteProp 的受限协议](https://arxiv.org/html/2610.05105v1)用双 queue 和最大陈旧度约束换并行，但不是同步 BP 的等价重排；光滑、有界梯度等条件下的界仍含随步长/陈旧度增长的噪声 floor。额外 forward、queue memory 与 noise suppression 均付费，utility 主结果的排队模拟/剔除 optimizer 的 iso-time 不等完整实机墙钟；另有两GPU链路实测，也不消除 SciERC 等质量反退或证明隐私。时效、质量或总费用不合格时保留同步 split、weight stashing 或原 first-order 路径，不以通信重叠批准数值等价。<!-- source-family:SF-2026-ARXIV-2610-05105 -->
+
+### Collective 故障诊断与 MoE 资源计划必须进入 Runtime Owner
+
+collective 慢或 hang 时，只有 job-level timeout 无法定位哪一个 rank、链路或 phase 首先偏离。训练 runtime 可以注入低开销 rank probe 并形成 fault fingerprint；这证明的是诊断与归因能力，不自动证明重试、拓扑绕行、rank 隔离或 checkpoint 恢复都安全。任何 remediation 仍需由拥有 collective consistency 与 checkpoint contract 的 controller 单独验证和提交。probe 自身会增加通信和状态量；证据不足时回退到全局停机与一致 checkpoint，而不是依据诊断猜测局部继续并造成 silent divergence。
+
+决定停止这组通信之后，还要分别确认在途工作已停、资源何时能释放，以及新组从哪份训练状态恢复。[NCCL 2.28.7 的 communicator revoke](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2287/user-guide/docs/api/comms.html#ncclcommrevoke)停止在途操作并保留 communicator 资源。非阻塞返回 in-progress 时，由 runtime 查询异步完成。确认停稳后才能销毁旧组，或按成员条件 split、shrink。旧组不再接新 collective，也不再执行 finalize 或向新组共享这份资源。通信停止只界定本次操作和资源的状态，训练控制器还须处理未完成的张量、更新提交点及存活 rank 的一致版本。等待停止、重建组和恢复状态都有成本。完成状态或检查点一致性无法确认时，仍应停止训练并从已验收的全局检查点恢复。<!-- source-family:SF-2025-NCCL-2-28-7 -->
+
+扩容同样要改变通信组的世代。以 [NCCL 2.29.2 的 ncclCommGrow](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2292/user-guide/docs/api/comms.html#ncclcommgrow) 为例，旧组先确认没有未完成的 NCCL 操作，由一个旧 rank 取得本次扩容 ID 并传给新加入的 rank。旧 rank 带入原 communicator、保留原 rank 号，只有协调者显式传 ID；加入方没有旧 communicator，用这个 ID 和新增 rank 号加入。所有参与者创建一份新 communicator，成功后该 ID 不再复用，旧组在确认扩容完成后释放资源。这一接口解决成员建组。恢复训练前仍要核对训练步、参数与优化器分片、数据游标以及新组的就绪状态。旧组仍有在途操作、某个 rank 未能加入或恢复状态无法对齐时，应等待明确结果或回到已验证的恢复路径。<!-- source-family:SF-2025-NCCL-2-29-2-GROW -->
+
+MoE 扩展又把 expert placement、pipeline stage、communication 与 memory 绑在一起。resource model 可以联合生成 hybrid-parallel plan；运行时若观测到 token imbalance，受限机制是在同一资源组内迁移 expert，以重新平衡计算，而不是凭链路状态任意在线改写整条 pipeline。收益是减少局部 expert 空洞，代价是迁移开销、路由/参数版本对齐和更复杂的更新一致性。Cost model 不可信、迁移窗口不安全或状态无法原子切换时，应回退静态布局，保证训练语义优先于利用率。
+
+Colocated training/rollout 还会共享同一 Python 进程里的 backend 全局状态。第三方 runtime 的 import 若静默关闭
+cuDNN SDPA、切换 allocator 或修改默认 kernel policy，训练 actor 即使没有调用该 runtime，也会沿新的执行路径运行；
+这类变化既不属于模型配置，也不会出现在普通 batch trace 中。runtime owner 应在加载 foreign subsystem 前后显式
+snapshot/restore 可变 backend state，或把不同 execution policy 隔离到独立进程，并在启动验收中比较实际 operator path。
+
+共享进程减少模型副本、IPC 与启动成本，却扩大 import-order、global flag 和 library-version 的 blast radius；无法枚举
+被修改状态时，进程隔离是更可靠的旧方案。UniRL #426 在 HunyuanVideo-1.5、8×H800 的同一 recipe 中定位到
+vLLM import 对 PyTorch SDPA 的进程级副作用，并在恢复原设置后将 attention 时间从约 31.2 秒降到 16.2 秒；
+该单一 workload 没有证明所有 colocated runtime 都受同一 flag 影响，也不能把局部恢复数字外推为通用训练加速。
+
+<!-- source-family:SF-2026-UNIRL-426 -->
+
+<!-- source-family:SF-CCL-D-A-HIGH-PRECISION-DIAGNOSTIC-SYSTEM-FOR-SLOW-AND-HANG-ANOMALIES-IN- -->
+<!-- source-family:SF-PIPER-EFFICIENT-LARGE-SCALE-MOE-TRAINING-VIA-RESOURCE-MODELING-AND-PIPEL -->
+
+## Compute-optimal 不等于 Cluster-optimal
+
+先按 scaling law 选择模型和数据，再让系统“尽量跑快”，可能得到无法在目标集群高效放置的 shape。MoE sparsity、activated parameters、MFU、通信、内存和并行布局应在同一可行域中求解：模型 loss frontier 只是输入，真实目标还要满足 hardware topology、wall-clock 与预算。
+
+联合搜索依赖 scaling fit 和系统校准，超出训练规模或更换硬件时会漂移；小规模实验仍可采用简单 compute-optimal 设计。重要的是把算法 shape 与执行计划的耦合显式化，而不是把某个搜索器的输出当普遍最优。
+
+### MoE 扩展要寻找 Cluster-optimal Frontier
+
+参数量或训练 FLOPs 的 scaling law 只描述模型侧需求，不能直接给出集群最优配置。MoE 的 expert placement、并行维度、All-to-All、显存余量和实际 MFU 共同决定每单位时间能完成多少有效训练；扩大模型可能降低 token goodput。规划应把质量曲线与硬件拓扑、通信和恢复成本联合求解，并保留较小或更稠密模型作为低通信、低运维复杂度分支。
+<!-- source-family: arxiv:2608.10605v1; semantic-body-binding: moe-cluster-optimal-scaling-frontier -->
+
+## Rollout 与 Update Pool 的边界可以移动，但 Policy Identity 不能漂移
+
+固定资源池也不等于两边必须使用同一种GPU：rollout的decode可能主要受HBM带宽限制，而update更依赖计算与collective。可以在给定异构库存内同时搜索训练/生成的并行配置、工作分配和两池比例，再用估计的两侧耗时迭代重分区；训练侧还要限制高通信量TP/DP留在合适的同类互连内，不能只按峰值FLOPS平分卡数。这是固定库存下的物理计划选择，与下面根据backlog移动节点的在线租约分支不同，二者都不能改写样本的policy identity。
+
+计划必须把reward和权重更新传输计入rollout侧的关键路径，并在允许的staleness窗口内比较两侧时间；把HBM更强的卡用于生成所省的时间，可能被跨类型同步吞掉。[AReaL-Hex的受限实验](https://arxiv.org/html/2511.00796v1)展示了这种取舍，但它按profile的长度分布和有限候选空间规划，并排除训练侧慢于生成侧的计划；30步平均吞吐不证明同质量训练或任意网络下的收益。成本校准、搜索、同步和重新分区都付费，价格、长度分布或链路失配时，应重新profile并保留同构/固定计划，而不是把一次异构优势外推为所有RL负载的最优部署。<!-- source-family:SF-2025-ARXIV-2511-00796 -->
+
+异构RL工作流有多个相互依赖的模型时，还可把分配拆成有预算的多层搜索，而不先固定训练/生成两池：先划taskgroups，再选GPU数量、具体设备、模型内并行，最后将tasklets落到可共置的设备；上层候选用nested successivehalving缩预算，下层用跨组/同stage交换搜索，并按估计cost提前剔除。[HetRL的受限分支](https://arxiv.org/html/2512.12476v1#S3)将模型间依赖与设备/网络异质性一起交给计划producer，但最低estimatedcost不证真实最优，标准SHA理论也不自动覆盖嵌套启发式和有误差成本。输入须绑定模型/算法、precision、batch/长度、驻留权重与临时工作集，另计reshard、weight sync、重叠/排队；简单相加或取max的容量式不保证任意共置无OOM。混合GPU试验床施加跨地区测得的网络特征，并非真实跨洲完整云部署；更多硬件的吞吐也不等同预算价格/能耗更好。全部profile、候选搜索、共置/重分片、同步、生成训练与同质量回归均付费，跨GPU精度交换的收敛影响未验不能继承原训练质量。估计、容量或净收益失配时，保同构/固定两池、较保守共置和显式同步，不由分层搜索或最佳局部倍率批准全局最优、任意网络部署与生产SLO。<!-- source-family:SF-2025-ARXIV-2512-12476 -->
+
+异步 RL 将 rollout generation 与 parameter update 固定在两组资源上，部署简单，却会在两侧 backlog 不平衡时同时出现空闲与 staleness。双向调度允许节点在生成和更新之间迁移；scheduler 只拥有容量租约与 phase transition，trainer 仍拥有 checkpoint、optimizer 和 policy version，进入 update 的 trajectory 必须携带生成它的 policy identity。
+
+跨互联网异构节点进一步要求 contributor、update、验证与聚合都有独立身份。节点快慢、断连和恶意更新不能仅靠最终平均梯度掩盖；staleness window、贡献证明、异常隔离与可回滚 aggregate 必须进入 protocol。两条路径都以更高控制面复杂度和迁移成本换取利用率；规模小、phase 比例稳定或信任边界封闭时，固定资源池与同步聚合仍更可控。
+
+<!-- source-family:SF-2026-ARXIV-2607-09207 -->
+<!-- source-family:SF-2026-ARXIV-2607-13332 -->
+
+即使两池容量不变，也可以把本轮由最新策略生成完毕的轨迹占应生成样本的份额设为同步退出条件，而不等最长一条。在这种调度设计中，其余未完轨迹可交独立资源，借助有明确版本的策略快照续跑；[原技术稿的 SRS](https://raw.githubusercontent.com/ByteDance-Seed/Seed-Thinking-v1.5/a3f31f233fce2db3ee3aa43c20fd455264c17ad7/seed-thinking-v1.5.pdf#page=8)中的 `α` 是最新策略完成的样本份额，不是 token 进度或陈旧上限。快照续跑只完成生成，不能把旧轨迹记入最新策略的份额；进入训练仍须核对轨迹完整性、生成版本和 learner 的接纳规则。另计快照驻留、状态交接或重算、续跑资源与后续样本质量；版本无法对齐或节省的等待抵不了代价时，保固定同步批次、按原策略完成。<!-- source-family:SF-2025-BYTEDANCE-SEED-THINKING-V1-5 -->
+
+固定 rollout pool 内，speculative decoding 的候选预算和样本位置也应共同服务于有限批次的完成时间，而不只追求接受率。每步可用草稿 logit 与近期验证结果估计接受 token 数，再按总 context、候选 token 数与硬件配置估计 draft/verify 时间，选择预计 accepted tokens/time 较高的候选树；短样本退出后，原固定预算未必仍合算。按实测吞吐转折点把样本从拥挤实例搬到空闲实例，是同一目标下的另一层调度；冷却间隔、较短 KV 与较低接受进度的迁移选择都在权衡停顿，不是任意负载的最优证明。[受限 rollout 对照](https://arxiv.org/html/2512.04752v1#S5)支持这条分责，预测器、阈值和提前停止搜索的趋势假设须随 policy/长度与硬件变化重新核验。<!-- source-family:SF-2025-ARXIV-2512-04752 -->
+
+迁移还可利用已验证前缀不再变化、draft 与 target 各读自身 KV 的条件：先在源实例继续计算时传送不可变前缀，再传最新 draft KV，让目标实例开始下一步草稿，同时补齐 target KV 后才验证。目的实例须先预留容量，失败则取消该次传输并报告重排，不能把部分到达的状态当完整接管。打包/副本、链路、profiling 与重新校准均付费；该作者实验的基线 offload 与 microbatch 差异、有限 GPU/模型/长度条件，也不证明同质量训练或普遍净速。状态/版本不兼容、预测漂移或传输无法摊销时，保留固定分配、普通生成或已验迁移路径；候选加速仍须服从第48章的验证合同，不由吞吐提高批准改变 learner 的样本资格。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2609-36899:start -->
+即使rollout与update的资源比例合适，单个rollout pool内部仍有另一层冲突：大active batch适合吞吐，长context轨迹却可能因共享带宽而拖慢尾部。持续让所有轨迹驻留最简单；一种条件分支改为控制worker resident set，把长轨迹暂存到按policy version组织的pending set，以KV headroom将短工作紧凑放置，逐渐形成吞吐worker和tail worker。当前版本的fresh-work准入额度耗尽后，再按硬件的长context优势集中残余尾部，使清空的worker推进下一policy；暂停不等于少做工作，目标是把有限decode时间放到更适合的工作组成中。
+
+Departure与destination分离要求KV先保存、后绑定加载位置；只有表示和版本兼容的workers才能复用准备好的prefix，不兼容时仍须token transfer与重新Prefill。Pacing可不显式标硬件类型，但尾部集中需要affinity rank；准入credit控制在途样本数量，不是单轨迹年龄硬上限。迁移、pending等待与tail specialization都可能牺牲吞吐，[CadenceRL v1 §4–6](https://arxiv.org/html/2609.36899v1)的同构大模型对照保留了这种取舍，trainer留余量及有限reward曲线也不是任意staleness的收敛证明。短轨迹、硬件同质或转移开销不可摊销时，固定resident set与原有异步策略仍更合适。
+<!-- semantic-body-binding:SF-2026-ARXIV-2609-36899:end -->
+
+### 跨地域电力约束会把全局同步改成层级且有陈旧度的聚合
+
+所有站点每步参加 WAN barrier，在单故障域或一致性优先时最容易推理；跨地域带宽、时延和电力可用性成为主要约束后，它会让最慢站点决定全局进度。层级方案可在区域内频繁同步，由区域聚合器异步向 canonical global state 提交，并随训练阶段、电力和网络条件调整提交频率。
+
+它以较低 WAN/能耗压力换 update staleness、区域偏置和更复杂 checkpoint ownership。模拟结果不能证明真实大模型收敛、optimizer 语义、故障恢复或隐私边界。系统必须记录 local/global revision、staleness budget、aggregation weight 与 canonical checkpoint owner；一致性或可恢复性比能源套利更重要时，单域同步仍应作为基线。
+
+<!-- source-family:SF-2026-ARXIV-2607-25650 -->
+
+如果连区内 worker 的速度也不一致，区域聚合器不必等每个 worker 都到齐。在 [HALoS 的层级异步分支](https://arxiv.org/html/2506.04531v1#S4.SS1)中，区域参数服务器把 worker 的更新和全局服务器返还的权重放入同一队列，按队列次序分别消费；每处理一定数量的 worker 更新，就向全局端发送本区累积量，回传期间仍继续处理本区工作。全局权重排到队首才与本区当前权重加权合并，而不是在接收时覆盖传输期间新积累的进度。发送间隔控制的是跨区通信频率，不是全员到齐或 quorum；worker 用于计算的权重和当前区域权重的参数差、区域提交与全局更新之间的参数差，是两笔不同的陈旧度账。
+
+这种组织方式用队列、区域优化状态和版本追踪换取少等 WAN；混合系数本身不保证两级参数差或数据异质性有界。论文的时间对比是以 GPU 单步测量校准的跨区模拟；按字符角色拆分的非独立同分布实验中，加入全局动量反而降低了所测准确率（§5.4）。因此不能只凭延迟变小就选定动量或批准真实集群加速；若区域漂移、恢复或质量对照不过关，应缩短异步间隔，或保留同步聚合作为可验证基线。<!-- source-family:SF-2025-ARXIV-2506-04531 -->
+
+[固定成员的 Streaming DiLoCo](https://arxiv.org/html/2501.18512v1#S2)把三个问题分开。各副本仍更新完整模型，只让不同参数片段错开外层同步的起点，避免带宽需求在整份更新上同时出现；压低传输的外层差分精度才减少传输位数，不等于改变本地训练精度。发送期间副本继续本地更新，在约定步数后收取片段，对旧基点应用外层优化，再与当前本地片段混合，而不是覆盖已经发生的本地更新。如果通信还没到，副本仍须在接收处等待。要恢复同一轨迹，就要能找回片段的基点、外层状态和在途更新；这里换掉的是整轮一起等待，不是消除一致性负担。作者的消融只支持所测副本和语料，100B 带宽与利用率是估算；延迟超出重叠预算或质量下降时，整轮 DiLoCo 仍是合理基线。<!-- source-family:SF-2025-ARXIV-2501-18512 -->
+
+当跨站训练允许新成员加入，成员列表变化和上一轮更新仍在途就会同时发生。[PCCL 的异步 DiLoCo 分支](https://arxiv.org/html/2505.14065v1#S3.SS3.SSS1)把新成员留在注册态，由原参与者在归约允许切换的边界批准加入，再同步外层权重和优化器状态。新成员还没消费一轮延迟流水线中的上一轮更新，旧成员推进后需把这份状态交给新成员。二次同步由旧成员发布、新成员只接收。若此时按哈希出现次数选择状态，新成员人数较多就可能让尚未推进的版本胜出，人数本身无法确认谁拥有已完成的更新。成员交接增加停顿和状态同步。原型的故障取消、由应用重试及压力测试只支持受测的交接路径。若成员批准、状态来源或应用恢复无法确认，应保留固定成员的同步轮次或从已核验的 checkpoint 重启。<!-- source-family:SF-2025-ARXIV-2505-14065 -->
+
+异步跨站聚合还可以把“足够继续推进”与“尽量吸收更多贡献”拆开。独立 learner 保留局部优化状态，syncer 对每个参数 fragment 先等待最小到场数量 `K`，达到 quorum 后只利用计算与通信重叠中尚可用的 slack 延长一个有界 grace；它不是重新等待全员 barrier。聚合时，fragment 的来源 revision、局部 steps 与 tokens 决定这次更新究竟代表哪些工作。作者采用的 `tokens × (tokens / steps)` 权重也不同于普通 token 平均，不能自动解释为无偏或公平的样本权重。<!-- source-family:SF-2026-ARXIV-2604-21428 -->
+
+这一分支用 update staleness、到场采样偏置与更复杂的 fragment 恢复状态换取故障和异构节点下的推进能力；完整恢复仍由第35章的 checkpoint 合同承接。slack 不足、迟到更新失配或质量更重要时，应保留更小 grace 与全员同步路径。[受限研究](https://arxiv.org/html/2604.21428v1)把百万 chip 规模用于故障模拟，不是百万卡实训；真实异构实验的 TPU 型号在正文与 Table5 caption 中存在歧义，且有 grace 的部分质量切片仍低于同步基线。quorum 满足只证明到场条件成立，不证明集中式 optimizer 语义等价、所有切片无损或生产 SLO。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2610-03457:start -->
+成员能够加入/离开，仍不代表 epoch 数据覆盖正确：静态分片会让慢站点留下未完成 shard，而各站点独立走同一 loader 又会重复训练。一个中心 lease ledger 可把数据 block 分为 unassigned、leased、committed，以一致的 corpus/block/seed digest 与全局 shuffle 定义共同空间，按实测消费率发放有限 lease，靠 heartbeat/TTL 回收失联站点未提交的尾部。站点先保存与数据进度匹配的 checkpoint，再提交 block consumption；delta 另绑定生成它的 merge round，旧 round 拒绝。这使数据消费身份与 outer-update 身份分别可查，但持久恢复与故障原子性仍归第35章，有限 lease ledger 不是任意故障下 exactly-once 的证明。
+
+队列预测只能决定向哪里提交 job，不拥有数据 lease：迟开作业启动后才取数据，规划变化不应重写已运行工作的消费记录。[三设施 Cross-Facility 的小 Qwen3-0.6B/C4 实验](https://arxiv.org/html/2610.03457v1)展示有限 departures 下的回收账本，但三站点 perplexity34.7 仍差于集中式28.2；queue-aware 100B token 时间表是零 barrier/无重排队间隙假设下的投影，不是已测部署加速。更长 local phase 降低通信比例，也扩大失联 lease 的重做成本与模型 drift；coordinator、heartbeat 或 checkpoint/commit 边界不可信时，应停止重新发放并从已提交状态核对覆盖，必要时回退静态可恢复分片/单站训练。共享池提高碎片资源可用性，不以此替质量或 durability 签字。
+<!-- semantic-body-binding:SF-2026-ARXIV-2610-03457:end -->
+
+### 跨地域异构训练要同时平衡 Work 与 Update Meaning
+
+跨地域同步训练若让每个 worker 处理相同 batch，最容易保持更新语义，却会被慢 GPU、低带宽和长 RTT 拖住。一个受限分支按 worker 能力分配 batch 与 local work，并将通信压缩为带 magnitude、token count 和 error state 的 sign-like update；快 worker 多做计算，网络只传更小的共同更新。它移动的不只是 workload，还改变了每个站点对 global step 的贡献权重。
+
+因此 step owner 必须把 worker membership、local-step/batch plan、压缩 residual、聚合权重和 base checkpoint 共同版本化；否则“负载均衡”会静默改写 objective。压缩与本地更新用更低通信量换取 staleness、符号丢失和恢复复杂度。现有 geo-distributed 实验只支持所测模型、站点与网络；数据异质性、误差积累或收敛偏离 matched synchronous baseline 时，应减少 local work、恢复高精度 collective，或退回同构区域训练。<!-- source-family:SF-2026-ARXIV-2609-18388 -->
+
+如果 global batch 与同步更新语义本来就合适，也可以不改各区域的更新权重，先改通信发生在哪里。[一个异构布置分支](https://arxiv.org/html/2504.17096v1#S4.SS2.SSS1)把同一 pipeline stage 的数据并行组限制在同一区域，把跨地域流量主要留给 stage 边界的激活与梯度；节点内再选张量并行布局。这样传播的是同一次更新所需的数据，而不是若干次互相陈旧的局部更新，但 pipeline 仍会被最慢的阶段和跨域传输拖住。规划时先验证每卡峰值和通信域，再以实际瓶颈复算稳态 step；卡更便宜或更多，不代表同步更快。切换布局另需重建通信组、重切分并从一致的 checkpoint 恢复，不能用稳态估计隐去停顿。跨域链路或重配代价不合时，先保同区同步，而不是把规划器默认的拓扑限制当成模型必须满足的条件。<!-- source-family:SF-2025-ARXIV-2504-17096 -->
+
+### Rollout 与 Training GPU 角色切换必须是有语义的状态迁移
+
+固定划分 rollout/training 资源在负载稳定时简单；两阶段 backlog 变化后会产生空闲。动态 resize 不能只是把 GPU 标签换掉：必须 drain 当前工作、保存 policy/checkpoint revision、重建 communicator 与 memory layout、验证新角色 ready，再原子提交 capacity。失败时回退原分区或从已知 checkpoint 重建。
+
+弹性提高利用率，却引入切换延迟、在途 sample 归属、版本错配和 collective failure。只有收益超过 transition cost 且 rollout provenance 保持完整时才切换，短阶段或强同步 workload 仍适合静态分区。
+
+<!-- source-family:SF-2026-ARXIV-2607-22614 -->
+
+<!-- source-family-binding:start SF-2026-ARXIV-2609-34645 -->
+当 actor generation、reward inference 和 learner 同时共享近满 GPU 池时，分别做好各自 resize 仍可能互等：一个 stage 的新副本需要的 GPU，还由另一 stage 的旧状态占着。可以把一个 model-stage replica 作为迁移单位，把紧耦合 TP/PP 的参数与 optimizer 分片封在单位内，把 DP 数量表示为单位复制；再将各 stage 的拆分、删冗余、复制、合并依赖连接成同一资源 DAG。必须先完成 source 读取、保住最后逻辑副本，再释放 GPU 允许其它 stage 取得；同步 step 或异步 weight-sync 边界仍由训练框架保证在途 policy 归属，而不是迁移器改变样本语义。
+
+全局 target 省时不等于值得切换，应以全 RL step 节省偿还完整 transition 成本，并检查中间副本、workspace 和 collective 峰值；急迫资源撤回也不能跳过 feasibility。成本校准、历史 drift 间隔和 DAG heuristic 增加控制状态，预测错误或频繁变化会使迁移反而更慢。[Nereus v1 §4–7](https://arxiv.org/html/2609.34645v1) 仅在给定同构 stage/TP-PP-DP 空间、真实数据构造 trace 与有限训练步骤核验，不授全并行形式、任意故障或收敛保证；数值归约变化也不是逐 bit 复现。最后副本丢失或无可执行 target 时保留 [Checkpoint](./35-checkpoint.md) 恢复；短阶段、弱 drift 与迁移不划算时继续固定 pool 或原有局部切换。
+<!-- source-family-binding:end SF-2026-ARXIV-2609-34645 -->
+
+## 本章在知识树中的位置
+
+```text
+training state + checkpoint
+-> single-device bottleneck classification
+-> DP / TP / PP / CP / EP / state sharding
+-> topology-aware process groups
+-> Megatron / DeepSpeed runtime
+-> Training Operator / GPU Scheduler
+```
+
+本章是能力生产算法进入分布式执行的总入口。第 37～39 章拆开算子、深度和状态三种核心切分；第 40 章组合多维并行，第 41 章收束 runtime policy。
+
+下一章先收紧到[一个线性层的 column/row 切分](./37-tensor-parallel.md#column-parallel切输出维度)：DP 的副本仍然装着整层权重，因而无法解决单层容量；TP 要用局部 GEMM 和必要的 collective 恢复原算子。到这里已经知道何时需要切层，接下来要证明的是怎样切才对。
 
 ## 从机制演进到系统设计
 
@@ -1903,184 +2523,113 @@ gradient event
 15. 训练 collective 与推理 KV state transfer 有哪些共同约束和不同语义？
 16. “训练成功启动”为什么不能证明并行策略正确？
 
-## 当未来负载、迟到更新与模型边界成为调度输入
-
-同步训练最容易保持单机语义，但在 MoE reinforcement learning 中，rollout 已经暴露下一批 token 的 expert routing。若仍等训练 forward 才发现热点，placement 只能被动承受 all-to-all imbalance。一个增量分支把已知 routing replay 当作下一批的 placement input：跨 batch 重排负责把样本移向更合适的 expert layout，批内 replication 负责吸收仍然存在的热点。调度器获得了未来负载提示，却必须把 policy/model revision、replay batch identity 与 placement epoch 绑定；routing 漂移或复制成本超过通信节省时，回退静态 EP placement。[受限证据：arXiv:2605.08639v1]
-
-<!-- source-family:SF-2026-ARXIV-2605-08639 -->
-
-类似地，long-tail rollout bubble 可以暂借给 speculative rollout，但 draft trajectory 不能直接取得训练权威。只有在 current policy/version verification 后，结果才进入 learner；验证失败必须丢弃或重新生成。这个分支用闲置算力换更高 rollout overlap，同时增加 draft state、校验计算和无效工作；严格 on-policy 或 bubble 很小时，同步 rollout 仍更清楚。[受限证据：arXiv:2605.08862v1]
-
-<!-- source-family:SF-2026-ARXIV-2605-08862 -->
-
-异步聚合也不能把所有迟到 update 等价接收。除 wall-clock staleness 外，outer optimizer 可以使用 update cosine 作为方向一致性 signal，对冲突或过旧增量衰减、拒绝或延后；它减少破坏性合并，却会把阈值、reference update 和估计噪声引入聚合语义。分布快速变化或 cosine 失真时，应回退 bounded-staleness 或同步 round。[受限证据：arXiv:2605.09126v1]
-
-<!-- source-family:SF-2026-ARXIV-2605-09126 -->
-
-即使所有worker按同步round聚合，outer optimizer也不应独立于本地更新调参：每个worker从共同参数出发执行H步inner更新，聚合位移再由outer步长缩放，因此inner步长、H与outer步长共同决定一次round的移动和噪声；增加outer momentum还引入须共同恢复的历史状态。[受限理论与语言模型实验](https://arxiv.org/html/2509.10439v1#S3)提示outer放大有时能补过小inner步长，却不是修复过大本地步长的通行证；凸、同分布无偏有限方差SGD的条件也不能直接认证非凸AdamW或异构数据。实际大H下高outer步长可退化，增replica的计算效率会平台化，schedule-free仍需搜索。应把inner/outer参数、local间隔、局部moments、聚合与数据身份一起冻结，联合比较同质量下全部训练、调参与同步费用；通信轮数或FLOPs下降不等墙钟净加速，漂移或调参收益不合时保留较短local间隔、同步平均与原已验证optimizer，不只恢复全局权重便续跑。
-
-<!-- source-family:SF-2025-ARXIV-2509-10439 -->
-
-本地间隔还会改变inner optimizer的记忆尺度，而不只改变outer聚合强度：EMA经过K步后，共享旧状态的系数变为β^K，原同步训练合适的快moment可能在下次同步前已基本遗忘。[MT-DAO的受限分支](https://arxiv.org/html/2510.05361v1#S2)把慢moment与快moment或当前gradient混合，分别保存参数、一阶与二阶状态的同步时钟；慢项保方向，快项补响应，不能只把β推近1便期待稳定。其SGDM理论受光滑、噪声、异质性、概率同步及步长条件约束，不直接认证实验ADOPT或任意跨地域训练；少moment的内存性质也不属于所有多moment配置。应共同恢复moments、混合权重、local步数与聚合版本，在同质量下比较调参、训练和同步全费；实测Ethernet与不含重叠的带宽估时分别报告。数据漂移、步长/质量或总成本失配时，保留较短local间隔、原optimizer与同步DDP，不由高cosine、少通信或强于较弱baseline批准普遍收敛和净加速。
-
-<!-- source-family:SF-2025-ARXIV-2510-05361 -->
-
-多模态训练进一步暴露了单一 batch-size 抽象的不足：encoder 与 language backbone 的算子、激活和并行方式不同，sample reshaping 会改变两侧负载，modality mixture 又随 batch 波动。runtime 因而要联合拥有 modality-aware packing、encoder/LLM placement 与动态负载反馈，而不是由数据层单独“凑满 batch”。代价是更复杂的 shape identity、调度与重放；模态固定、shape 稳定时，静态并行仍更容易复现。[受限证据：arXiv:2605.08962v1]
-
-两侧共享GPU时，执行计划还要把“encoder插在何处”与“它为哪个microbatch产生数据”分开：挂载点可以复用既有LLM pipeline代码，样本到PP rank及前后LLM microbatch的映射则显式维持数据依赖。若仅为填当前bubble而给后面的stage安排更多encoder工作，编码负载增长会按各stage的microbatch数差异放大延迟，原先贴合的pipeline反而错位。均匀插入的成立条件是hybrid packing使LLM阶段耗时相对稳定，且encoder侧已经负载均衡；它不是任意调度的死锁自由保证。
-
-把所有encoder forward提前算完可简化后续LLM依赖，却增加GPU或host上的activation驻留，也放弃细粒度重叠。另一分支在消费点前按需编码，并在反向后尽早回收；与此同时，loader只在有界分组内重排以控制跨节点样本搬运。扩大组虽增加均衡空间，也增加通信、缓冲和等待，不能以更高平均吞吐保证尾部、训练质量或故障安全。负载稳定、收益不足或依赖映射难以校验时，固定布局与保守schedule仍应共存。[必要机制与反向条件](https://arxiv.org/html/2605.08962v1)见§4.2～5.1、§7.2～7.4；这是当前可复查May版本的技术证据，不宣称其全文在官网Apr26摘要发布时已可得。
-
-<!-- source-family:SF-2026-ARXIV-2605-08962 -->
-
-多模态输入变化还可能让统一并行网格不再合算：视觉 encoder 的有效 patch batch 与 language backbone 的 packed sequence 驱动不同的算子、激活和吞吐曲线。可先把硬件/model profile 与目标数据的 shape 分布分开，离线选择两侧各自的 TP/PP/DP 计划；再在该计划内按每个样本对两侧的实测估时重排下一 global batch，降低批间和批内 skew。这样改变的是原有工作如何放置，不是给 scheduler 权力改变 loss、样本资格或 optimizer step；稳定 shape 和较小训练仍可保留统一网格与简单 packing。
-
-两个 module 使用不同 DP 组后，边界传输必须显式改变：encoder 端先按原 sample/activation 归属 gather，再 scatter 到 LLM 组，backward 沿对应映射反向搬运 gradients，不能假定相同 rank 编号就是相同数据身份。更自由的 mesh 增加 communicator、shape/profile 与 microbatch 映射状态，也可能把瓶颈移到边界 rank；预测失配、CPU 计划无法被计算 slack 隐藏或搬运成本抵消收益时，应保留固定网格和原 schedule 回退。[受限 v1 消融](https://arxiv.org/html/2603.25120v1)支持离线计划与在线重排的贡献随模态计算比和 shape 分布变化，但 manual baseline tuning、合成 delay 与大规模投影不证明同质量通用提速或生产故障安全。
-
-<!-- source-family:SF-2026-ARXIV-2603-25120 -->
-
-最后，减少反向通信也可以从模型边界本身入手：若网络显式提供 bounded interface，跨 region 的 adjoint transport 可重写为 exact suffix scan，使 depth-parallel backprop 获得可组合的数据流。交换条件是模型表示自由度被 architecture constraint 限制，并需要证明 scan 与原梯度语义等价；普通网络或需要任意跨层依赖时，传统 pipeline/tensor parallel 仍是正确路径。[受限证据：arXiv:2605.09204v1]
-
-<!-- source-family:SF-2026-ARXIV-2605-09204 -->
-
-### Variable-length Video Batch 是 Memory 与 Compute 的双约束装箱
-
-只按 token/frame 数排序和 packing，在长度差异温和的文本训练中足够；video diffusion 的空间分辨率、帧数与 attention 形状会让相近 token count 仍产生不同 activation memory 和计算量。batch builder 因而要同时估计 memory footprint 与 compute cost，再把执行计划和 fused kernel shape 一起冻结，避免“显存能放下但某 rank 成为长尾”或“计算均衡却 OOM”。
-
-这种自适应装箱提高设备利用率，却支付估计器误差、重排、padding/fusion 复杂度和数据顺序扰动；估计失准时必须保留保守 capacity margin 与简单 length bucket fallback。exact-v1 只在其披露 video-DiT/MMDiT、混合数据、硬件与训练设置中支持收益，不证明跨模型、分辨率或网络拓扑的通用最优 batching。
-
-<!-- source-family:SF-2026-ARXIV-2605-17923 -->
-
-### 多模态 Module 的空间复用必须带 Interference Budget
-
-把视觉、音频和语言 module 独占放在不同 GPU 上，隔离清楚但会在阶段性空闲时浪费容量。空间复用允许多个 module colocate，并由 runtime 同时拥有 placement、GPU share、memory quota 和 execution overlap；收益来自填补异构 module 的空洞，而不是简单提高进程数。
-
-代价是显存碎片、cache/SM 争用、通信重叠和更复杂的性能模型；平均利用率上升也可能恶化 step tail。干扰超过预算、module shape 不稳定或隔离要求更高时，应退回独占/时间复用。exact-v1 仅支持其选择的多模态架构、module mixture 与 GPU，未证明任意训练图或大规模拓扑都能保持相同收益。
-
-<!-- source-family:SF-2026-ARXIV-2605-18710 -->
-
-当训练 collective 进一步进入 fused、device-initiated kernel 时，计算与通信的联合 code generation、合法性验证和执行计划搜索不再由训练并行策略拥有；这些责任交给第 49 章。训练侧只提供 dependency、并行语义、topology 与 correctness contract，并继续用收敛、恢复和端到端 step time 验收生成的执行计划。
-
-### Optimizer State 的压缩必须验收更新误差
-
-分布式训练中的 optimizer state 往往比参数本身占用更多内存；低比特或非均匀表示可以降低驻留与通信压力，但压缩率不是正确性合同。真正需要约束的是解码后的 update error、不同 state 分布和 scale 下的稳定性，以及最终训练 loss。只有这些量在目标优化器、精度和训练阶段上成立，压缩 state 才能视为可替代的训练状态，而不只是更小的文件。
-<!-- source-family: arxiv:2608.22322v1; semantic-body-binding: optimizer-state-update-error-contract -->
-
-### Hybrid-attention Rollout Tree 需要联合管理多种状态
-
-RL rollout 同时使用 attention prefix、recurrent state、MoE routing 与多分支采样时，调度对象不再只是 token 数。runtime 要共同拥有 prefix compression、state handoff / replay、microbatch、DP slot 和同一 prompt 下的语义 multiplicity，才能避免错误复用或重复计算。联合规划可提高吞吐，但作者 speedup 只属于特定 workload；任何跨设备迁移都必须验证 state identity 与 step sealing。
-<!-- source-family: arxiv:2608.28158v1; semantic-body-binding: hybrid-rollout-tree-state-scheduling -->
-
-### Expert Placement 与 Sample Packing 可以共享 Rollout Routing State
-
-RL rollout 已经产生 token-to-expert 路由；若训练系统仍分别优化样本 packing 与 expert placement，可能同时放大 attention padding 和 all-to-all。联合 planner 可以在 sealed planning window 内重放路由并共同选择两者，但 forward/backward 必须保持 logical routing、placement revision 和 sample assignment 一致。收益来自复用真实状态，代价是更强的 step sealing、元数据和 planner 开销。
-<!-- source-family: arxiv:2608.12146v1; semantic-body-binding: joint-expert-placement-sample-packing -->
-
-### Agentic RL 的弹性单位是可恢复 Rollout
-
-同步训练按固定 rank 划分工作时，长尾 trajectory 会让大量设备等待。Agentic RL 可以依据 rollout readiness、可恢复状态与有效样本 goodput 动态分配 rank，但调度器必须保留 policy version、采样概率和 staleness 边界，否则“更高利用率”会改变 on-policy 语义。弹性伸缩解决的是等待与故障恢复，不会自动解决奖励偏差；旧的同步批次在严格同策略、短轨迹场景仍更容易验证。
-<!-- source-family: arxiv:2608.10402v1; semantic-body-binding: elastic-rank-allocation-by-recoverable-rollout-state -->
-
-### MoE 扩展要寻找 Cluster-optimal Frontier
-
-参数量或训练 FLOPs 的 scaling law 只描述模型侧需求，不能直接给出集群最优配置。MoE 的 expert placement、并行维度、All-to-All、显存余量和实际 MFU 共同决定每单位时间能完成多少有效训练；扩大模型可能降低 token goodput。规划应把质量曲线与硬件拓扑、通信和恢复成本联合求解，并保留较小或更稠密模型作为低通信、低运维复杂度分支。
-<!-- source-family: arxiv:2608.10605v1; semantic-body-binding: moe-cluster-optimal-scaling-frontier -->
-
 ## 小结
 
 分布式训练不是把模型平均分给更多 GPU，而是按明确瓶颈选择切分维度，并保持 global batch、operator、optimizer 和 checkpoint 的语义不变量。通信必须同时从 semantics、algorithm、runtime、transport 和 topology 五层理解；Ring、Tree 与 Butterfly 是可选择的数据流算法，不是框架身份。
 
 DP 扩展样本吞吐，TP 切 layer 内算子，PP 切深度，CP 切序列，EP 切 experts，ZeRO/FSDP 切 model states。多模态 variable-shape workload 又要求 batch builder 同时拥有 memory/compute 约束，空间复用则把 placement 与 interference budget 带进同一执行合同。每种机制都会把局部压力迁移到通信、同步、拓扑或状态生命周期，最终必须用吞吐、效率、收敛和恢复共同验证。
 
-### 可重构 Fabric 要让 Topology Revision 进入 Collective Plan
-
-固定拓扑上的 collective schedule 易部署且可复现，但在链路可重构时会浪费临时可用带宽。复用 subring 并结合 Bruck-style 交换，可以为 AllReduce、AllGather、ReduceScatter 与 All-to-All 重组通信路径；执行资产必须绑定 topology revision、rank mapping 和 collective semantics。<!-- semantic-body-binding:SF-2026-ARXIV-2605-12766 -->
-
-重配置控制、计划生成与故障恢复会增加复杂度，收益也受具体 fabric 和消息规模限制。拓扑变更过快、计划成本超过通信节省或容错性下降时，应回退稳定 ring/tree schedule。
-
-另一个复用边界来自训练阶段，而非拓扑随意重连：当 context parallel 的序列交换与 expert parallel 的 token 交换在计划中不同时占用链路时，可以让两种 phase 复用同一受约束 rail/port 的可切换光通路，避免为峰值不重叠的通信各自预留一套物理资源。复用许可来自实际 phase 的互斥和链路容量约束，不能把同一条带宽同时记给两个 collective；CP/EP 的逻辑切分、rank 与 collective identity 仍由原并行计划保持，物理 planner 只决定何时连接哪些端点。
-
-这条路径要把切换时间、phase 重叠、端口/封装内资源和 plan revision 一起纳入 step 成本；流水线或计算通信 overlap 改变后，原先互斥的 phase 可能竞争同一链路。作者在 chiplet、HBM 与光端口联合规划中的模拟结果只支持所测训练配置和假设，不是已部署集群吞吐，也不保证交换故障后可恢复。切换成本超过节省、实际流量偏离规划或无法验证互斥时，应保留独立链路、静态 ring/tree 或更保守的共享时段；持久恢复仍交给 checkpoint 合同，而不从光通路可重构性推导状态安全。<!-- source-family:SF-2026-ARXIV-2604-18909 -->
-
-有了 phase 计划，实际 dispatch 还需在错峰的 ranks 之间确认连接已经可用。一个受限光通路接口将通信 group、operation index 与受影响 stage sub-mapping 绑定：相关 ranks ready 后，controller 请求重配并等 OCS ACK，再向该组发 ACK 允许通信；当前 CUDA 通信 completion 才触发下一安全窗口的 provisioning。[Opus 的必要协议](https://arxiv.org/html/2602.12521v1)中，异步推进的 PP stage 不能只用一个 phase lock，每次 Send/Recv 两端都要登记，未受影响映射继续使用。前几个 step 的 profile 能提出下一连接，却不证明后续流量或任意故障下不会丢包。真实可用延迟还含 NIC firmware：受测 switch 控制约 200ms，但 firmware 约 3–10s；排除此瓶颈的 emulation 不是生产端到端验收，只有 PP、无需重配的配置仍有约 6.46%逐 operation 控制开销。同步、profiling、重配和恢复都要计入 step，漂移或 ACK 失败时停止 speculative 切换，回退稳定 ring/独立链路、重试或 checkpoint/restart，不由 ready/ACK 顺序自授形式化容错安全。<!-- source-family:SF-2026-ARXIV-2602-12521 -->
-
-光通路计划还可以从单个 collective 扩展到整个 iteration 的 compute/P2P dependency graph：消息何时 ready、何时开始和 switch 连到哪些端点必须共同选择。同一对端点的电路可跨消息延续，计算窗口有时能隐藏重配；只汇总流量会丢失 readiness，重配次数最少也不等于 makespan 最短。这里新增的是既定 DAG 上的时间—拓扑联合计划，不改变前面的 collective 语义与状态提交职责。
-
-[Flux 的受限调度模型](https://arxiv.org/html/2609.25949v1)只在 atomic message、已知 duration/DAG 等约束中求解最优；MILP 最坏指数成本、8 GPU 模拟及无限 NIC buffer 假设不是集群运行事实，低重配延迟时简单 Rotor 仍有竞争性。数据依赖的 expert 路由、profile 漂移和真实 buffer backpressure 会破坏先验，额外求解/重配必须计入 step。先验不足或收益不抵计划成本时，保留静态 collective、既有互斥 phase 复用或反应式调度，不把模型内最优授权成任意训练的在线最优。<!-- source-family:SF-2026-ARXIV-2609-25949 -->
-
-### Live Reconfiguration 需要 Target World 与显式 Commit
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-22014:start -->
-传统弹性训练通过 checkpoint、退出旧 world、再用新 world 重启，恢复边界清楚，却把存储和重新初始化放进关键路径。Live handoff 可以在当前 world 继续训练时并行准备 target world，以有界额外内存传输参数、optimizer 与并行状态；只有目标布局、版本和状态完整性通过验证后，controller 才提交切换。源 world 在 commit 前仍拥有训练进度，target world 只拥有候选执行状态。
-
-双 world 会临时消费显存、初始化容量、网络带宽，并可能干扰正在运行的 step；混合并行布局还要求明确 rank mapping、state transform 和切换点。现有 exact-v1 只支持作者披露的 workload 与条件，不证明任意模型、故障或拓扑都能无停顿迁移。准备错过 warning window、传输校验失败或 commit 无法原子化时，应中止 handoff，继续旧 world，并回退既有 checkpoint/restart 路径。
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-22014:end -->
-
-Target world状态齐全还要说明随机性跟谁迁移。失败后把原microbatch分给幸存DP ranks、再把层移到另一PP stage，即使globalbatch和weights相同，目标rank本地dropout流也可能让同一样本走不同计算；一条受限分支为迁移样本保留原数据分区的RNG，为迁移层逐次移交对应随机进度，并按真实microbatch人口恢复梯度归一。[ElasWave的精确v1](https://arxiv.org/html/2510.00606v1#S4.SS4)因此把逻辑sample/layer与RNG的对应纳入弹性计划，而不只保存一组物理rank seed；这仍不消除浮点归约顺序变化。
-
-该机制用额外RNG备份/传输、snapshot与重分状态换更接近原run的计算，不能把参数恢复、统计同分布、loss接近和bitwise相同混作一次验收。原96Ascend吞吐测试与8→7NPU的LoRA一致性测试范围不同，剩余任务差异和全部host/迁移/回归费用仍保留；目标映射、随机进度或可恢复冗余不可信时，停止live切换，回已提交checkpoint及已验静态world，不由恒globalbatch或局部更低loss差批准任意故障恢复。<!-- source-family:SF-2025-ARXIV-2510-00606 -->
-
-### 异步更新要纠正 Worker Frequency Bias
-
-ASGD 让快 worker 无需等待慢 worker，但当 worker 速度与数据分布相关时，模型会过度吸收高频 worker 的样本。按各 worker 的贡献频率重标度 arriving gradients，可以恢复目标数据权重；frequency estimator 和 rescaling state 因而成为 optimizer contract 的一部分。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13434 -->
-
-重标度会提高方差，频率估计也会随故障和资源变化漂移。理论与实验只覆盖其假设范围；估计不稳定或尾部 worker 权重爆炸时，应截断权重、重新采样，或回退 bounded-staleness/synchronous training。
-
-### 跨地域异构训练要同时平衡 Work 与 Update Meaning
-
-跨地域同步训练若让每个 worker 处理相同 batch，最容易保持更新语义，却会被慢 GPU、低带宽和长 RTT 拖住。一个受限分支按 worker 能力分配 batch 与 local work，并将通信压缩为带 magnitude、token count 和 error state 的 sign-like update；快 worker 多做计算，网络只传更小的共同更新。它移动的不只是 workload，还改变了每个站点对 global step 的贡献权重。
-
-因此 step owner 必须把 worker membership、local-step/batch plan、压缩 residual、聚合权重和 base checkpoint 共同版本化；否则“负载均衡”会静默改写 objective。压缩与本地更新用更低通信量换取 staleness、符号丢失和恢复复杂度。现有 geo-distributed 实验只支持所测模型、站点与网络；数据异质性、误差积累或收敛偏离 matched synchronous baseline 时，应减少 local work、恢复高精度 collective，或退回同构区域训练。<!-- source-family:SF-2026-ARXIV-2609-18388 -->
-
-### Diffusion LM 的 Context Parallelism 应围绕 Corrupted Block State 设计
-
-自回归训练按连续 token shard context 容易维持 causal 边界；masked/block diffusion 每步只更新部分 corrupted blocks，若仍全量交换 KV，会让长上下文通信吞掉并行收益。Block-parallel 分支按 corrupted region 划分训练工作，只同步本步真实依赖的 KV/hidden state，并把 noise schedule、block ownership、mask revision 与 collective plan 共同版本化。<!-- source-family:SF-2026-ARXIV-2609-19242 -->
-
-localization 减少通信，却会引入跨 block 依赖遗漏、负载不均、mask 漂移和更复杂的 backward graph。作者结果只覆盖披露 diffusion LM、长度、GPU 与网络；依赖密集、block 分布倾斜或收敛偏离 dense baseline 时，应扩大交换范围或回退常规 sequence/context parallelism。
-
-### Training Memory Contract 必须覆盖组合峰值
-
-只测 steady-state activation 或 optimizer state，会漏掉 expert dispatch、vocab projection、checkpoint boundary 与 optimizer update 在不同阶段形成的峰值。更可靠的合同记录每类峰值的 owner、lifetime、并行 layout 和组合顺序，再选择 streaming、recompute 或分块；局部优化若把流量转移到 host/network，必须在同一 step budget 中结算。<!-- source-family:SF-2026-ARXIV-2609-14306 -->
-
-组合策略增加 host traffic、重算和执行顺序复杂度，且作者模型/parallel layout 不能外推。无法同时验收 correctness 与 peak bound 时，应回退逐项 bounded baseline，而不是叠加多个优化后只看是否 OOM。
-
-阶段切换调用成功，也不证明资源已经交还给下一 owner。Colocated training/rollout 用 sleep 复用同一 GPU 时，若 backend 安装的是 no-op memory saver，API 可以返回成功却不释放物理 HBM；启用实际 saver 与 CPU weights backup 又会增加 host 常驻副本和搬运成本。[一项具体修复](https://github.com/Tencent-Hunyuan/UniRL/pull/528)因而在配置入口检查 saver 合同，并指出 wake 发生在训练侧完成 offload 之前，恢复权重、KV 与 allocator 保留块会构成另一个组合峰。应验收完整 sleep→train→wake 时间线的实际 residency 和余量，而不是只测 rollout 峰或以开关名称证明释放。作者 Qwen3-4B、fp32、2×H20 的有限运行中，某个较小 memory fraction 可完成，而更大值在 wake OOM；这只证明该配置的相位边界，不能推出通用 fraction 常数或所有 engine 的容量保证。释放、恢复或峰值无法核实时，应降低容量、按已验证顺序串行切换，必要时回到独立 pools，不能让局部 sleep 成功替整步可行性签字。<!-- source-family:SF-2026-UNIRL-20261005 -->
-
-Host offload 也可以从独立的搬运策略进入执行图：把 pooled DRAM 作为较大状态池、HBM 作为工作缓存，将 read、prefetch 与 offload 表达为图中的操作，才可能由编译器联合安排计算、通信和缓存生命周期。此时 shard layout 声明的是设备矩阵与 tensor 维度的映射关系，不等于已经物理切好每个 tensor；并发的 modality 子图或不同工作组也必须在同一资源计划中结算，不能分别估算峰值后假定可以同时驻留。
-
-这个分支把显存压力转成 host traffic、预取准确性与编译计划复杂度，并可能增加缓存依赖和跨工作组争用。联合计划应绑定 layout、cache operation、resource group 与数值验收；预测失配或硬件变化时保留普通分片、显式 offload 与较保守的串行计划。[HyperParallel v1 §3.2–3.4](https://arxiv.org/html/2603.03731v1)披露了这种图级机制，但 §4 的性能描述缺少完整硬件、batch 与匹配质量条件，不能据此承诺通用利用率或训练加速幅度。<!-- source-family:SF-2026-ARXIV-2603-03731 -->
-
-Activation offload不是容量缺多少就向host搬多少：forward结束前可隐藏的D2H bytes受host bandwidth乘forward时间限制，晚完成的swap也来不及降低峰值。可用一次匹配profile先把可行link时间留给最昂贵/不可单算重建的tensor，再用廉价recompute覆盖剩余缺口；FIFO offload与deadline prefetch仍须同时满足buffer生命周期和峰值，出现等待或shape漂移后repair并保留no-swap计划。它用host流量、重算、pinned buffer与计划验证换容量，不取消最后reader和transfer completion再释放的条件。[SlackSwap v1](https://arxiv.org/html/2610.13003v1)仅以单GPU、无碎片allocator和模型化DMA的事件仿真支持此预算，不是实机半显存/近理想吞吐证书。profile不可靠、真实host竞争或重算依赖失配时，原block checkpoint/显式offload及更保守容量仍合理。<!-- source-family:SF-2026-ARXIV-2610-13003 -->
-
-在eager训练中，swap计划还须随执行序列变化而失效：loss-scale跳过更新、插入validation或条件分支，都可能让上一轮的tensor生命周期和搬运时点不再适用。[受限的动态swap分支](https://arxiv.org/html/2509.11076v1#S4)把逐步轻量序列监测、稳定后必要详细画像和计划重建分开，用较少画像信息换持续观察，而不是永久复用第一次profile。跨轮压缩特征或模糊匹配只提出待搬tensor的位置，不替代实际身份与依赖核验；模拟器也只选择插入时点，跨流record/wait事件仍须保证搬出完成才可覆写、搬入完成才可消费，不能把预测完成当成真实释放。组均时近似、匹配漂移、host竞争及warmup被动swap仍可能引入等待或失败，原Ascend/PyTorch-NPU有限对照不批准任意动态模型等价或无overhead。监测、详细画像、候选试跑、host副本与传输/碎片整理均计费；计划无法校准或身份/完成条件不稳时，回退已验静态计划、重算或保守驻留容量，不以模型能继续跑替最终训练质量签字。
-<!-- source-family:SF-2025-ARXIV-2509-11076 -->
-
-路由完成后才可见的 MoE activation 还要求把预算决策放回 pipeline 相位。Warmup 可用当前实际占用修正后续 microbatch 的额度，并为未启动项预留全重算的最小状态；steady phase 遇到突发时则须在 gate 已算、experts 未执行前退到 MoE 全重算，不能拿“下一批再调整”抵消本批已发生的峰。选择重算、offload 或量化时还应追踪同一源 tensor 的全部 consumers：不同 precision 会留下多份表示，一个 consumer 仍在 GPU 保存就不能把另一 consumer 的 offload 算成释放。按 operator 的 GB-saved/time 模型产生候选后逐次重算收益与拒绝冲突，是局部贪心，不是全局最优或量化无损证书。<!-- source-family:SF-2026-ARXIV-2610-23064 -->
-
-内存可行之后，才可在受限窗口重排不同 microbatch 的 forward、backward、前一 forward 的 offload 与下一 backward 的 recovery，并保持各队列 prefix 顺序。[BaGuaLu-2 的构造](https://arxiv.org/html/2610.23064v1)还依赖相邻调度点 barrier 和四项属于不同批次的条件 $x-y>2$；不能移植为任意浅 pipeline 的异步重排。其128–12288张未命名64GB GPU评价共用离线平衡计划，baseline含OOM重启而未计人工恢复，收益不能只归于调度；预算/策略/DP缓存、额外重算、host流量及量化质量都需付费与另验。路由信号太晚、consumer不一致、窗口不独立或总费用失配时，保留足额静态预算、全重算与原屏障顺序，不由低模型误差批准训练质量或所有峰值安全。<!-- source-family:SF-2026-ARXIV-2610-23064 -->
-
-### Exact Training Replay 需要冻结 Operation Schedule
-
-参数、optimizer state 与随机种子不足以重放一次分布式训练：kernel reduction order、sample/batch order、collective operation order 和 rank assignment 都会改变数值轨迹。可审计路径应冻结这些 schedule identity，并允许从任意 step checkpoint 重放局部区间；collective auditor 的 coverage 与样本分配也必须随 artifact 保存。<!-- source-family:SF-2026-ARXIV-2609-17380 -->
-
-固定顺序、密集 checkpoint 和 audit artifact 会降低吞吐、增加存储且限制硬件 portability。生产训练可以保留非 deterministic 高吞吐路径，但必须把 statistical reproducibility 与 exact replay 分开声明；作者 1B-scale artifact 只证明可行性。
-
-固定operation顺序还不足以保证跨实现得到同一bits：每个基本运算的舍入、允许的中间精度，以及复合算子怎样展开成原语图，也必须相同。一个受限路径先要求基本运算正确舍入，再分别固定顺序求和或pairwise tree，并为不同复合图保留不同API；这样绑定的是算术语义与执行schedule两层，不是任意归约顺序都得到精确和。[RepDL的FP32设计](https://arxiv.org/html/2510.09180v1)禁unsafe重排但仍启用FMA contraction，因此不能把规则简化为禁止所有融合，也不能静默混用乘加与两次舍入。默认顺序求和可利用多个独立输出并行，独立任务少时仍会损吞吐；原文没有完整跨硬件性能矩阵，低精度/TensorCore也未获同一保证，不能由设计说明批准通用轻微开销。原语实现、图/API、dtype、舍入/编译规则、RNG与分布式顺序须随artifact共同冻结，替换原语、固定归约、测试/重放与维护都计费；覆盖或预算不足时保留成熟高吞吐路径与声明范围内的统计复现，需要exact replay的局部则另用已验算术/图，而不把固定seed、某个deterministic开关或局部bitwise一致当整次训练可移植证书。
-<!-- source-family:SF-2025-ARXIV-2510-09180 -->
-
-### Generated Training Engine 必须沿 Evidence Ladder 晋级
-
-面向场景自动生成 kernel/execution plan 可以超越通用框架，却不能让优化 Agent 同时充当 correctness oracle。Admission 先以冻结 golden reference 与 harness 建立 bit-for-bit anchor，再按预声明 gate 单调放宽到 trajectory parity、最终 downstream parity；每次放宽都保存失败探索、编译器、硬件与数据顺序，不能让失败方案污染下一 baseline。<!-- source-family:SF-2026-ARXIV-2609-13645 -->
-
-Harness 与长程重跑成本高，training-quality parity 也不等于数值等价。作者七个 H100/Ascend 设置和三个 engine 只证明受限可行性；reference 不可信、轨迹无法比较或硬件漂移时，应回退成熟通用框架与更严格 gate。
-
-### 异步异构优化必须把 Runtime Heterogeneity 与 Objective Heterogeneity 分账
-
-快慢 worker 并不只是调度问题：当不同 worker 同时拥有不同 local objective 或数据分布时，first/second-order similarity 与 weak interpolation 仍不足以保证异步算法恢复同构训练的时间复杂度。只有显式验证 strong interpolation、local PL 等更强前提后，系统才可采用接近 homogeneous 的乐观 wall-clock bound；平均 gradient 接近不能替代这个 Gate。<!-- source-family:SF-2026-ARXIV-2609-17483 -->
-
-更强假设换取更紧上界，也缩小适用 workload。前提不成立时，应回退保守异构 bound、matched synchronous baseline，或重新平衡 shard/data ownership，而不是只把更多工作分给快 worker。现有结论受 convexity、smoothness、interpolation 与 computation model 约束，也不证明任意 LLM optimizer 或真实集群都达到理论 wall-clock。
-
 ## Review notes
+
+- [Comet v1](https://arxiv.org/html/2502.19811v1#S3.SS1) §3.1–3.2、§5，只采用两侧按消费者依赖选切分轴；8×H100/NVLink 前向对照不作为完整训练证据，未复现。见 [2025-03-01 Daily](../../papers/2025/03/01/README.md)。
+
+- `SF-2025-ARXIV-2508-15706` — Daily 2025-08-23（窗 08-22 BJT），[正文](#sparselo-co-outer-momentum)；[SparseLoCo v1 §3.3](https://arxiv.org/html/2508.15706v1#S3.SS3)、[表 2](https://arxiv.org/html/2508.15706v1#S4.T2)、[表 4](https://arxiv.org/html/2508.15706v1#S4.T4)。只采低位发送扣账与外动量不独立叠加；保同密度 Nesterov 反侧、压得过稀的反侧及完整训练费用。不用单消息或另组 WAN 样本证明净速。未核实现或复现。[独立 PRE](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_BOOKS_PRE_20261123.md)及[非作者实际 POST](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_EVIDENCE_POST_20261123.md)通过，非日级验收。
+
+- `SF-2025-ARXIV-2508-03356` — [Daily 2025-08-07](../../papers/2025/08/07/README.md)，[v1 §4、§6 表 4](https://arxiv.org/html/2508.03356v1#S4)，2+2+2=6。只用先对齐特征、再冻结端侧表示并聚合分类头的条件分支。保数据域、代理部署与缺类反侧，不采显著收益归因或隐私保证。未复现。
+
+- `SF-2025-ARXIV-2507-07130` — [Daily 2025-07-12](../../papers/2025/07/12/README.md)，[精确 v1](https://arxiv.org/html/2507.07130v1#S3) §III–V；2+2+2=6。只用冻结前段后一次交付后段训练数据的接口，保驻留、目标偏差、非 IID 与通信对照分母。 未复现。
+
+
+- `SF-2026-PRIME-NIXL-LOADER-REPLAY` — [Prime Intellect，2026-09-03](https://www.primeintellect.ai/blog/nixl-modelexpress-weight-transfer)：Weight format、Discovering vLLM’s runtime layout、Tensor journey、Results。仅采用真实 loader 的元数据追踪，以及无物化视图寻址与目的 GPU 变换重放的分界；不由源读取完成替代目标装载、版本提交或线上性能验收。
+
+- `SF-2026-ARXIV-2611-21274` — Daily2026-11-18补Nov17；[exact-v1 §3–6](https://arxiv.org/html/2611.21274v1#S4)，2+2+2=6。共享SQ与连接packet交错改变事务间ordering；同事务完成标记、path FIFO与memory commit分责，保FPGA/SM-HBM模拟、clock缩放trace推估与可靠性省略/大消息反退。未核生产NIC/代码复现；R17精确PRE后实际窄写，selfread/sole POST依后到记录。
+
+- `SF-2026-ARXIV-2611-23053` — Daily2026-11-19；exact-v1 §3/4.1–4.4与必要附B，2+2+2=6，仅compressed endpoint与变peer重建身份gap采用域深入。保single seed、128逻辑/8实卡、CHOCO拓扑不匹配、time-matched多tokens及无WANlatency/workerfail；root R19证据/R21 PRE通过，未复现，actualPOST以后到独核为准。
+
+### Source evidence boundary
+
+- `SF-2026-ARXIV-2606-22180` — primary `arXiv:2606.22180v1`；exact-v1 URL=`https://arxiv.org/html/2606.22180v1`；Method=`https://arxiv.org/html/2606.22180v1 — §5 FeLoG; §5.1 Feedback-coupled Sampling-Training Model; §5.2 Activity-aware Communication`；Evaluation=`https://arxiv.org/html/2606.22180v1 — §6 Experimental Results; §6.1 Experimental Setup`；Non-proof=`https://arxiv.org/html/2606.22180v1 — §7 Conclusions and experimental generalizability boundary`。
+
+- 2025-07-12 research / 2507.07966v1：本人消费独立首必要层R22、完整拟文经same sole PRE（R32/R34）；仅整合本段具体局部机制与反侧，原分见本日SCREENING。正文保评价支持、全部费用及回退边界，未核实现或复现实验；实际写后复核另见本日REVIEW_20261115.md。
+
+- `SF-2025-ARXIV-2507-05230` — Tesla，Daily2025-07-09窗July8；§49/R131 exact-v1II～VII/Alg1/Lemma5/Thm2/AppA41～47复用，2+2+2=6，仅全sum-or-fail与GC+可解subset消费深入。保同cardinality等概率、邻居/PS联合观察非secureagg、CLT/Delta及3σ²争议、M10/s7/模拟传输39.6%非wall/全费；一般隐私/有限概率中心仍隔离，未核实现复现。PRE/SAVE/完整自读/同solePOST后到。
+
+- `SF-2025-ARXIV-2507-05508` — Daily2025-07-10/Jul09BJT；exact-v1 §3.1/Lemma3.2/adaptive-IS/§4/§5，2+2+2=6，消费sole R43；仅zero-base/positiveprob/identityendpoint的随机level残差无偏估计gap，非零base另加。保Topk等价IS、特殊衰减/同质与异质ξ、小概率variance、BERT/ResNet/4090-M4/五seed/逐法LR与全费；不授任意quantizer通用改造/真实网络净速，未核代码/复现。
+
+- `SF-2025-ARXIV-2507-05704` — Daily2025-07-10/Jul09BJT；exact-v1 III-B/Alg1/E4–10/IV-A/C/V核心/VI/VII必要，2+2+2=6；writer首次实读，仅group-local同步/跨group异步与模拟噪声资格gap。保一轮定信道/凸界不授MLP与CNN、100virtual/4RTX3090/1MHz/模拟时间能耗、AirFedAvg能耗反侧及全费；不采真实无线净速或完整收敛，未核代码/复现。
+
+- `SF-2025-ARXIV-2507-06031` — Daily2025-07-10/Jul09BJT；exact-v1 §4.1–4.4/Alg1–2/E1/6–11/§5概要/§6/§7必要，2+2+2=6；writer首次实读，仅local训练中读freshglobal与组合来源gap。保E9a/b倒置/stay+1/β符号分母不闭、强凸理论不授NN、44TeslaV100/100virtual与逐task目标/best调参、下行增费/带宽反侧；不采完整recipe/净97.59%普效，未核代码/复现。
+- `SF-2025-ARXIV-2507-05394` — Daily2025-07-10/Jul09BJT，exact-v1 §4/Eq7–11/§5/T1–3，2+2+2=6；仅本地all-adapter更新/只同步Ws差额深入。保CLIP分类、all-domain参与、DomainNet/Office client数原文对调未闭、local反退与全费，不授unseen-domain/DP或全链净速，未核代码/复现。PRE/SAVE/selfread/actualPOST依本日实际后到记录。
+
+- `SF-2025-ARXIV-2507-03220` — Daily2025-07-09窗July8；exact-v1 §3.2～3.8/§4/T2，2+2+2=6；仅冻结tokenwise linear的输入梯度→跨client破forward/backward锁步gap局部深入。保8A10080/随机input、单client反退/聚合产出分母、buffer/调用/等待及全费，不采通用Conv/非线性免留存、学习质量或噪声隐私保证；未核代码/运行。PRE/SAVE/自读/POST以本日后到事实为准。
+
+- `SF-2025-ARXIV-2507-03211` — Daily2025-07-09窗July8；exact-v1 §3～7/Eq1～2/T1～3，2+2+2=6；仅同步正负差分配对→外层scalar-DP与参数搬运分责gap局部深入。保4H20/96GB、SST2/OPT、BS4/2048/100steps、1→4GPU而非同预算质量、RNG/更新身份与全费；不采§6.1时间式/任意bitwise等价/通用收敛或净训练成本。未核代码/运行复现。PRE/实际SAVE/selfread/POST以本日后到真实记录为准。
+
+- `SF-2025-ARXIV-2512-15306` — Daily2025-12-19补Dec18；exact-v1§3–6/T1–6，2+2+2=6，仅无peer host权重缓存时钟与CE搬运/SM归约具体gap深入；保拓扑条件、配置选择/长期FP8未证和完整费用，未核代码/运行。PRE/SAVE/POST仅按本日实际后到记录，不预签。
+
+- `SF-2025-ARXIV-2512-04752` — Daily2025-12-06补Dec05；[exact-v1](https://arxiv.org/html/2512.04752v1) §2–7/式1–6标准，2+2+2=6；仅accepted/time预算×有限rollout样本迁移/分draft-target KV流水gap，保预留失败/预测重校准/全部费用与baseline差异，不采near-optimal、训练质量等价/普遍加速。未核代码/全部图曲线或复现。PRE/SAVE/selfread/actualPOST仅据本日canonical/review真实后到层，不预DAY。
+
+- `SF-2025-ARXIV-2511-21431` — Daily2025-11-28补Nov27，6分；消费R14 exact-v1 §3–5完整必要，actual Ch36 dispatcher/RelayMoE与35/37交接亲读，仅同layer FCDA/MACT峰值gap深入。保32×64GB硬件型号ND/BF16/4096/EP32/PP4/裁剪层、activation22.9→11.9不等43GB静态状态改变、4.42%与18.26%不同baseline及quality长期训练未充分披露；未核实现/复现。
+
+- SF-2025-ARXIV-2511-16992 — Daily2025-11-25补Nov24；2+2+2=6，R15 exact-v1必要复用，仅client内reward梯度权重-v-server聚合差额深入。保1.1B/1B/HH双RM/H100、8client/16round/3localPPO/r16、Gram归一zeroTrace/β人口区别、EMA非CI、线性critic条件界非实际PPO速率与全费；未核实现/复现，不授Pareto/隐私或安全。完整PRE/POST仅本日实际层。
+
+- SF-2025-ARXIV-2511-16947 — Daily2025-11-25补Nov24；exact-v1 §5/6.4/7与C.1/C.2必要，2+2+2=6；仅固定replica配额→local-first路由分支及continuous-v-integer执行边界。保4×8 H100/BF16/EP4-MicroEP8/跨node仅PP、作者移植基线、极偏斜placement/暂停训练迁移与全部费；未核代码/复现，不授整数最优recipe或跨nodeEP普效。PRE/SAVE/自读/actualPOST以本日REPAIR/REPAIR_REVIEW实际层为准。
+
+- `SF-2025-ARXIV-2511-14889` — Socrates，Daily2025-11-21补Nov20；§317/R299–300事前2+2+2=6，§320 exact-v1 III–VII/Alg1–5/TI–III必要，仅双contact/clusterrelay→训练量/round完成消费者gap深入。保Prox印更新/Buff阈值方向与集合未闭、Sch质量退/最低epoch、仿真与名义硬件/链路/768五seed全费，不采完整recipe/secureaggregation/在轨真实或普遍9x。未核全部heatmap像素/代码/模拟复现，完整PRE/SAVE/fullselfread/same sole实际POST以后到层。
+
+- `SF-2026-ARXIV-2607-04676` — Daily2026-07-08补Jul07；exact-v1 III–VII，原v1标题Adaptive Space-efficient Collectives；仅稀疏归约增密与link/phase格式分支，保A100/NCCLX/大消息和剪枝/codec全费，不采训练收敛或任意bitwise保证，未核代码/复现。
+
+- `SF-2025-ARXIV-2511-15404` — Socrates，Daily2025-11-21补Nov20；§238事前2+2+2=6，exact-v1 S2–6/式1–32/Alg1–2/T2–3相关标准必要，§240。仅per-client server副本→activation梯度就绪队列/lag优先全下行→client BP与轮末聚合的原协议gap深入；保理论常channel/等GT/忽末传条件、实际动态仿真/浮点bits-v峰算力估计、最大client能量非全系统、K份副本/迁移/全传输与controller费用。不采全移动网络optimal、异步SGD等价/收敛或隐私/实机净速；未核全部图像素/App证明、外部实现或运行，完整PRE/SAVE/fullselfread/same sole实际POST仅后到真实层，不预I/DAY。
+
+- `SF-2026-MAGIATTENTION-117-118`：官方 v1.1.7（2026-11-04）、v1.1.8（2026-11-07）及其具名正确性说明；只采用 LSE log-base/dtype、empty-row 与 accumulate/overwrite 所有权边界，不宣称全部后端、硬件或 sink 梯度已实测正确。
+
+- `SF-2026-ARXIV-2611-07477` — Daily2026-11-07/Nov06；exact-v1，消费 SYSTEM 对应必要证据及 nov07_arxiv_training 独立核准的具体 owner/最小 PRE，仅此差额深入。正文保有限配置、关键反侧、完整费用与回退；未核代码/复现或普遍保证。作者真实 SAVE/全段双肩/本人注自读后交该非 Source 作者 actual POST。
+
+- `SF-2026-ARXIV-2611-06984` — Daily2026-11-07/Nov06；精确 v1，采用 TRAINING 对应必要证据与独立 reviewer nov07_arxiv_system 亲核的完整 PRE-F，仅本 TRAIN-DISTRIBUTED-TRAINING 最小差额深入。正文保原有限条件、关键反侧、完整成本与回退；未核实现/复现，不授普遍保证。作者真实 SAVE/完整两肩与本人注自读后交该非 Source 作者实际 POST。
+
+- `SF-2025-ARXIV-2511-16450` — Daily2025-11-22补Nov21；exact-v1 II-B–D/III有效层与IV/TII–III/V实际差额，2+2+2=6，四向wire dtype与item/file物化gap深入。保有损/metadata/最大item、singleclient人口、file I/O反退和全费；不授WAN净速、无损、DP/SecAgg或复现。同sole完整PRE后方可SAVE/actualPOST，未预日级完成。
+
+- `SF-2025-ARXIV-2511-15076` — Daily2025-11-21补Nov20新技术报告，原GIN功能最低core已有Nov11官方发布、不重计feature first；exact-v1 III-A–C/IV-A–E/V-A–D/VII及T1–3/List1–2，2+2+3=7。仅host/device/backend、local复用-v-same-context/peer remote可见与DeepEP真实映射gap深入；保2.28仍same-size、context/QP/warp及HT/LL限制、NVSHMEM局部反侧/微测非模型SLO和全费，不采完整语义等价/通用硬件矩阵/故障弹性保证。未看曲线像素/核源码或复现；完整PRE/真实SAVE/fullselfread/sole actualPOST只本日canonical后到层，不预DAY。
+
+- SF-2026-ARXIV-2606-26633 — Daily2026-06-27补Jun26；readerA batch5 exact-v1§3–5/Alg1–3/T4–6/必要E，原2+2+2=6。首次标准后仅layout→layer membership/chunk→collective/straggler接口采用域深入；保GPipe/LCM≤8、理想ring/scale-up、混合protocol/单iteration/sim非真实加速与全费，未核实现/复现。actualowner/完整段独核通过，实际POST以后到层为准。
+
+- `SF-2025-ARXIV-2511-11505` — Daily2025-11-18补Nov17；[FarSkip exact-v1](https://arxiv.org/html/2511.11505v1)§3–6必要，2+2+2=6，改变residual消费依赖以开放通信窗口的具体gap加深。只采非透明改接/蒸馏恢复与真实等待分责；保原始转换严重质量退化、最多10B训练token/选参早停、v1 vLLM/DSV2、6层71B切片与性能/质量配置分开及全费用。不采后版SGLang/V3、bitexact/无损质量、完整大模型或生产SLO，未核代码/复现；完整PRE/root精确位/SAVE/fullselfread/同sole磁盘POST以后到本日canonical为准。
+
+- `SF-2025-ARXIV-2511-10480` — Daily2025-11-15补Nov14；exact-v1 IV–VI必要，2+2+2=6，symbolic模板/producerconsumerlayout→collective与数值实例化gap深入。保128H100校准-v-ASTRAsimDSE/idealGC低估/compute非全job、v1仅32K生成器与全部profile/search费；currentv3同方法及明确建模假设/新E2E已定点核，不倒填128K/3.53%。不采任意硬件/完整runtime或收敛保证，未核代码/复现；实际PRE/SAVE/POST见本日canonical及sole review。
+
+- `SF-2025-ARXIV-2511-09837` — Daily2025-11-15补Nov14；exact-v1 §3.3–3.4/§4/§5.2/5.4/§6必要，2+2+2=6，故障人口＋checkpoint保存/恢复/重放进入plan代价缺口深入。保固定参数分解/正分母/单位一致、历史恢复分布非普遍、GPU隐名与模型扫描非全周期实测，未采先step再间隔为跨策略全局最优；完整profile/search/回放计费。未运行实现或复现；实际PRE/SAVE/POST见本日canonical及sole review。
+
+- `SF-2025-ARXIV-2511-09861` — Daily2025-11-15补Nov14；exact-v1 III/V–VIII直接必要，2+2+2=6，thermal×同步/C3争用与lead诊断缺口深入。保2×8MI300X/FSDP1/2/Llama8B与Mistral7B/bf16-fp8/有限稳定窗口、kernel-duration吞吐非完整E2E、相关非唯一因果、等lead分母退化及硬件约束/全调节费，不采免费午餐/集群金额/寿命和推理通用保证。未运行代码或复现；实际PRE/SAVE/POST见本日canonical及sole review。
+
+- `SF-2025-ARXIV-2511-05028` — Daily2025-11-11补Nov10；[exact-v1](https://arxiv.org/html/2511.05028v1)sole R67首次必要由writer完整消费，2+1+2=5，仅frozenfeature资产/binaryhead目标及参与分布。保labelskew反例/有限centroid条件、ratio非绝对质量/异encoder与Acc@95/通信费用；未核图像素/代码/FL复现。全文PRE/SAVE/fullselfread/same solePOST只本日canonical，不预日级。
+
+- `SF-2025-ARXIV-2511-05283` — Daily2025-11-11补Nov10；[DS-ADMM exact-v1](https://arxiv.org/html/2511.05283v1)§2–5/B/C必要，2+2+2=6，仅双约束/分组prox-dual与半步载荷时序。保四向量总量、凸/metric-subregular条件、谱常数独立反例/r1边界/非净时间及全费；未核图像素/代码/复现。完整PRE/SAVE/fullselfread/solePOST仅本日canonical，不预日级。
+
+- `SF-2025-ARXIV-2511-05242` — Daily2025-11-11补Nov10；[MILE exact-v1](https://arxiv.org/html/2511.05242v1)II–VII/B/C必要，2+2+2=6，仅双参数/梯度差单消息周期混合。保初始化/谱与τ/步长、平均stationarity非global/末态、随机噪声地板及cache重算/全费；MathML根号分母已核，未核图像素/代码/复现。完整PRE/SAVE/fullselfread/solePOST只本日canonical，不预日级。
+
+- `SF-2026-ARXIV-2611-05104` — Daily2026-11-05补Nov04；nov05_source_slice首次必要exact-v1 §1/3–7/A.4/D.4，独核nov05_independent_slice补D.3，2+2+2=6。仅固定support、端口/collective部署联规；保roofline乐观、均衡无routeroverflow/主路径overlap/无jitter、sim非实物与TDP/internalprojection反侧，不采headline速度/能效或SLO。未核实现/复现；REVIEW_SLICE S2–S3必要/actualowner/完整稿PRE通过，本人真实SAVE及局部自读后待同sole actualPOST，不预DAY。
+
+- `SF-2026-ARXIV-2611-00646` — nov04_admission_calibration，Daily2026-11-04窗Nov03，2+3+2=7，原位发布/生命周期受影响域深入。本人首次必要[ShardFly exact-v1](https://arxiv.org/html/2611.00646v1#S3)§2同步合同/§3全core/§4、§5.1–5.4与A末/B1–5关键预算/验收，slice31-00646原件；仅完整quantblock依赖×cross-tensor FIFO/persistentkernel及同步plan替换。保source冻结/全rollout暂停/安装barrier、ready/credits寿命、固定trainer/instance拓扑与suffixremove、无任意故障原子性；FP8 staged同组件增量1.085×、最佳WB增量与headline分开、steadyresident-v-tracked口径、验证/准备另费及16update非收敛/FP8质量保证。H20-3e/RoCE、BF16/E4M3+FP32scale与全部制备/布局/加载/校验/回归费保；未全A分配算法/图像素、核代码/复现。root实际owner/完整稿PRE后本人仅授权一段+唯一SF/本人注真实SAVE，完整新增、直接两肩与本人注已自读，实际POST待root，不预I或DAY。
+
+- `SF-2025-ARXIV-2510-27486` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.27486v1) Alg1–2/Problem/三Challenge/均值分块Eq4实际读，R108其余必要/直接反侧复用，原2+2+2=6，localvector-v-blockmean通信-v-nextinit差额深入。保decay符号/Alg3不同与PAC中心等强recipe隔离、m/v不同时钟/初始化未闭、3d+2B全通信非O(B)、alpha/QQP反侧与全费，不授原算法收敛/隐私或净墙钟。未核代码/像素/训练复现；PRE/SAVE/fullselfread/solePOST仅本日canonical真实层，不预签。
+
+- `SF-2025-ARXIV-2510-27645` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.27645v1) II/III实际核心读、R89全部必要/直接反侧复用，2+2+2=6，localoracle/storage-v-networkLMI组合资格差额深入。保correctfixedpoint独立假设/DGD偏点反例、V-v-Euclid速率/gamma1额外条件、充分非必要/固定gamma求解和全费，不授LLM/实际网络稳定或全局最优。未核solver/代码/像素或复现；PRE/SAVE/fullselfread/solePOST仅本日canonical真实层，不预签。
+
+- `SF-2025-ARXIV-2510-27396` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.27396v1) §2.1/2.3–2.4/3.1实际读，R79全必要/直接反侧复用，2+1+3=6，黑盒块查询/两层slack协调的误差资格差额深入。保Lemma3小radius反例、Ass8额外假设、容差/serial-v-Jacobi未闭，只局部理论/recipe隔离不全familyH；maxblock非sum、CPU小NN非LLM及全费。未核代码/并行运行/复现；PRE/SAVE/fullselfread/solePOST仅本日canonical真实层，不预签。
+
+- `SF-2025-ARXIV-2511-02754` — Curie，Daily2025-11-06补Nov05；exact-v1 §3/Eq4–5/Alg1、§4.1–4.3假设2–3/定理5/7/9与§5.1–5.3，2+2+2=6，仅一次全局gradient统计→hub surrogate的快照/目标身份差额深入。保强样本/节点条件、200重复小Ising与频繁SVD基线、hub全费/无网络实测；不采用完整统计recipe、LLM/临床效果或梯度无泄漏。未核A–F完整证明、源码或复现；完整PRE/实际SAVE/selfread/solePOST依本日canonical真实后到层，不预签。
+
+- SF-2026-ARXIV-2610-41525 — Nov03 author，Daily2026-11-03/BJTNov2；exact-v1必要Source R22–24有效，R45 actualowner核具体gap、root七原双锚lease后仅两段与本人note真实SAVE；保canonical采用限定/直接反侧与全费，不采无损/全局最优/生产SLO。作者SAVE后完整自读新增与双侧，待sole-reader唯一actualPOST，不预完成或重复PRE。
+
+- `SF-2026-ARXIV-2611-03577` — Daily2026-11-04；[Sonar-MoE exact-v1](https://arxiv.org/html/2611.03577v1#S4) §3–7/Alg1/Eq2–5/Tables1–8及Limitations，2+1+2=5，clipping/accumulation更新语义深入。只采batched hook粒度与专家梯度生命周期，保A1/noexpertclip等价、A>1改算法反慢、单GPU/bf16/Alpaca/seed42、activation主峰与未实现DP/allreduce边界；页脚所印MLSys2025发表归属未认证，不以模板证明早发表或全球首创。未核artifact或复现实验。
+
+- `SF-2025-ARXIV-2510-26709` — Daily2025-11-01补Oct31；exact-v1 III–VI/Prop1–2proof/Alg1/Thm1/TII–VI必要，2+2+2=6，同步sketch先统一当前support/再传真值gap深入。保m3/n2/r1/K1重复row合法期望反例、收缩与依赖rate不采用、不抹Prop1/globalproxy协议；RandK实际更快、dense/任务反退、SHM关闭NVLink50iter非真多机/全费。未核引用基础lemma/像素/源码或复现，后版不填v1；必要/全文PRE/SAVE/selfread/actualPOST只真实后到层。
+
+- `SF-2026-ARXIV-2610-36339` — Daily2026-10-29，2+2+2=6采用接口深入，[exact-v1](https://arxiv.org/html/2610.36339v1) §2.2/3.1–3.5/4/5.1–5.3；方向互补/统一band+epoch，N/S含padding全量字节明确，保line-rate/余量/模拟switch、cosine非bitwise与全费；root必要/actualowner与修后完整PRE通过，R20实际完整新增/双侧/本人注POST通过，未核代码/复现。
+
+- `SF-2025-ARXIV-2510-24155`：Daily 2025-10-30补充10/29；[精确v1](https://arxiv.org/html/2510.24155v1) §1.3/2、Remark3.1、Thm4.1及必要proof、PL分支条件、§5与AppA.1/2，2+1+2=5，具体ordering/tracking缺口深入。只采用local cycle结束后平均gradient再更新momentum及共识状态分责；保smooth/噪声/W、PL与stationarity分责、Q/谱/初始误差及logistic模拟边界，v4更新顺序未变但不移入新增下界或照录v1双最优。未运行代码或复现。唯一reader Hypatia R12实际必要证据/完整两段PRE通过、root仅本两段及末注ownership协调；writer真实保存并完整自读后，Hypatia R15已实际磁盘核两段/直接两侧/本人注，唯一actualPOST通过，窄位生效释放。不授整日报DAY/FINAL。
+
+- `SF-2026-ARXIV-2606-19989` — Jun20补Jun19，exact-v1 §2/T1/§3.1/6与C.3–6/F必要见独核§144；原2+2+2=6，纠错受影响域深入。只纠正文/旧trace的一般等待效率归因，保postprocess batching有效机制；finite sampler/统一collective、join身份与non-join配额、Lmax proxy和非iso-token反侧近文。未核实现/复现；PRE/SAVE/POST以后到为准。
 
 本人注：`SF-2025-ARXIV-2510-18121` — Locke，Daily2025-10-23补Oct22；exact-v1 §4–6.3/8必要，2+2+2=6，仅无参数CA池/query-shard重批与原地角色切换差额深入。保H200/TP8、短context通信反侧、基线重实现/缺deferred execution及KV驻留/规划全费，不授bitwise梯度或普遍领先；未核实现/复现。整体PRE/SAVE/全自读/sole actualPOST仅本日实际层。
 
@@ -2216,6 +2765,8 @@ Harness 与长程重跑成本高，training-quality parity 也不等于数值等
 - `SF-2026-ARXIV-2604-16880`：[exact-v1](https://arxiv.org/html/2604.16880v1)，Daily 2026-04-21；§3.2–3.4/§4.3–4.7/§5。采用 switch-progress proxy→额外 ECN→端侧控制，非 in-network reduction 或完成真值；ASTRA-sim、双流原型与领先流反例分账。apr02 必要 source→当前 owner 独立通过；实际正文及相邻衔接写后非作者复核通过（root），未复现实验。
 
 - `SF-2026-ARXIV-2604-09970`，Experimental：[exact-v1](https://arxiv.org/html/2604.09970v1) §3.1 Algorithm1/Assumptions1–3、§3.2及§4。仅采用 node-local adaptive history 与 compressed model reconstruction/gossip 分责；保留连通/有界梯度、compressor与adaptive参数条件，不推全局Adam等价或生产加速。apr02必要来源→实际owner及真实正文/相邻衔接写后复核通过，未复现实验。
+
+- `SF-2025-ARXIV-2511-14501` — Cicero，Daily2025-11-20补Nov19BJT；[EF21 Momentum exact-v1](https://arxiv.org/html/2511.14501v1) writer§132事前2+2+2=6、§133–134/138实际S4–8/Algo1/G1–3/G5与B开头/B1.5–6具名域，same sole R209必要独核通过。仅normalized global/local反馈时钟+不同momentum oracle/无已知常数schedule与实际调参费gap深入。保Ass8global方差/α及各smooth假设、γ加权randomiterate非xT保证、γ0与L/σ/α常数、证明积分漏首项/下标及RHM叙述差异不采全有限T或recipe。ResNet18/CIFAR10/10client/TopK10%/90epoch单GPU模拟、grid/constant.1-v理论schedule、HM较高test但更久、MVR1.279-v1.32与全费保；precision/batch/CI/实网开销ND，未核全部四proof/图像素/代码或复现，完整PRE/SAVE/fullselfread/solePOST只后到真实层，不预签。
 
 - `SF-2026-ARXIV-2604-14690`（Experimental）：[exact-v1](https://arxiv.org/html/2604.14690v1) §III-A–D/Eq1–9/§IV-A；采用 useful/received/forwarded/capacity-time 分账和并发联合窗口，不采用三因子独立因果、统一拓扑排名或质量等价。必要 source→owner 已通过，root实际重开必要原文、正文及相邻交接，写后独立通过，未复现实验。
 - `SF-2026-ARXIV-2604-14561`（Experimental）：[CoCoDiff exact-v1](https://arxiv.org/html/2604.14561v1) §III-B–E/§IV-A–F/TableII；采用本步 readiness 重排与推理期跨步近似的两层合同，额外 cache/OOM、Ring 瓶颈与质量退步就近保留，不采用泛化无损/训练等价。必要 source→owner 已通过，root实际重开必要原文、正文及相邻交接，写后独立通过，未复现实验。
@@ -2411,25 +2962,25 @@ Primary-source 校验入口：
 <!-- daily-books-trace:SF-2026-ARXIV-2606-19989:start -->
 - `SF-2026-ARXIV-2606-19989` — Daily `2026-06-19`；primary `arXiv:2606.19989v1`；Books review `books-review:SF-2026-ARXIV-2606-19989`。
 
-  **已吸收的语义增量：** `Online Dynamic Batching with Formal Guarantees for LLM Training` 路由到 `TRAIN-DISTRIBUTED-TRAINING`：训练 batching 从离线固定 batch 改为 online queue policy，在到达、长度与资源状态变化时决定组合，同时以形式化界约束等待/效率；scheduler 拥有 batch formation，超出假设时退回静态 bucket。代价是在线估计误差与公平性。
+  **已吸收的语义增量：** `Online Dynamic Batching with Formal Guarantees for LLM Training`：post-transform真实长度驱动buffer组batch，另保DP轮次对齐与token-loss权重；形式保证只限有限sampler及约定collective下的终止/覆盖，join与non-join的identity/配额不同，不授一般等待/效率界。吞吐、CPU/Gloo、完整训练质量和unique identity分别验收；本文未作iso-token/matched-update因果隔离。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-19989:end -->
 
 <!-- daily-books-trace:SF-2026-ARXIV-2606-20005:start -->
 - `SF-2026-ARXIV-2606-20005` — Daily `2026-06-19`；primary `arXiv:2606.20005v1`；Books review `books-review:SF-2026-ARXIV-2606-20005`。
 
-  **已吸收的语义增量：** `StreamKL: Fast and Memory-Efficient KL Divergence for Boosting Attention Distillation` 路由到 `TRAIN-DISTRIBUTED-TRAINING`：StreamKL 将 attention distillation 的 KL 计算分块流式执行，避免物化完整概率张量；kernel/trainer 共同拥有 block state 与数值归约，OOM 或不支持 shape 时回退到标准 KL。速度/显存换来额外 kernel、归约误差和硬件依赖。
+  **已吸收的语义增量：** attention-distribution KL的online双softmax统计与反向重算由 `MODEL-SELF-ATTENTION` Ch14唯一正文解释；本章只保训练集成需要绑定方向、mask、精度、QK/梯度与真实资源范围，不把原语倍率外推训练吞吐。旧Daily/primary身份保留，非分布式collective新机制。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-20005:end -->
 
 <!-- daily-books-trace:SF-2026-ARXIV-2606-20128:start -->
 - `SF-2026-ARXIV-2606-20128` — Daily `2026-06-19`；primary `arXiv:2606.20128v1`；Books review `books-review:SF-2026-ARXIV-2606-20128`。
 
-  **已吸收的语义增量：** `The Correctness Illusion in LLM-Generated GPU Kernels` 路由到 `TRAIN-DISTRIBUTED-TRAINING`：GPU kernel 验收从单设备单输入通过改为 CPU oracle、跨 shape/dtype/GPU differential testing 与 clean controls；release owner 保存失败 witness，并在 verdict 不一致时拒绝上线或回退原 kernel。代价是 oracle/设备矩阵成本和未覆盖输入。
+  **已吸收的语义增量：** `The Correctness Illusion in LLM-Generated GPU Kernels`：作者control/手造bug上的schema边界fuzz、fp64后round reference和逐op/dtype阈值扩充有限测试，不是实采LLM bug率或所有合法数值路径oracle；仅实际fp16/fp32/contiguous支持，BF16代理不授真BF16。Kernel数值/输入合同与controls已有 `INFER-TENSORRT-LLM` Ch49唯一正文，失败witness/replay与跨GPU verdict保作者有限范围，不签本轮artifact已核或通用正确。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-20128:end -->
 
 <!-- daily-books-trace:SF-2026-ARXIV-2606-20381:start -->
 - `SF-2026-ARXIV-2606-20381` — Daily `2026-06-19`；primary `arXiv:2606.20381v1`；Books review `books-review:SF-2026-ARXIV-2606-20381`。
 
-  **已吸收的语义增量：** `Rethinking Shrinkage Bias in LLM FP4 Pretraining: Geometric Origin, Systemic Impact, and UFP4 Recipe` 路由到 `TRAIN-DISTRIBUTED-TRAINING`：UFP4 针对 FP4 pretraining 的 shrinkage bias 重新分配量化几何与 scaling，使 optimizer/quantizer 共同拥有低精度状态；异常 loss 时回退 BF16/更高精度。显存/吞吐收益以 recipe、kernel 和收敛敏感性为代价。
+  **已吸收的语义增量：** UFP4的旋转后grid几何/三GEMM与dY-SR联合选择由 `TRAIN-PRETRAINING` Ch28唯一正文解释；非局部uniform/残余相干条件下不授全局无偏或必指数衰减，量化微核/训练loss与真实nativecompute/下游质量分账。本章仅保precision/data/collective资源身份交接，不外推显存吞吐或已部署uniform硬件。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-20381:end -->
 
 <!-- daily-books-trace:SF-2026-ARXIV-2606-22180:start -->
@@ -2559,3 +3110,48 @@ Primary-source 校验入口：
 - `SF-2025-ARXIV-2510-12132` — Herschel，Daily2025-10-16补Oct15；消费Cicero R49 exact-v1 Methodology/Experiments首必要，2+2+2=6，仅server SSM聚合与local/history vMF batch-loss的双作用位置/统计时钟差额深入。保Eq10/12未闭、labeled预训/unlabeled FL、相关系数非p-value及逐任务反退/全费；不授精确recipe/无偏或privacy。未第二Methods/代码/复现；整体PRE/SAVE/fullselfread/solePOST只本日canonical实际层。
 
 - `SF-2025-ARXIV-2510-15596` — Daily2025-10-21补Oct20；writer首读exact-v1III/IV/V-A1–2，Lorentz R16关键核，2+2+2=6，随机算子→DAG分布差额深入。保独立Gaussian、mean与KS指标不同、64H200实测/64k+sample20rank投影分责、反事实非部署；不授all-scale tail保证，未核实现/复现。
+
+- `SF-2026-ARXIV-2606-24722` — Daily2026-06-25补Jun24；[exact-v1](https://arxiv.org/html/2606.24722v1)§2/Eq1–12/§3.1/3.3/3.4/4.1–4.5/T3/T6–8/6必要Source R35及sole仅producer/target补核，2+2+2=6，仅local objective/shared接口/及时参与分责深入。保500×同模型未绑、.040B训练质量≠random75.8B serving、target/mask/全费，不授端到端梯度等价/生产。未核实现/复现；sole reader R52完整逐字PRE与root指定窄位后真实保存，作者完整自读后R54实际正文/完整直接两侧/本人注POST通过，指定窄位释放。
+
+- `SF-2025-ARXIV-2511-00796` — Daily2025-11-05补Nov04BJT；[AReaL-Hex exact-v1](https://arxiv.org/html/2511.00796v1)§3/4.1–4.8/Alg1/Eq1–3/T1–5必要，2+2+2=6，固定异构库存的phase-aware计划与weight-sync全费差额深入。保CT>CI排除、profile/搜索空间、30step平均非同质量、价格/精度/长度/SLO限制与同构退路，未核代码/图像素/复现。PRE及实际SAVE/fullselfread/sole-reader磁盘POST按本日canonical真实记录，不由本注预签。
+
+- `SF-2025-ARXIV-2510-27656` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.27656v1) §3.3–3.5完整API/CQ/ImmCounter/多NIC与§4取消、§5.1权重路径实际读，R148其余深入必要/直接反侧复用，2+2+3=7，无序P2P集合完成-v-consume/复用差额深入。保expectedset/epoch/visibility、watcher跳值、timeout非排空、copy/首NIC/同组约束与MoE反退/1.3s声明和全费，不授全事务/原子换权/净速。未核current fabric-lib/代码/集群或复现；PRE/SAVE/fullselfread/solePOST仅本日canonical真实层，不预签。
+
+- `SF-2025-ARXIV-2511-04162` — Turing，Daily2025-11-08补Nov07；exact-v1 §III/IV-A–C/Alg1/V-A–D/T1，2+2+2=6，R7日期准入/R9必要。只层/通信baseline与graph修正、选测预算分责，保2×8H20/200配置与留模型OOD、GPT2 RMSE反退/steady-state排项与全费；不采6×训练加速/最坏界或新硬件泛化，未核代码/复现。具体PRE/SAVE/自读/sole实际POST据本日canonical。
+
+- SF-2025-ARXIV-2511-03529 — Faraday，Daily2025-11-07补Nov06；FedLAW exact-v1 p1–9/Alg1–2/D/E.1/H.1/2/4/5及T4/CIFAR与T3-LIE必要，2+2+2=6，TRAIN-DISTRIBUTED-TRAINING具体gap加深。仅lookaheadloss耦合权重/两次通信与权重刷新状态，保主文坏恒等式而E.1正确、optimal非一次prox/多步localdelta非原点gradient、β理论与20轮冻结不同、norm权限及LIE反退/全费。不采完整收敛/安全recipe、privacy公平或净通信保证；实际核p5/14像素，未全E/F/G/T3/T7/其他图代码复现，sole全文PRE/root精确位/SAVE/fullselfread/同solePOST以后到canonical真实层，不预签。
+
+- `SF-2025-ARXIV-2511-03983` — Turing，Daily2025-11-08补Nov07；[exact-v1](https://arxiv.org/html/2511.03983v1)§2–5/Alg1/T1–2与A6本人实际读，A其余证明/B/C必要复用sole R110，2+2+2=6，仅实体变窄子网周期重分/按参与坐标聚合与目标宽度消费差额加深。保masked/physical/central与状态分责、覆盖容量、温和配置/宽训窄测反退和全费；A6/A10从二阶矩到expected norm的集中资格未闭、固定inner解析正控及12层首尾余数不合不补完整recipe。不授全子网金票、trained函数等价、真实故障容错/CPU实测或同质量净速；未核图像素、源码/Adam状态实现/运行复现。原完整PRE/root精确位/实际SAVE/fullselfread/同sole实际POST仅本日canonical真实后到生效，不预I/DAY。
+
+- `SF-2026-ARXIV-2611-04401` — Daily2026-11-05窗Nov04，2+2+2=6；消费nov05_source_slice首次必要exactv1 §3–7/A.1/A.2与S32实际owner/完整两段PRE，作者实际读FlashCP/linearAttention完整肩接受。只CP Transfer/Compute/Reduction任务/通信边界解耦、readyclaim冻结/贡献完成，不重复双负载或nestedSP。保非全局最优/无独立数值套件、backward反退/单layer非全训练收敛、planner/锁/归并/梯度与全费；未核实现或复现。按solePRE窄SAVE，完整局部/本人注自读与actualPOST以后到真实记录为准。
+
+- `SF-2025-ARXIV-2511-06605` — Daily2025-11-12补Nov11；DMA Collectives exact-v1 §2–6/T1–2必要，2+2+3=7。仅command/engine/fan-in成本、支持矩阵下broadcast/swap/b2b选择与prelaunch≠producer-ready差额；保8MI300X全连接/ROCt、AG仍慢/size crossover、API发起计时排除/peerbuffer及全费，不采当前改名版、一般reduce卸载/完整LLM或SLO保证。未核代码/图像像素/复现；完整PRE/实际SAVE/fullselfread/同sole磁盘POST仅据本日真实层，不预签。
+
+- `SF-2025-ARXIV-2511-10333` — Daily2025-11-15补Nov14；exact-v1 III/IV两算法/V全部关键表与反侧/-A推导必要，2+2+2=6，仅PPstage DP就绪窗口→低秩gradient rank预算consumer差额深入。保marginalentropy非谱尾/同尺度谱形条件/MP渐近非有限无偏、currentv2已删unbiased但保守强保证仍未闭、绝对误差非质量、12.1B PPL/六任务反退与全费。强理论按本日canonical具名隔离，不采通用无损/最优/收敛或净速；未核图像素/代码/硬件或复现。PRE/SAVE/fullselfread/same sole actualPOST只按本日实际层，不预签。
+
+- `SF-2026-ARXIV-2611-13393`：Daily2026-11-12，2+2+2=6；R41标准必要，仅loss/convergence不能代软件生命周期/算子语义与缺reference未判的差额深入；保独立reference共漏、初层一步范围、版本规则/人工与全费，不授全stack验证或自动修复。未核源码/复现。
+
+- `SF-2025-ARXIV-2511-13198` — Popper，Daily2025-11-19补Nov18BJT；ParaDySe exact-v1 S3–6/Eq1–9/T1–5/Alg1、官方Fig2全六panel实际像素，事前2+2+2=6/Mill R545准入日、R546/550完整受限标准。仅统一layout函数库→长度成本模型→受限层策略切换/平滑的唯一TRAIN-DISTRIBUTED-TRAINING gap深入；保预测非峰值保证/非全局最优、L/node与完整模型拓扑未闭、LLaMA-genome最长反退/T5去CZ较快、sorted负载/所有profile和切换费用，不授无OOM/全框架兼容/31s通用净省或质量收敛。未核作者代码/训练或复现，完整PRE/真实SAVE/fullselfread/同sole实际POST只本日canonical后到层，不预签。
+
+- `SF-2025-ARXIV-2511-17849` — Daily2025-11-26补Nov25；exact-v1IV–VI/Alg1–2，2+2+2=6，仅DP→inner/outer过渡的未应用momentum预热/链路分责具体gap深入。保GPT2/OpenWebText/13task/同token与batch/interval反侧、2000→100k投影非完整walltime、7B速度非7B质量与CPU全费；不授AdamW等价/任意网络收敛或生产净速。未核代码/复现；same sole完整PRE/实际POST仅按本日后到层。
+
+- `SF-2025-ARXIV-2511-19959` — Daily2025-11-27补Nov26，exact-v1 §3–7/Alg1–2/Eq3–4/Thm5.3/Cor5.4/Appendix B.1–B.2必要；2+2+2=6，仅pendingblock延迟聚合替换与终止排空差额深入，保同block两次旧状态赋值覆盖当前delta的有限反例、selectedblock界、SGD-v-AdamW/部分参与、索引不照recipe、低带宽/2round/任务反退与全费，不授轨迹等价/任意staleness/privacy/全局最优。未核代码或复现；实际PRE/SAVE/POST按本日记录。
+
+- `SF-2025-ARXIV-2512-01549` — Daily2025-12-03补Dec02；旧Eq9–21有效复用/当前IV–VII，2+2+2=6/sole R22；仅baseaverage-vdeltasum的N/系数/有效步长与身份gap深入。保单CoreUltra7/32GiB/FP32/55kMNIST、10/25/50进程后两network失真、FedAvg外推/末期切回及全费；不采任意异步/多机倍率，未核实现复现，PRE/SAVE/POST以后到实际记录。
+
+- `SF-2025-ARXIV-2512-03336` — Daily2025-12-05补Dec04；exact-v1 §3–4/Lemma1/Theorem1/Eq3–18/必要通信大小与时长，2+1+3=6，sole R62。仅共同fixedfeature充分统计量与head目标精确合并差额深入；保KγI校正/伪逆数值、D² payload、100clients/ResNet18/Dirichlet与sharding、外文baseline/RTX4090局部时间、预训全费，不采任意NonIID/OOD/隐私或encoder训练同解。未核实现复现，PRE/SAVE/POST以后到实际记录。
+
+- `SF-2025-ARXIV-2512-08870` — Daily2025-12-11补Dec10，2+2+2=6，必要原件/soleR73复用；仅local探索→跨round成功buffer→LoRAMLE/factor聚合gap深入。保fixedref非精确RL/旧分布/A-B平均/空client未闭、WebShop和全费，不授DP；未核实现/复现。
+
+- `SF-2025-ARXIV-2512-07536` — Daily2025-12-10补Dec09；原2+2+2=6，soleR262 exact-v1 III/式1–3/IV-A-B/式4–19/Alg1/V-A-C/式20–33/Alg2/VI-A-B/式34–35/TI–II/caption/VII标准充分复用。仅逻辑mixing图-v物理容量联配及每步/迭代consumer gap深入；保M z=e非任意≤、ADMM局部可行残差/SA与PSD费用、双Xeon/八2080Ti实测常数校准的模拟时间而非16/128实测、CIFAR目标口径/多格反退和全费。未核全引用证明/图像素/代码复现，不采全局最优/任意图可行/普遍LLM或多机净速，PRE/SAVE/自读/actualPOST依实际。
+
+- `SF-2025-ARXIV-2512-14628` — Daily2025-12-18补Dec17BJT；[exact-v1](https://arxiv.org/html/2512.14628v1) §2–5必要由same sole R4独立读取、writer完整消费并另读node-consensus定义，2+2+2=6，仅节点级结构投影→共同并集→dense compact同步差额深入。保OR并集膨胀、多约束投影非普遍交换、非凸/质量/消融混杂及全费；不采原DDP等价、lossless、LLM或6.75×净速。未核代码/训练复现；same sole R8完整PRE通过后实际SAVE，自读及actualPOST见本日canonical后到记录，不预签。
+
+- `SF-2025-ARXIV-2512-12476` — Daily2025-12-17补Dec16，事前2+2+2=6；soleR127 exact-v1§3.1–3.4/Alg1/4/5.1–5.5/T1/6与B4标准复用，仅多模型五层partition-assignment/tasklet共置/nested预算gap深入。保64GPU=24A100/24L40S/16L4、Qwen4/8/14B/max1024/GBS1024与FP混训/BF16生成、施加十地区网络非实跨洲、单区simple可输/收敛与price未验和全费；不采全局最优/净云成本/同质量SLO，未核实现复现。PRE/SAVE/fullselfread/actualPOST依实际。
+
+- `SF-2025-ARXIV-2512-07085` — Daily2025-12-10补Dec09，2+1+3=6，soleR110 exact-v1§2/假设1–4/Def2.3/主结果/Alg1–2/§7–8标准充分复用；真实notice触发只v1Thm5.1/Lemma6.2/Thm6.3与v2Lemma6.2/6.3/Thm6.4局部proof，原读取保，不全版本。仅localbacktrack→globalmax接受协议gap深入，v1affine固定B/Ξ依赖未闭不采用全率；v2依实际Δθ的Ξ_i^k/有限I→Lyapunov有界修补不回填为本窗新算法/全定理已验。保12nodes/24edges/n20 QCQP-M2/8GB/20runs局部模拟、oracle/comm单位与全费，不授真实网络/GPU/非凸LLM或DP；PRE/SAVE/POST依实际。
+- `SF-2026-ARXIV-2611-17991` — Daily2026-11-17；official exact-v1 PDF pp1–10/p18B2B3/p32D/p33–34E必要，p9T3/T4目视；2+2+2=6，双参数current-pair/sharedouter-vreplicalocalcorrection接口差额深入。保双stage预算/optimizeravg、SGD定理非AdamW、H5/K2/任务反侧、H100模拟-v4A100低Gbps实测、host/GPU容量与overlap条件；不授原SGD轨迹等价、全程参数一致或容错。未核全C证明/代码或复现；PRE/SAVE/fullselfread/same sole POST以本日实际层为准。
+- `SF-2026-ARXIV-2611-18075` — Daily2026-11-17；exact-v1III–VI/TI–II必要，2+2+2=6，stream→proxy/RDMA→consumer与graphreplay信号生命周期差额深入。保puremovement非reduction、pluginpayload顺序/注册、hostbound小消息反退、pairedblocks/代理模型/shim、PP rendezvous-vSM与估算成本；不授所有NCCL2.32.3特性已发布、reduce零SM或全图容错保证。未核artifact/代码或复现；PRE/SAVE/fullselfread/same sole POST依本日实际记录。
+
+- `SF-2026-ARXIV-2611-19349` — Daily2026-11-18窗Nov17；exact-v1 III-B/C/D、IV-A/B/D/E/F/G必要，2+2+2=6，仅 server partial anchor 与本地同 budget 输入支持差额深入。保同 position 非同语义/anchor 容量资格、train/eval mask 排序反侧、7B memory与DistilBERT quality/serial30clients分账、FullFT analytic/peak allocated非reserve；CPUR仅条件近似，不采印刷 hash 无偏/完整recipe，var非真梯度证书，未核代码/真实联邦或复现。主锚 S3.SS3 已实际核；PRE/SAVE/POST依本日实际记录。
+- SF-2025-ARXIV-2512-13583（Experimental）：[exact-v1](https://arxiv.org/html/2512.13583v1) §III/IV/Prop2/Thm1、§V–VI，R436。仅防御的先授权随机发布、再代理压缩、独立push-sum分母；保accountant前提与效用范围、噪声前后w/x式异、8×4090/10逻辑节点通信bits与所有其他成本，不授实际DP、代码、复现或性能。

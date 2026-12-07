@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part VI AI Infrastructure：从工具到平台
 **Stable Knowledge Node ID:** `PLATFORM-KSERVE`
 **Legacy Chapter:** Ch57
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 管理 desired state、Runtime compatibility、网络、扩缩容与 revision lifecycle。
 
@@ -13,11 +13,13 @@
 
 本章的核心判断是：**KServe 将模型服务的 desired state、runtime compatibility、网络、扩缩容与 revision lifecycle 声明化；它管理服务，不重新实现模型推理。**
 
+[第 60 章](60-training-operator.md)协调的是有终态的训练任务，本章协调的是要持续接请求的服务。假设问答服务 `R2` 已获小流量验证的授权，提交了新服务声明，UI 却只显示一个绿色的 `Ready`。它对应的是旧服务 `R1`、已启动的 `R2` 进程，还是已经验证可接流量的 `R2`？沿[服务与执行模板](#三个核心对象)、[分阶段就绪](#readiness-不是进程存活)、[按 revision 对账](#desiredapplied-与-observed-不能压成一个-ready)读到[发布与回滚](#发布流量与回滚)，就能定位这个绿灯的含义。
+
 > 时效边界：本章依据 2026 年 7 月 KServe 0.18 官方文档。当前 control plane 明确区分标准 `InferenceService` 与面向高级 LLM topology 的 `LLMInferenceService`；部署模式和 CRD 字段必须按实际版本核验。
 
 ## 从容器到服务契约
 
-一个运行中的容器不能回答：
+若只有一个模型、一个 runtime，流量稳定且维护时允许短暂停服，直接运行服务器通常已经够用。到了需要新旧版本共存、可以回滚并持续验收的服务，一个运行中的容器不能回答：
 
 - 加载的是哪个不可变模型版本？
 - runtime 是否支持该 model format 与 protocol？
@@ -58,15 +60,9 @@ Registry model version
 → traffic and observations
 ```
 
-Controller 健康只证明 desired state 被协调，不证明模型 logits 正确。发布 gate 还要检查 artifact digest、tokenizer/config、runtime conversion 与 golden-input regression。
+Controller 健康不等于某份desired state已经收敛，更不证明模型logits正确。需要先核对该service revision的协调结果，再由发布gate检查artifact digest、tokenizer/config、runtime conversion与golden-input regression；控制进程健康、服务可达和模型行为是三层证据。
 
-### 多模型依赖还需要一份可发布的计算图契约
-
-少量预测模型在同一进程里按固定顺序调用，能避免网络往返，调试也直接；当下游模型的某个输入依赖多个上游输出时，“注册了全部模型”却不能决定调用顺序、字段映射或失败后怎样继续。这里的图不是对多个预测取平均，而是把模型输出作为另一模型输入的确定数据依赖。发布身份应同时固化图 revision、各节点的 model/runtime revision，以及边的输入输出 schema 和转换版本；Registry 保存引用与证据，执行器按依赖准备输入，KServe control plane 仍只协调所声明的服务资源。
-
-[InferenceGraph 的官方接口](https://kserve.github.io/website/docs/model-serving/inferencegraph/overview)提供顺序、条件、并行组合与流量分配等构件。但“并行执行并组合响应”不等于自动实现任意多父节点特征 join；前一步响应或原请求怎样成为后一步输入，必须按目标版本明确验证。超出原生传值能力时，应由受控转换节点或专门执行器拥有字段拼接，而不是假设一个通用 Runtime 模板会自动生成新的 controller 或消费任意 DAG。
-
-同一逻辑图用于离线跑批与在线请求时，还要分别定义执行合同：离线结果按稳定 sample identity 对齐、分块提交并记录已完成节点；在线请求则需要端到端 deadline、节点级失败与取消规则，不能让一个迟到输出写进另一次请求的输入。独立分支可以并行，共享上游可以在同一执行身份内复用，但可变的全局 DataFrame 不是隔离或幂等性的证明。拆分服务增加序列化、数据搬运、部分失败和版本协调成本；低延迟的小图仍可同进程封装，长跑批仍应交给有持久任务状态的执行器。这类预定预测图不要求 Agent 自主规划，[第81章](../part-07-agent/81-workflow.md)的外部行动与重试语义也不能被普通模型 DAG 的完成条件替代。
+当模型文件专供一个服务使用时，随服务回收持久卷能减少残留。若多个 InferenceService 共用一个预热缓存，最后一个服务暂时消失只是消费者变化。KServe v0.15.1 的 [#4390](https://github.com/kserve/kserve/pull/4390)移除了控制器根据这条信号删除共享 PVC／PV 的分支。缓存由独立的生命周期管理承担留存、容量和回收义务，服务仍须在接入时验证自己引用的资产。[#4398](https://github.com/kserve/kserve/pull/4398)在存储 URI 匹配后继续检查显式指定的节点组是否属于该 ModelCache，未指定时取缓存的首个节点组。测试验证未匹配时不注入缓存标签和 PVC 注解。上线还要核实际挂载和模型版本。共享卷增长需要容量上限与回收策略，节点组或版本对不上时，可回到已经验证的专用模型加载路径，重新走存储到发布的验收。
 
 ## Readiness 不是进程存活
 
@@ -86,6 +82,12 @@ process alive
 
 若在 model load 前接流量，会制造冷启动失败；若永远等到所有 cache warm up 才 ready，又可能拖慢恢复。平台需要按
 workload 选择 readiness contract，并让 Gateway 只路由到 eligible revision。
+
+例如 `R2` 的“端口已监听” probe 可能在权重仍加载时就通过；换成只验证一条短 prompt，也未必覆盖尚未读取的远端文件或之后要提供的另一个 adapter。Readiness 应声明 probe 覆盖了哪些模型与数据路径，以及剩余延迟读取是否在预算内，而不是追求无边界的“全部可能请求都已预热”。[第 66 章](66-evaluation-system.md)判断任务质量；这里核实的是实例在声明范围内具备服务条件，不代表已经有入口请求命中。
+
+对固定 endpoint、可预先物化的 `R2`，可以跳到[按 revision 对账](#desiredapplied-与-observed-不能压成一个-ready)。下面两条分支分别回答：batch job 怎样成为可注册端点，以及延迟拉取怎样改变可读性和节点缓存的责任。
+
+底层若由批调度器启动模型，作业接受、服务注册与可接流量又是三个事件：控制面提交job，启动脚本回报job identity、node和模型能力，端点registry再以健康观察决定是否路由。[一个Slurm桥接分支](https://arxiv.org/html/2511.21413v1#S3)展示这种生命周期适配，不要求调度器本身理解每个token；但提交成功后才建立内部job记录并非原子事务，配置同步和延迟也不能证明并发注册、端口分配或重试无竞态。实现需要绑定认证主体、job/endpoint generation及模型revision，分开已提交未注册、已注册未就绪、失效与清理；HTTP健康200只证明probe覆盖路径，仍须上述模型和代表性datapath验收。轮询、启动超时、registry读取、扩缩容等待及完整服务费用均保留，异构GPU实验也不能单独归因控制面倍速。身份或恢复无法闭合时保静态端点/显式注册与人工协调，不由作业RUNNING批准路由、幂等恢复或生产SLO。<!-- source-family:SF-2025-ARXIV-2511-21413 -->
 
 Lazy artifact delivery 进一步打破了“mounted 就等于 fetched”的旧假设。Eager pull 在容器启动前物化全部 bytes，成本
 清楚地出现在启动路径；front-loaded lazy prefetch 仍在 Ready 前支付大部分传输；真正 deferred 的 remote snapshotter
@@ -109,6 +111,10 @@ mount generation、materialized/read fraction、cache occupancy/ENOSPC、daemon 
 这些约束来自特定 stargz/SOCI 版本、单节点 KServe testbed 与部分单次 recovery controls，证明了 failure mode 和
 observability gap，却不证明所有 lazy snapshotter 都具有同一故障或相同性能曲线。
 
+即使已把 cache 压力暴露给控制面，现有 actuator 也未必能回收这份 bytes：若 image GC 只认识 runtime image store，驱逐未写缓存的 Pod 不会释放 snapshotter 的独立缓存。一个可选修正是在真正拥有 bytes 的组件内执行 budget，并把 cache 的可选持久化与 caller 的必要读取拆开：已从 registry 获取的完整数据不因缓存写入 ENOSPC 而被否决，未完整的 staging 不提交，下一次读取仍可重新获取。真正的 fetch、源内容或网络失败仍须保留失败语义，不能用“pass-through”掩盖为成功。
+
+[受限 lazy-pulling 修正](https://arxiv.org/html/2611.11739v1)还把非阻塞、可能丢更新的 advisory chunk index 与容量压力分责：index 选择可回收对象，filesystem usage、丢更新估计及必要重扫决定是否继续回收；重启时再接管旧 cache，而不是另开一份账。它增加索引、重扫、refetch、registry egress 与恢复验证成本；所测水位保持依赖专用分区和 headroom，未测到达速率上限，不是任意并发的瞬时硬界。Sentinel 只能诊断所覆盖路径，静态跨实现审计也不等运行时验证；预算或恢复无法闭合时，保 eager/显式物化、较保守 placement 与按组件语义恢复，不由一次 Ready、采样绿灯或更好的 cache 策略签发全模型可读、租户隔离和 SLO。<!-- source-family:SF-2026-ARXIV-2611-11739 -->
+
 ## Desired、Applied 与 Observed 不能压成一个 Ready
 
 复杂 LLM topology 中，用户声明的 spec、controller 实际采用的配置、当前 routing/workload topology 与
@@ -122,6 +128,8 @@ desired service / topology revision
 → component conditions and route eligibility
 → drain / terminate / migrate outcome
 ```
+
+回到 `R1/R2`：`R2` 是 desired revision，正在接请求的 `R1` 仍 Ready。若状态不绑定 generation，就会把“旧服务健康”误认成“升级已完成”。平台应能分别给出控制器采用了哪版配置、哪些 worker 实际加载了 `R2`、入口是否已按新版本转发、`R1` 是否仍有 stream 在途。这些是同一次升级中不同步到达的事实，不是四个互斥的全局状态；具体字段由实现定义。若新实例的 digest 或代表性探测还未通过，控制器已应用 `R2` 也不能让入口把新流量送过去。
 
 Controller 拥有 desired→applied reconciliation，LocalModel subsystem 拥有 node artifact cache，adapter
 reconciler 拥有 base/LoRA compatibility，Gateway/router 拥有 traffic path；token/KV execution 仍由 runtime
@@ -152,6 +160,16 @@ KServe 可以把 service revision 与底层网络能力结合，但生产发布�
 
 对 LLM，简单 CPU utilization 常不能代表负载。queue、KV pressure、TTFT/TPOT 和 request mix 更有意义，但这些 runtime signals 需要通过 Gateway、EPP 或 autoscaling adapter 进入 control loop。
 
+即使 `R2` 已通过就绪检查，这次授权也只允许小流量验证。先核对 `R1` 和 `R2` 重叠期间能否都保有必要容量；若 `R2` 在线异常，撤去其入口资格、核对实际生效的路由，再按约定排空或取消在途请求，才可回收实例。若 `R1` 已被回收，还要支付拉取与预热成本；切回路由的意图不等于立刻恢复原来的服务能力。
+
+## 多模型依赖还需要一份可发布的计算图契约
+
+少量预测模型在同一进程里按固定顺序调用，能避免网络往返，调试也直接；当下游模型的某个输入依赖多个上游输出时，“注册了全部模型”却不能决定调用顺序、字段映射或失败后怎样继续。这里的图不是对多个预测取平均，而是把模型输出作为另一模型输入的确定数据依赖。发布身份应同时固化图 revision、各节点的 model/runtime revision，以及边的输入输出 schema 和转换版本；Registry 保存引用与证据，执行器按依赖准备输入，KServe control plane 仍只协调所声明的服务资源。
+
+[InferenceGraph 的官方接口](https://kserve.github.io/website/docs/model-serving/inferencegraph/overview)提供顺序、条件、并行组合与流量分配等构件。但“并行执行并组合响应”不等于自动实现任意多父节点特征 join；前一步响应或原请求怎样成为后一步输入，必须按目标版本明确验证。超出原生传值能力时，应由受控转换节点或专门执行器拥有字段拼接，而不是假设一个通用 Runtime 模板会自动生成新的 controller 或消费任意 DAG。
+
+同一逻辑图用于离线跑批与在线请求时，还要分别定义执行合同：离线结果按稳定 sample identity 对齐、分块提交并记录已完成节点；在线请求则需要端到端 deadline、节点级失败与取消规则，不能让一个迟到输出写进另一次请求的输入。独立分支可以并行，共享上游可以在同一执行身份内复用，但可变的全局 DataFrame 不是隔离或幂等性的证明。拆分服务增加序列化、数据搬运、部分失败和版本协调成本；低延迟的小图仍可同进程封装，长跑批仍应交给有持久任务状态的执行器。这类预定预测图不要求 Agent 自主规划，[第81章](../part-07-agent/81-workflow.md)的外部行动与重试语义也不能被普通模型 DAG 的完成条件替代。
+
 ## 与第 53 章 LLM Serving 声明式拓扑的边界
 
 标准 `InferenceService` 面向 predictive models 与常规 GenAI 服务，重点是 model/runtime abstraction 和 service lifecycle。
@@ -180,7 +198,7 @@ Model Registry: what artifact
 → Observability: whether the contract holds
 ```
 
-下一章聚焦 Gateway。它不是 KServe controller 的替代物，而是用户流量进入 serving data plane 前的身份、协议和策略边界。
+图中是职责分工，不是请求时序；实际请求先经过入口的身份、协议和策略判断，再由后端 runtime 执行。
 
 ## 自检问题
 
@@ -193,7 +211,7 @@ Model Registry: what artifact
 
 ## 小结
 
-KServe 把模型服务从手工容器变成可协调、可版本化的 desired state，并通过 Runtime 抽象连接异构 model servers。下一章将服务放到统一流量入口之后，讨论 Gateway 如何执行认证、限流、路由和观测，同时不越权进入 token scheduler。
+KServe 把模型服务从手工容器变成可协调、可版本化的 desired state，并通过 Runtime 抽象连接异构 model servers。服务控制面能提供 `R2` 的端点资格，却不决定某个租户的请求应不应该命中它；[第 62 章](62-gateway.md)接手入口的身份、预算和灰度匹配，再把合资格的请求交给运行时。
 
 ## Review notes
 
@@ -213,3 +231,8 @@ KServe 把模型服务从手工容器变成可协调、可版本化的 desired s
 - The Lazy Pod That Lies（lazy model delivery、deferred cost 与 snapshotter failure semantics；
   Status: Experimental）: https://arxiv.org/abs/2608.19412
 - `SF-2026-KSERVE-V0-21-0`：[v0.21.0 release](https://github.com/kserve/kserve/releases/tag/v0.21.0)，commit `d1482554fc4f66dd41aee70e01f5174e24f265bd`；必要 [PR #6156](https://github.com/kserve/kserve/pull/6156)、该版本 `controller.go` / `router_group_cleanup.go`。09/08 PR先公开，09/26正式release是本窗发布事件。采用范围仅controller-owned group route；cleanup与desired-state error仅日志合并，返回清理错误保持retry。作者manager/envtest与fault-injection支持该边界，但user-authored规则重渲染仍可能重加terminating peer；未在本项目集群复现，不保证所有删除完成。
+
+- `SF-2026-ARXIV-2611-11739` — Daily2026-11-11；2+2+2=6，exact-v1 I–VI/VIII。只采cachepersist与callerread隔离、advisoryindex与filesystempressure分责；经验反例非普遍不可能性、同AZ专区/headroom及未测rateceiling，不授任意hardcap、fetch无故障或租户隔离。保旧Ready/恢复约束与全费；未核完整代码/复现。root必要/完整PRE R18已过，actualPOST以本日REVIEW后到真实记录为准，不预签日级。
+
+
+- `SF-2025-ARXIV-2511-21413` — Daily2025-11-28补Nov27，2+2+2=6；消费R19必要，作者补读exact-v1 §3.2实际job-entry顺序/registration/healthworker，只batch job到endpoint eligibility桥接gap深入。保15s轮询/30min启动timeout、L40S-v-H100异构、host96GB不是H100显存、vLLM.10.2/MistralSmall3.2及全gateway/registry费；未核实现/复现，提交后建记录不授原子性。

@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part VI AI Infrastructure：从工具到平台
 **Stable Knowledge Node ID:** `PLATFORM-TRAINING-OPERATOR`
 **Legacy Chapter:** Ch56
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 标准化训练任务提交、分布式训练和生命周期管理。
 
@@ -13,11 +13,13 @@
 
 本章的核心判断是：**Training Operator 把“运行一次具有角色、拓扑和完成语义的训练”声明为可协调对象；它负责 reconciliation 和 workload lifecycle，但不改变训练并行数学，也不替代 queue/gang scheduler。**
 
+[第 59 章](59-model-registry.md)回答产物如何成为可信资产；本章回到生产它的那一次执行。设问答服务 `R2` 的 adapter 由一个固定 8-rank 的训练任务产生：其中一个节点故障后，重启能不能算原 run 的恢复？主线是[解析执行模板与输入](#声明式分层)、[建立执行状态](#reconciliation-状态机)、[等足够资源与进程组](#gang-scheduling-是外部契约)、[验收最终 checkpoint](#失败恢复与产物一致性)。[在线 RL](#在线-rl-需要多阶段-job-契约)与[运行时控制](#live-training-control-必须是可审计-proposal而不是直接改-run)分别是在产物分多阶段提交、运行中需要改变声明时的延伸。
+
 > 时效边界：按 2026 年 7 月 Kubeflow Trainer 当前主线，用户提交 `TrainJob`，平台提供 namespaced `TrainingRuntime` 或 cluster-scoped `ClusterTrainingRuntime`。旧 Training Operator V1 的 framework-specific Job CRDs 仍可能存在于已部署环境，不能与 V2 API 混写。
 
 ## Deployment 为什么不合适
 
-Deployment 假设长期运行、单 Pod 可独立替换。分布式训练通常具有不同语义：
+单进程、短时实验用脚本或普通的一次性 Job 就能表达完成条件；Deployment 适合要长期维持副本、各 Pod 能独立替换的服务。固定 world 的分布式训练既不是独立副本，也不是无终态的服务，通常具有不同语义：
 
 - workers 必须形成一个通信 world；
 - launcher、worker、parameter server 等角色不完全对称；
@@ -45,6 +47,8 @@ TrainingRuntime / ClusterTrainingRuntime
 ```
 
 `TrainJob` 表达这次运行的差异，Runtime 表达平台验证过的执行蓝图。这样平台可以升级 runtime、注入观测和安全策略，同时减少用户复制底层 YAML。
+
+模板可复用不等于运行可被静默改写。假设一次 job 解析了训练模板 `T1` 及镜像 digest `A`，平台随后把同名 runtime 升级到 `T2`，恢复旧 job 时仍须能找回 `T1` 的解析结果，或明确登记一次迁移。只有 runtime 名字、没有实际解析配置，就无法判断新 attempt 是恢复旧计算还是启动了另一个环境；平台应把这份执行身份写入 run 与 checkpoint 的关联。这里的训练模板版本不是服务版本 `R1/R2`。
 
 ### 数据交接先解析版本，再准备执行输入
 
@@ -77,6 +81,8 @@ Created
 
 Operator 观察 desired state，构建 JobSet/Pods/Services 等资源并汇总 status。资源不足时的 `Admitted` 不应由“Pod 已创建”冒充；queue manager 或 scheduler 需要先确认 gang capacity。
 
+启动还要分开两本账：资源尚未配给作业时，排队增加的是提交到开工的等待；GPU 已配给作业后，先就绪的 rank 仍可能在同步点等最慢的 rank 拉镜像、准备依赖或恢复 checkpoint。后一段应按实际占用的 GPU 和等待时间记空等，不能计入前一段，也不能用各节点平均就绪时间代替作业的同步门限。[启动期分解与对照](https://arxiv.org/html/2507.12619v1#S3)只说明这些阶段可以优化；缩短已分配后的启动不等于提高稳态训练 step 的速度。<!-- source-family:SF-2025-ARXIV-2507-12619 -->
+
 统一的 `TrainJob` 提交面也不代表不同 framework 的运行语义已经相同。Manager/controller 对哪些字段拥有
 authoritative ownership 必须显式：用户可以 patch 的部分、runtime template 固定的部分、admission 注入的
 资源和 controller 写回的 status 不能互相覆盖。受控 override 应按 field manager/version 记录，并在
@@ -103,42 +109,7 @@ Operator 的重试也要区分：
 
 若这四种语义混在一个 `restartPolicy` 中，训练成本与产物 lineage 都会失真。
 
-## 在线 RL 需要多阶段 Job 契约
-
-SFT 与离线 DPO 可以近似为“固定数据进入 optimizer loop”；PPO、GRPO 等在线强化学习却需要让生成、评价与更新反复闭环。朴素做法是把整个脚本塞进一个 trainer 容器，只暴露 image、command 和 GPU 数。这样虽然容易提交，却会让平台只看见进程是否退出，看不见 rollout 已经对应哪个 policy、reward 是否完成、更新是否已经持久化，以及新权重能否安全交给下一轮生成。
-
-一个在线 RL iteration 更接近带版本边界的状态机：
-
-```text
-policy k
-→ rollout
-→ reward / verifier
-→ advantage or preference construction
-→ actor / critic update
-→ publish policy k+1
-→ evaluation / checkpoint
-```
-
-这些角色并非每种算法都必选。PPO 常需要 actor、reference、reward 与 critic；GRPO 可以移除 critic；离线 DPO 直接消费 preference pairs，跳过在线 rollout、reward serving 与逐轮 weight publish。因此平台不能用一套固定 Pod 清单定义“RL”，而应把提交契约拆成四层：
-
-- experiment spec 保存算法、数据、reward 组合与超参数意图；
-- versioned runtime 把所需角色解析为已验证的进程拓扑、镜像、资源池与通信后端；
-- controller 记录 phase、iteration、attempt、依赖和 terminal condition；
-- artifact manifest 绑定 trajectory、model versions、checkpoint 与 evaluation evidence。
-
-若平台选择在 `TrainJob` 之上提供 RL-specific Job，这个对象的价值不是再包装一层 YAML，而是给每个阶段建立可幂等重放的完成条件。`Pod Succeeded` 只说明某次进程结束；只有 output manifest 已提交、校验通过并被下一阶段引用，phase 才能前进。恢复也应从最近的 durable phase boundary 继续，而不是猜测整个 iteration 是否做完。
-
-Trajectory 是这条状态机的关键中间资产。至少需要保留 prompt/sample identity、behavior-policy version、tokenizer/template、sampling configuration、response masks 与 truncation、reward/verifier definition；PPO/GRPO 还需按 objective 保存或重算 old log-probability、value、advantage 等必要量。核心不变量是：**用于更新的样本必须能证明自己由哪个 behavior policy 产生。**新权重只有在更新与 checkpoint 完成后才应原子发布给 rollout pool。同步循环最容易保证这个边界；异步 rollout 可以提高 GPU 利用率，却必须额外声明允许的 policy lag、buffer retention、过期样本 drop/wait 规则和跨版本恢复语义。
-
-这里的 owner 边界要保持清楚：第 31～34 章拥有 RLHF、PPO、GRPO 与 DPO 的 objective 和角色选择；第 36 章拥有 rollout/training overlap、并行拓扑与 weight-sync data path；本章只拥有这些机制如何变成用户可提交、operator 可协调、失败后可恢复的平台 lifecycle contract。
-
 ## Operator 与训练并行的边界
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-26110:start -->
-Continual multimodal tuning 还需要区分 algorithm state 与平台 runtime。一个可复现的 plugin boundary 允许新 tuning strategy 通过注册接口接入，而 backbone、distributed runtime、job reconciliation 和 artifact commit 继续由平台拥有；run identity 至少绑定 plugin、backbone、pipeline revision 与数据阶段。Plugin 可以提出 handler 和算法状态，不能静默修改全局 runtime 或绕过 operator lifecycle。
-
-稳定接口和兼容矩阵增加维护成本，也限制算法任意改写底座；plugin 泄漏 backbone 假设、依赖未登记 hook 或污染全局状态，会破坏公平比较和恢复。不满足接口时应回退 pinned fork/reference implementation，并通过 full integration run 验证后再扩展 contract。研究代码中的可插拔性不等于生产 fault tolerance。
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-26110:end -->
 
 第 36～41 章定义 TP、PP、DP/ZeRO、CP、EP 的 tensor/state/communication 机制。Operator 只负责把这些需求映射为 process topology、environment 和 resources。
 
@@ -154,6 +125,14 @@ world_size
 
 具体框架还需验证维度是否可整除、rank mapping 是否正确以及网络拓扑是否满足 collective。
 
+### 算法插件也不能接管全局 Runtime
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-26110:start -->
+Continual multimodal tuning 还需要区分 algorithm state 与平台 runtime。一个可复现的 plugin boundary 允许新 tuning strategy 通过注册接口接入，而 backbone、distributed runtime、job reconciliation 和 artifact commit 继续由平台拥有；run identity 至少绑定 plugin、backbone、pipeline revision 与数据阶段。Plugin 可以提出 handler 和算法状态，不能静默修改全局 runtime 或绕过 operator lifecycle。
+
+稳定接口和兼容矩阵增加维护成本，也限制算法任意改写底座；plugin 泄漏 backbone 假设、依赖未登记 hook 或污染全局状态，会破坏公平比较和恢复。不满足接口时应回退 pinned fork/reference implementation，并通过 full integration run 验证后再扩展 contract。研究代码中的可插拔性不等于生产 fault tolerance。
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-26110:end -->
+
 ## Gang Scheduling 是外部契约
 
 Operator 可以生成 PodGroup 或向 Kueue、Volcano、YuniKorn 等系统提供 admission 信息，但真正的资源分配由 scheduler 完成。
@@ -166,6 +145,10 @@ Operator 可以生成 PodGroup 或向 Kueue、Volcano、YuniKorn 等系统提供
 
 Gang scheduling 的价值是只有达到 `minAvailable`/最小资源集合时才开始。弹性训练则允许 membership 改变，但它要求训练框架和 checkpoint 语义显式支持，不能仅由 scheduler 宣称“elastic”。
 
+准入先证明资源承诺可以兑现，worker启动后还要建立rendezvous和通信组，之后才有训练进度。8个Pod都被调度到节点上，也可能因网络或模型加载失败而无法训练；反过来，3个Pod的Running状态也不应累计成8-worker job的有效产能。因此admitted、进程就绪、world形成与optimizer推进需要分别观察，Operator汇总这些事实，不替scheduler或训练框架编造完成条件。
+
+正常维护也会消耗 gang 能使用的容量。[Meta 的维护方案](https://web.archive.org/web/20240612185324id_/https://engineering.fb.com/2024/06/12/production-engineering/maintaining-large-scale-ai-capacity-meta/)将常规轮转限定在一个维护域内，按计划维护和非计划故障分别留出缓冲。主机驱动、固件等低层组件可以按已验证的兼容组合滚动，单次训练作业的用户态栈（包括 CUDA 库）仍保持一致。范围重叠的维护由协调器串行化，任一缓冲耗尽就暂停新一轮，升级未通过验收的节点先退出生产。集群需要分别核对维护期间能兑现的 gang 容量、混合版本的实际兼容性和返场条件，正在运行的作业何时可恢复仍由其状态契约决定。 <!-- source-family:SF-2024-META-MAINTENANCE-TRAINS -->
+
 ## 失败恢复与产物一致性
 
 Operator 应把 execution attempt、checkpoint generation 和 terminal condition 关联：
@@ -176,7 +159,46 @@ TrainJob identity
   └─ attempt 2 ← resume c42 → checkpoint c87 → success
 ```
 
-最终注册的模型必须指向 `c87` 及 attempt 2 的 code/data/runtime identity，而不是“这个 TrainJob 曾经成功”。Checkpoint 写入需原子提交或 completion marker，避免恢复读取半写状态。
+沿这个例子，若 attempt 1 有已提交的 `c42` 和一份更新但只写了一半的 checkpoint，8 个 rank 恢复时都必须以 `c42` 为起点重建一致的 world，不能各自选择能看到的最新分片。Checkpoint 写入需原子提交或 completion marker，避免恢复读取半写状态。最后由 attempt 2 提交 `c87`；若导出成 `R2` 的部署 adapter，注册记录要沿导出回执指回 `c87` 及 attempt 2 实际使用的 code/data/runtime identity，而不是只记“这个 TrainJob 曾经成功”。训练完成提供的是资产来源，不是 `R2` 可接流量的证据。
+
+## 在线 RL 需要多阶段 Job 契约
+
+SFT 与离线 DPO 可以近似为“固定数据进入 optimizer loop”；PPO、GRPO 等在线强化学习却需要让生成、评价与更新反复闭环。朴素做法是把整个脚本塞进一个 trainer 容器，只暴露 image、command 和 GPU 数。这样虽然容易提交，却会让平台只看见进程是否退出，看不见 rollout 已经对应哪个 policy、reward 是否完成、更新是否已经持久化，以及新权重能否安全交给下一轮生成。
+
+一个在线 RL iteration 更接近带版本边界的状态机：
+
+```text
+policy k
+→ rollout
+→ reward / verifier
+→ advantage or preference construction
+→ actor / critic update
+→ durable update / checkpoint commit
+→ publish policy k+1
+→ evaluation
+```
+
+这些角色并非每种算法都必选。PPO 常需要 actor、reference、reward 与 critic；GRPO 可以移除 critic；离线 DPO 直接消费 preference pairs，跳过在线 rollout、reward serving 与逐轮 weight publish。因此平台不能用一套固定 Pod 清单定义“RL”，而应把提交契约拆成四层：
+
+- experiment spec 保存算法、数据、reward 组合与超参数意图；
+- versioned runtime 把所需角色解析为已验证的进程拓扑、镜像、资源池与通信后端；
+- controller 记录 phase、iteration、attempt、依赖和 terminal condition；
+- artifact manifest 绑定 trajectory、model versions、checkpoint 与 evaluation evidence。
+
+若平台选择在 `TrainJob` 之上提供 RL-specific Job，这个对象的价值不是再包装一层 YAML，而是给每个阶段建立可幂等重放的完成条件。`Pod Succeeded` 只说明某次进程结束；只有 output manifest 已提交、校验通过并被下一阶段引用，phase 才能前进。恢复也应从最近的 durable phase boundary 继续，而不是猜测整个 iteration 是否做完。
+
+Trajectory 是这条状态机的关键中间资产。至少需要保留 prompt/sample identity、behavior-policy version、tokenizer/template、sampling configuration、response masks 与 truncation、reward/verifier definition；PPO/GRPO 还需按 objective 保存或重算 old log-probability、value、advantage 等必要量。核心不变量是：**用于更新的样本必须能证明自己由哪个 behavior policy 产生。**新权重只有在更新与 checkpoint 完成后才应原子发布给 rollout pool。同步循环最容易保证这个边界；异步 rollout 可以提高 GPU 利用率，却必须额外声明允许的 policy lag、buffer retention、过期样本 drop/wait 规则和跨版本恢复语义。
+
+这里的 owner 边界要保持清楚：第 31～34 章拥有 RLHF、PPO、GRPO 与 DPO 的 objective 和角色选择；第 36 章拥有 rollout/training overlap、并行拓扑与 weight-sync data path；本章只拥有这些机制如何变成用户可提交、operator 可协调、失败后可恢复的平台 lifecycle contract。
+
+## Live Training Control 必须是可审计 Proposal，而不是直接改 Run
+
+长训练只允许启动时提交静态 spec，最容易复现；遇到数据异常、资源退化或目标漂移时却只能停机重启。交互式控制面可以提出调学习率、冻结阶段、迁移资源或恢复 checkpoint，但每个 proposal 都必须绑定 run revision、前置状态、影响范围、授权、dry-run 结果与 rollback point，再由确定性 controller 提交。
+
+同一结构适用于 Agent 发起的 Kubernetes remediation：Agent 负责诊断和候选动作，policy/SLO guard 负责 admission，operator 执行并用实际 workload state 验收。收益是缩短故障恢复，代价是控制面扩大、并发修改冲突和错误自动化；无法证明 effect 或 rollback 时仍应暂停并由人工处理。论文中的训练与集群实验只支持其受控场景，不证明通用自治运维安全。
+
+<!-- source-family:SF-2026-ARXIV-2607-18314 -->
+<!-- source-family:SF-2026-ARXIV-2607-19182 -->
 
 ## Trade-off
 
@@ -189,15 +211,6 @@ TrainJob identity
 - admission 校验不可变安全与资源字段；
 - 对实验 runtime 设置独立 queue 和 blast radius；
 - 将 runtime version 写入 lineage。
-
-### Live Training Control 必须是可审计 Proposal，而不是直接改 Run
-
-长训练只允许启动时提交静态 spec，最容易复现；遇到数据异常、资源退化或目标漂移时却只能停机重启。交互式控制面可以提出调学习率、冻结阶段、迁移资源或恢复 checkpoint，但每个 proposal 都必须绑定 run revision、前置状态、影响范围、授权、dry-run 结果与 rollback point，再由确定性 controller 提交。
-
-同一结构适用于 Agent 发起的 Kubernetes remediation：Agent 负责诊断和候选动作，policy/SLO guard 负责 admission，operator 执行并用实际 workload state 验收。收益是缩短故障恢复，代价是控制面扩大、并发修改冲突和错误自动化；无法证明 effect 或 rollback 时仍应暂停并由人工处理。论文中的训练与集群实验只支持其受控场景，不证明通用自治运维安全。
-
-<!-- source-family:SF-2026-ARXIV-2607-18314 -->
-<!-- source-family:SF-2026-ARXIV-2607-19182 -->
 
 ## 本章在知识树中的位置
 
@@ -216,9 +229,11 @@ TrainJob identity
 
 ## 小结
 
-Training Operator 标准化的是训练 workload 的声明、构建、观察和恢复边界。它不重新发明分布式训练，也不负责决定 cluster fairness。下一章使用同样的 reconciliation 思路进入长期在线服务：KServe 如何声明模型 runtime 与 service lifecycle。
+Training Operator 标准化的是训练 workload 的声明、构建、观察和恢复边界。它不重新发明分布式训练，也不负责决定 cluster fairness。`R2` 的产物提交、注册并经过评估以后，[第 61 章](61-kserve.md)用同样的 reconciliation 思路处理另一种生命周期：训练可以在产物提交后结束，在线服务却要不断证明新实例能接流量，并让旧实例在退出前处理完应保留的请求。
 
 ## Review notes
+
+- `SF-2025-ARXIV-2507-12619`：Daily 2025-07-19，[BootSeer v1 §3.1–3.3、§5.1–5.3 / Fig. 12](https://arxiv.org/html/2507.12619v1#S5)。生产 trace 与 16–128 H800 的启动对照分开；后者排除资源排队和分配，含镜像、环境和初始化，不证训练 step 或原恢复语义改进。已写入并完成作者回读；独立写后待复核。
 
 - 历史 ChatGPT 归档首批审计（2026-10-13）：采用加工输出→输入引用→准备/访问门→训练实际消费的交接边界。官方核验：[SageMaker Pipelines steps](https://docs.aws.amazon.com/sagemaker/latest/dg/build-and-manage-steps.html)、[Kubeflow SDK Initializers](https://sdk.kubeflow.org/en/latest/train/initializers.html)、[Trainer Job Template](https://trainer.kubeflow.org/en/latest/operator-guides/job-template.html)、[SparkApplication guide](https://spark.kubeflow.org/en/latest/user-guide/writing-sparkapplication.html)。版本固化、读取校验与失败隔离为工程采用要求，不冒称官方默认完整保证；initializer 后端限制及具体模板字段按目标版本核验。未运行 SDK、部署集群或验证 Paimon/Doris connector；不建议存储迁移或给出性能数字。
 

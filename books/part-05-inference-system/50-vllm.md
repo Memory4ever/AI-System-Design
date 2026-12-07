@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part V Inference System：为什么推理是 AI Infra 的核心战场
 **Stable Knowledge Node ID:** `INFER-VLLM`
 **Legacy Chapter:** Ch46
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 让 scheduler、KV Cache manager 与 model workers 围绕同一 request state contract 协作。
 
@@ -13,7 +13,7 @@ vLLM 为什么会成为 LLM Serving 的代表性引擎？如果第47章已经讲
 
 本章的核心判断是：**vLLM 的核心价值不只是实现 PagedAttention，而是让 scheduler、KV Cache manager 与 model workers 围绕同一 request state contract 协作，把可变 token work 变成持续的 GPU execution。**
 
-PagedAttention 是 vLLM 的历史性设计起点，但不是今天描述 vLLM 的充分条件。当前架构还要区分 API/entrypoint、engine core、scheduler、KV Cache manager、model runner 与 GPU workers；prefix caching、structured output、speculative decoding、KV transfer 等能力也会继续改变 runtime state。
+第49章把模型计算落实为可执行的 kernel 与 plan；本章接着问：多个请求同时到达时，由谁决定执行什么、使用哪份状态、何时向用户提交结果？PagedAttention 是 vLLM 的历史性设计起点，但不足以单独描述完整引擎。下面以本章在2026-07核验的 V1 架构为案例，区分 API/entrypoint、engine core、scheduler、KV Cache manager、model runner 与 GPU workers；prefix caching、structured output、speculative decoding、KV transfer 等能力还会继续改变 runtime state。
 
 ## Serving 引擎不是模型 loader
 
@@ -24,6 +24,8 @@ PagedAttention 是 vLLM 的历史性设计起点，但不是今天描述 vLLM �
 - 输出长度不同的请求如何动态进出。
 - prefix / parallel sampling / beam search 是否可以共享 cache。
 - 用户看到的 stream 是否稳定。
+
+Serving 的兼容性还要求检查权重以外的算子契约：模型能加载、张量形状能对上，不代表归约轴与默认控制仍与检查点匹配。[vLLM v0.8.4 的 Llama 4 变更](https://github.com/vllm-project/vllm/releases/tag/v0.8.4)将启用的 Q/K 归一化从本分片拼接维改为各自 head 内统计，复用无权重算子不等于共享统计；NoPE 层现有的 Q 温度缩放只在 generation 配置缺项时按引擎最大长度决定是否默认启用，不是单条请求超阈值才打开。应固定 checkpoint、每层位置策略、归约维度与显式配置，分别回归短长输入与参考结果，并计验证与兼容保留成本；相等性或预算未验证时保留已验版本、显式配置或参考后端，不能由可加载或单次通过承诺全后端等价。 <!-- source-family:SF-2025-VLLM-0-8-4 -->
 
 vLLM 的系统切入点是：LLM Serving 的吞吐受 KV Cache memory utilization 强烈限制。如果 cache 管不好，GPU 上装不下足够多的并发请求，再强的 compute 也会空转。
 
@@ -37,8 +39,11 @@ PagedAttention 把请求的 KV Cache 切成 block，用 block table 做逻辑到
 Scheduler 决定哪些请求运行
 Block manager 决定 KV Cache 放在哪里
 Attention kernel 根据 block table 读取 K/V
-Output processor 处理采样和流式返回
+Model runner / sampler 从 logits 产生采样 token IDs
+Output processor 反分词、检查停止字符串并组织返回结果
 ```
+
+这里不能把采样与输出后处理混成同一职责：在所核的 `v0.19.0` Engine V1 历史快照中，[GPU model runner 的采样方法](https://github.com/vllm-project/vllm/blob/v0.19.0/vllm/v1/worker/gpu_model_runner.py#L3319)调用 sampler；[OutputProcessor](https://github.com/vllm-project/vllm/blob/v0.19.0/vllm/v1/engine/output_processor.py#L572)消费 Engine Core 返回的 token IDs，完成反分词与结果组织，而不是再次从 logits 选择 token。
 
 所以 vLLM 的系统问题不是单点算法，而是 “memory-aware scheduling”。
 
@@ -53,9 +58,9 @@ API process 接收和流式返回请求
 
 具体进程数量和类名会随版本变化，但控制面状态与 GPU execution 的分离是理解 serving engine 的关键。
 
-## 当前 V1 的稳定架构边界
+## V1 案例中的稳定架构边界
 
-按当前官方 V1 architecture，可以用三类进程理解：
+按本章核验时的官方 V1 architecture，可以用三类进程理解：
 
 ```text
 API server
@@ -70,7 +75,11 @@ GPU workers / model runner
 
 Data Parallel 时可能存在多个 API servers、Engine Cores 与额外 coordination；具体数量取决于 TP、PP、DP 配置。本章不把某个进程数写成永恒接口，重点是 ownership：HTTP lifecycle、scheduling state 和 device execution 不能由多个组件无约束地同时修改。
 
-V1 scheduler 使用 token budget 统一描述待处理工作，使 chunked prefill、prefix hit、Decode 与 speculative tokens 能进入同一调度框架。这比“Prefill queue 加 Decode queue”的静态想象更接近当前实现，但内部 policy 仍会继续演进。
+Worker 执行的第一项绑定也不是把 `local_rank` 直接传给 GPU API。设备顺序未重排时，局部 rank、所分配的物理设备、进程内可见编号可能恰好一致；容器或外层调度限制了可见设备后，它们各有含义。[vLLM v0.24.0 的设备映射](https://github.com/vllm-project/vllm/blob/v0.24.0/vllm/platforms/interface.py#L275-L328)先用逻辑编号查到已分配的物理设备，再映射为当前进程的可见编号，设备不在可见集时显式失败。通信组、设备拓扑和 `cuda:N` 不再因为都用整数就错绑；诊断时须分别记录分配与进程视图。内部映射不能增加外层授权，缺少一致信息时，应纠正分配或进程配置，不临时扩大可见设备。
+
+<!-- source-family:SF-2026-VLLM-0-24-0-WORKER-DEVICE-IDENTITY -->
+
+该 V1 scheduler 使用 token budget 统一描述待处理工作，使 chunked prefill、prefix hit、Decode 与 speculative tokens 能进入同一调度框架。这比“Prefill queue 加 Decode queue”的静态想象更接近该架构，但内部 policy 仍会继续演进。
 
 ### V0 到 V1：统一的是控制对象，不是阶段物理特征
 
@@ -88,17 +97,33 @@ V0 在缺失 feature、旧硬件或成熟 integration 上仍可能更稳；PD se
 层拆开两种 phase。应把 V1 alpha 的 feature gaps 和硬件边界留在历史证据中，而不是用后续 stable
 文档倒写成 2025 初始实现已经具备的保证。
 
+这里的 Engine V0/V1 是请求控制面的演进，不是 GPU Model Runner V1/V2 的版本轴：前者约束请求、调度和 KV 状态归属，后者负责把本轮工作变成设备执行。旧 runner 在新路径还没有覆盖原有功能或定制扩展时仍是合理过渡；[vLLM v0.34.0](https://github.com/vllm-project/vllm/releases/tag/v0.34.0) 已移除 GPU Model Runner V1，但 `vllm/v1/engine` 并未随之消失。升级时不能再用 `VLLM_USE_V2_MODEL_RUNNER=0` 恢复旧 runner；自定义 logits processors 等必须迁移并在目标组合验收。保留旧版是回退路径，不是本版本里的可切换执行模式。
+
 ### nano-vLLM 不是当前 vLLM V1 的架构说明
 
 nano-vLLM 用少量组件重现 request、scheduler、paged KV 与 model runner 的核心
 协作，适合阅读 Prefill/Decode 主路径；但它当前采用两个本地队列、Prefill-first
-且单轮 phase-exclusive 的调度模型。不能从这些类名和 policy 反向推断 vLLM V1
+且单轮 phase-exclusive 的调度模型（这里指第42～46章使用的2026-07-30案例快照）。不能从这些类名和 policy 反向推断 vLLM V1
 Engine Core 的完整行为。
 
 两者之间值得迁移的是问题，而不是一一对应的实现：谁拥有 request progress，谁
 预留 KV blocks，谁生成 execution metadata，谁在完成或抢占时提交/释放状态。
 第42～46章使用 nano-vLLM 回答最小机制，本章仍以 vLLM 官方 V1 文档和目标版本
 代码回答生产 engine 的具体架构。
+
+## 和 Continuous Batching 的关系
+
+Continuous Batching 让请求在 Decode iteration 之间动态进出。PagedAttention 让这种动态进出不会被连续显存分配拖垮。
+
+二者在 vLLM 中组合，分别减少 batch 空槽与显存分配障碍；这不是说动态 batching 只能采用分页实现。典型循环是：
+
+```text
+请求完成 → 释放 KV blocks
+新请求进入 → 分配新的 KV blocks
+batch 保持饱满 → GPU 利用率提高
+```
+
+这也是为什么第46章、第47章和本章应该连着读。Continuous Batching 解决 batch 空洞，PagedAttention 解决 KV memory 动态管理，vLLM 把它们组织成可用系统。
 
 ## 一个 Request 的 Engine 流
 
@@ -113,6 +138,14 @@ API server receives request
 ```
 
 若 block allocation 失败，请求不能假装已被调度；若 external KV load 尚未完成，model execution 也不能提前读取。Scheduler output 因此是计算计划和 memory reservation 的联合结果。
+
+用一个请求看清这些状态为何不能合并：已有6个位置的 KV、输入共10个 Token，本轮预算只允许计算2个新位置。Scheduler 可以批准位置6、7的工作，KV manager 必须先保证对应可写空间，worker 完成后计算前沿才从6推进到8；此时还未处理完整个 prompt，不能把预留成功当成完成，更不能提交下一 Token。下一轮到达10并得到最后位置的 logits 后，才有首个输出可采样。该输出 Token 被选中，也不等于它自己的 K/V 已经算出，通常要到后续 Decode 才写入。前沿、物理容量和已提交输出是三本有关联但不同的账；具体字段名由版本决定。
+
+即使缓存身份相同，也要区分仅要求续写和还要求返回 prompt logprobs 的请求。已有六个位置的 K/V 能供后续位置读取，却不等于已算出并保留了可评分输入位置的 log probability；这个版本的首个输入 token 返回 `None`。[vLLM v0.8.0 的历史实现](https://github.com/vllm-project/vllm/blob/v0.8.0/vllm/v1/core/kv_cache_manager.py#L91-L139)在全局启用前缀缓存时，仍让请求 prompt logprobs 的读路径返回零已算位置，由 scheduler 重新安排这些位置的工作，可以多轮完成。若另有同一输入和模型身份下可核的分数产物，是否可以复用它是另一份接口判断。批预算和首响应延迟也应按实际需要新算的范围计；不从全局开关或历史 tag 推出每种请求都会命中，更不把读旁路说成禁止写缓存。<!-- source-family:SF-2025-VLLM-V0-8-0 -->
+
+取消也遵守同一分工：API 已不再发送响应，不代表 in-flight kernel 已停止读取。逻辑上终止请求以后，仍需等设备依赖完成才能回收相关 block 和输入 buffer，否则新请求可能复用旧工作仍在访问的地址。第45～47章给出状态与页的细节，本章负责把释放条件接回整个请求循环。
+
+换一个分支：6 个旧位置逻辑上命中，但 KV 仍在远端，尚未成为本地可读前缀。即使 2 个目标位置的空间已预留，scheduler 也只能准备后续计划；还不能派发依赖未完成载入的模型读取。若请求在等待时取消，应撤掉尚未执行的工作，并把已交给异步消费者的引用留到完成。这样就能从「首 token 迟到」沿三本账定位：是状态未就绪，是执行没有发生，还是结果未提交。首次顺读可先到[背压和失败边界](#failure-与-backpressure)与[小结](#小结)；需要共享或更换 KV 的情形，再看下面的复用合同。
 
 ## 可复用 KV 首先是一份语义契约
 
@@ -150,6 +183,32 @@ SemPIC 是第三条分支的实验性证据：它让 LoRA-enabled Writer 通过�
 训练时的 KV gradient checkpointing 还以额外重计算换显存。这里吸收的是 cache
 composition contract，不把该预印本写成 vLLM 已支持的功能或生产收益保证。
 
+## Dynamic LoRA 进入 Runtime 后改变了什么
+
+第 30 章给出 merge 与动态 adapter 两种资产策略。Merge 后 runtime 看到的是
+独立完整权重；动态 LoRA 则让请求身份变成：
+
+```text
+base model revision + adapter revision
+```
+
+Serving engine 需要管理 adapter load/cache/eviction、base compatibility、rank 与
+target-module constraints，并保证 prefix cache key 包含 adapter identity。否则
+相同 token prefix 可能错误复用由另一组有效权重产生的 KV。
+
+Multi-adapter batching 也不是把任意 adapters 无成本混入同一 batch。Runtime
+必须让每个 token 使用对应低秩增量，kernel/layout 支持、同轮 adapter 数量和
+adapter working set 都会影响 batch efficiency。动态 adapter 提高共享 base 的
+资产密度，但把第 30、35 章的 lineage 与隔离要求带进 scheduler；是否 merge
+应由 workload、变体数量、更新频率和 SLO 共同决定。
+
+## 循环深度模型的状态与精确性
+
+复用先要核对状态身份；循环深度模型进一步把同一权重的重复执行变成不同的状态身份：KV要按实际参与的layer与recurrence plane分配和发布，而不是让所有plane等待永远不会写入的boundary-layer slot。普通全层布局在每层都参与时最简单；在Huginn这类prelude/recurrent/coda布局中，压紧live slot才真正释放并发容量。即使搬移不改任何值，新增容量会改变batch成员与GEMM形状，因此“同输入、同batch下逐bit不变”不能升级为不同负载下输出完全一致。
+
+这也改变优化验收的切面：CUDA Graph只消重复host launch，不消GPU内每个小kernel的执行时间；融合算子需保目标后端的reduction顺序与实际rounding点，而不是只保数学等式。缓存带随机初态的循环模型时，以seed、位置与channel生成noise可去掉prefix命中造成的抽样顺序偏移，但GPU上suffix-only prefill仍可能因矩阵行数不同而改token。[ExactLoop的有限实验](https://arxiv.org/html/2611.05150v1#S4)支持这些分责，不证明任意硬件/stack逐bit复现或质量无损；小样本通过、均值加速也不替代足够精度的质量检验、TTFT/TPOT取舍与失败恢复。不能确认布局、采样或数值身份时，保原布局、cold prefill及已验收kernel路径。
+<!-- source-family:SF-2026-ARXIV-2611-05150 -->
+
 ## KV Cache 从 HBM 分配器演化为分层数据面
 
 PagedAttention 最初解决的是单个 GPU 内部的逻辑 block 到物理 HBM block 映射。随着
@@ -178,10 +237,20 @@ object-store workload identity 与 DP-replica-aware offload region，是这一�
 系统原则：**一旦 KV 跨越 device boundary，cache key、replica ownership、credential
 boundary 与 observability 就成为正确性协议，而不再只是性能参数。**
 
+缓存布局还决定一次能搬哪些字节。按层保存的缓存适合逐层计算，connector 若要以 block 为单位搬运多层，就要重新选择物理维度顺序。[vLLM 0.12.0 的跨层 KV 布局](https://github.com/vllm-project/vllm/pull/27743)在 connector 主动选择、只有一个统一的 AttentionSpec 组且 backend 能声明含 layer 维的 stride 时，才为各层分配同一个底层张量。Attention 仍按原形状消费逐层视图，connector 则登记整张量。一个 block 的各层数据能否连续搬运取决于实际 stride；统一分配本身不改变逻辑内容。若条件不满足，保留通用的逐层登记。启用前要分别核 reader 是否能读该布局、传输是否完成、在途引用是否已释放，再用实际搬运开销和延迟判断是否值得切换。<!-- source-family:SF-2025-VLLM-0-12-0-CROSS-LAYER-KV -->
+
+远端 KV 还应在解释详细元数据之前核对双方支持的版本和类型。[vLLM 0.13.0 的 NIXL 握手](https://github.com/vllm-project/vllm/pull/29503)先解码外层消息，比较默认启用的兼容指纹；按 vLLM 与 connector 的版本、模型及其维度、数据类型和 attention backend 等显式字段，尽早拒绝已知不匹配，再解析详细元数据。TP 度数、块大小和物理缓存布局由各受支持传输路径后续检查，不属于这份指纹。调用方仍须分别验收访问资格、传输完成和数据可消费；不能匹配时，失败应保留明确阶段，按实际服务约束选择隔离或计算回退。 <!-- source-family:SF-VLLM-0-13-NIXL-COMPAT -->
+
+具体到调度，“在较慢层找到了”与“现在可以读取”是两个状态。Host 容量足够时，单层只需确认本地块有效；引入次级存储后，[vLLM v0.22.0 的分层管理器](https://github.com/vllm-project/vllm/blob/v0.22.0/vllm/v1/kv_offload/tiering/manager.py#L183-L293)可从较慢层启动向 host 主层的提升，期间让调度器稍后重试。主层就绪才可发起后续 GPU 读取，并不等于 GPU 已收到数据；本次返回不可用也可能是主层没空间启动提升，不证明所有层都缺块。向多个次级层异步写出时，[主层分别保留每笔读引用](https://github.com/vllm-project/vllm/blob/v0.22.0/vllm/v1/kv_offload/tiering/manager.py#L417-L464)，工作收尾才释放相应引用，避免上层回收仍在被读取的块。多层因此增加排队、占位与搬运；负载不值得等待时，单层缓存或重算仍是有效退路。
+
+<!-- source-family:SF-2026-VLLM-0-22-0-TIERED-KV-READINESS -->
+
 分层 KV 可以用容量换取 HBM 命中率，并提高跨请求或跨实例复用机会；代价是远端延迟、
 序列化与网络带宽进入 token critical path，stale cache 和跨租户泄漏风险也更高。因此
 是否启用 offload 不能只看峰值吞吐，而要同时测量目标 workload 下的 hit rate、P99
 首 token 延迟、恢复行为、隔离边界和对象存储成本。
+
+单机上还有一个与请求级 KV block 分配不同的启动约束：CUDA Graph 要先看到稳定的缓存地址，物理缓存若按捕获前的估算一次分完，就要用保守留白吸收后续 graph、workspace 和临时峰值；共享 GPU 或暖机路径不足以覆盖运行负载时，这份留白仍有价值。[vLLM v0.34.0 的 extensible KV cache](https://github.com/vllm-project/vllm/pull/56492) 在支持的 CUDA/ROCm 路径上先保留虚拟地址范围，仅映射暖机实际触及与捕获所需的页；暖机记录临时峰值，捕获后按可用显存扣除峰值预留与余量，由各 worker 可兑现的 block 数[定容量并提交到原址](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/engine/core.py#L380-L420)，再供 scheduler 和 connector 使用。这是初始化定容，不是随请求自动伸缩，也不是另一套 KV layout 或逻辑 block 分配算法。共享 GPU 仍应保留显式利用率上限，净收益不足可关闭新路径；默认开启时不支持的组合会回到旧 sizing，显式强制启用不支持的组合则会在启动时拒绝。作者的 GB200 对照在相同显式 `0.92` 下容量反而略减，发行说明也报告部分高并发模型的 TPOT 上升，不能由更大的默认池推出普遍加速或不会 OOM。
 
 分层状态继续扩展后，release unit 也不能只写成“KV backend 版本”。同一 request 的 cache layout、tier
 policy、Pipeline connector handshake、scheduler accounting、frontend/parser 与 input validation 必须解析到
@@ -208,6 +277,8 @@ reasoning 或 UTF-8/config validation 差异。vLLM v0.23.0 为这些 owners 同
 
 这把 KV location 与 compute placement 变成联合状态。Cache manager 拥有每段 KV 的 identity、residency 和可见 epoch；hybrid scheduler 决定 CPU/GPU token partition 与负载平衡；CPU partial-result producer 和 GPU concatenation consumer 必须遵守层内、层间 dependency，只有两侧完成信号齐备才能推进 token frontier。CXL 或更大 host memory 可以扩大容量，却不能消除 NUMA、带宽和同步成本。
 
+“部分 Attention 合并”也不是把两个分别归一化的输出直接相加：两侧看到的 key 集合不同，各自 softmax 分母也不同。若把同一 query 的可见 keys 分区，两侧需同时提供局部归一化统计，才能按其在全局分母中的权重合并 Value 加权和；原理同第14章的分块 online softmax。具体实现可以改变中间表示，但不能丢掉这个全局归一化依赖。分区可并行，最终输出仍必须等候两侧所需统计与数据。
+
 收益来自少搬数据并同时使用 CPU/GPU，代价是 CPU throughput、跨设备同步、partial-result merge、动态失衡和 host-memory ceiling 都进入 critical path。GPU 能容纳 working set、CPU 明显过慢、互联抖动或依赖协议无法验证时，应回退 GPU-only attention 或普通 whole-cache offload。作者报告的速度只绑定其模型、硬件、长度和实现，不是 vLLM 当前功能或通用 serving 结论。
 
 <!-- source-family:SF-2026-ARXIV-2604-18529 -->
@@ -233,24 +304,9 @@ OasisKV 的 vLLM prototype、H100/RoCE 与指定长上下文实验支持机制�
 multi-tenant arrival 或 tail SLO 下的净收益。Whole-cache offload 在链路充足、实现简单时仍成立；HBM 足够或
 selector 不可信时 dense residency 最可靠。
 
-## Dynamic LoRA 进入 Runtime 后改变了什么
+## 异步执行：提前准备，不提前提交
 
-第 30 章给出 merge 与动态 adapter 两种资产策略。Merge 后 runtime 看到的是
-独立完整权重；动态 LoRA 则让请求身份变成：
-
-```text
-base model revision + adapter revision
-```
-
-Serving engine 需要管理 adapter load/cache/eviction、base compatibility、rank 与
-target-module constraints，并保证 prefix cache key 包含 adapter identity。否则
-相同 token prefix 可能错误复用由另一组有效权重产生的 KV。
-
-Multi-adapter batching 也不是把任意 adapters 无成本混入同一 batch。Runtime
-必须让每个 token 使用对应低秩增量，kernel/layout 支持、同轮 adapter 数量和
-adapter working set 都会影响 batch efficiency。动态 adapter 提高共享 base 的
-资产密度，但把第 30、35 章的 lineage 与隔离要求带进 scheduler；是否 merge
-应由 workload、变体数量、更新频率和 SLO 共同决定。
+前面改变了状态放在哪里；另一个独立问题是 CPU 何时准备下一轮输入。GPU 正在执行本轮时，如果下一轮大部分 metadata 已可确定，CPU 可以先准备不依赖未知结果的部分，再用真实采样结果补齐。重叠节省等待，却不能把猜测变成已提交的模型输出。
 
 在[请求生命周期的Host critical path边界](./42-what-happens-during-inference.md)下，一个单node engine分支可只提前一轮预测continue、准备metadata与输入buffer，等真实sampled token早反馈回填；再把vocab-sharded logits经all-to-all转成sequence分片，让各worker完成自己的采样。[Albireo的受限单node路径](https://arxiv.org/html/2606.01927v1#S4)还保iteration length、结束后的多余block回收、padding丢弃及统一RNG消费，预测不拥有token提交权。RNG副本、通信与异步状态均增加费用，收益随TP、batch和fabric变化，TTFT可基本不变；多node/PP、取消或采样一致性未验时，保同步准备、原sampling和已验TP，不把吞吐均值或作者生产观察授为通用SLO。<!-- source-family:SF-2026-ARXIV-2606-01927 -->
 
@@ -279,7 +335,7 @@ commit 机制。
 
 异构生成stage也不能仅按最后一个token stage判断请求完成：AR、codec与diffusion各保自己的调度和state，外层orchestrator只拥有admission、stage推进、sticky replica、abort及client progress，重payload由connector搬运。下游可先接placeholder，再随upstream chunk经data-plane计算，而不为每chunk重复control-forward；client-emitting结果与下游输入分开，只有声明的final-output stage集合全部drain才结束请求。长期session再增加独立身份、retention与fence，不把latent buffer混进engine KV。[vLLM-Omni的有限对照](https://arxiv.org/html/2610.09307v1)支持这条异构runtime分工，不认证全部pipeline默认或取消/会话安全；MRv2仍有启动guard和高并发失败，更多音频replica亦会使高负载RTF退步。Warm-cache语音、不同硬件/recipe与one-session health不可当完整质量或tail SLO，input/output、所有engines、connector、session驻留与全部冷/热成本须分别计价。状态、chunk或质量失配时回full-payload handoff、较窄已验收pipeline和独立输出/控制gate，不由统一runtime签发物理effect或普遍加速。<!-- source-family:SF-2026-ARXIV-2610-09307 -->
 
-### 从重建进程到恢复执行状态
+## 从重建进程到恢复执行状态
 
 容器镜像、权重缓存和预热副本分别减少软件安装、model load 与容量到达等待；当 kernel warmup、graph compile、
 CUDA context 和 runtime setup 本身已进入冷启动 critical path，下一步才是保存 host 与 device execution state：
@@ -303,25 +359,19 @@ NVIDIA Dynamo Snapshot 证明了 single-GPU preview 路径可以保存这类状�
 multi-GPU/multi-node 与 live-traffic 空白。本章因此吸收 restore contract，不保留厂商 startup multiplier，也不把
 preview 写成 vLLM 当前稳定能力。
 
+保留一个sleeping engine也不等免费保留容量：权重/KV可以卸出，CUDA context与重复kernel binaries却可能继续占HBM，模型数增加时会挤掉active请求状态。[PhOSv1论文的受限测量](https://arxiv.org/html/2610.39999v1#S3)把这些常驻项与wake时才分配的model buffer分开，以daemon的API remoting共享context/去重binary、用placeholder和host checkpoint保恢复线索。相关preview代码早已有这类机制，本次只采用新论文给出的资源与兼容边界，不声称机制于本窗全球首次。LFU与总memory cap是有限容量控制，不让无限模型免费驻留；launch remoting有开销，共context假设engine受信任，不提供不可信租户隔离，CUDA Graphs尚不支持。单server八A800配置的测量实际均在单GPU，10model低率十分钟Poisson trace与16/23model的启动/内存人口不能拼成任意负载收益；queue/coldmiss也影响TTFT，连接时间不等完整启动。初始化、driver/context service、host/device checkpoint、buffer与weights恢复、所有重连和回归均付费；兼容性、隔离或净预算不合时保独立context、原sleep/冷启动与前述snapshot gate，不从较少resident bytes批准生产autoscaling或SLO。<!-- source-family:SF-2026-ARXIV-2610-39999 -->
+
 ## Failure 与 Backpressure
 
 Serving engine 还必须处理客户端断开、GPU worker failure、KV load failure、queue overload 和 tokenizer/model mismatch。Backpressure 应在 admission 和 queue 层显式表现，而不是等待 HBM allocation 失败。
 
 正确性测试要覆盖 prefix hit/miss、block reuse、preemption、cancellation 和相同 prompt 在不同 batch composition 下的输出一致性；性能测试则绑定目标版本，因为 scheduler 与 cache manager 正在快速变化。
 
-## 和 Continuous Batching 的关系
+## 从机制演进到系统设计
 
-Continuous Batching 让请求在 Decode iteration 之间动态进出。PagedAttention 让这种动态进出不会被连续显存分配拖垮。
+vLLM 这类 engine 的职责从单一 CUDA Serving 扩展到多 backend 后，执行身份必须包含 compiler/runtime version、dispatch target 与真实 kernel path。平台声明“允许使用某 accelerator”不能替代 observed dispatch receipt，否则性能和正确性都无法归因。
 
-二者组合起来，才形成高吞吐 serving：
-
-```text
-请求完成 → 释放 KV blocks
-新请求进入 → 分配新的 KV blocks
-batch 保持饱满 → GPU 利用率提高
-```
-
-这也是为什么第46章、第47章和本章应该连着读。Continuous Batching 解决 batch 空洞，PagedAttention 解决 KV memory 动态管理，vLLM 把它们组织成可用系统。
+更多 backend 提高可移植性，却增加 feature gap、fallback silence 与 profile drift。目标设备或 kernel 未被运行时证据确认时，应回到已验证 backend 或明确标记 CPU/GPU fallback；framework 名称本身不拥有硬件执行事实。
 
 ## vLLM 和其他引擎的边界
 
@@ -342,28 +392,20 @@ vLLM 把许多系统复杂度封装起来，但使用者仍然需要理解底层
 ## 本章在知识树中的位置
 
 ```text
-KV Cache
-→ PagedAttention
-→ Continuous Batching
-→ vLLM
-→ KServe LLM / AI Platform
+KV Cache → PagedAttention：状态放置
+可变长请求 → Continuous Batching：迭代选工作
+两者在 vLLM engine 合作 → 可接入 KServe LLM / AI Platform
 ```
 
 vLLM 是从单个推理优化走向 production serving engine 的关键节点。
-
-## 从机制演进到系统设计
-
-vLLM 这类 engine 的职责从单一 CUDA Serving 扩展到多 backend 后，执行身份必须包含 compiler/runtime version、dispatch target 与真实 kernel path。平台声明“允许使用某 accelerator”不能替代 observed dispatch receipt，否则性能和正确性都无法归因。
-
-更多 backend 提高可移植性，却增加 feature gap、fallback silence 与 profile drift。目标设备或 kernel 未被运行时证据确认时，应回到已验证 backend 或明确标记 CPU/GPU fallback；framework 名称本身不拥有硬件执行事实。
 
 ## 自检问题
 
 1. 为什么 vLLM 不能只理解为 PagedAttention？
 2. vLLM 的 scheduler 和 block manager 分别解决什么问题？
-3. Continuous Batching 和 PagedAttention 为什么互相依赖？
+3. Continuous Batching 和 PagedAttention 为什么互补，而不是只能共同使用？
 4. vLLM 和 TensorRT-LLM 的关注点有什么不同？
-5. 当前 V1 中 API server、Engine Core 与 worker 的 ownership 怎样划分？
+5. 本章核验的 `v0.19.0` Engine V1 中，API server、Engine Core 与 worker 的 ownership 怎样划分？
 6. 为什么 scheduler output 同时也是 memory reservation decision？
 7. KV Cache 跨越 HBM、host memory 与 object store 后，为什么 ownership 和 identity 会成为正确性问题？
 8. vLLM 在 AI Platform 中通常处在哪一层？
@@ -372,11 +414,15 @@ vLLM 这类 engine 的职责从单一 CUDA Serving 扩展到多 backend 后，�
 
 ## 小结
 
-vLLM 将 request lifecycle、token scheduling、KV block ownership 和 GPU execution 组织为一个 Serving engine。PagedAttention 是历史起点，V1 Engine Core 才是理解当前系统组合的中心。
+vLLM 将 request lifecycle、token scheduling、KV block ownership 和 GPU execution 组织为一个 Serving engine。PagedAttention 是历史起点，本章采用的 V1 Engine Core 案例则说明这些机制如何围绕请求状态组合。它们可以分层改进，却必须共同满足“先准备可读写状态、再执行、按依赖提交与释放”的条件。
 
 第51章继续比较另一种 runtime 抽象：当请求之间存在可复用的程序结构和 prefix tree 时，scheduler 还可以利用哪些信息。
 
 ## Review notes
+
+- `SF-2026-ARXIV-2611-05150` — Daily2026-11-05补Nov04；exact-v1 §1–6必要，2+2+2=6，缓存/数值正确性受影响域深入。仅live-plane覆盖、同batch数值与变batch身份、position-noise不等GPU冷/热bitexact；保87/1319反转、小样本/packed质量界、TTFT/TPOT与PD错误处理不matched、Poisson失败与全部费用，不授普遍加速/质量保证。未核实现/复现。root R1准入/R3必要与actualowner窄PRE通过；nov05_daily_author实际SAVE后自读，sole actualPOST待root，不预本日完成。
+
+- `SF-2026-ARXIV-2610-39999` — Daily2026-10-31/Oct30新论文受限测量事件，原2+2+2=6；root实际读exact-v1 §3–5/currentabs/notice/Fri30日组，作者复用必要层，不冒称同附件亲读。作者另有限核官方README/单commit身份，July created/pushed/commit不代当时公开，代码核心first未定不计本窗机制新；只采用sleep驻留资源/受信任daemon与launch兼容边界，人口/费用/无Graph/非隔离近正文。未核代码/复现，依root双锚窄授真实保存并完整新增/直接双侧/本人注自读，待一次actualPOST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
 
 - `SF-2026-ARXIV-2606-01927` — Daily2026-06-03补Jun02自然日；exact-v1必要Source、完整actual-owner/PRE及日期准入见本日SUP_MODEL_B4_20261024与SUP_NEXT_REVIEW_20261024。只落实已独核通过的受限机制及主要反侧，未核代码或复现；root实际读取完整直接两侧后按批准稿保存，非writer `jun03_next_reader` 已真实读取完整新增、完整直接两侧与本人注，唯一actualPOST通过（本日SUP_NEXT_REVIEW_20261024，末项R20）；本句只同步既成结果，不授完整DAY。
 
@@ -420,6 +466,8 @@ Primary-source 校验入口：
   https://arxiv.org/abs/2608.08097
 
 - `SF-2026-ARXIV-2610-09307`，vLLM-Omni，Experimental：supplement_20260311实际exact-v1 §2.1–2.6与§5.1–3/5.6必要原证审阅，评分2+2+2=6；root必要Source及Ch50实际完整PP/restore邻接逐字PRE通过，确认差额后深入异构stage控制/数据/会话与final-output集合分责。MRv2失败、replica反退、冷缓存/单fixture和全链成本近文，不授全部pipeline/取消/会话安全或普遍加速。root非写入者已actual顺读253–316完整邻接/新增276及本人416注，回对必要源，POST通过；不预授本日完成。https://arxiv.org/html/2610.09307v1
+
+- `SF-2026-VLLM-0.34.0` — Weekly 2026-W47，GitHub release 归属 2026-11-17（北京时间）。[发布说明](https://github.com/vllm-project/vllm/releases/tag/v0.34.0)、[Runner PR #63373](https://github.com/vllm-project/vllm/pull/63373) 与 [KV PR #56492](https://github.com/vllm-project/vllm/pull/56492) 对照精确 tag 的启动校验、worker 暖机/捕获和 Engine Core 最终提交。评分 `2+2+2=6`，对实际启动资格和内存正确性局部深入。只采 Engine 与 Runner 分离、启动保址及尺寸收敛；保留同利用率容量反例与高并发 TPOT 反侧，不复现、不授生产组合兼容或 OOM 保证。独立 PRE 通过，保存后自读；实际写后复核见本周报告。
 
 ### Daily Books delta trace（2026-06—08）
 

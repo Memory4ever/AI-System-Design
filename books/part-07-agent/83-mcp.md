@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part VII Agent：从回答问题到执行任务
 **Stable Knowledge Node ID:** `AGENT-MCP`
 **Legacy Chapter:** Ch79
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 模型与工具、数据源、上下文之间的标准连接层。
 
@@ -11,10 +11,11 @@
 
 MCP 标准化了什么，又没有标准化什么？Host、Client、Server 为什么要分开？接入一个 MCP Server 是否意味着其 tools/resources 已经可信并获得授权？
 
+前一章已经区分角色、消息与协作状态；即使分工明确，各参与者仍可能使用不同的数据接口和工具协议。本章接手的是连接与解释边界：先让双方知道“向谁、用什么格式、在什么生命周期下请求什么”，再检查这些声明能否进入真实执行。协议统一不能倒推出协作策略相同，也不能代替第78章的动作授权。
+
 本章的核心判断是：**MCP 标准化 AI host 与能力提供方之间的发现、消息、生命周期和协商接口；它降低 M×N 集成成本，但不替代 tool semantics、authorization policy、workflow reliability 或 server trust assessment。**
 
-> 时效边界：本章同时区分 MCP `2025-11-25` 的已部署 session contract 与
-> `2026-07-28` 最新稳定 request contract。规范稳定不代表各 SDK/server 已完成迁移。
+> 版本边界：本章对照 MCP [`2025-11-25` 的会话合同](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)与 [`2026-07-28` 的逐请求合同](https://modelcontextprotocol.io/specification/2026-07-28)。版本写法固定在这次对照；实际部署仍须核对 SDK 与 server 支持的 revision。
 
 ## 为什么需要协议层
 
@@ -25,6 +26,8 @@ integration_count ≈ applications × capability_providers
 ```
 
 共同协议把双方约束到稳定 primitives 和 lifecycle，使 host 与 servers 可以相对独立演进。它类似“连接层标准化”，不是把所有业务 API 统一成同一种语义。
+
+例如3个应用各接4个能力提供方，逐对适配要维护12条连接关系；若每个应用和提供方各实现一个公共协议接口，协议侧约为3+4个适配入口。这里减少的是重复的发现、编码与生命周期处理，不是消灭12种实际业务关系：字段含义、权限和错误恢复仍须双方约定，公共协议的版本升级也会带来新的兼容成本。
 
 ## Host、Client、Server
 
@@ -82,9 +85,22 @@ Primitive 类型不是安全等级。Resource 可能泄密，Prompt 可能包含
 
 当 Resource 承载可交互页面时，还应区分资源可读、页面仍驻留与业务结果已保存。短时页面随隐藏销毁可减少资源占用；长任务编辑器可向特定 Host 显式请求后台保留，但空长轮询不应被当作业务进展无限续期。[ZCode 的固定实现](https://github.com/zai-org/zcode-plugins/commit/d33f6c0ce7b011147410e3141329e2d865ec6a22)用资源 `_meta.ui.backgroundRetention` 声明和仅取得实际任务时回传的 `_meta["zcode/activity"]` 更新活性；这些是 host-specific 扩展，不是 MCP 标准或任意 client 都识别的保证。回收会丢失未保存页面内存，因此驻留许可不等于 durable storage，也不证明工具副作用已提交；无法协商时应保存/重建状态或使用前台简单路径。metadata/contract test 只证明该声明与任务标记，host 回收及跨平台安全另需验证。<!-- source-family:SF-2026-ZCODE-BOUNDED-BACKGROUND-RETENTION -->
 
+### Human-readable 与 Structured Result 不能互相替代
+
+发现接口后，还要确认“结果交给谁消费”。给人看的摘要帮助判断，供程序读取的字段参与后续计算；二者可以表达同一次调用，却不一定包含相同信息。比如摘要只有“找到一行”，下游计算真正需要的可能是这一行的数值、单位和来源。
+
+协议 adapter 常把 tool result 的短摘要当成完整结果，这在 tool 只返回一种表示时足够；当同一响应同时包含
+`content` 与 `structuredContent`，摘要中的“找到一行”不等于那一行的字段、类型和 provenance 已送达模型。
+adapter 应默认保留两种表示，只有完整文本能解析为与结构化值规范等价的 JSON 时才去重，并把未内联的结构化
+payload 纳入同一 spill/recovery 路径。保守保留会增加 context 与重复信息，精确 canonicalization 又有数字表示、
+字段顺序和转义边界；因此不能用语义相似或解析后的浮点近似证明等价。只有 schema 明确、单一表示完备时，较轻的
+单通道路径仍合理。
+
+<!-- source-family:SF-2026-KIMI-CODE-3654 -->
+
 ## Lifecycle 与 Version Contract
 
-在仍广泛部署的 `2025-11-25` 规范和对应 SDK 中，基本 session 流程是：
+在使用 `2025-11-25` 规范及相应 SDK 的部署中，基本 session 流程是：
 
 ```text
 connect
@@ -97,40 +113,13 @@ connect
 
 Client 与 Server 必须处理不支持的 version/capability，而不是猜测兼容。Tool/resource identity 还需要 server identity 与 version，否则同名工具在不同 server 上可能有完全不同语义。
 
-会话已建立，也不代表多个 server 的工具目录同时完整就绪。启动时等待所有连接 settle，使首轮发现基于全部连接尝试的终态，失败的 server 仍不能提供工具；在集合小且首轮必须确认全部能力时很合理，最慢 server 却会阻塞整个首 turn。另一分支在后台建立连接，只为首轮发现提供有界等待，让模型先消费 ready subset。此时缺少工具可能仅表示“这次视图尚未就绪”，不能直接解释为 server 不存在或永久没有该能力；后续发现与连接管理必须分别记录完成条件，部分就绪更不能授予调用权限。
-
-[MiMo-Code 的固定实现](https://github.com/XiaomiMiMo/MiMo-Code/pull/2657)只把 startup Deferred 的等待限制为3秒，其后的 host refresh 仍可能同步建立连接，所以这不是 `tools()` 的端到端3秒 SLO。通常管理访问等待全 settle，`clients(context)` 则可返回捕获的 turn 视图，不能概括成所有 accessor 一律等待。它以视图变化、重试及取消清理的成本换较早开始，localhost 手动释放慢连接的 fixture 只验证子集到后续完整视图，不证明公网时延或完整生命周期无泄漏。首轮必须用齐目录、或后续重发现无法确认时，应保留全 settle 或明确 defer，避免把早期缺项固化成模型的能力判断。<!-- source-family:SF-2026-GITHUB-MIMO-CODE-PR2657 -->
-
-在仍使用旧session式SDK的部署中，还须把“响应流断了”与“能力会话已经失效”分开。[一个固定连接管理实现](https://github.com/MoonshotAI/kimi-code/pull/4283)将SSE重连耗尽作为weak evidence，先以有界ping探测；stdio子进程退出则直接进入失败恢复。首次连接失败时工具从未注册，不能指望只有调用工具才触发的healing补救，因此需要独立的连接恢复入口。新旧连接、探测、关闭及OAuth失效处理按server串行或join，并用attempt身份丢弃旧回调，才不会由迟到失败覆盖新连接。这增加退避等待和生命周期状态；配置/协议/静态凭据错误不应无限重试，需重新授权的连接先停用。该实现只对workspace baseline启用自动恢复，局部HTTP回归不证明任意server可用性；重连成功也不证明先前工具副作用没有提交，动作协调仍回第78章。<!-- source-family:SF-2026-KIMI-CODE-OCT27 -->
-
-### 协议比较必须拆开五类契约
-
-用 transport 或产品名称给 Agent protocol 分类，会把不同层的问题混在一起。更稳定的比较坐标是：counterparty 决定谁与谁通信，payload 定义传递什么，interaction state 描述请求、流式和回调如何推进，discovery 负责能力如何被找到，schema 则约束数据与错误的可解释性。认证、delivery、ordering、backpressure 与 effect semantics 仍是横跨这些维度的独立保证，不能从“同属一种协议”推导互操作。
-
-Protocol adapter 拥有五维映射与 version negotiation，session/runtime owner 持有 delivery、ordering 与 backpressure，policy owner 仍决定 authorization 与 effect commit。
-
-在单进程 Agent 中，配置、连接和动作执行往往由同一应用持有，这种实现简单且便于排障。嵌入 IDE 或接入外部客户端后，则应分别确认配置来源、MCP 连接执行者与动作执行者。客户端传来 URL、headers 或 stdio command，只说明配置从哪里来，不证明连接或工具调用已转移到客户端；保留同一个 tool name/schema 而更换 backend，也只保留参数接口，不保证工作环境、权限和生命周期等价。
-
-同一 Session 内改变 MCP 选择，还要把 requested settings、实际连接与 catalog 投影分开版本化：保留原 AgentDefinition、Skills 和审批 policy，显式配置命令只推进 Session-local revision，并沿原 Runtime 对账。[Qwen Code 的固定管理合同](https://github.com/QwenLM/qwen-code/blob/4ee2bb4e4744c2f688401eb4f00cf5791bd1e9eb/docs/design/2026-10-22-managed-session-mcp-management.md)要求 restart 先取得旧连接 release receipt，再取得新 configuration receipt；refresh catalog 不能代替这两项证据。unknown 原命令保留 identity、阻塞冲突变更，read-only 管理查询也不应隐式唤醒 cold Session。额外 revision、receipt 和 owner 绑定增加维护成本；简单固定目录仍可保留，无法核对原操作时拒绝变更，而不是在另一 daemon 或 Runtime 重做。该合同不证明任意客户端、执行环境或已在途 tool 的安全热切换。<!-- source-family:SF-2026-QWEN-CODE-MCP-MANAGEMENT -->
-
-[Kimi CLI 0.68 的固定实现](https://github.com/MoonshotAI/kimi-cli/tree/d5ae5b809d19086db2d823ca6f1997bd68c3db2d/src/kimi_cli/acp)展示了这两条不同路径：ACP 客户端提供的 MCP 配置由 CLI 转换并建立 FastMCP 连接；Shell 则只在 local 模式、客户端声明 terminal 能力时改由客户端终端执行，执行前仍请求原 runtime approval。委托执行增加了 session/terminal handle 关联、输出截断、超时和清理责任；timeout 中显式 kill 与 finally 中 release 不是同一件事，取消后释放 handle 也不能自动证明进程已停止。无法确认执行状态时应走第81章的恢复/协调路径，而不是仅凭客户端能力声明重复提交。该静态实现只支持所述分支，不证明任意客户端的隔离、终止或生产可靠性；协议版本、执行环境或 backend 改变后仍须重新验证。<!-- source-family:SF-2025-MOONSHOT-KIMI-CLI-0-68 -->
-
-这套 taxonomy 适合定位缺失契约，却不是新标准。实际接入仍需逐协议验证版本协商、session/handle 生命周期、失败重试和授权边界；映射不完整时应使用 adapter 或拒绝连接，而不是猜测相等语义。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2606.19135 -->
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-22733:start -->
-分别手写 HTTP/SSE/OpenAPI 与 MCP 适配器，在接口很少时最透明；规模扩大后，两套参数、返回值和错误 schema 容易漂移。一个条件分支以同一 typed skill definition 生成两类 adapter，让 schema identity 共享唯一来源。生成层只拥有类型与接口一致性，transport runtime 仍拥有 streaming、cancellation 和 lifecycle，policy owner 继续拥有 authorization 与 effect commit。
-
-共享生成器减少 boilerplate，却增加 generator revision、最低公分母抽象和 transport 特性泄漏风险。exact-v1 只验证作者框架的 boilerplate、feature parity 与有限 compatibility，不证明生产授权或完整生命周期语义。某一 transport 的 streaming、capability 或 failure contract 无法安全表达时，应保留独立 adapter，并用 contract tests 和 schema diff 防漂移，而不是强制共用实现。
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-22733:end -->
-
 ### Update 2026-07-29 — 从连接会话到显式请求契约
 
 `2026-07-28` 已成为正式稳定规范。它移除了协议级 session、`Mcp-Session-Id` 和
-`initialize` / `initialized` 握手，要求每个请求通过 `_meta` 携带 protocol version、
-client capabilities 与 client identity，并以必需的 `server/discover` 发现 server
-支持的版本、capabilities 和 identity。跨调用状态不再隐含在连接里，而由 server
+`initialize` / `initialized` 握手，要求每个请求通过 `_meta` 携带 protocol version 与
+client capabilities，并建议携带 client identity。Server 必须实现 `server/discover`，
+供 Client 发现支持的版本、capabilities 和 identity；Client 可选择预先调用，
+而非必须先完成一次发现握手。跨调用状态不再隐含在连接里，而由 server
 创建的显式 handle 作为普通 tool argument 传递。
 
 这不是“无状态 server 不再需要状态”。它把状态的归属从 transport session
@@ -150,6 +139,10 @@ server 必须显式设计 handle 的 ownership、TTL、撤销和幂等性；断�
 边界：MCP 可以协商连接能力，却仍不替代 workflow 的 durable state、重试策略
 和 side-effect recovery。
 
+断流后重发与“服务端明确还不能完成”是两种情况。[正式规范的多轮请求](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr)只允许工具调用、资源读取和提示词获取返回 `input_required`。客户端若决定继续，用新的请求 ID 发同一操作；如果服务端请求了补充输入，就先在自己的授权边界内取得输入，再带上对应的 `inputResponses`。若服务端给了 `requestState`，只能原样回传，不能自行解释。新版普通结果标为 `complete`，旧协议响应缺 `resultType` 时也按 `complete` 兼容，不能误入等待输入。这样用额外往返换取不依赖连接的显式续接；协议状态不是业务状态句柄，也不能代替执行授权、重试幂等或副作用验收。
+
+<!-- source-family:SF-2026-MCP-2026-07-28-MRTR -->
+
 `subscriptions/listen`、trace context、cache hints 与移入官方 extension 的 tasks
 说明协议正在把长时交互、可观测性和缓存建议从隐式连接行为改写为显式契约。
 Roots、Sampling、Logging 和 HTTP+SSE 则进入 feature lifecycle 的 deprecated
@@ -157,6 +150,15 @@ Roots、Sampling、Logging 和 HTTP+SSE 则进入 feature lifecycle 的 deprecat
 已经同步迁移。官方 TypeScript SDK 迁移指南仍要求显式 opt-in，旧实现也可能继续
 使用 2025-era handshake，因此生产部署必须按目标 SDK 与 server 的实际 revision
 做 capability probe、兼容测试和分阶段迁移。
+
+### 兼容旧会话实现时的就绪与恢复
+
+会话已建立，也不代表多个 server 的工具目录同时完整就绪。启动时等待所有连接 settle，使首轮发现基于全部连接尝试的终态，失败的 server 仍不能提供工具；在集合小且首轮必须确认全部能力时很合理，最慢 server 却会阻塞整个首 turn。另一分支在后台建立连接，只为首轮发现提供有界等待，让模型先消费 ready subset。此时缺少工具可能仅表示“这次视图尚未就绪”，不能直接解释为 server 不存在或永久没有该能力；后续发现与连接管理必须分别记录完成条件，部分就绪更不能授予调用权限。
+
+[MiMo-Code 的固定实现](https://github.com/XiaomiMiMo/MiMo-Code/pull/2657)只把 startup Deferred 的等待限制为3秒，其后的 host refresh 仍可能同步建立连接，所以这不是 `tools()` 的端到端3秒 SLO。通常管理访问等待全 settle，`clients(context)` 则可返回捕获的 turn 视图，不能概括成所有 accessor 一律等待。它以视图变化、重试及取消清理的成本换较早开始，localhost 手动释放慢连接的 fixture 只验证子集到后续完整视图，不证明公网时延或完整生命周期无泄漏。首轮必须用齐目录、或后续重发现无法确认时，应保留全 settle 或明确 defer，避免把早期缺项固化成模型的能力判断。<!-- source-family:SF-2026-GITHUB-MIMO-CODE-PR2657 -->
+
+在仍使用旧session式SDK的部署中，还须把“响应流断了”与“能力会话已经失效”分开。[一个固定连接管理实现](https://github.com/MoonshotAI/kimi-code/pull/4283)将SSE重连耗尽作为weak evidence，先以有界ping探测；stdio子进程退出则直接进入失败恢复。首次连接失败时工具从未注册，不能指望只有调用工具才触发的healing补救，因此需要独立的连接恢复入口。新旧连接、探测、关闭及OAuth失效处理按server串行或join，并用attempt身份丢弃旧回调，才不会由迟到失败覆盖新连接。这增加退避等待和生命周期状态；配置/协议/静态凭据错误不应无限重试，需重新授权的连接先停用。该实现只对workspace baseline启用自动恢复，局部HTTP回归不证明任意server可用性；重连成功也不证明先前工具副作用没有提交，动作协调仍回第78章。<!-- source-family:SF-2026-KIMI-CODE-OCT27 -->
+
 
 ## MCP 不等于 Tool Authorization
 
@@ -174,11 +176,20 @@ MCP discovery/result
 
 Server 自述的 tool annotations 和 descriptions 不能作为唯一信任依据。Host 应限制 server 可见 roots/data、credentials、network 和 sampling content。
 
+### Gateway 必须显式区分用户与服务身份
+
+设用户只允许读取项目A，而gateway持有可读A、B的服务凭据。gateway能连接B只说明服务账号有能力，不能把B的数据作为该用户请求的合法结果；判断应同时满足用户委托范围和服务执行范围，而不是把其中较大的权限集传给模型。
+
+MCP 或其他 Agent gateway 不能把连接成功当作统一授权。每次调用应同时绑定 user persona、service persona、credential owner、delegation scope、审计主体与 offboarding 生命周期；服务凭据只能代表被授权的服务能力，不能自动继承用户全部权限。身份分层增加凭据管理和撤销复杂度，却让跨工具调用、人员离职与服务替换仍可追责；任何一层身份不完整时都应拒绝或降级为只读。
+<!-- source-family: arxiv:2608.10760v1; semantic-body-binding: gateway-user-service-persona-and-credential-ownership -->
+
 协议可连接，不代表 application 已实现安全调用。MCP app 还要分别拥有 configuration、SDK/transport、enable/disable、credential、logging、blocking approval 与 effect commit；使用常见 SDK 或记录调用日志，只能证明连接与观测存在，不能推出执行前有人类监督。Host 负责 principal 与 policy，app/runtime 负责把 approval 放在不可逆 effect 之前，server 只执行收到的已授权调用。
 
 Blocking approval 能缩小误操作，却增加交互延迟、疲劳和无人值守任务的停顿；低风险只读工具可以由 policy 预授权，高风险或跨域写操作在 approval 缺失时必须 fail closed。对公开 GitHub MCPApps 的快照研究只支持 configuration、SDK/client communication、enable/disable、logging 与 blocking approval 这些观察维度经常分离，不代表全部生产生态的采用比例，也不能把 taxonomy 当安全认证；credential 与 effect commit 的责任边界来自本章既有 Host 和执行边界推导，而不是该研究的实证结论。
 
 <!-- source-family:SF-2026-ARXIV-2607-25635 -->
+
+审批发生在调用前，还不保证用户批准的就是下游实际读取的描述：同一metadata中的不可见字符可被显示层省掉，却仍留在序列化字符串里。[受限MCP线缆与显示对照](https://arxiv.org/html/2607.05744v1)只验证指定harness的载荷保留、简单sanitizer和参考render，不证明任意模型会解码服从或所有客户端受影响。Host应把server/tool来源、schema与描述版本、规范化/转义规则及实际送模表示共同绑定到审批；显示不了的内容须显式可见或拒绝，不能把空白视图、合法UTF8或签名有效当作已获同意。定义更新后的重批与原定义的显示忠实是两道检查，单补一个不能替另一个；这是采用该接口所需的host义务，不冒论文已交付完整生产防护。完整载荷比对、显示治理、变更重批及独立调用回归会增加费用与疲劳；表示或来源无法对账时，保固定已验目录、拒绝未知metadata与调用前授权，不由工具名、一次批准或未报关键词批准隐藏指令和真实effect。<!-- source-family:SF-2026-ARXIV-2607-05744 -->
 
 HTTP authorization 解决 client 代表 resource owner 访问 server 的协议流程，但最终 scope design、token storage、confused-deputy defense 与 business authorization 仍由实现负责。Local stdio server 同样是可执行代码，需要 package provenance 和 sandbox。
 
@@ -218,8 +229,32 @@ authenticated principal
 receipt。它增加 key lifecycle、clock/revocation、policy evaluation 和跨实现兼容成本；密钥泄漏、撤销未传播或
 self-reported completion 未绑定真实 side effect 时仍会失败。单 hop 内部服务可以继续使用短期 scoped token，
 高权限或跨信任域链路则应要求可验证衰减，并由外部 observer、deterministic verifier 或人工确认生成独立 effect
-receipt。事件时结果只覆盖作者的实现、攻击集和 transport 组合，不能外推为所有
+receipt。相关结果只覆盖作者的实现、攻击集和 transport 组合，不能外推为所有
 MCP/A2A deployment 的安全证明。<!-- source-family:SF-2026-ARXIV-2603-24775 -->
+
+### 从单工具扫描到组合级 Admission
+
+逐个检查工具描述或在单一工具内扫描明文 payload，在攻击局限于单点污染时仍然合理。新的约束是恶意信息可以拆成 threshold secret shares，分别藏在多个看似无害的工具描述中，只在特定组合、trigger 或 update 后重构；此时单工具结论不能代表组合安全。MCP 控制面因此要持有 tool-set identity、share/trigger 组合风险、server/update version 与 effect-time authorization，并把 group-level admission 置于工具调用之前。论文只在四类多工具场景、主流 LLM 与两个 MCP client 上报告平均攻击成功率超过 90%，不证明任意 client/trigger 都可攻破，也不证明组合防御不可能。组合状态未知或更新后证据失效时应 deny/quarantine，并交给独立 reference monitor 逐次授权；原有单工具扫描仍作为第一层共存。
+
+### Browser Tool 的 Semantic Quarantine 不能早于 Effect-time Gate 提交
+
+Web tool discovery 可以先由无执行权组件检查 metadata/output，再让 privileged executor 调用；这减少恶意描述直接接触高权限路径，却不能让检查结果自动成为 capability。tool identity、registering principal 与 credential 必须绑定，quarantine 只产生 proposal，effect-time authorizer 才能提交。若恶意 tool name 在检查前触发调用，说明 call timing 本身也是协议状态。分层增加 latency 与 false reject；小型静态 catalog 可用较简单 allow-list。`arXiv:2608.24017v1` 的 WebMCP-Phalanx 与适应性攻击只支持作者 browser environment，不证明 semantic filtering 可替代 Ch72 的 reference monitor。
+
+<!-- source-family:SF-2026-ARXIV-2608-24017 -->
+
+### 多 Server 组合把 Permission 变成 Information-flow 问题
+
+单个 MCP server 的 read 或 write 权限都可能合法，但跨 server workflow 可以把一个域的数据写入另一个域。安全对象因此不是独立 tool permission，而是带 principal、server identity 与 taint 的端到端 flow。Canary/taint 需要跨 tool-call edge 保留，并在 effect-time authorizer 前汇合；synthetic canary 和已枚举 server 不能证明完整 non-interference，信息流证据不全时应隔离组合或要求人工授权。
+
+<!-- source-family:SF-2026-ARXIV-2604-27819 -->
+
+### Server Security 需要 Runtime Corpus Audit，不只需要 Spec Scanner
+
+只检查 manifest、schema 与静态配置成本低，却看不到运行中 server 的动态 capability、wrapper、依赖与实际 effect。MCP admission 应组合 spec-level scanner、受限 sandbox invocation、行为/effect observation 与人工 adjudication，并分别报告 coverage 和 false positive；scanner 只能产生风险证据，不能自己扩大或撤销授权。
+
+动态审计更接近真实行为，也可能触发副作用、受环境漂移影响且无法穷举。高风险 server 应使用隔离 principal、只读或模拟 endpoint、预算和 effect receipts；静态审计仍作为所有 server 的廉价基线。公开 server corpus 只支持论文采样时点和攻击分类，不证明生态总体安全率。
+
+<!-- source-family:SF-2026-ARXIV-2607-11086 -->
 
 ## Sampling、Elicitation 与递归能力
 
@@ -236,6 +271,12 @@ deprecation 不会让既有部署的信任边界自动消失。Host 仍需要决
 
 否则一个看似数据 server 可以诱导额外模型调用或收集敏感 prompt。
 
+## 物理能力不能被压平成同一种 Tool
+
+当 MCP 连接的不是普通软件 API，而是具有时序、噪声、校准和安全包络的异构物理神经设备时，`name + input schema` 不足以表达可执行契约。控制面需要额外声明 capability、观测/执行时钟、精度与漂移、资源占用、校准版本、允许动作和紧急停止路径；调度器才能区分“可调用”与“此刻安全可提交”。统一协议提升发现与组合能力，却不能抹平设备差异，抽象泄漏或 stale calibration 都可能造成物理错误；无法满足 typed contract 时应隔离为人工审批的专用 adapter。[受限证据：arXiv:2605.04256v1]
+
+<!-- source-family:SF-2026-ARXIV-2605-04256 -->
+
 ## MCP 与 Workflow/Multi-Agent 的边界
 
 MCP 可以承载 tool/resource connection，却不定义：
@@ -250,11 +291,15 @@ MCP 可以承载 tool/resource connection，却不定义：
 
 这些分别由第 77～82 章的信息、工具与执行机制，以及[第 84 章的平台控制](84-agent-platform.md)负责。协议互操作不等于行为互操作。
 
+接收方已声明相应能力且该请求允许任务扩展时，[MCP 2025-11-25 的实验性 Tasks](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks)让一次长调用先返回任务身份，再分别轮询状态和取得原调用的最终结果。取结果可阻塞，状态变更通知是可选的，接收方可覆盖请求的保留期，期满后可释放任务及结果。取消成功时，协议对象进入不可逆的 `cancelled`，接收方仍只是尝试停止执行，底层工作甚至可能继续到完成。调用方应分别保存任务身份、观察到的状态与可验收的结果，确认真实副作用再决定是否重试或补偿；请求预算和重放权限仍由实际执行层掌握。该版本的任务扩展不改变下文的 A2A 委派边界。 <!-- source-family:SF-MCP-2025-11-25-TASKS -->
+
 ### 从调用能力到委派远端任务
 
 当对端只是读取文档或执行一个明确操作时，tool contract 已足够；若对端拥有自己的规划、工具和长程执行状态，调用方不应假装能通过一个函数返回值控制其内部 workflow。Agent-to-agent 协议因此不是 MCP 的下一代替代品，而是另一层边界：MCP 连接可调用能力，A2A 则交换独立 Agent 的消息、任务状态与产物；远端 Agent 内部仍可使用 MCP。
 
 本节以核验时的 [A2A 1.0 规范](https://a2a-protocol.org/latest/specification/)为接口案例，不把 SDK 或远端服务的版本视为已同步升级。Agent Card 声明接口、protocol version、能力与认证要求，声明本身不构成能力质量或业务授权证明。简单交互可以只返回 `Message`，需要跟踪的工作才形成 `Task`；`contextId` 关联交互上下文，task ID 标识具体工作，`Artifact` 承载产物而不是状态消息。等待补充输入或认证是可继续的中断状态，不应当作失败；完成、失败、取消或拒绝等终态也不能混成一个“HTTP 成功”。[任务生命周期说明](https://a2a-protocol.org/latest/topics/life-of-a-task/)保留了这些区别。
+
+工单 T-42 的两条路径有不同交付：Host 若只要读某份资料，可以从 MCP Server 读取有权访问的资源，或调用已声明的检索工具，再由本地工作流判断来源、版本和适用范围。若需要远端核验者自行比对几个版本，并跨等待返回证据包，则可把“核实现行条款”委派为 A2A 任务。假如对端报告 `completed`，本地仍须检查收到的产物是否完整、来源是否可复核，再决定是否接纳这份核验证据。两条路径都不包含工单写权限，也都不产生工单已更新的回执。
 
 跨 Agent 消息还需选择保留原生模态还是传递转码摘要。接收接口已声明可消费音频或图像时，保留原载荷能避免先把声音、空间细节压成文字；文本路径在载荷预算紧、接收方只需要摘要或原媒体不可授权时仍合理。路由声明、实际 decoder 与最终决策消费者分别验收：中间 Agent 收到原始媒体不证明末端已经读取或正确使用其中的信息，转码文本也只是派生视图，须保留原内容、转换和接收接口身份。<!-- source-family:SF-2026-ARXIV-2604-12213 -->
 
@@ -280,6 +325,34 @@ Streaming 和 push notification 必须先核对对端声明的 capability，不�
 
 因此，本章只拥有连接与对象映射；是否委派、交付什么证据归 [Ch82 Multi-Agent](82-multi-agent.md#message-不是-state)，重试、补偿、批准与最终提交归 [Ch81 Workflow](81-workflow.md#resume-的语义必须比有-checkpoint更具体)。远端 task 的终态是输入证据，不是可以越过本地 policy 与验收的命令。
 
+## 协议比较必须拆开五类契约
+
+用 transport 或产品名称给 Agent protocol 分类，会把不同层的问题混在一起。更稳定的比较坐标是：counterparty 决定谁与谁通信，payload 定义传递什么，interaction state 描述请求、流式和回调如何推进，discovery 负责能力如何被找到，schema 则约束数据与错误的可解释性。认证、delivery、ordering、backpressure 与 effect semantics 仍是横跨这些维度的独立保证，不能从“同属一种协议”推导互操作。
+
+Protocol adapter 拥有五维映射与 version negotiation，session/runtime owner 持有 delivery、ordering 与 backpressure，policy owner 仍决定 authorization 与 effect commit。
+
+在单进程 Agent 中，配置、连接和动作执行往往由同一应用持有，这种实现简单且便于排障。嵌入 IDE 或接入外部客户端后，则应分别确认配置来源、MCP 连接执行者与动作执行者。客户端传来 URL、headers 或 stdio command，只说明配置从哪里来，不证明连接或工具调用已转移到客户端；保留同一个 tool name/schema 而更换 backend，也只保留参数接口，不保证工作环境、权限和生命周期等价。
+
+评估把同一能力从 shell 换到 MCP 时，也要把配置归属与实际执行归属分开：固定模型、运行框架、任务和可用能力，记录每次真正走过的调用路径；混用、不调用与失败分别入账，最终完成以外部可核的状态为准，不以 Agent 自报或“已分配给 MCP”归类。[一项受限配对](https://arxiv.org/pdf/2608.08654v1)中，同一框架下成本比可朝两方向变化，重复仅覆盖本地模型，成功率相近也可有不同的失败费用。这支持按实际路径、完成与成本建对照，不是 MCP 或 CLI 的固有价格结论。完整记录、失败运行、重复与状态终验都计费；不能核对实际调用或同等任务时，保留已验收路径与分项报账，不按协议名称批准迁移。 <!-- source-family:SF-2026-ARXIV-2608-08654 -->
+
+同一 Session 内改变 MCP 选择，还要把 requested settings、实际连接与 catalog 投影分开版本化：保留原 AgentDefinition、Skills 和审批 policy，显式配置命令只推进 Session-local revision，并沿原 Runtime 对账。[Qwen Code 的固定管理合同](https://github.com/QwenLM/qwen-code/blob/4ee2bb4e4744c2f688401eb4f00cf5791bd1e9eb/docs/design/2026-10-22-managed-session-mcp-management.md)要求 restart 先取得旧连接 release receipt，再取得新 configuration receipt；refresh catalog 不能代替这两项证据。unknown 原命令保留 identity、阻塞冲突变更，read-only 管理查询也不应隐式唤醒 cold Session。额外 revision、receipt 和 owner 绑定增加维护成本；简单固定目录仍可保留，无法核对原操作时拒绝变更，而不是在另一 daemon 或 Runtime 重做。该合同不证明任意客户端、执行环境或已在途 tool 的安全热切换。<!-- source-family:SF-2026-QWEN-CODE-MCP-MANAGEMENT -->
+
+[Kimi CLI 0.68 的固定实现](https://github.com/MoonshotAI/kimi-cli/tree/d5ae5b809d19086db2d823ca6f1997bd68c3db2d/src/kimi_cli/acp)展示了这两条不同路径：ACP 客户端提供的 MCP 配置由 CLI 转换并建立 FastMCP 连接；Shell 则只在 local 模式、客户端声明 terminal 能力时改由客户端终端执行，执行前仍请求原 runtime approval。委托执行增加了 session/terminal handle 关联、输出截断、超时和清理责任；timeout 中显式 kill 与 finally 中 release 不是同一件事，取消后释放 handle 也不能自动证明进程已停止。无法确认执行状态时应走第81章的恢复/协调路径，而不是仅凭客户端能力声明重复提交。该静态实现只支持所述分支，不证明任意客户端的隔离、终止或生产可靠性；协议版本、执行环境或 backend 改变后仍须重新验证。<!-- source-family:SF-2025-MOONSHOT-KIMI-CLI-0-68 -->
+
+这套 taxonomy 适合定位缺失契约，却不是新标准。实际接入仍需逐协议验证版本协商、session/handle 生命周期、失败重试和授权边界；映射不完整时应使用 adapter 或拒绝连接，而不是猜测相等语义。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2606.19135 -->
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-22733:start -->
+分别手写 HTTP/SSE/OpenAPI 与 MCP 适配器，在接口很少时最透明；规模扩大后，两套参数、返回值和错误 schema 容易漂移。一个条件分支以同一 typed skill definition 生成两类 adapter，让 schema identity 共享唯一来源。生成层只拥有类型与接口一致性，transport runtime 仍拥有 streaming、cancellation 和 lifecycle，policy owner 继续拥有 authorization 与 effect commit。
+
+共享生成器减少 boilerplate，却增加 generator revision、最低公分母抽象和 transport 特性泄漏风险。exact-v1 只验证作者框架的 boilerplate、feature parity 与有限 compatibility，不证明生产授权或完整生命周期语义。某一 transport 的 streaming、capability 或 failure contract 无法安全表达时，应保留独立 adapter，并用 contract tests 和 schema diff 防漂移，而不是强制共用实现。
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-22733:end -->
+
+类型定义来自同一源，也不证明SDK保住原始wire约束：parse后对象总有某字段，可能只是default填充，而原协议要求发送方显式提供；基础类型仍在，也可能丢了range/format。结构约束还应与prose里的能力、角色和生命周期义务分责，合法JSON本身不能证明合法交互。以2025-11-25规范和固定旧Python/TypeScript SDK的[受限诊断](https://arxiv.org/html/2611.03662v1)为例，schema与typedmodel的逐约束比较、prose到有限函数slice的LLM判断都只产生候选；必须核责任方、合法前置状态和完整执行上下文，不能把投票或局部“没看到guard”当finding。
+
+同一候选在局部slice像遗漏，真实endpoint却可能由outer session拦截；反过来，endpoint的标准正向场景全过也不证明共享SDK对负例逐约束合规。这两层oracle互补，不是黑盒原理上无法发现问题或某工具全面胜出。原wire、parse后状态、SDKrevision与应用外层validation应分别保witness，区分confirmed/rejected/unverified；旧SDK观察不迁移为新request协议或所有server现状。约束对齐、完整调用核验、隔离动态裁决与endpoint回归均付费；缺slice、无法建立合法前置条件或未证下游危害时保Unknown、独立validation与原兼容测试，不把accepted格式值或可达lookup升级成真实授权绕过和生态漏洞率。<!-- source-family:SF-2026-ARXIV-2611-03662 -->
+
 ## Tool Catalog 扩大后，Discovery 与 Execution 必须分离
 
 把所有 tool schemas 在会话开始时注入 Context，目录小且稳定时最简单；当一个 gateway 聚合数百个 servers、数千个 tools 后，它会同时消耗上下文、放大 selection noise，并让用户无法知道能力位于哪个 server。Prompt caching 只能减少重复 prefill，不能释放逻辑 context，也不能改善 discoverability。
@@ -300,6 +373,12 @@ Catalog/index owner 负责 schema version、refresh 与 deletion ordering；auth
 
 跨组织发现还须单列名字解析之后的依赖：endpoint、capability、协议与证书绑定若分散在不同registry，少一次主查询并不等完成整条发现链。一个[DNS条件预算算例](https://arxiv.org/html/2606.02314v1#S4)用API endpoint和静态MCP tool名称近似metadata，提示应把内容、签名、证书关联和后续lookup一起预算；独立P90相乘不是联合分位数，少数可解析server也不代表全生态。字节能装入UDP不证明实际wire完整、毫秒SLO、可信agent或业务授权，签名/格式与额外registry变化都须重测。解析、验证、刷新和fallback均计费；元数据不完整、包预算不足或依赖不可用时，保留显式registry/HTTPS发现及已批准端点，不让名字可解析替执行权限签字。<!-- source-family:SF-2026-ARXIV-2606-02314 -->
 
+### Tool Availability 本身会改变模型控制流
+
+Host 把工具加入可调用集合，并不是中性的接口扩展：即使 instruction 已内嵌足够数据，模型也可能因工具存在而优先调用它。工具目录、placement 与 availability 因而属于实验和运行时 identity，必须用 matched no-tool control 区分“需要外部信息”与“被接口诱导调用”；首次调用率不等于最终任务正确或 effect 合法。更丰富工具提高能力覆盖，却增加无谓调用、成本与授权面；低风险、证据已在 Context 中的任务可禁用工具或要求明确 trigger，所有外部 effect 仍由 host policy 与 receipt 验收。
+
+<!-- source-family: arxiv:2608.08467v1; daily-trace: papers/2026/08/11/README.md; semantic-body-binding: tool-availability-changes-model-control-flow -->
+
 ### Tool Description 是可执行的 Discovery Interface
 
 工具少、名称唯一且操作者熟悉目录时，description 只是帮助文本；一旦模型根据自然语言 description 决定是否发现和调用工具，遗漏用途、参数约束、前置条件、side effect 或相近工具差异就会直接改变控制流。Catalog owner 应把 description、input schema、server/tool identity 与版本视为同一发布 artifact，并在 admission 时执行 smell lint、schema 一致性检查以及冻结 query set 上的 selection-effect test；retriever 只返回候选，authorization 与 executor 仍在 effect time 复核权限和精确 identity。
@@ -314,21 +393,36 @@ Catalog/index owner 负责 schema version、refresh 与 deletion ordering；auth
 
 [受限federated discovery机制](https://arxiv.org/html/2609.30293v1)先用server centroid选域，再在选中域中选tool；后一层再精细也补不回第一层漏掉的server。少量top-k只降低披露给Agent的context，并不使全检索计算变O(k)。局部更新为更丰富的LLM描述可能使未更新域的召回反退，所以description/schema/embedding/candidate域须在同catalog queryset上共同重测，而非仅看新card各自文本不同。离线cluster/margin和签名验证都有成本，heuristic风险标签不是安全准入；单operator/stdio小样本不证明跨组织PKI或业务SLO。域选择、生成描述或派生身份失配时展开更宽候选、回退allowlisted full schema/人工选择，effect-time授权仍独立执行。<!-- source-family:SF-2026-ARXIV-2609-30293 -->
 
-### 从单工具扫描到组合级 Admission
 
-逐个检查工具描述或在单一工具内扫描明文 payload，在攻击局限于单点污染时仍然合理。新的约束是恶意信息可以拆成 threshold secret shares，分别藏在多个看似无害的工具描述中，只在特定组合、trigger 或 update 后重构；此时单工具结论不能代表组合安全。MCP 控制面因此要持有 tool-set identity、share/trigger 组合风险、server/update version 与 effect-time authorization，并把 group-level admission 置于工具调用之前。论文只在四类多工具场景、主流 LLM 与两个 MCP client 上报告平均攻击成功率超过 90%，不证明任意 client/trigger 都可攻破，也不证明组合防御不可能。组合状态未知或更新后证据失效时应 deny/quarantine，并交给独立 reference monitor 逐次授权；原有单工具扫描仍作为第一层共存。
+## 从静态 Endpoint 到受限 Tool Program
 
-### Browser Tool 的 Semantic Quarantine 不能早于 Effect-time Gate 提交
+单步 endpoint 在副作用边界清楚、调用链短时最容易授权和重试；复杂服务若要求 Agent 往返选择多个 endpoint，会把中间数据不断带回模型，也让 partially committed effects、顺序与补偿散落在自然语言控制流里。把多步意图表达成可组合 program，可以让服务端一次看到依赖、effect type 与资源上界，但这不等于允许模型提交任意代码。
 
-Web tool discovery 可以先由无执行权组件检查 metadata/output，再让 privileged executor 调用；这减少恶意描述直接接触高权限路径，却不能让检查结果自动成为 capability。tool identity、registering principal 与 credential 必须绑定，quarantine 只产生 proposal，effect-time authorizer 才能提交。若恶意 tool name 在检查前触发调用，说明 call timing 本身也是协议状态。分层增加 latency 与 false reject；小型静态 catalog 可用较简单 allow-list。`arXiv:2608.24017v1` 的 WebMCP-Phalanx 与适应性攻击只支持作者 browser environment，不证明 semantic filtering 可替代 Ch72 的 reference monitor。
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-19992:start -->
+Host/Agent只提出program；受信服务端检查type/effect、sandbox与budget，不能由生成程序自报READ/WRITE决定权限。一条[受限重放协议](https://arxiv.org/html/2606.19992v1#S3)在同一intent内记录已经完成的有序WRITE，重执行遇到最早尚未匹配的同endpoint/args时复用结果，而READ重做；repair若改变已提交WRITE前缀的参数或相对次序，就不能沿用该history。其at-most-once结论只覆盖已完成且已入日志的dynamic call，先Emit后append没有解决外部提交与本地日志之间崩溃、超时未知结果的原子性；不能升级为整个workflow的exactly-once transaction。Snapshot、continuation与补偿仍是平台另外实现和验收的恢复需求，fallback也不会撤销已发生的外部effect。Program合成/编译、未选候选与RTT画像全计费，受测低RTT下逐步调用仍可更快；无可靠effect日志、endpoint幂等支持或结果未知时，保留诊断、显式单步调用与人工确认，不盲目重放。
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-19992:end -->
 
-<!-- source-family:SF-2026-ARXIV-2608-24017 -->
+该分支减少模型往返和 Context 搬运，却增加验证器复杂度、组合状态空间、资源耗尽与代码注入面；静态分析也不能证明外部服务语义正确。调用很少、权限敏感、补偿不完备或 broker 无法给出确定资源界限时，显式单步调用仍是更安全的基线。MCP 可以运输 program/schema 与结果，但 program 的业务语义和 effect authority 仍由服务与平台拥有。
+
+## 跨协议组合需要检查状态转换，而不只是字段兼容
+
+字段能翻译，只解决消息可解析；如果MCP返回的外部文本经过bridge变成远端Agent的任务输入，原先属于“数据”的内容可能在下一跳被误当成授权。组合验证因而要同时表示各协议的状态、桥接动作以及桥能读取和行使的能力，检查一次转换是否越过既有权限边界。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-28690:start -->
+把每个 agent protocol lowering 为带 source/type evidence 的有限状态 IR，先做 pairwise composition 与 trace replay，再把 counterexample 编译成可执行回归；未知组合保持隔离。
+
+[AgentThread的方法](https://arxiv.org/html/2606.28690v1#S4)把原始条款、状态转换和责任分别关联起来：先接受有来源的IR，再作有界模型检查；只有存在可执行映射的反例才通过adapter在SDK上重放。模型反例不自动等于实现缺陷，缺少强制条款也不能冒充违反标准。模型抽象、bridge范围及人工adapter都可能遗漏真实路径；因此这种验证补充而不替代部署测试与调用时授权，不对未建模组合提供普遍安全证明。
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-28690:end -->
 
 ## Observability
+
+前面区分了连接、发现、授权、执行和远端任务；观测也必须能沿这些边界还原同一次操作。request ID用来关联消息，task/handle用来跟踪应用对象，effect receipt用来说明实际发生的动作，三者不能互相代替。先保存这条关联链，再判断某个输出是否足以触发后续行动。
 
 ### Consequential Output 必须携带可独立验证的 Claim Receipt
 
 协议只保证消息格式与传输，不保证工具输出真实。对会触发外部行动的 response，host 应要求 claim、来源、验证方法与结果组成 receipt，再由独立 verifier 决定是否提交；收益是把事实 authority 从生成文本移出，代价是额外调用、延迟和 verifier 缺口。低风险只读调用可降级记录而非阻塞。<!-- source-family:SF-2026-ARXIV-2605-20312 --> exact-v1 §2–3 支持其 claim protocol，§5–6 的 pilot/properties 与 §8 不证明开放 MCP 生态已安全。
+
+Receipt也须区分可信attester证明了什么、接收方要求什么，以及是否真的授权本次effect。[PCM0.1的受限接口](https://arxiv.org/html/2610.39109v1#S3)由独立signer/executor/observer出日志证据，agent不能用自己的声明自证；typed claims和strict required-claim schema采用三值结果，transport签名只验消息身份，匹配attested event也不等世界当前为真。批准链还须绑定request/decision与实际intent，typed caveat逐字段保守收窄，不因同参数便允许任意重复；测试命令grammar亦不保证非vacuous suite。Bounded replay floor只提供所配置key/agent的accept-at-most-once，不是effect exactly-once，参考实现per-process，replica另需一致路由/共享状态。作者构造消息/同机spec-model比较仍有十个stale误接纳与两项404诚实拒绝，不能用部分scope零误报批准freshness；0.2后续格式/收紧是未来，A2A转发仍draft非已验MCP默认能力。全部checkpoint生产/crypto信任、bytes/隐私披露/日志存储与clock费用计入，缺可信signer、freshness或授权链时保Unknown/拒绝、原typed policy和独立执行器，不从Merkle、验签或毫秒验证批准普遍安全。<!-- source-family:SF-2026-ARXIV-2610-39109 -->
 
 Trace 应跨：
 
@@ -342,53 +436,10 @@ Agent workflow
 
 记录 server/tool/resource identity、latency、result size、policy decision、error/cancel，同时默认排除 credentials 和敏感 content。MCP 版本、capabilities 和 server trust level 也应进入 evidence。
 
-### 从静态 Endpoint 到受限 Tool Program
-
-单步 endpoint 在副作用边界清楚、调用链短时最容易授权和重试；复杂服务若要求 Agent 往返选择多个 endpoint，会把中间数据不断带回模型，也让 partially committed effects、顺序与补偿散落在自然语言控制流里。把多步意图表达成可组合 program，可以让服务端一次看到依赖、effect type 与资源上界，但这不等于允许模型提交任意代码。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-19992:start -->
-Host/Agent 只拥有 program proposal；服务端或受信 broker 负责 type check、effect admission、sandbox、budget、idempotency 与 commit。执行记录必须绑定 program、tool/service revision、输入 snapshot、已提交 effect 和剩余 continuation，失败后才能选择局部补偿、从 checkpoint 恢复，或降级成逐步 endpoint 调用。
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-19992:end -->
-
-该分支减少模型往返和 Context 搬运，却增加验证器复杂度、组合状态空间、资源耗尽与代码注入面；静态分析也不能证明外部服务语义正确。调用很少、权限敏感、补偿不完备或 broker 无法给出确定资源界限时，显式单步调用仍是更安全的基线。MCP 可以运输 program/schema 与结果，但 program 的业务语义和 effect authority 仍由服务与平台拥有。
-
-### 条件化机制分支与共存边界
-
-主线之外仍存在若干只在特定前提下成立的设计分支。下面按状态与控制权的变化说明它们解决的问题、新增代价及回退边界；来源身份和实验限制统一留在章末 Review notes。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-28690:start -->
-把每个 agent protocol lowering 为带 source/type evidence 的有限状态 IR，先做 pairwise composition 与 trace replay，再把 counterexample 编译成可执行回归；未知组合保持隔离。
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-28690:end -->
-
-### Tool Availability 本身会改变模型控制流
-
-Host 把工具加入可调用集合，并不是中性的接口扩展：即使 instruction 已内嵌足够数据，模型也可能因工具存在而优先调用它。工具目录、placement 与 availability 因而属于实验和运行时 identity，必须用 matched no-tool control 区分“需要外部信息”与“被接口诱导调用”；首次调用率不等于最终任务正确或 effect 合法。更丰富工具提高能力覆盖，却增加无谓调用、成本与授权面；低风险、证据已在 Context 中的任务可禁用工具或要求明确 trigger，所有外部 effect 仍由 host policy 与 receipt 验收。
-
-<!-- source-family: arxiv:2608.08467v1; daily-trace: papers/2026/08/11/README.md; semantic-body-binding: tool-availability-changes-model-control-flow -->
-
-### 多 Server 组合把 Permission 变成 Information-flow 问题
-
-单个 MCP server 的 read 或 write 权限都可能合法，但跨 server workflow 可以把一个域的数据写入另一个域。安全对象因此不是独立 tool permission，而是带 principal、server identity 与 taint 的端到端 flow。Canary/taint 需要跨 tool-call edge 保留，并在 effect-time authorizer 前汇合；synthetic canary 和已枚举 server 不能证明完整 non-interference，信息流证据不全时应隔离组合或要求人工授权。
-
-<!-- source-family:SF-2026-ARXIV-2604-27819 -->
-
-### 物理能力不能被压平成同一种 Tool
-
-当 MCP 连接的不是普通软件 API，而是具有时序、噪声、校准和安全包络的异构物理神经设备时，`name + input schema` 不足以表达可执行契约。控制面需要额外声明 capability、观测/执行时钟、精度与漂移、资源占用、校准版本、允许动作和紧急停止路径；调度器才能区分“可调用”与“此刻安全可提交”。统一协议提升发现与组合能力，却不能抹平设备差异，抽象泄漏或 stale calibration 都可能造成物理错误；无法满足 typed contract 时应隔离为人工审批的专用 adapter。[受限证据：arXiv:2605.04256v1]
-
-<!-- source-family:SF-2026-ARXIV-2605-04256 -->
-
-### Server Security 需要 Runtime Corpus Audit，不只需要 Spec Scanner
-
-只检查 manifest、schema 与静态配置成本低，却看不到运行中 server 的动态 capability、wrapper、依赖与实际 effect。MCP admission 应组合 spec-level scanner、受限 sandbox invocation、行为/effect observation 与人工 adjudication，并分别报告 coverage 和 false positive；scanner 只能产生风险证据，不能自己扩大或撤销授权。
-
-动态审计更接近真实行为，也可能触发副作用、受环境漂移影响且无法穷举。高风险 server 应使用隔离 principal、只读或模拟 endpoint、预算和 effect receipts；静态审计仍作为所有 server 的廉价基线。公开 server corpus 只支持论文采样时点和攻击分类，不证明生态总体安全率。
-
-<!-- source-family:SF-2026-ARXIV-2607-11086 -->
 
 ## 本章在知识树中的位置
 
-MCP 是 Agent connectivity node，连接 Prompt、Context、RAG、Memory 与 Tools。最后一章将所有机制提升到 Agent Platform：如何管理 Agent definition、runs、state、resources、evaluation、security 和运营闭环。
+MCP 与 A2A 说明了能力和远端任务怎样接入同一条链，却不负责链上所有对象的治理。工单例还缺最后一层：如何跨运行关联身份、策略、证据、成本与真实结果，以及如何安全换版。[最后一章 Agent Platform](84-agent-platform.md)在 Part VI 的平台基座上接手这些责任。
 
 ## 从机制演进到系统设计
 
@@ -407,27 +458,18 @@ MCP 把工具和资源发现标准化后，新的压力从“能否连接”转�
 7. MCP 为什么不能替代 Workflow？
 8. 远端 Task 完成、产物接收和本地 Workflow 提交为什么是三个不同状态？
 
-### Gateway 必须显式区分用户与服务身份
-
-MCP 或其他 Agent gateway 不能把连接成功当作统一授权。每次调用应同时绑定 user persona、service persona、credential owner、delegation scope、审计主体与 offboarding 生命周期；服务凭据只能代表被授权的服务能力，不能自动继承用户全部权限。身份分层增加凭据管理和撤销复杂度，却让跨工具调用、人员离职与服务替换仍可追责；任何一层身份不完整时都应拒绝或降级为只读。
-<!-- source-family: arxiv:2608.10760v1; semantic-body-binding: gateway-user-service-persona-and-credential-ownership -->
-
-### Human-readable 与 Structured Result 不能互相替代
-
-协议 adapter 常把 tool result 的短摘要当成完整结果，这在 tool 只返回一种表示时足够；当同一响应同时包含
-`content` 与 `structuredContent`，摘要中的“找到一行”不等于那一行的字段、类型和 provenance 已送达模型。
-adapter 应默认保留两种表示，只有完整文本能解析为与结构化值规范等价的 JSON 时才去重，并把未内联的结构化
-payload 纳入同一 spill/recovery 路径。保守保留会增加 context 与重复信息，精确 canonicalization 又有数字表示、
-字段顺序和转义边界；因此不能用语义相似或解析后的浮点近似证明等价。只有 schema 明确、单一表示完备时，较轻的
-单通道路径仍合理。
-
-<!-- source-family:SF-2026-KIMI-CODE-3654 -->
 
 ## 小结
 
 MCP 提供可演进的连接协议，让 AI host 以统一方式发现和调用外部能力。它标准化接口，不授予信任。最后一章讨论平台如何在这些连接之上治理完整 Agent lifecycle。
 
 ## Review notes
+
+- `SF-2026-ARXIV-2608-08654` — Daily 2026-08-12 补窗 08-11，exact v1。§2、§4、§7–8；仅受测实际调用、终态验证、失败预算与重复分开；任务和重复覆盖有限，不采用协议成本排名。见[日报证据](../../papers/2026/08/12/README.md#4-证据与知识整合)；未核实现或复现，2026-11-21 由父任务独立审阅者实读正文、相邻交接与本注，写后通过。
+
+- `SF-2026-ARXIV-2610-39109` — Daily2026-10-31/Oct30，2+2+2=6；root R59实际读exact-v1采用核心/评价/直接反侧，currentnotice/Fri30及当窗v1核；作者复用有效必要，仅actualowner具体差额深入。正文保权限/数值/人口与全费，不授通用安全、完整实现或生产SLO；未核代码/复现。root窄授后真实SAVE，作者完整新增/直接双侧/本人note自读后一次actualPOST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2026-ARXIV-2606-19992` — Jun20补Jun19；v1 §2–4/Alg1/Prop3.1、A.1–3/B.2–4/C必要见独核§144，原2+2+2=6，旧采用依赖深入。只受限程序/有序WRITE replay条件；保Emit→append非原子、READ重读/repair-prefix、低RTT反侧与完整build费用，不授snapshot/补偿已实现或全workflow exactly-once。未核代码/复现，PRE/SAVE/POST以后到为准。
 
 - `SF-2026-ARXIV-2610-33633` — `live1028_china`，Daily2026-10-28/Oct27首公告，2+2+2=6，安全受影响域深入；[exact-v1](https://arxiv.org/html/2610.33633v1)§3/Alg1/§4、§5.1–5.5/6与AppP817–868必要域，唯一reader已独核相关域及actual owner/整段PRE。仅trusted behavioral reference的可分辨域，不采用.956强制选择为安全率、joint界为conditional风险、CPU/GPU时间混比或生态malice率。保两零margin工具、固定bank暴露、16任务/同源agent-judge、135111 probe调用与setup额外成本；未运行artifact或复现。实际SAVE/POST见本日ARXIV_AGENT/REVIEW，不由本注预签。
 
@@ -487,7 +529,7 @@ request contract。协议字段只写稳定抽象；SDK 默认行为与 fleet ad
 <!-- daily-books-trace:SF-2026-ARXIV-2606-19992:start -->
 - `SF-2026-ARXIV-2606-19992` — Daily `2026-06-19`；primary `arXiv:2606.19992v1`；Books review `books-review:SF-2026-ARXIV-2606-19992`。
 
-  **已吸收的语义增量：** `Beyond Static Endpoints: Tool Programs as an Interface for Flexible Agentic Web Services` 路由到 `AGENT-MCP`：Tool Programs 将静态 endpoint 列表变成可组合、带类型与执行语义的服务接口；服务端拥有 program validation/sandbox，agent 只提交受限程序，失败时回落到单步 endpoint。灵活性以验证复杂度、资源上界和更大的代码注入面为代价。
+  **已吸收的语义增量：** typed program可减少工具回合；仅复用同intent内已完成入日志且WRITE前缀兼容的调用结果，READ重做；不证明崩溃/未知结果exactly-once，snapshot/continuation/compensation另属平台工程要求。完整build/profile和外部effect均计费，条件不足回逐步调用/诊断。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-19992:end -->
 
 <!-- daily-books-trace:SF-2026-MCP-TOOL-DISCOVERY:start -->
@@ -504,3 +546,7 @@ request contract。协议字段只写稳定抽象；SDK 默认行为与 fleet ad
 - `SF-2025-MOONSHOT-KIMI-CLI-0-68`：Daily `2025-12-25`；官方 release `published_at=2025-12-24T12:40:22Z`；固定 commit `d5ae5b809d19086db2d823ca6f1997bd68c3db2d`。实际静态核验 `acp/mcp.py` 配置转换、`soul/toolset.py` 连接队列及 `acp/tools.py` 的 `replace_tools` / `Terminal.__call__`；采用配置/连接/执行分责及 approval、timeout/handle 边界，不把 OAuth 本地缓存清除称服务端 revoke。未部署、未跑 ACP/OAuth/cancellation 测试，不能推出通用终止或性能保证；必要源审、日期及Mill实际写后复核通过的依据见[本日记录](../../papers/2025/12/_sources/daily-20251225/ROOT_ADMISSION_REVIEW.md)。
 
 - `SF-2026-ARXIV-2604-12213` — Daily2026-04-16补Apr15，supp_apr16_author；[exact-v1](https://arxiv.org/html/2604.12213v1)§3–6，2+1+2=5，具体payload选择接口差额深入。仅原生/转码路径与声明/decoder/最终consumer分责，不采A2A新schema或协议兼容保证。保50paired同底模推荐action标签、keyword反侧/过度动作、API延迟/全费用与媒体privacy，不授真实effect/普适收益或SLO；未核artifact/复现。reader R3必要Source/R9 date/R11 finalPRE实际通过；作者按root窄锁实际写入，reader R12实读两段/完整局部邻接/本人注POST通过，作者仅同步本注并实际读回；不授DAY。
+
+- `SF-2026-ARXIV-2611-03662` — Daily2026-11-05窗Nov04，2+2+2=6；消费nov05_source_slice exactv1 III–VI/I–II首次必要及S24实际owner/完整PRE。只旧2025-11-25 spec/Python1.26/TS1.29的wire-default/schema-prose/outerguard与SDK负例互补；不替新request协议或当前fleet签判断。保83候选→32 SDK-specific records、server两metadata路径/active多数reject与lookup非危害、成本recall/维护者补丁确认ND，全部裁决/回归费用保；无攻击recipe/实现复现。solePRE基础类型措辞收窄后窄SAVE，自读/actualPOST以后到真实记录为准。
+
+- `SF-2026-ARXIV-2607-05744` — Daily2026-07-09补Jul08；2+3+2=7，exact-v1 III–X及A必要深入，仅approvalview-v精确consumer表示的对象差额。保model-free wire定义、8目录/25手写benign/共享harness三library非独立ASR、条件renderer与未核shippingclient/spec全费；不采通用TAG解码/攻击成功或协议缺陷率，未执行payload/外部代码/复现。PRE/root窄位/SAVE/actualPOST以后到真实层为准。

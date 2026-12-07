@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part V Inference System：为什么推理是 AI Infra 的核心战场
 **Stable Knowledge Node ID:** `INFER-DYNAMO`
 **Legacy Chapter:** Ch48
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 协调多 worker 的 request、control 与 KV state paths。
 
@@ -14,19 +14,6 @@ vLLM、SGLang 和 TensorRT-LLM 已经能够执行模型，为什么还需要 NVI
 本章的核心判断是：**Dynamo 位于 inference engine 之上，通过 request path、control path 和 KV state path 协调多个 worker pools；它优化的是分布式能力交付系统，而不是替代底层模型执行引擎。**
 
 本章以 2026 年 7 月可见的官方 architecture 为边界。Dynamo 仍在快速演进，组件名、CRD 和 backend integration 可能变化；本章只保留架构不变量。
-
-## 从 2025 Launch 到后续三路径架构
-
-2025 年初始发布已经把 smart router、planner、distributed KV manager、PD disaggregation 与
-NIXL 放在同一 distributed inference 问题中；后续文档才逐步把它们整理成 request、control、
-state/events 三条路径。后者可以用于解释同一 source family 的演进，却不能证明 launch day 已有
-相同 class、metadata schema、recovery 或 API stability。
-
-这条演进背后的约束变化是：单 engine 的 local request/KV state 已不足以支持 phase-specific
-pools、跨 worker reuse 与独立扩缩容。获得全局 locality 和 capacity feedback 的代价，是 index
-freshness、transfer completion、planner oscillation、KV layout compatibility 与 partial failure 进入
-正确性边界。短 prompt、低 reuse、高 network tail 或希望缩小 failure domain 时，aggregated engine
-仍然是合理分支；Dynamo 不是单机 runtime 的替代声明。
 
 ## 单个 Engine 为什么不够
 
@@ -41,6 +28,19 @@ freshness、transfer completion、planner oscillation、KV layout compatibility 
 
 普通 round-robin load balancer 只分散请求数，不理解 KV locality、phase、queue pressure 与 transfer topology。它可能把请求送到没有 prefix cache 的 worker，也可能让 KV 穿过代价很高的网络路径。
 
+## 从 2025 Launch 到后续三路径架构
+
+2025 年初始发布已经把 smart router、planner、distributed KV manager、PD disaggregation 与
+NIXL 放在同一 distributed inference 问题中；后续文档才逐步把它们整理成 request、control、
+state/events 三条路径。后者可以用于解释同一 source family 的演进，却不能证明 launch day 已有
+相同 class、metadata schema、recovery 或 API stability。
+
+这条演进背后的约束变化是：单 engine 的 local request/KV state 已不足以支持 phase-specific
+pools、跨 worker reuse 与独立扩缩容。获得全局 locality 和 capacity feedback 的代价，是 index
+freshness、transfer completion、planner oscillation、KV layout compatibility 与 partial failure 进入
+正确性边界。短 prompt、低 reuse、高 network tail 或希望缩小 failure domain 时，aggregated engine
+仍然是合理分支；Dynamo 不是单机 runtime 的替代声明。
+
 ## 三条系统路径
 
 ### Request Path
@@ -49,9 +49,8 @@ freshness、transfer completion、planner oscillation、KV layout compatibility 
 client
 -> frontend
 -> router
--> Prefill / aggregated worker
--> Decode worker
--> streamed response
+   |-> aggregated worker: Prefill + Decode locally -> streamed response
+   `-> Prefill worker -> compatible KV handoff -> Decode worker -> streamed response
 ```
 
 这是 latency-sensitive data path。Frontend 归一化请求，router 根据 load、KV overlap 与 topology 选择 workers，底层 backend 可以是 vLLM、SGLang 或 TensorRT-LLM。
@@ -95,6 +94,14 @@ Agent workflow 可以声明哪个后继节点可能消费这条 state edge，却
 可见性和传输完成仍由 inference runtime 控制。这样 orchestration 能利用状态，而不会把 cache correctness
 泄漏成 Agent 自述或图级 hint。
 
+## NIXL 解决哪一层
+
+NIXL 为 GPU、CPU 和 storage memory domains 之间的数据移动提供 transfer substrate，并可利用 NVLink、PCIe、InfiniBand/UCX 等路径。它解决“怎样移动 bytes”，不决定请求是否值得迁移、选择哪个 worker、何时 admission 或 cache 保留多久。
+
+这些属于 router、scheduler、KVBM 和 planner policy。高速 transport 可以降低 PD 代价，却不能证明 disaggregation 对所有 workload 都更优。
+
+用第 36 章的通信分层来看，NIXL 更接近面向 AI state 的 point-to-point data-movement runtime，而不是训练 collective 的下一代版本。AllReduce 先定义 stable group 的共同结果；KV transfer 则必须额外携带 request/state identity、layout、source/destination ownership 与 completion。NIXL 可以承载 data path，但不拥有这些服务语义，也不替代 MPI、NCCL 或 UCC 各自的 collective 边界。
+
 ## 一次 Disaggregated Request
 
 ```text
@@ -111,76 +118,15 @@ Agent workflow 可以声明哪个后继节点可能消费这条 state edge，却
 
 这里至少有两个提交点：Prefill complete 表示 KV 已在源端形成；Decode ready 表示目标端已获得与 kernel/layout 兼容的 KV。把第一点误当成第二点会产生 race，transfer completion 与 Decode scheduling 必须形成 happens-before。
 
-跨worker分工还可发生在同一个Decode内部，而不只把Prefill和Decode分成两池：让较强设备保留dense算子与Prefill，把完整KV-head及其query组的Decode attention分派给异构设备，本地完成各head的softmax后再汇回结果。[Hetis的受限系统](https://arxiv.org/html/2509.08309v1)按seq/position/head管理状态，新请求到来不全面重排旧请求，负载或容量失衡时才有限再分派并复用重叠head的KV。这样可以利用较弱卡的带宽/容量，却增加profiling、整数group分配、索引与跨卡搬运/同步；本布局中GQA不能拆散共享KV的query组，聚合空闲内存也不证明每卡都能接纳新布局。低优先stream只减少迁移竞争，不是零开销或原子ready保证，局部吞吐/参数扰动试验也不授无OOM和生产尾SLO。旧新head归属、布局与完成状态应一并验收；低负载、弱互联、profile失配或迁移收益不足时，保留同驻/静态并行和成熟PD路径，不让资源均衡proposal直接推进尚未ready的Decode。
+## 一个两池小例子
 
-<!-- source-family:SF-2025-ARXIV-2509-08309 -->
+系统有 Prefill workers `P1/P2` 和 Decode workers `D1/D2`。请求 prefix 在 P1 已有较高 overlap，但 D1 queue 很长。可能选择 P1 复用后传给 D2、P2 重算后就近传给 D2，或在 aggregated worker 本地完成。
 
-并行方式的切换也可先约束为共享状态布局，而不每次迁移已生成的KV。在固定设备组中，一条[受限执行分支](https://arxiv.org/html/2509.16495v1#S3)预备Ulysses式sequence parallel与tensor parallel两条路径，让它们按同一rank/head顺序保存KV，再按本轮实际token行数选择执行配置；这里的sequence parallel包含attention前后的all-to-all，不能借同名替换成任意序列切分。共享KV只省掉这份状态的重排，不会让两种路径的权重分片、communicator、CUDA Graph和临时buffer自动相同；受测实现保留两份不同分片的权重，低延迟因而要用额外驻留空间支付。混合分组或GQA的head不足时，还可能需要KV复制和interleave，切换前须核相同位置、head归属、更新frontier与数值配置，而非由shape相合签逐bit等价。阈值应绑定token形状、当前负载和目标设备，request数或一次profile不能替任意traffic；权重加载/预热、逐层collective、padding和质量回归均计费。状态映射不合、额外容量挤占KV、长历史attention或高负载净收益不足时，保留静态TP/SP、独立DP池和显式迁移/重算，不把共享KV批准为免费、任意并行切换或生产SLO。
+最优选择取决于 saved Prefill time、queue delay、KV bytes、network topology 和 SLO。框架名称不能替代 cost model。
 
-<!-- source-family:SF-2025-ARXIV-2509-16495 -->
+先用不重叠的简化时钟比较，避免让“命中率高”直接变成答案：假设P1处理剩余prompt需10ms，向D2搬KV需20ms，D2排队5ms，则到首个Decode步骤可开始约需35ms；另一条聚合worker路径完整重算需25ms，排队5ms且不跨worker搬KV，则约需30ms。P1虽然省了计算，却不一定更快。这里的数值只作算例，实际还要计入P池排队、连接建立、首步执行及可证明的重叠，并在同一端到端时钟下比较。若缓存已失效，P1路线甚至没有这10ms资格，必须先回到重算分支。
 
-若同一设备组还要在多份低TP实例与一个高TP实例之间合并、拆分，并释放重复权重空间给长请求，切换就不只是换一条kernel路径：KV的head归属、权重分片和可复用地址必须一同转换。一个条件分支按块与head优先组织KV，使迁出的head范围更易回收；分阶段all-to-all确认完成后，才把已释放地址交给后续KV迁入。对预定TP集合，在MLP权重分片边界预留padding，还能减少运行时为对齐而复制大权重；但padding占用也必须先从可用容量扣除。逐层错开变换并让在途请求跨越明确的模块边界，可以缩小一次切换的停顿，却不替代旧新状态及collective完成关系的验收。[当前精确v1返回材料的有限对照](https://arxiv.org/html/2509.19729v1)只覆盖所测同机TP、模型和页映射配置，更多可用KV与更少搬运不等零额外内存或任意流量SLO。权重驻留/padding、迁移metadata、通信与SM竞争、profile及完整请求回归都付费；布局、容量、数值或净费用不合时，保留静态TP池、drain后重启或重算，不让未来可释放的地址提前取得ready资格。
-
-<!-- source-family:SF-2025-ARXIV-2509-19729 -->
-
-分派到哪个worker之后，还可按已验证可复用的远端KV块选择“搬cache、送query到holder后合并partial、或本地重算”。压缩query与稀疏块会改变两端字节比，但[受限跨实例测量](https://arxiv.org/html/2606.01502v1#S4)显示，选择还须共同结算probe、传输、holder计算、返回和online-softmax合并；host固定费用可吞掉小batch的wire优势，热门holder又会饱和。连续重定位的语义fetch须付位置适配/拼接，原位置上的稀疏选择则不能照搬这一操作；bytes-back微基准也不等已完成可消费KV。布局/位置、partial统计与数值一致性先验收，再按当前fabric和形状校准成本；profiling、索引、merge、网络与故障恢复全计费。校准失效、热点或共享资格不成立时，保留同驻、完整迁移或重算，不由较小query批准任意KV复用、总延迟或生产SLO。<!-- source-family:SF-2026-ARXIV-2606-01502 -->
-
-### 从静态 Striping 到声明式 Slice Transfer
-
-链路稳定、故障显式且数据对象较大时，把一次 KV transfer 固定到单一路径或预先划分的 striping plan 最容易预测；上层只需等待完成事件。Disaggregated serving 同时面对拥塞、grey failure 和多路径带宽变化后，这种静态执行计划会把 transfer intent、切片方式、路径选择与重试绑死，局部慢路径还可能造成 head-of-line blocking。
-
-更稳健的 data-movement contract 先声明 source/destination、buffer identity、完成语义和 deadline，再由 transport control plane 把对象切成带身份的 slices，依据路径健康分派、重试或重路由。控制面拥有 slice lineage、path observation 与最终 completion；数据面只执行已 admission 的 transfer，request router 仍只能在收到完整 ready evidence 后推进 Decode。收益是适应异构路径和局部故障，代价是更细的状态、观测、重组与控制面故障面。
-
-切片过细、路径信号失真、重路由成本超过收益，或控制面不能证明 exactly-once completion 时，应回退静态或单路径传输。公开实验只支持作者披露的 SGLang HiCache、拓扑和故障设置，不证明任意生产网络的吞吐、P90 TTFT 或长期容错收益。
-
-<!-- source-family:SF-2026-ARXIV-2604-00368 -->
-
-### 从一次性模型 Offload 到迭代 Latent-State Placement
-
-把整次请求固定在设备或服务器上，是最容易推理的 placement。`all-local` 保留隐私、离线可用性和故障域，代价是设备算力与能耗；`full-remote` 把执行集中到服务端，代价是 radio latency、连接可用性和数据暴露。传统 layer split 进一步把模型切在一个固定边界，但仍假设一次请求只发生一次 ownership handoff。
-
-若模型通过 recurrent reasoning units 反复更新 latent state，placement 就从一次性切分变成每个迭代都可能重新决策的 frontier：设备执行 prelude，服务器执行若干 recurrent steps，再把最终 latent 交回设备侧 coda。传输对象因此不能只是“一个 tensor”，而要绑定：
-
-```text
-request identity
-+ model / tokenizer revision
-+ prelude / recurrent / coda revision
-+ latent dtype / shape
-+ completed step frontier
-+ source / destination ownership generation
-```
-
-Uplink completion 才允许服务器取得该 generation 的执行权，downlink completion 才允许设备 coda 消费结果。资源策略可以选择 local、remote 或 hybrid placement，却不能改写 latent 的语义 identity，也不能把“已发送”当成“目标端可安全提交”。超时和断连必须定义是重试同一 step、回退到 all-local/full-remote，还是终止请求；否则重复执行会产生两个互不兼容的 latent generations。
-
-这条分支把网络状态纳入推理 placement，但新增了 partition compatibility、privacy、retry 和 tail-latency 责任。当前实验性证据来自作者给定的 server hardware、无线模型和资源分配 benchmark；它没有证明真实 handset energy、radio tail、生产故障恢复或隐私性质。网络稳定、模型适配且迭代足够长时，hybrid placement 才可能摊薄 transfer；短任务、弱连接或不兼容切分仍应保留 all-local/full-remote。跨请求 admission 与 fleet 资源策略交给第 56、63 章，本章只拥有 distributed inference state 的 identity、data path 与 commit boundary。
-
-## NIXL 解决哪一层
-
-NIXL 为 GPU、CPU 和 storage memory domains 之间的数据移动提供 transfer substrate，并可利用 NVLink、PCIe、InfiniBand/UCX 等路径。它解决“怎样移动 bytes”，不决定请求是否值得迁移、选择哪个 worker、何时 admission 或 cache 保留多久。
-
-这些属于 router、scheduler、KVBM 和 planner policy。高速 transport 可以降低 PD 代价，却不能证明 disaggregation 对所有 workload 都更优。
-
-用第 36 章的通信分层来看，NIXL 更接近面向 AI state 的 point-to-point data-movement runtime，而不是训练 collective 的下一代版本。AllReduce 先定义 stable group 的共同结果；KV transfer 则必须额外携带 request/state identity、layout、source/destination ownership 与 completion。NIXL 可以承载 data path，但不拥有这些服务语义，也不替代 MPI、NCCL 或 UCC 各自的 collective 边界。
-
-### 从跨 Rank 同步到独立推进：移动请求还是移动权重
-
-MoE 的 Expert Parallel 把 token 送往持有专家的 rank；在负载接近、专家权重难以移动时，统一的 all-to-all 边界便于协调。但请求长度、KV 命中和 expert 热度一旦偏斜，每层的慢 rank 就会拖住同组请求。另一条条件分支是复制较小的 attention weights，把各层 expert weights 分布在 peer GPU，让每个 rank 保留自己的请求进度，并在执行下一层前拉取所需权重。执行流从“同步移动 token”变成“异步预取权重、在本地消费”；权重驻留仍由第 54 章的 memory owner 管理，本章只讨论跨 rank 的执行与完成边界。
-
-预取可以与本层 MoE 和下一层 attention 重叠，却不能省略依赖：下一层 MoE 必须等对应权重到达。它去掉的是集体栅栏，不是通信和等待；peer 出口、HBM/L2、copy engine 与功耗竞争还会让被重叠的计算变慢。只有 peer 带宽足够、层间计算窗口能覆盖搬运，且独立推进的收益超过权重流量时才值得选用。小窗口、弱互联、权重搬运显著或需要简单故障域时，原有 Expert Parallel 仍合理。`arXiv:2604.01621v1` 在作者的 DeepSeek-R1、GB200 NVL72、NVFP4/FP8 KV、8K 输入/1K 输出和 20–100 TPS/user 对照中报告收益；它不证明 Decode、跨节点或生产 tail SLO 同样受益。同一端到端对照固定 Decode pool、减少 Prefill GPU 时，output TPS/GPU 提高仍伴随 median TTFT 上升：20–30 TPS/user 区间由2538ms升至8314ms；170–180 TPS/user 区间的 output TPS/GPU 比值还降为0.97。资源效率、单卡吞吐与首 token 服务率因此要分别验收，不能由少用 GPU 推出 TTFT 改善。
-
-<!-- source-family:SF-2026-ARXIV-2604-01621 -->
-
-移 token 与移权重之间还存在联合计划，而不必只选一种。保持模型的 expert choices 不变，runtime 可把 GPU/NIC 的容量均衡作为约束，直接优化通信关键路径：利用专家副本增加节点覆盖，拆分或合并网络流，再在节点内重排计算与交换权重。这样“各 GPU token 数相近”只是可行条件，不是最快完成的充分条件；同构 GPU、等大专家下 token 数的 compute 代理也不能直接用于异构部署。<!-- source-family:SF-2026-ARXIV-2610-11158 -->
-
-[受限 BF16、A100/H100 的实现](https://arxiv.org/html/2610.11158v1)还支付 routing/metadata、额外专家槽与 weight movement，消费须同时等待 token 和权重到达。小 batch 的搬运难隐藏，端到端 decode 收益可趋近持平，逐层速度不签发 tail SLO。副本预算、热度漂移、NIC 与节点内互联需联合验收；弱互联、计划难摊销或恢复优先时，固定 EP 与成熟 balance 仍合理。本章拥有这条跨 rank 执行路径，不由副本优化改变模型 router 或请求 admission。
-
-### Adapter也可以成为独立的远程执行路径
-
-共享base与adapter同驻engine，省掉每层远程调用，在adapter工作集小或互联弱时合理；MoE的expert-specific adapter增大后，它们却与KV争用HBM，并随base replicas重复放大。另一条分支保留base与请求KV在engine，将adapter权重和低秩计算交给共享LoRA server：传出activation、并行计算base与adapter，再等远程低秩结果相加后推进下一依赖算子。它分离的是base/adapter，不是Prefill/Decode；scheduler的预取hint也不等于权重已经ready。
-
-独立池可以扩大adapter working set，却从同卡加法变成逐层通信、参数加载与结果同步。GPU发起通信、layer-wise loading和compute overlap只是隐藏部分成本；朴素拆分在作者消融中反而增加尾延迟。server容量饱和会重新排队，占用专用GPU还减少base实例数。Cache概率模型可辅助资源计划，但立即可接纳比例不等于一般TTFT保证，还需实际冷加载、计算和网络预算。
-
-[InfiniLoRA](https://arxiv.org/html/2604.07173v1)支持这一受限执行分支；其TTFT明确排除Prefill，不能当用户端到端首token延迟。固定Hopper/InfiniBand、MoE与模拟多租户请求的结果也不证明任意popularity、故障或隔离性质。Adapter少、rank低、网络尾部显著或独立池不能可靠恢复时，同驻或静态merge仍合理；第51章继续拥有本地adapter readiness，本章拥有跨worker依赖与结果回流。<!-- source-family:SF-2026-ARXIV-2604-07173 -->
+比较这两条候选时，P1 的命中事件只是选择输入，P1 的 Prefill 完成是源端事实，D2 有相容、可读状态才是派发条件。即便观测时间恰好还是 `35 ms`，缺少最后一条就不能启动 Decode；若确认相容且把传输减到 `10 ms`，同样不重叠模型下才出现 `25 ms` 对 `30 ms` 的选择反转。下一节解释选择怎么受局部性和排队约束，再按[扩缩容反馈](#planner-是反馈控制)、[失效时能做什么](#failure-与正确性)、[小结](#小结)走完监督路径。中间的选择服务、分层缓存和其他迁移路线只在具体约束出现时深入。
 
 ## KV-aware Routing
 
@@ -203,6 +149,8 @@ ELDR 论文使用 Prefill expert activations 预测后续 Decode working set，�
 若过度偏好任何 locality，hot prefix、adapter 或 expert signature 都可能把流量集中到单个
 worker；若只追求负载均衡，则会丢失可复用状态。系统需要比较复用收益、预测置信度与
 imbalance cost，并记录决策理由。
+
+对同一请求，路由器还需要知道估算负载何时从 prompt 转为逐 token 生成。[Dynamo 0.4.0 的路由改动](https://github.com/ai-dynamo/dynamo/pull/1895)分别估算执行候选接纳后的活跃 token 和 KV blocks。首个输出到达前，请求按预计未命中的 prompt tokens 计入活跃 token，选路时还会估算新请求的未命中部分。首个输出触发一次更新，将前者换成一个活跃 decode token，随后继续按块边界更新 KV blocks。这样两项计数可以为计算负担和 KV 占用分别提供估计。重复释放、迟到输出或请求取消都可能使账目偏离实际 worker 负载，需要单独验收。若请求身份或事件的完整性无法验证，保留已验收的负载路由。
 
 ### 从逐请求反应到控制周期内的稳定亲和计划
 
@@ -248,16 +196,11 @@ hints 的 load-only fallback。NVIDIA 的 Dynamo agentic-inference 技术文章�
 存在，但不同性能数字来自不同 traces/index tests，不能合并为通用 speedup；文章中的 future-tense retention/
 prefetch 也不能倒写成当时已落地行为。短请求、低 reuse 或 metadata 不可信时 round-robin/local LRU 仍合理。
 
+细粒度片段的目录还应区分“预计会有一个副本”与“确有尚未结束的计算”。派发时可先登记预期位置，使后续请求等待同一在途结果，而不重复计算；worker 的 store/evict 事件再确认或撤销实际位置。未确认 location 可以有 TTL，过期只表示不能再把它当可靠查找线索；对应 task 的 compute reservation 却不能随同超时释放，因为该任务可能仍在队列或执行。只有确认完成或确定不会执行，才去重释放一次 reservation；迟到 store 也可重新登记位置，不能让一次目录超时伪造空闲算力。<!-- source-family:SF-2026-ARXIV-2611-09474 -->
+
+[该受限分布式 PIC 设计](https://arxiv.org/html/2611.09474v1#S5)以额外 task/location 状态、worker 事件、TTL 与去重维护，换更及时的查找和更可信的负载视图，仍不让乐观命中取得可读资格。Combine 必须等所需 KV 真正可用，位置无关复用的近似与重算质量仍归具体 backend。两机 7P1D 的对照只生成一个输出 token；目录、配额与 placement 的局部收益不能签发完整 Decode、任务质量或任意多租户 SLO。事件丢失、身份不合或预期过期时，应撤销预期命中、重新确认或重算，保守保留尚未确认终止的负载，而不靠 TTL 同时清空两类状态。
+
 ## Selection Service 与状态索引的扩展边界
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-05718:start -->
-### 跨组织 Cooperative Inference 先要解决 Representation Alignment
-
-同构 ensemble 或参数联邦在各方共享 architecture、encoder 或训练协议时最容易合并；独立组织持有异构 pretrained model、不能交换 raw input 和参数后，共同 logit space 不再存在。一条条件路径用双方可访问的 unlabeled data 学习 consensus embedding，再把各模型输出映射到共享表示，形成 cooperative prediction。每个模型仍拥有本地推理状态，alignment service 只拥有映射 proposal，privacy policy 与最终 selector 决定是否接纳合作结果。
-
-这种接口保留模型与输入边界，却把 representation mismatch、共享数据选择、通信与隐私攻击变成新瓶颈。作者在 image、text 与 time-series 上的结果不证明大规模通信效率、advanced privacy 或任意模型可对齐。alignment/calibration 或隐私 Gate 失败时，应回退 solo inference、同构 ensemble 或受控 parameter federation，而不是强行平均不可比表示。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-05718:end -->
 
 当多个 frontends 各自保存完整 KV map，状态事件量大致会同时随 frontend 数量和 cache
 churn 放大。独立 selection service 可以集中消费 events，并通过压缩前缀树或分片 index
@@ -324,6 +267,8 @@ reuse benefit
 
 保留低复用概率 cache 会挤占更有价值状态；频繁 offload/recall 则可能让 NIC、PCIe 或 CPU bandwidth 进入 critical path。Cache tiering 必须结合 workload reuse distribution，而不是只追求命中率。
 
+KV已经不可变时，还可以把存储布局与发布时点一起固定，而不在每层cache间反复搬运：[FlatCake的受限分支](https://arxiv.org/html/2610.38355v1#S3)按session作write-once绑定peer DRAM/SSD，只有write callback完成后才publish key，回收又须等reader refcount允许，不能把“已发起写入”当作可读。GDS本身不消除eviction后的离散块，仍需sort/merge为layer segments、GPU双buffer与scatter；后续turn追加新段，故不能把理想O(layers)读数推广为任意多turn全前缀单extent，两层staging window也不是全部cache/并发内存O(1)。DRAM-ready与SSD-preparing按最慢media分流、再按原arrival重入，profile/aging不授任意过载有界SLO。有限trace/固定budget/engine版本中GDS对照在16K可相当，布局、placement与transport一起变化，不能把全部收益归一项；remote routing也未获多节点性能、持久化/故障恢复或tenant授权实证。所有segment metadata、写callback/读引用、排序/搬运、双buffer与回归均付费；低reuse、GDS不支持或完成资格不明时保原tier/普通I/O与已提交frontier，不由flat布局批准可恢复性或无条件净速。<!-- source-family:SF-2026-ARXIV-2610-38355 -->
+
 ## Planner 是反馈控制
 
 Prefill capacity 更受 input tokens、prefix hits 与长 context 影响；Decode capacity 更受 active sequences、output lengths 和 KV occupancy 影响。Planner 不能只按 request QPS 等比例扩容两个池。
@@ -339,11 +284,90 @@ observe queue / latency / KV / throughput
 
 扩容不是瞬时动作。模型加载、GPU scheduling、worker registration 和 cache warm-up 都有 delay。控制策略要考虑 delay、cooldown 和 stale metrics。
 
-## 一个两池小例子
+例如每10秒观测一次队列，而新worker要60秒才ready，控制器若把此前每次观测都当成“上次扩容无效”，就可能连续提出六批扩容，等它们同时到达时又过量缩容。Pending capacity、已ready capacity和真实可接纳容量必须分别建账，等待期间也不能把目标replica数算作当前吞吐。缩容同样要先drain：撤销新的routing资格，完成或明确终止在途请求，再释放状态；desired state可以先更新，实际删除却受这些依赖约束。
 
-系统有 Prefill workers `P1/P2` 和 Decode workers `D1/D2`。请求 prefix 在 P1 已有较高 overlap，但 D1 queue 很长。可能选择 P1 复用后传给 D2、P2 重算后就近传给 D2，或在 aggregated worker 本地完成。
+## 分布式执行的替代分支：移动哪些状态
 
-最优选择取决于 saved Prefill time、queue delay、KV bytes、network topology 和 SLO。框架名称不能替代 cost model。
+主路径至此已经闭合：路由选择worker、传输交付可读状态、planner改变未来容量。以下分支改变这条路径的切分粒度，而不是让所有部署都必须变成同一种架构。每次改变都要重新问：谁拥有推进权、传什么、何时才可消费、何时旧副本才可回收？
+
+跨worker分工还可发生在同一个Decode内部，而不只把Prefill和Decode分成两池：让较强设备保留dense算子与Prefill，把完整KV-head及其query组的Decode attention分派给异构设备，本地完成各head的softmax后再汇回结果。[Hetis的受限系统](https://arxiv.org/html/2509.08309v1)按seq/position/head管理状态，新请求到来不全面重排旧请求，负载或容量失衡时才有限再分派并复用重叠head的KV。这样可以利用较弱卡的带宽/容量，却增加profiling、整数group分配、索引与跨卡搬运/同步；本布局中GQA不能拆散共享KV的query组，聚合空闲内存也不证明每卡都能接纳新布局。低优先stream只减少迁移竞争，不是零开销或原子ready保证，局部吞吐/参数扰动试验也不授无OOM和生产尾SLO。旧新head归属、布局与完成状态应一并验收；低负载、弱互联、profile失配或迁移收益不足时，保留同驻/静态并行和成熟PD路径，不让资源均衡proposal直接推进尚未ready的Decode。
+
+<!-- source-family:SF-2025-ARXIV-2509-08309 -->
+
+并行方式的切换也可先约束为共享状态布局，而不每次迁移已生成的KV。在固定设备组中，一条[受限执行分支](https://arxiv.org/html/2509.16495v1#S3)预备Ulysses式sequence parallel与tensor parallel两条路径，让它们按同一rank/head顺序保存KV，再按本轮实际token行数选择执行配置；这里的sequence parallel包含attention前后的all-to-all，不能借同名替换成任意序列切分。共享KV只省掉这份状态的重排，不会让两种路径的权重分片、communicator、CUDA Graph和临时buffer自动相同；受测实现保留两份不同分片的权重，低延迟因而要用额外驻留空间支付。混合分组或GQA的head不足时，还可能需要KV复制和interleave，切换前须核相同位置、head归属、更新frontier与数值配置，而非由shape相合签逐bit等价。阈值应绑定token形状、当前负载和目标设备，request数或一次profile不能替任意traffic；权重加载/预热、逐层collective、padding和质量回归均计费。状态映射不合、额外容量挤占KV、长历史attention或高负载净收益不足时，保留静态TP/SP、独立DP池和显式迁移/重算，不把共享KV批准为免费、任意并行切换或生产SLO。
+
+<!-- source-family:SF-2025-ARXIV-2509-16495 -->
+
+若同一设备组还要在多份低TP实例与一个高TP实例之间合并、拆分，并释放重复权重空间给长请求，切换就不只是换一条kernel路径：KV的head归属、权重分片和可复用地址必须一同转换。一个条件分支按块与head优先组织KV，使迁出的head范围更易回收；分阶段all-to-all确认完成后，才把已释放地址交给后续KV迁入。对预定TP集合，在MLP权重分片边界预留padding，还能减少运行时为对齐而复制大权重；但padding占用也必须先从可用容量扣除。逐层错开变换并让在途请求跨越明确的模块边界，可以缩小一次切换的停顿，却不替代旧新状态及collective完成关系的验收。[当前精确v1返回材料的有限对照](https://arxiv.org/html/2509.19729v1)只覆盖所测同机TP、模型和页映射配置，更多可用KV与更少搬运不等零额外内存或任意流量SLO。权重驻留/padding、迁移metadata、通信与SM竞争、profile及完整请求回归都付费；布局、容量、数值或净费用不合时，保留静态TP池、drain后重启或重算，不让未来可释放的地址提前取得ready资格。
+
+<!-- source-family:SF-2025-ARXIV-2509-19729 -->
+
+分派到哪个worker之后，还可按已验证可复用的远端KV块选择“搬cache、送query到holder后合并partial、或本地重算”。压缩query与稀疏块会改变两端字节比，但[受限跨实例测量](https://arxiv.org/html/2606.01502v1#S4)显示，选择还须共同结算probe、传输、holder计算、返回和online-softmax合并；host固定费用可吞掉小batch的wire优势，热门holder又会饱和。连续重定位的语义fetch须付位置适配/拼接，原位置上的稀疏选择则不能照搬这一操作；bytes-back微基准也不等已完成可消费KV。布局/位置、partial统计与数值一致性先验收，再按当前fabric和形状校准成本；profiling、索引、merge、网络与故障恢复全计费。校准失效、热点或共享资格不成立时，保留同驻、完整迁移或重算，不由较小query批准任意KV复用、总延迟或生产SLO。<!-- source-family:SF-2026-ARXIV-2606-01502 -->
+
+### 从静态 Striping 到声明式 Slice Transfer
+
+链路稳定、故障显式且数据对象较大时，把一次 KV transfer 固定到单一路径或预先划分的 striping plan 最容易预测；上层只需等待完成事件。Disaggregated serving 同时面对拥塞、grey failure 和多路径带宽变化后，这种静态执行计划会把 transfer intent、切片方式、路径选择与重试绑死，局部慢路径还可能造成 head-of-line blocking。
+
+更稳健的 data-movement contract 先声明 source/destination、buffer identity、完成语义和 deadline，再由 transport control plane 把对象切成带身份的 slices，依据路径健康分派、重试或重路由。控制面拥有 slice lineage、path observation 与最终 completion；数据面只执行已 admission 的 transfer，request router 仍只能在收到完整 ready evidence 后推进 Decode。收益是适应异构路径和局部故障，代价是更细的状态、观测、重组与控制面故障面。
+
+切片过细、路径信号失真、重路由成本超过收益，或控制面不能证明 exactly-once completion 时，应回退静态或单路径传输。公开实验只支持作者披露的 SGLang HiCache、拓扑和故障设置，不证明任意生产网络的吞吐、P90 TTFT 或长期容错收益。
+
+<!-- source-family:SF-2026-ARXIV-2604-00368 -->
+
+### 从一次性模型 Offload 到迭代 Latent-State Placement
+
+把整次请求固定在设备或服务器上，是最容易推理的 placement。`all-local` 保留隐私、离线可用性和故障域，代价是设备算力与能耗；`full-remote` 把执行集中到服务端，代价是 radio latency、连接可用性和数据暴露。固定 layer split 则把模型各层长期分配给两侧，逐 token forward 仍可反复跨越同一切分边界；固定的是执行分工，不是整份请求只通信或交接一次。下面的 recurrent placement 进一步让迭代进度成为可选择的切分点。
+
+链路长期断连时，整请求offload还可以拆成“当前能否在本地接纳”与“下次连通要补哪份输入”。本地先查受限archive，以图文相似和记录数作支持门，再生成并用token概率的聚合分数作接纳门；任一未过就缓存原query等待远端。[受限间歇连接原型](https://arxiv.org/html/2510.24242v1#S3)还把较新待办列为priority，先传并先处理，将其远端检索记录按ID去重、只补本地缺项；较旧secondary分批传但只在远端推理，不回填同样的archive内容。本地最终回答、未完成请求和可替换的检索archive因而是三类状态，不是整模型/KV迁移，也不由archive命中取得输出提交权。
+
+相似支持不等信息充分，token概率亦非校准正确率；远端省去同样两门只是另一接纳规则，不认证其答案为真。最近优先不等最早deadline，持续新任务可能饿住旧队列；收ID/分块完成与删除本地项的叙述还不能补成原子提交、持久ACK或exactly-once。应一起绑定query/影像身份、archive与阈值、队列状态及真实完成证据，断连后保Unknown/明确待办与受控重试，不让旧相似影像变成当前观测。Jetson与服务器加TLE/tc的模拟连接、被压短的轨道周期及不同模型/archive对照，只支持作者有限质量—等待取舍，不是实星实时、等预算唯一因果或最坏延迟界。全部本地检索/生成、缓存/重传、远端模型与archive回补、阈值校准及独立答案/尾延迟回归均计费；支持、吞吐或状态一致性不合时，保全本地/明确异步远端、固定archive和可信任务检查，不由更低平均时延批准高风险输出与生产可靠性。
+
+<!-- source-family:SF-2025-ARXIV-2510-24242 -->
+
+若模型通过 recurrent reasoning units 反复更新 latent state，placement 就从一次性切分变成每个迭代都可能重新决策的 frontier：设备执行 prelude，服务器执行若干 recurrent steps，再把最终 latent 交回设备侧 coda。传输对象因此不能只是“一个 tensor”，而要绑定：
+
+```text
+request identity
++ model / tokenizer revision
++ prelude / recurrent / coda revision
++ latent dtype / shape
++ completed step frontier
++ source / destination ownership generation
+```
+
+Uplink completion 才允许服务器取得该 generation 的执行权，downlink completion 才允许设备 coda 消费结果。资源策略可以选择 local、remote 或 hybrid placement，却不能改写 latent 的语义 identity，也不能把“已发送”当成“目标端可安全提交”。超时和断连必须定义是重试同一 step、回退到 all-local/full-remote，还是终止请求；否则重复执行会产生两个互不兼容的 latent generations。
+
+这条分支把网络状态纳入推理 placement，但新增了 partition compatibility、privacy、retry 和 tail-latency 责任。当前实验性证据来自作者给定的 server hardware、无线模型和资源分配 benchmark；它没有证明真实 handset energy、radio tail、生产故障恢复或隐私性质。网络稳定、模型适配且迭代足够长时，hybrid placement 才可能摊薄 transfer；短任务、弱连接或不兼容切分仍应保留 all-local/full-remote。跨请求 admission 与 fleet 资源策略交给第 56、63 章，本章只拥有 distributed inference state 的 identity、data path 与 commit boundary。
+
+### 通信发起、推进与可消费是三个时点
+
+在 send、receive 与两个 microbatch 共用同一 compute stream 的 dual-batch overlap 实现中，通信是否可隐藏还取决于 send 何时释放这个 stream，而不只是 send 到 receive 的总耗时。默认由 GPU 推进 dispatch 时，send 返回之前，排在该 stream 上的另一 microbatch 独立计算尚不能继续；另一条分支让 GPU 只提交描述符、或把后续 send progress 交给 host，再由 NIC/host 推进传输。它把一部分暴露前缀换成可与该计算重叠的在途区间，**早返回不等于网络完成，更不等于下游所需 token 已 ready**；这不推断多个 stream 的任意 DBO 都有同样瓶颈。
+
+[受限 NCCL-EP 对照](https://arxiv.org/pdf/2611.12362v1)以 send/receive 间插入 GPU delay 检查可覆盖窗口，支持该释放点与 progress 分责；vLLM 端到端对照更换了完整 backend，低并发还混有 split/unsplit 和 eager 条件，不能把全部差额归给 transport。比较应固定 DBO、形状/负载、backend integration 与同步边界，计入描述符、CPU progression、PCIe/NIC 和覆盖计算的竞争；原研究尚未给出 CPU 饱和或任意 fabric 的保证。窗口不足、资源竞争或完成语义不合时，保留已验的 GPU-driven 路径、较简单同步或关闭 overlap，不由较短 send kernel 签发 TPOT/SLO。<!-- source-family:SF-2026-ARXIV-2611-12362 -->
+
+互联提供全局可寻址内存时，数据路径仍要明确发布与消费协议，不能把共同地址当零拷贝或缓存一致性。可以为每rank保managed data与metadata区，以event、offset和token count发布本轮输入，再由目标等齐所需metadata后拉取，经过本地buffer和搬运引擎进入计算区。Attention池与expert池数量不对称时，还可让一部分expert rank先接收再中继，减少每个attention rank的metadata fan-out；新增中继和第二跳仍须计费，不能只以bulk带宽选择MTE、DMA或分组。
+
+[FlowServe的受限SuperPod实现](https://arxiv.org/pdf/2508.02520v1)将请求内处理与输出下放DP-local stack，但保TE-shell全局路由/健康/负载协调，prefill还由leader收集状态分batch；独立处理请求不等整个系统已无中心或MoE dispatch/combine无栅栏。主机jitter、慢rank与专家偏斜仍会放大全局等待，故局部通信完成、全层同步和请求stream恢复是三项验收。原910C配置的吞吐/TPOT点不外推任意fabric，冲突的芯片数/局部时延口径不择数，故障处理亦不授exactly-once。Metadata/轮询、buffer/搬运、中继、host调度与恢复回归均付费；拓扑、发布完成语义或质量/SLO不合时，保成熟collective、较小固定组和显式请求终止/重试，不由全局地址或去中心命名批准无等待和无损恢复。
+
+### 从跨 Rank 同步到独立推进：移动请求还是移动权重
+
+MoE 的 Expert Parallel 把 token 送往持有专家的 rank；在负载接近、专家权重难以移动时，统一的 all-to-all 边界便于协调。但请求长度、KV 命中和 expert 热度一旦偏斜，每层的慢 rank 就会拖住同组请求。另一条条件分支是复制较小的 attention weights，把各层 expert weights 分布在 peer GPU，让每个 rank 保留自己的请求进度，并在执行下一层前拉取所需权重。执行流从“同步移动 token”变成“异步预取权重、在本地消费”；权重驻留仍由第 54 章的 memory owner 管理，本章只讨论跨 rank 的执行与完成边界。
+
+预取可以与本层 MoE 和下一层 attention 重叠，却不能省略依赖：下一层 MoE 必须等对应权重到达。它去掉的是集体栅栏，不是通信和等待；peer 出口、HBM/L2、copy engine 与功耗竞争还会让被重叠的计算变慢。只有 peer 带宽足够、层间计算窗口能覆盖搬运，且独立推进的收益超过权重流量时才值得选用。小窗口、弱互联、权重搬运显著或需要简单故障域时，原有 Expert Parallel 仍合理。`arXiv:2604.01621v1` 在作者的 DeepSeek-R1、GB200 NVL72、NVFP4/FP8 KV、8K 输入/1K 输出和 20–100 TPS/user 对照中报告收益；它不证明 Decode、跨节点或生产 tail SLO 同样受益。同一端到端对照固定 Decode pool、减少 Prefill GPU 时，output TPS/GPU 提高仍伴随 median TTFT 上升：20–30 TPS/user 区间由2538ms升至8314ms；170–180 TPS/user 区间的 output TPS/GPU 比值还降为0.97。资源效率、单卡吞吐与首 token 服务率因此要分别验收，不能由少用 GPU 推出 TTFT 改善。
+
+<!-- source-family:SF-2026-ARXIV-2604-01621 -->
+
+移 token 与移权重之间还存在联合计划，而不必只选一种。保持模型的 expert choices 不变，runtime 可把 GPU/NIC 的容量均衡作为约束，直接优化通信关键路径：利用专家副本增加节点覆盖，拆分或合并网络流，再在节点内重排计算与交换权重。这样“各 GPU token 数相近”只是可行条件，不是最快完成的充分条件；同构 GPU、等大专家下 token 数的 compute 代理也不能直接用于异构部署。<!-- source-family:SF-2026-ARXIV-2610-11158 -->
+
+[受限 BF16、A100/H100 的实现](https://arxiv.org/html/2610.11158v1)还支付 routing/metadata、额外专家槽与 weight movement，消费须同时等待 token 和权重到达。小 batch 的搬运难隐藏，端到端 decode 收益可趋近持平，逐层速度不签发 tail SLO。副本预算、热度漂移、NIC 与节点内互联需联合验收；弱互联、计划难摊销或恢复优先时，固定 EP 与成熟 balance 仍合理。本章拥有这条跨 rank 执行路径，不由副本优化改变模型 router 或请求 admission。
+
+### Adapter也可以成为独立的远程执行路径
+
+共享base与adapter同驻engine，省掉每层远程调用，在adapter工作集小或互联弱时合理；MoE的expert-specific adapter增大后，它们却与KV争用HBM，并随base replicas重复放大。另一条分支保留base与请求KV在engine，将adapter权重和低秩计算交给共享LoRA server：传出activation、并行计算base与adapter，再等远程低秩结果相加后推进下一依赖算子。它分离的是base/adapter，不是Prefill/Decode；scheduler的预取hint也不等于权重已经ready。
+
+独立池可以扩大adapter working set，却从同卡加法变成逐层通信、参数加载与结果同步。GPU发起通信、layer-wise loading和compute overlap只是隐藏部分成本；朴素拆分在作者消融中反而增加尾延迟。server容量饱和会重新排队，占用专用GPU还减少base实例数。Cache概率模型可辅助资源计划，但立即可接纳比例不等于一般TTFT保证，还需实际冷加载、计算和网络预算。
+
+[InfiniLoRA](https://arxiv.org/html/2604.07173v1)支持这一受限执行分支；其TTFT明确排除Prefill，不能当用户端到端首token延迟。固定Hopper/InfiniBand、MoE与模拟多租户请求的结果也不证明任意popularity、故障或隔离性质。Adapter少、rank低、网络尾部显著或独立池不能可靠恢复时，同驻或静态merge仍合理；第51章继续拥有本地adapter readiness，本章拥有跨worker依赖与结果回流。<!-- source-family:SF-2026-ARXIV-2604-07173 -->
 
 ## Failure 与正确性
 
@@ -384,10 +408,6 @@ revision 的冗余状态恢复 coverage；最后重建 collective、buffer 与 C
 
 原设备复用不等全局零拷贝：新设备/专家仍需传输与分配，CPU 预初始化、warmup、IPC 生命周期、临时驻留和切换排队都计费；内存 owner 存活也不许可两套 engine 无协调写同一状态。该实现的切换期间仍停止新摄入且吞吐下降，“零 downtime”不是零等待、满吞吐或生产 SLO 保证。fixedTP、布局身份或准备容量不成立时，保留固定配置、drain 后重建与显式请求回退；Ascend 实测和 barebones CUDA PoC 不能互相代签性能移植。<!-- source-family:SF-2025-ARXIV-2510-02613 -->
 
-## 与第55章的边界
-
-本章回答 Dynamo 怎样组合 routing、state transfer、cache tiering 和 planner。第55章从第一性原理回答 PD separation 何时值得，以及 transfer/interference 的 break-even。Dynamo 是一种实现，不是 PD 有效性的证明。
-
 ### Stateful Elasticity 必须迁移可验证的 Environment State
 
 无状态 worker 通过重试或重算即可扩缩；World Model 或 edge/cloud split 持有无法在交互 deadline 内重建的 latent/KV/activation state 时，placement 变化成为一次 state transaction。源端只可导出带 model/runtime/precision/schema identity 的快照，传输层负责认证、完整性与 deadline，目标端在验证成功后原子接管 lease；失败时旧 owner 保持服务或回退本地执行，不能出现双方都认为已提交的 split-brain。
@@ -397,6 +417,10 @@ revision 的冗余状态恢复 coverage；最后重建 collective、buffer 与 C
 <!-- source-family:SF-2026-ARXIV-2607-10389 -->
 <!-- source-family:SF-2026-ARXIV-2607-13093 -->
 
+这类搬迁的预算还取决于状态怎样被更新，而不只看快照大小：append-only、窗口填充与原位重写的dirty working-set不同，单位时间dirty bytes还随生成速率变化。冻结边界的stop-and-copy支付暂停时间；边生成边pre-copy则必须追上新增写入，并把末轮冻结、安装与校验计入约定horizon。[Worldline的受限测量](https://arxiv.org/html/2607.10389v1#S4)据此把dirtyrate与deadline合看，但平均流量公式不保证突发、竞争和全部尾延迟，用户暂不操作也不代表模型已停止写状态。接收端口和校验器又是不同容量：并发搬迁即使逐次完整性检查通过，也可能因incast或receive-path校验干扰错过截止期；应按实际路径/receiver fan-in与校验位置测完整wall，再决定串行、分散接收、预热或拒绝。Manifest/同步点、完整控制状态、runtime/数值与布局身份须共同验收；CRC匹配及有限continuation对照不等无碰撞证明、任意跨架构bitwise或所有未来输出相同。全部shadow/prewarm驻留、pack/传输/校验/安装、失败重试和服务竞争都计费；高dirty、无临时空间、校验尾部或净收益不合时，保冻结迁移、固定placement、可承受的重算/重启或明确拒绝，不能用更快wire、分量codec测量或模型外推授生产连续性。
+
+<!-- source-family:SF-2026-ARXIV-2607-10389:dirty-verify -->
+
 ### Live PP 重配置先验收临时状态，再提交新布局
 
 固定 pipeline 划分在负载稳定时省掉权重和 KV 的搬运，也最容易限定故障面；Prefill/Decode 比例或设备可用性改变后，目标划分可能更合适，却不能立即释放旧层，因为当前请求还在使用旧配置。在线原地重配置必须先按每个 GPU 上“当前层集合∪目标层集合”的双驻留权重计算临时 KV 容量；若在用 blocks 已超过最小可行容量，就拒绝此次重配置，而不是靠后台迁移掩盖容量不足。CPU 预驻留目标权重和必要磁盘回退也属于资源预算，不是零成本的弹性。<!-- source-family:SF-2026-ARXIV-2604-12171 -->
@@ -404,6 +428,25 @@ revision 的冗余状态恢复 coverage；最后重建 collective、buffer 与 C
 支持缩扩的布局可以用 block-address 间接表解除逐层连续大 buffer 的限制，只整理空 slot 的指针，并把多层 KV 叠放在同一物理分配单元以减少碎片；层叠粒度越大，迁移和释放的粒度也越粗。推理继续执行时，dirty physical-slot bitmap 标记新增写入，迁移器增量补齐目标状态；scheduled/applied token counter 只能描述追赶进度，不能单独证明 slot lineage 或请求状态完整。切换前仍要在同步点补齐尾部写入，再原子提交目标 PP 配置并删除旧层。推理通信和迁移通信分属两个 NCCL group 时，还要按 GPU 互斥及 ACK/try-lock/reject 握手避免交叉等待；增加一个通信组并不自动消除 deadlock。
 
 [作者的受限在线重配置实验](https://arxiv.org/pdf/2604.12171v1)支持这一临时容量—布局—增量写—最终提交的执行链，不决定何时重配置或哪个 target 最优。A10080GB/L40S48GB 跨节点、Llama3-70B/Qwen3-30B与有限长短输入/输出模式中，target 由 profiling 选择，Qwen 的 TTFT 又可比静态 balanced 配置更差；precision、生产 SLO 和任意故障恢复未建立。因此应把临时显存、后台带宽竞争、cutover pause 和状态一致性分别验收。负载短暂波动、迁移赶不上写入、无双驻留空间或需要简单恢复时，固定 PP、drain 后重启或请求级重算仍合理；第53章可声明目标拓扑，却不能替代这条 runtime admission 与 commit 链。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-05718:start -->
+## 跨组织 Cooperative Inference 先要解决 Representation Alignment
+
+同构 ensemble 或参数联邦在各方共享 architecture、encoder 或训练协议时最容易合并；独立组织持有异构 pretrained model、不能交换 raw input 和参数后，共同 logit space 不再存在。一条条件路径用双方可访问的 unlabeled data 学习 consensus embedding，再把各模型输出映射到共享表示，形成 cooperative prediction。每个模型仍拥有本地推理状态，alignment service 只拥有映射 proposal，privacy policy 与最终 selector 决定是否接纳合作结果。
+
+这种接口保留模型与输入边界，却把 representation mismatch、共享数据选择、通信与隐私攻击变成新瓶颈。作者在 image、text 与 time-series 上的结果不证明大规模通信效率、advanced privacy 或任意模型可对齐。alignment/calibration 或隐私 Gate 失败时，应回退 solo inference、同构 ensemble 或受控 parameter federation，而不是强行平均不可比表示。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-05718:end -->
+
+## 从机制演进到系统设计
+
+把 Dynamo 类分布式 runtime 的 request/KV协作进一步推广到显式 state edge 时，data edge 与 KV-state edge 必须分别表达 compatibility、fork、compose、transfer、evict 与 recompute policy。edge/cloud split 还要求把语义 work 与网络/算力资源联合路由，而不是把模型切分当成固定部署常量；这些是本章比较的设计分支，不等于某个 Dynamo release 已经统一实现所有分支。
+
+显式状态编排提高复用和可迁移性，却增加全局 index、epoch、无线/网络预测和失效一致性。状态 identity 或资源模型失准时，应回到本地执行、固定 split 或无共享路由；本章拥有 runtime plane，具体 PD handoff 继续交给第 55 章。
+
+## 与第55章的边界
+
+本章回答 Dynamo 怎样组合 routing、state transfer、cache tiering 和 planner。第55章从第一性原理回答 PD separation 何时值得，以及 transfer/interference 的 break-even。Dynamo 是一种实现，不是 PD 有效性的证明。
 
 ## 本章在知识树中的位置
 
@@ -421,12 +464,6 @@ Serving engines
 在 Scheduling 横线上，第 46 章拥有单 engine 的 iteration-level token scheduling，本章把决策扩展到 worker routing、KV locality 与 capacity planning，第 53、56 章再分别处理声明式 topology 和跨时间尺度策略。这里是调度责任的分层，不是一个全局 scheduler 取代所有局部 scheduler。
 
 在 Memory 横线上，第 47 章拥有单 engine 的 KV block mapping，本章扩展到多 worker transfer 和多层 cache，第 54、55 章再分别给出总 HBM budget 与 PD handoff break-even。Runtime tiering 改变 state placement，不改变 KV 的模型语义。
-
-## 从机制演进到系统设计
-
-Dynamo 类分布式 runtime 从 queue/KV-aware routing 演进到显式 state edge 后，data edge 与 KV-state edge 必须分别表达 compatibility、fork、compose、transfer、evict 与 recompute policy。edge/cloud split 还要求把语义 work 与网络/算力资源联合路由，而不是把模型切分当成固定部署常量。
-
-显式状态编排提高复用和可迁移性，却增加全局 index、epoch、无线/网络预测和失效一致性。状态 identity 或资源模型失准时，应回到本地执行、固定 split 或无共享路由；本章拥有 runtime plane，具体 PD handoff 继续交给第 55 章。
 
 ## 自检问题
 
@@ -448,6 +485,10 @@ Dynamo 将多个 inference engines 组织为分布式 runtime：request path 负
 下一章进入 Kubernetes 声明式控制面，观察 LLMInferenceService 怎样把 Gateway、intelligent routing、worker topology 和生命周期表达为可协调资源。
 
 ## Review notes
+
+- `SF-2026-ARXIV-2610-38355` — Daily2026-10-31/Oct30，原2+2+2=6；root实际读exact-v1 §3–5.4/currentabs/notice/Fri30组，作者复用必要域，不冒称同附件亲读。仅writecallback/publish、readerrefcount与layersegment存储布局差额，appendturn/GDS联合效应与无故障恢复/多节点保证及全费近正文；未核实现/复现。依root双锚窄授真实保存、完整新增/直接双侧/本人注自读，待一次actualPOST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2025-ARXIV-2510-24242`，Daily2025-10-30补Oct29，2+2+2=6具体gap深入；exact-v1 §3–5/Alg1必要R201。仅整请求本地双门/断连待办双队列/priority检索payload回补分责，保sat20imageLRU非充分、概率非校准/ground不复验非truth、latest非deadline/secondary饥饿与ID去重非durableACK。Jetson+8×3090/TLE+tc且压短周期非在轨/95min原周期/最坏界，PETALS固定30s与模型/archive不同非等预算；全费/Unknown退路保。未核代码/轨道部署/复现，完整PRE/SAVE/自读/唯一POST据实际后到层。
 
 - `SF-2025-ARXIV-2510-02613` — Meitner，Daily2025-10-07补Oct06；[ElasticMoE exact-v1](https://arxiv.org/html/2510.02613v1)§4–7/Table1/A.1Table2/B/C/D.4–5/E必要由Boole R13首备，作者只接actualowner；2+2+2=6，fixedTP persistent allocation/短命execution与drain切换差额深入。保切换降吞吐/停摄入、单active/无任意在途迁移、新设备P2P与全preinit/warmup费、0.11x/80.9%冲突和累积消融限制，不授零等待/零拷贝全局或CUDA完整移植。未核图像点值、源码或复现；PRE/SAVE/POST按本日canonical实际记录，不预签。
 
@@ -511,3 +552,8 @@ Official / primary entry points：
 
   **已吸收的语义增量：** 新增证据边界：Stateful operator tuple and graph separate data edges from KV-state edges; compatibility identity, fork/compose/transfer/evict/recompute policies make cache movement an explicit orchestration decision. 该 delta 已进入 `books/part-05-inference-system/52-dynamo.md#L1`，正文保留旧方案成立条件、约束变化、代价与下一重压力。
 <!-- daily-books-trace:SF-2026-ARXIV-2607-10987:end -->
+
+- Daily2026-11-11（Nov10BJT）：`SF-2026-ARXIV-2611-12362` exact-v1 PDF必要II–III/IV-C/V，root原件审阅与R11窄PRE后作者复用。只同一compute-stream DBO的send释放/网络progress分责；保完整backend换测、低并发split/eager与CPU/PCIe未知，不采任意SM阻塞/多stream外推或生产SLO。未核代码/复现；作者实际保存/邻接自读，actualPOST以后到本日REVIEW为准。
+- 2026-11-14：2607.10389v1（Worldline）原7分，仅深入relocation/dirtyrate/verification采用域，核§2–5/6.1–6.5/8及直接反侧；保2A800 live迁移与独立100Gb mover的不同证据，compressed整move和100Gb live-serving组合未建，不采无碰撞/任意架构T0或生产零miss。Owner INFER-DYNAMO，原state transaction双段与Live PP完整肩部不改。
+
+- SF-2025-ARXIV-2508-02520 — Maxwell，Daily2025-08-06补Aug05；exact-v1 PDF§2–6，2+2+2=6，仅globaladdress→metadata/pull/trampoline与DPlocal-vglobalbarrier消费者gap深入。保UB/MTE/DMA真实拷贝、TE-shell/DP0与dispatch/combine同步、18server288die/2k+2k/ignoreEOS/MTP.9性能人口与prod另人口、786-v768/.7ms-v700ns冲突/全费；v1已有2400tok/s不冒后版，不授GPU/任意fabric或exactlyonce，未核实现复现，PRE/SAVE/POST依实际。

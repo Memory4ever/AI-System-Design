@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part VI AI Infrastructure：从工具到平台
 **Stable Knowledge Node ID:** `PLATFORM-KUBEFLOW`
 **Legacy Chapter:** Ch54
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 用可声明、可协调的 subprojects 与 API 组织 AI lifecycle，而不是构造单体平台。
 
@@ -13,11 +13,13 @@ Kubeflow 为什么建立在 Kubernetes 上？它是一套必须整体安装的�
 
 本章的核心判断是：**Kubeflow 把 AI workload 与 metadata 转化为可声明、可协调的 Kubernetes 资源和 API；它提供平台积木与集成边界，而不是替组织自动完成数据、评估、成本和治理设计。**
 
+[第 57 章](57-what-is-ai-platform.md)区分了资产、执行与证据的责任。现在把问答服务 `R2` 的 adapter 从训练交给发布：提交界面只要一次点击，但训练控制器、评估和服务控制器各自重试、各自记录成功。要证明接棒确实发生，必须先知道[各控制器怎样兑现声明](#kubernetes-reconciliation-是共同机制)，再在[端到端状态流](#一个端到端状态流)里对齐证据。租户边界、交互工作空间和组件升级可在遇到对应问题时深入。
+
 > 时效边界：本章按 2026 年 7 月 Kubeflow 官方架构组织。官方当前以 Kubeflow Community Distribution、subprojects 和统一 SDK 描述生态，具体 API 仍应以部署版本为准。
 
 ## 为什么不是直接提交 Pod
 
-Kubernetes 能调度 Pod，却不知道一个训练任务包含多少角色、一次 pipeline run 属于哪个实验、某个 notebook 属于哪个 profile。若平台只暴露 Pod：
+一次短训练由一人操作、失败可手动重来时，直接提交 Pod 可以少维护一层 API。到了 `R2` 的生产候选流程，几个 Pod 即使各自能启动，仍不能回答哪个 run 已完成、失败后应恢复哪份状态或哪个产物能交给评估。Kubernetes 能调度 Pod，却不知道一个训练任务包含多少角色、一次 pipeline run 属于哪个实验、某个 notebook 属于哪个 profile。若平台只暴露 Pod：
 
 - 用户必须理解 image、volume、service、network 和 restart policy；
 - 分布式任务的角色与完成条件散落在 YAML 中；
@@ -54,9 +56,11 @@ user intent
 → status / events / artifacts
 ```
 
-`spec` 表示 desired state，`status` 表示 controller 观察到的状态。Controller 可以重试幂等操作，但不能假设训练本身幂等：重复启动可能覆盖 checkpoint、重复写数据或消耗额外 GPU。因此平台要把 reconciliation 与 workload-level idempotency 分开设计。
+`spec` 表示 desired state，`status` 表示 controller 最近报告的状态。看见新 `spec` 和旧的成功 `status` 同时存在，不代表控制器已经处理新声明；消费方要核对该状态对应的对象修订或执行 attempt，以及实际产物回执。Controller 可以重试幂等操作，但不能假设训练本身幂等：重复启动可能覆盖 checkpoint、重复写数据或消耗额外 GPU。因此平台要把 reconciliation 与 workload-level idempotency 分开设计。
 
 多个 worker 或 controller 都读到“待执行”，并不意味着它们都获得执行权。领取任务必须是带前置版本/状态条件的原子转换；只有确认转换提交成功的竞争者，才能建立本次 execution attempt。Kubernetes API 的[资源版本与冲突检测](https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions)提供一种协调实现，数据库条件更新也可承担类似职责，但查询、修改状态和启动外部任务不是天然的一次事务。若状态会回到旧值，还需单调 generation 或等价身份，不能只凭相同状态名判断仍是同一次领取。
+
+用抽象版本号看这个区别：A、B同时读到`pending,v7`，A先以“当前仍为v7”为前提提交`running,attempt8`，B的旧前提就应失败。若后来任务又变为pending，旧B也不能据相同状态名继续启动，因为那已经是新的attempt。这里的数字是协调原理的小例，不是Kubeflow的实际字段格式；它解释了为何查询只是观察，成功的条件写入才授予当前领取权。
 
 领取成功后进程可能在实际启动前崩溃，也可能在产物已提交、状态尚未回写时失联。Lease/超时有助于重新分配，却不能证明旧执行者已经停止；重新领取要产生新的 attempt，并让受控资源或产物提交拒绝过期 owner，外部动作还须有幂等键、查询实际状态或补偿路径。这样用租约、版本和提交回执换取可恢复协调，新增续租、冲突重试与迟到写入成本，也不宣称通用 exactly-once。单 worker、可人工恢复的小实验可以保留简单轮询；进入并发执行后，必须分别验证“唯一领取”“实际执行”和“唯一有效提交”，不能由一条原子更新推出三者都成立。
 
@@ -86,6 +90,8 @@ Notebook / source revision
 ```
 
 这条链只有在共享 identity 时才成立。`run_id`、dataset version、code revision、checkpoint digest、model version 和 service revision 必须能够互相引用。否则 UI 上虽然同时存在这些组件，系统仍无法回答“线上这个响应来自哪次训练”。
+
+这些 identity 不必压成一个全局 ID，而要保存可核对的关联：一次 run 读取哪个 dataset manifest 和 code revision，写出哪个 checkpoint digest；评价读取已声明的产物，注册版本再引用产物与评价，服务 revision 最后解析到经批准的部署对象。如果 checkpoint 还需转换，记录源与衍生版本的关联，并核对评价范围是否覆盖将要部署的对象，不能把来源相同当成行为等价。以 `R2` 为例，若评估读取 adapter 的一个 digest，部署时却又解引用已变动的 `latest`，pipeline 每步都显示成功，质量证据仍不属于线上模型。[第 59 章](59-model-registry.md)负责冻结资产身份，[第 66 章](66-evaluation-system.md)负责评价资格，本章只保证组件交接不能用同名字符串代替同一对象。
 
 ### 交互工作空间与训练任务不能共享生命周期
 
@@ -135,7 +141,7 @@ Kubeflow 适合充当 Kubernetes-native AI lifecycle substrate。它不应被描
 
 ## 小结
 
-Kubeflow 的价值在于把 AI lifecycle 的常见意图转化为 Kubernetes-native contracts，并提供可组合的开发、编排、训练、资产和服务组件。下一章先离开 workload，讨论贯穿生产与交付的稳定对象：Model Registry 中的模型身份。
+Kubeflow 的价值在于把 AI lifecycle 的常见意图转化为 Kubernetes-native contracts，并提供可组合的开发、编排、训练、资产和服务组件。各控制器可以独立确认执行，组件之间还需要不随重试和路径覆盖改变的交接凭据。[第 59 章](59-model-registry.md)从这个缺口接手：能读到一个 checkpoint 文件，怎样才能证明评估和服务引用的是同一份部署资产？
 
 ## Review notes
 

@@ -23,7 +23,9 @@ Model artifact
 → SLO scheduling
 ```
 
-每一步都在移动瓶颈，同时增加新状态：Continuous Batching 增加 iteration fairness，PagedAttention 增加 block ownership，Speculation 增加 rollback，分布式 Runtime 增加 freshness、routing 和 failure recovery。
+这是一条追踪请求的阅读路线，不是每个引擎的必装流水线。Continuous Batching 改变谁能在下一轮执行，因而需要考虑公平性；PagedAttention 改变 KV 放在哪里，因而需要页映射、引用和回收规则；Speculation 是另一条优化选择，为推进同一请求的多个输出，引入暂态与接受／回退边界。跨设备后还要协调跨 worker 的状态新鲜度、路由和故障恢复。
+
+拿三条长度不等的请求走一遍：[Ch45](45-why-kv-cache-speeds-up.md#一个容量小例子)算出保住了哪些计算、留下了多少历史；[Ch46](46-continuous-batching.md#一个-iteration-小例子)跟踪哪个请求何时取得执行名额；[Ch47](47-pagedattention.md#沿五轮调度追踪分配与归还)再把同一轨迹落到物理页。扩容、补位和归还不是一件事，下一轮可分配的页也不能预借给本轮。
 
 ## 章节分工
 

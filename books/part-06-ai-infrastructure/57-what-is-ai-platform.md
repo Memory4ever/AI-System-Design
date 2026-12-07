@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part VI AI Infrastructure：从工具到平台
 **Stable Knowledge Node ID:** `PLATFORM-FOUNDATIONS`
 **Legacy Chapter:** Ch53
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 平台不是工具集合，而是统一资源、任务、模型、服务和治理能力。
 
@@ -12,6 +12,10 @@
 为什么有了训练框架、推理引擎和 Kubernetes，团队仍然需要 AI Platform？平台究竟是在统一 UI、统一 API，还是在统一生命周期中的责任与约束？
 
 本章的核心判断是：**AI Platform 是围绕 AI 资产与昂贵计算建立的一组稳定契约和控制闭环。它把异构工具转化为可复用、自助、可治理的能力，但不掩盖底层模型与资源约束。**
+
+[上一章](../part-05-inference-system/56-inference-scheduling.md)讨论的是服务执行域：如何依据 token progress、KV 状态与 SLO 决定下一步计算。本章把视角移到组织边界：谁有权发布这个模型，哪次训练和评估支持这次发布，服务失效后又由谁恢复。平台不是再造一个更大的推理调度器，而是让这些跨系统问题具有可追踪的对象、责任和反馈。
+
+设想内部问答服务要从 `R1` 升级到 `R2`。候选 adapter 已通过约定用途的离线评估，但批准的动作仅是小流量验证。若新实例始终加载不了权重，发布还应停在 `R1`；若实例加载了正确版本，入口也未必已经开始转发。顺着[四类对象](#平台化的第一性原理)、[三类责任](#control-planedata-plane-与-evidence-plane)读到[平台取舍](#paved-road-与-escape-hatch)，就能判断故障在哪一层以及谁能恢复。想设计这些责任的实现，再读控制权迁移、状态分片和不同执行环境的分支。`R1/R2` 是教学用版本，与[第 66 章](66-evaluation-system.md)未获发布的候选 `B` 无关。
 
 ## 从单点成功到组织级失败
 
@@ -24,6 +28,8 @@ prepare data
 → build runtime
 → expose endpoint
 ```
+
+在单团队、低频更新和可人工恢复的条件下，这条脚本路径很合理：状态由同一个人掌握，异常可以就地判断，也不必维护额外的控制器与元数据服务。平台化的压力不是脚本突然失效，而是同一套隐含知识开始跨人、跨团队、跨运行环境传递。
 
 当模型、团队和环境增多，真正的问题变成：
 
@@ -46,7 +52,9 @@ prepare data
 | Resource | GPU、CPU、memory、network、storage | allocatable、reserved、allocated、healthy |
 | Tenant | user、team、project、service account | role、quota、budget、policy |
 
-然后建立四类控制闭环：
+四类对象不是四张互不关联的清单。Workload 由某个 Tenant 提交，消费确定版本的 Artifact，并申请有类型与容量的 Resource；执行后又产生新的 Artifact 和观测记录。稳定身份让这些引用在重试、升级和回滚之后仍能对上。否则，平台即使知道“任务成功”，也无法确定成功的是哪份输入、哪次执行，以及产物是否已被线上服务实际消费。
+
+然后围绕这四类对象建立控制闭环：
 
 ```text
 intent → admission → reconciliation → observation → policy adjustment
@@ -57,6 +65,16 @@ intent → admission → reconciliation → observation → policy adjustment
 `policy adjustment` 根据 SLO、成本和风险改变后续决策。
 
 这解释了为什么 Kubernetes 常成为底座：它提供声明式 API、controller 和资源模型。但 Kubernetes 不认识 checkpoint 是否通过评估、Tokenizer 是否匹配、KV Cache 是否属于某个模型身份。这些是 AI Platform 必须增加的 domain contracts。
+
+### Adapter Fleet 需要统一的训练—注册—服务对象
+
+手工脚本管理少量 LoRA 时简单直接；当 adapter 数量和租户增长，训练产物、兼容 backbone、placement 与 serving revision 分散在不同系统，会导致“存在一个文件”却无法安全上线。统一控制面应把 adapter artifact、tenant、training lineage、资源放置和服务绑定作为同一版本化对象，并让 controller 负责 reconcile。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13779 -->
+
+可以沿一次 adapter 上线理解这个契约。训练任务先绑定租户、输入版本、代码与基础模型身份，完成后提交 adapter 产物；注册阶段记录该产物的身份、兼容条件和评估引用；服务声明再引用这个版本，而不是依赖一个可被覆盖的文件路径。这里的“同一版本化对象”指逻辑上可关联的交付契约，不要求所有字段都存进一个 CRD，更不要求各系统共享一次数据库事务。[第 59 章](59-model-registry.md)拥有资产身份，[第 60 章](60-training-operator.md)拥有训练执行，[第 61 章](61-kserve.md)拥有服务生命周期；本章只连接它们的责任。
+
+这条链上，“训练进程结束”“产物可读取”“质量被接受”“服务实际加载完成”是不同事实。Controller 只能根据各 owner 返回的状态和证据推进下一步，不能把其中一个成功状态复制成其余系统的成功。评估尚未通过时可以保留候选产物而不发布；新 revision 加载失败时，可以继续使用已验证的旧 revision，而不是让一次上传覆盖现有服务。回滚也不只是改一个版本名：仍需检查旧产物可读取、runtime 兼容以及恢复所需容量是否存在。
+
+平台化增加 metadata、控制器和共享服务故障域，论文中的大规模管理结果也不代表所有组织都需要同样架构。规模较小、更新低频或隔离要求极高时，独立 adapter 服务仍可能更合理；控制面失效时必须能回退已知稳定 revision。
 
 ## Control Plane、Data Plane 与 Evidence Plane
 
@@ -73,15 +91,17 @@ Evidence Plane
   metrics / logs / traces / evaluations / lineage / audit
 ```
 
+这里是责任划分，不是三套必须分别部署的产品，也不是数据只能单向经过的流水线。Control Plane 保存意图、策略与编排状态，Data Plane 执行实际计算和搬运，Evidence Plane 把执行事实与评估结论关联回同一身份。以刚才的例子说，批准发布是控制决策，加载 adapter 并处理请求是执行，加载回执、在线延迟和质量评估则是不同种类的证据。
+
+因此排查 `R2` 时，要按同一版本链逐个问：发布方**要求**部署什么？服务控制器把哪条声明**应用**到了哪个环境？运行时**观察到**哪个 revision 加载了哪个 digest？入口**实际转发**到哪里？离线通过的证据只支持约定用途，允许扩流或回滚的**权限**仍来自政策指定的负责人或获授权的自动控制器。任何一项缺失，都不能用上一项的成功补位；例如入口没有应用新路由，就不能把旧实例的低延迟记成 `R2` 的上线成绩。
+
+同一个 Data Plane 也可以给不同消费者两个入口。共享存储用普通文件 I/O 接入已有应用最简单；如果瓶颈是大量小块读产生的拷贝与排队，消费者可以另接原生异步批量接口。[3FS 当日公开制品](https://github.com/deepseek-ai/3FS/blob/c450ee0cf7b422c53337d585a314c7a6b66405ff/docs/design_notes.md#asynchronous-zero-copy-api)仍让原生接口通过 FUSE 处理 open、close 等元数据操作，快的是特定数据路径，并没有更换整套文件语义。
+
+两个入口共享后端，也必须分别验收。一组聚合读压测回答存储能搬多少数据，排序作业回答整个任务何时完成，在线取数还要看指定并发下的尾延迟与资源争用，三者不能互相代签。快路径增加客户端改造、队列和缓冲区管理，即使本身更快也可能挤占训练或服务的网络预算。负载不匹配或隔离未验证时，保留通用文件路径；数据能读到也不意味着训练 checkpoint 已提交或服务端缓存已可复用。
+
 Control Plane 不应进入每个 token 的毫秒级调度循环；Data Plane 也不应自行决定跨租户审批策略。Evidence Plane 不是附属报表，它为 admission、回滚、扩缩容和成本治理提供 evidence。第 66 章的 Evaluation 判断行为是否满足目标，第 67～69 章的 Metrics、Logs、Traces 记录运行中发生了什么；二者共享 identity，但不能把 observed state 与质量判断混为一谈。
 
 第 56 章的推理 scheduler 属于服务执行域，调度 token work。Part VI 的平台控制面负责把模型、SLO、租户和 cluster capacity 连接起来。两者通过资源声明、指标和策略交互，而不是共享一个巨大的全局调度循环。
-
-平台边界还可横跨两套执行域，而不必先把成熟HPC训练栈全部搬进Kubernetes：持久VM保存控制与服务配置，diskless GPU节点按需注册进集群、重启后重新enroll；训练继续交Slurm/既有fabric调优，Kubernetes提供用户入口和推理路径，由受限API/脚本交接作业。这种分工复用旧优化，却使端点可用性、控制状态和计算节点生命周期分开；控制VM持续运行，不表示维护期间GPU请求仍可用。[HPC foundation-model平台的有限运行记录](https://arxiv.org/html/2604.12599v1)仍有共享存储、弹性、身份迁移与managed fine-tuning未完成项，namespace或Git配置不自动构成成熟安全/HA。节点重新配置、RAMdisk与持久存储、权重搬运及网络接口/NCCL选择都付费，容器能加入集群也不等fabric性能已追平原生训练；多节点推理还出现timeout与精度/架构支持失败。恢复、SLO或完整费用未满足时，保留Slurm训练与显式维护窗口，隔离未成熟服务，不用统一UI或存活controlplane签发整个平台生产能力。<!-- source-family:SF-2026-ARXIV-2604-12599 -->
-
-执行环境的复用还要分清共享基底与实例私有写入，而不把一次恢复成功当作租户状态已隔离：[一个重要VM扩展](https://arxiv.org/html/2509.09525v1#S6)将公共文件放入共享只读virtio-pmem基底，绕过guest页缓存并在host保留一份缓存；每VM另有以O_DIRECT打开的私有可写设备，再由guest联合文件系统组合，避免把所有缓存层都复制给每个实例。基底版本、模板/VM镜像、写层归属和清理完成须共同绑定，O_DIRECT本身不授写入持久性或故障原子性。若进一步让多个Agent共享browser进程，各自tabs也不是跨租户安全边界，只能在另验权限和会话状态的同可信域提出资源方案。有限评价使用记录的LLM输出/时延重放，超配争用仍可延长执行；峰值页缓存、资源时间积与实际账单不是同一收益。模板制备、内核与恢复路径维护、CoW/搬运、写层和browser驻留/reset、并发与安全回归均付费；共享条件、完成状态或净效用未通过时，保独立VM/browser、普通文件缓存和冷启动，不由少一份缓存或较低P99签发隔离与生产可靠性。
-
-<!-- source-family:SF-2025-ARXIV-2509-09525 -->
 
 ### 控制权迁移：共享库何时不再是平台边界
 
@@ -121,6 +141,26 @@ replica lease / shard map
 replica 必须拥有完整视图或版本不兼容时，full watch 仍最简单。这条演进说明平台控制面不仅要声明 desired
 state，还要明确谁验证状态、谁分配状态视图，以及恢复时怎样证明没有 gap、overlap 或静默漏事件。
 
+### 统一契约不要求统一执行环境
+
+前两节讨论控制权如何集中、控制状态如何扩展；执行域却不必随之合并。统一的是任务身份、输入输出和状态交接，不是强制所有计算换成同一种 runtime。这也是平台与底座的分层关系，而不是 Kubernetes 必然替代其他系统的演进关系。
+
+平台边界还可横跨两套执行域，而不必先把成熟HPC训练栈全部搬进Kubernetes：持久VM保存控制与服务配置，diskless GPU节点按需注册进集群、重启后重新enroll；训练继续交Slurm/既有fabric调优，Kubernetes提供用户入口和推理路径，由受限API/脚本交接作业。这种分工复用旧优化，却使端点可用性、控制状态和计算节点生命周期分开；控制VM持续运行，不表示维护期间GPU请求仍可用。
+
+[HPC foundation-model平台的有限运行记录](https://arxiv.org/html/2604.12599v1)仍有共享存储、弹性、身份迁移与managed fine-tuning未完成项，namespace或Git配置不自动构成成熟安全/HA。节点重新配置、RAMdisk与持久存储、权重搬运及网络接口/NCCL选择都付费，容器能加入集群也不等fabric性能已追平原生训练；多节点推理还出现timeout与精度/架构支持失败。
+
+恢复、SLO或完整费用未满足时，保留Slurm训练与显式维护窗口，隔离未成熟服务，不用统一UI或存活controlplane签发整个平台生产能力。<!-- source-family:SF-2026-ARXIV-2604-12599 -->
+
+执行环境内部还有另一层取舍：若多个实例反复读取相同基础文件，完全私有的文件系统路径容易重复保存相同内容；共享不可变内容可以节省这部分驻留，但实例写入必须继续有明确归属。可写状态、进程会话与安全权限不会因底层文件共享而自动隔离，因此“共享什么”必须比“启动了多少实例”更早进入平台契约。
+
+执行环境的复用还要分清共享基底与实例私有写入，而不把一次恢复成功当作租户状态已隔离：[一个重要VM扩展](https://arxiv.org/html/2509.09525v1#S6)将公共文件放入共享只读virtio-pmem基底，绕过guest页缓存并在host保留一份缓存；每VM另有以O_DIRECT打开的私有可写设备，再由guest联合文件系统组合，避免把所有缓存层都复制给每个实例。
+
+基底版本、模板/VM镜像、写层归属和清理完成须共同绑定，O_DIRECT本身不授写入持久性或故障原子性。若进一步让多个Agent共享browser进程，各自tabs也不是跨租户安全边界，只能在另验权限和会话状态的同可信域提出资源方案。
+
+有限评价使用记录的LLM输出/时延重放，超配争用仍可延长执行；峰值页缓存、资源时间积与实际账单不是同一收益。模板制备、内核与恢复路径维护、CoW/搬运、写层和browser驻留/reset、并发与安全回归均付费；共享条件、完成状态或净效用未通过时，保独立VM/browser、普通文件缓存和冷启动，不由少一份缓存或较低P99签发隔离与生产可靠性。
+
+<!-- source-family:SF-2025-ARXIV-2509-09525 -->
+
 ## 平台的价值不能用功能数衡量
 
 平台的目标不是“覆盖更多工具”，而是降低从可信变更到生产反馈的总成本。可以观察：
@@ -130,13 +170,13 @@ lead_time
 = queue_time + execution_time + validation_time + release_time
 
 successful_change_rate
-= changes meeting quality, SLO, security and cost gates
+= changes meeting quality, SLO, security and cost gates / attempted changes
 
 platform_goodput
 = successful governed outcomes / constrained resource-time
 ```
 
-这些不是一个必须相加的万能 KPI。它们共同约束平台：只降低提交步骤而增加失败率，不是有效 self-service；只追求 GPU 利用率而让关键任务长期排队，也不是有效平台。
+上式的 lead time 以各段串行为简化，阶段重叠时按实际起止时间或关键路径计，不把同一段墙钟时间加两次。成功率要先固定统计窗口与尝试的口径，例如按发布变更去重，而不是把同一变更的控制器重试都算成新发布。它们共同约束平台：只降低提交步骤而增加失败率，不是有效 self-service；只追求 GPU 利用率而让关键任务长期排队，也不是有效平台。
 
 ## Paved Road 与 Escape Hatch
 
@@ -194,15 +234,11 @@ AI Platform 的演进起点是共享脚本和集群资源；随着 artifact、�
 
 ## 小结
 
-AI Platform 的本质是统一 identity、state、policy 和 feedback，使模型生命周期从个人操作变成组织能力。下一章以 Kubeflow 为例，观察这组抽象如何建立在 Kubernetes reconciliation 之上，以及为什么一个生态不能自动等同于一个完整平台。
-
-### Adapter Fleet 需要统一的训练—注册—服务对象
-
-手工脚本管理少量 LoRA 时简单直接；当 adapter 数量和租户增长，训练产物、兼容 backbone、placement 与 serving revision 分散在不同系统，会导致“存在一个文件”却无法安全上线。统一控制面应把 adapter artifact、tenant、training lineage、资源放置和服务绑定作为同一版本化对象，并让 controller 负责 reconcile。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13779 -->
-
-平台化增加 metadata、控制器和共享服务故障域，论文中的大规模管理结果也不代表所有组织都需要同样架构。规模较小、更新低频或隔离要求极高时，独立 adapter 服务仍可能更合理；控制面失效时必须能回退已知稳定 revision。
+AI Platform 的本质是统一 identity、state、policy 和 feedback，使模型生命周期从个人操作变成组织能力。接下来，[第 58 章以 Kubeflow 为例](58-kubeflow.md)回答第一个落地问题：同一条发布链上的任务、资产与服务分属不同组件时，怎样用 Kubernetes reconciliation 兑现各自的声明，又不把一处成功当成整条链已提交？
 
 ## Review notes
+
+- [3FS Day 5](https://github.com/deepseek-ai/open-infra-index#day-5---3fs-thruster-for-all-deepseek-data-access)，固定 `c450ee0` 的 Design Notes/README；只采用通用与原生读路径的接口边界，以及聚合读、批任务、在线尾延迟各自的验收责任，不宣称生产部署或复现。见 [2025-03-01 Daily](../../papers/2025/03/01/README.md)。
 
 本章负责冻结 Part VI 的总抽象，不列产品功能清单。它承接第 56 章的 runtime/SLO contract，并把平台拆成 control、data 与 evidence planes；具体组件、调度算法和治理机制分别交给后续章节。
 

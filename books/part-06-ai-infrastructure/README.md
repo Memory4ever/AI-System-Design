@@ -24,6 +24,8 @@ Manual experiment
 
 Kubeflow、KServe、Volcano 与 KAI Scheduler 是机制落地案例，不是产品功能目录。它们分别说明 composition、declarative control、gang/queue scheduling 与 AI workload fairness；通用原理必须在删除产品名后仍然成立。
 
+顺读可跟踪现网 R1 与只获小流量资格的候选 R2：先核它们各指哪份模型资产，训练和部署控制面分别要完成什么，再问谁批准流量。有版本、有副本不等于有资格放流量；[Ch66 另用一组 A/B 配对样例](66-evaluation-system.md)解释为什么总体更好、关键切片变差时仍应先停，其中 B 不是 R2。[Ch67](67-monitoring.md)回到 R2，小流量运行后仍需观测目标，并不通过仪表盘重定义业务质量；[Ch73](73-production-best-practice.md)再决定何时放量、暂停或回退。
+
 ## 章节分工
 
 - [Ch57～62](57-what-is-ai-platform.md) 建立平台基础、组合生态、资产、训练 workload、模型服务与入口策略。

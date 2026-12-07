@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part II 模型：一个 Token 如何变成答案
 **Stable Knowledge Node ID:** `MODEL-LONG-CONTEXT`
 **Legacy Chapter:** Ch22
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 长上下文为什么困难，位置编码、显存、注意力复杂度和检索增强如何互相影响。
 
@@ -102,13 +102,68 @@ KV Cache elements:
 
 “Needle in a haystack”可以测试精确检索，却不能完整代表跨段推理、代码依赖、时间顺序或多文档冲突。反过来，平均 QA 分数也可能掩盖特定位置退化。
 
+增加长训练样本也不必改变语料的主题权重：如果直接从全池多抽长文，长文较多的来源也会被放大；可以改为先固定各来源的配比，再在来源内上采样长样本。[128K 继续训练首版表 4/5、图 3/4](https://arxiv.org/html/2402.10171v1)在 7B 的 80K 训练设置下发现，近似的验证 loss 可以对应明显不同的远位检索结果；该训练轨迹的单针检索在约 500M–1B token 时已在 80K 有效，继续训练达约 5B token 的配置才展示该协议下 128K 外推；10B 配置的外推还有局部退步。这不意味着其他配置只有到 5B 才可能外推，也不证明 4K 基座已学成任意长程能力，不能将单点检索认证成多证据推理。应绑定域份额、域内长度、位置配置与训练预算，独立验各距离和任务；长程收益不足或短窗能力回退时，保留原模型、保守长度或分段检索，不用标称窗口覆盖实际反退。
+<!-- source-family:SF-2024-ARXIV-2402-10171 -->
+
+评估至少应切分：
+
+- 信息所在绝对位置与相对距离。
+- 单点 retrieval 与多证据 composition。
+- 干扰信息数量与冲突。
+- 输入长度、输出长度和任务类型。
+- 正确率、拒答、引用与延迟成本。
+
+## 决策地图：先判断要移动哪个瓶颈
+
+| 方案 | 主要改变对象 | 没有自动解决 |
+| --- | --- | --- |
+| RoPE scaling / long training | 位置与训练分布 | Attention/KV 成本 |
+| FlashAttention | Dense Attention IO | `T^2` pair FLOPs |
+| Sparse/local Attention | 连接数量 | 全局信息质量 |
+| Hybrid linear/softmax | 长历史状态 + 周期性精确寻址 | 双重状态与执行复杂度 |
+| Native learned sparsity | 训练时连接与实际 KV traffic | selector 错误与专用 kernel |
+| Ring Attention | 设备容量与分布执行 | 总资源与通信 |
+| GQA/MQA/quantization | KV elements/bytes | 位置外推与信息利用 |
+| Offload/ShadowKV | Memory hierarchy | 传输延迟与选择误差 |
+| RAG/compression | 进入窗口的信息量 | Retrieval/压缩损失 |
+| Test-time neural memory | 在线压缩、写入与遗忘 | 精确回读、污染与状态治理 |
+| Context-turnover recurrent state | Working context 之外的计算连续性 | 精确归档、无界位置与跨会话治理 |
+
+这张表是 Long Context 的工程决策核心：先识别当前约束，再选择直接作用于该约束的设计。
+
+例如要在一份长维修日志中找回早期写下的确切备件编号。输入被截断，先查允许长度；编号移到更远处就读错，先保持信息不变，比较目标距离上的行为，而不是先换显存策略。若编号可以准确读回，但并发升高时超过延迟或 KV 预算，就保留质量基线，从读写字节和完整请求尾延迟定位执行瓶颈。若用途改为只跟踪当前库存总量，可以比较受控累计状态；但那份状态不能同时承诺逐项找回所有不同的原编号。两个任务看起来用了同样长的输入，容许牺牲的历史细节却不同。
+
+首次顺读可直接去[生产评估](#生产评估不能只看最大长度)与[本章小结](#小结)，用这个例子判断测量结果会改变哪项设计。排查时，再从[位置有效性](#共同前提先验证目标距离上的位置有效性)、[保留历史时怎样少读](#保留可寻址历史从访问图约束到稀疏选择)、[压进状态时怎样读写](#将历史压入状态先定义读写再讨论容量)，或[用外部工作集选材料](#外部工作集先选择材料再决定怎样与-context-交互)进入相关深入分支。
+
+从 dense softmax 的完整历史出发，状态预算与读取成本会推动不同分支，而不是形成一条必然替代的时间线：
+
+- 线性 Attention / 递归状态压缩历史，降低随长度增长的状态成本，但限制未来查询可恢复的细节。
+- Hybrid 将固定状态与显式 Attention 组合，保留两种访问方式，也同时承担它们的执行与管理成本。
+- Query-aware sparse Attention 继续保留可寻址历史，只选择部分位置参与当前计算；索引器可以原生训练，也可通过 continued training 迁入既有模型。这是另一条设计分支，不是从固定状态演化出的必经后继。
+
+下面先处理位置与训练这一共同前提，再沿历史保存方式分开讨论：保留可寻址历史时，问题是怎样少读、由谁选择；将历史压成状态时，问题转为容量、写入与遗忘；需要两者时，再决定 hybrid 分工和 checkpoint 迁移。外部工作集改变模型看到什么，分布执行与 KV 分层则负责把选定语义落实到资源上。它们可以组合，不构成必然替代的阶段。
+
+## 历史容量、读取竞争与任务利用
+
+前面的四种能力已经拆开，接下来解释为何“材料在窗口里”仍不足以保证作答：既要问能保存多少，还要问当前query怎样区分竞争信息，以及读出的状态是否被后续路径真正使用。以下理论与诊断分别约束这些环节，不能互相替代。
+
+还须区分“这个真实next token仍能被猜对”与“整个下一token分布已基本不变”。先只保留完整context下预测正确且高置信的样本，再寻找仍能复现该token的最短后缀，会得到受模型、筛选人口和置信阈值共同限定的局部性测量；它不是全部语言依赖的长度分布。改以短/完整context的输出分布距离作为条件，便不再需要已知真实next token，却仍依赖解码策略与距离阈值，较严格的分布一致性可以要求更多历史。[一项受限比较](https://arxiv.org/html/2512.08082v1#S3)正好展示这两种测量不能互换，不能从多数token可由近期上下文预测，推出长程证据可安全丢弃。
+
+这也限定了分布差检测器的成本与权限：它要同时取得完整context和短后缀的预测，额外短forward不会因多数样本局部可解而消失；依这份差异重新加权候选token又改变了解码分布，须另验答案质量，而不是一种无损KV删除。短输入上额外调用可能主导成本，较长输入上也只在实际cache复用、模型和采样设置下讨论摊销。筛选/阈值失准、分布改变或任务回归时，保完整context、原解码与显式证据回读，不让oracle的局部性统计替部署中的未来查询签字。<!-- source-family:SF-2025-ARXIV-2512-08082 -->
+
 诊断还须区分“换一个指令能复述证据”与“当前回答轮确已正确使用它”。[独立复述与任务作答的受限对照](https://arxiv.org/html/2510.05381v1#S3)中，部分模型可以逐字回读，却在另次长输入作答中退化；空白背景、遮蔽背景与将证据移到问题前分别改变内容竞争和位置关系，不能拼成所有位置机制都被排除的纯长度因果。闭源模型的检索未同样测得，也有任务持平或改善，不存在由窗口长度直接决定的普遍失败率。先复述、再让新短输入求解是一条可验分支，但复述会漏证，分步与prompt也改变了任务；必须分别验原证据覆盖、短输入支持和无条件任务结果，并结算额外回读/生成费用。漏失互补证据、质量或净预算不合时，保留完整上下文与显式原文核验，不由复述EM、较短prompt或局部提高签发已理解、无损压缩与推理净速。
 
 <!-- source-family:SF-2025-ARXIV-2510-05381 -->
 
+当任务从若干可见文档取证时，可以用同一份占位文档估计各位置的注意力基线，再从真实文档的平均注意力分数中扣除相应基线，作为重排候选的证据代理。若要校准生成中的注意力，先对文档间的差值做带温度的 Softmax，得到非负权重，再据此缩放各文档组，保留组内 token 的原相对比例，并把文档区的总注意力质量归一到原值。前者只改证据排序，后者改模型本步的注意力输出。加性分解与占位内容只给出估计，原末 16 层的多文档对照须分开看检索命中和最终答案，也须计额外前向。位置本来携带信息或预算不足时，保留原读取或显式重排。
+
+<!-- source-family:SF-2024-ARXIV-2406-16008 -->
+
 ### 长上下文容量必须同时声明计算、状态与读取合同
 
 Attention 保存完整历史并随长度增加计算，固定递归或压缩状态用有限容量换长度无关的单步更新，外部检索则把历史放到可查询存储。三者不是一场只有一个赢家的架构比赛：在有限精度下，系统无法同时获得与历史长度无关的计算、固定大小状态，以及随事实数量增长的 worst-case exact recall。设计必须至少放松一项——允许 compute 或 state 随长度增长，或把 correctness 改为近似、分布化和可拒绝的 retrieval contract。<!-- source-family:SF-2026-ARXIV-2605-05066 -->
+
+给定数据分布时，还可以问比最坏情况精确回读更窄的问题：若模型只靠历史状态和边界 token 预测余下序列，它能传递多少关于过去的信息？[L²M 的有限精度论证](https://arxiv.org/html/2503.04725v1#S5.SS1)把前半段记为 `X`、后半段记为 `Y`、边界前的状态记为 `Z`，边界 token 记为 `x_last`。在模型分布 `q` 中，后半段只经 `(Z, x_last)` 接收过去，因而两段共享的信息量 `I_q(X;Y)` 不超过这份状态和当前 token 的熵 `H_q(Z,x_last)`。若要求模型在越来越长的序列上匹配数据的整段互信息，在固定词表且每维精度固定时，状态容量就不能比它长得更慢；隔很远的两个 token 相关程度不能替代两段共享的信息。它不直接给出通用增长指数、可用显存或任务正确率，也不证明增加状态就会学会使用历史。稠密 attention、固定递推及带检索的混合系统应按未来实际能读到的历史重新核算容量，同时验具体任务和状态的存取成本；不满足目标时可扩大可读历史，或明确收窄所承诺的任务，而非把能接收更长输入当成无损。<!-- source-family:SF-2025-ARXIV-2503-04725 -->
 
 表示一个语言需要多少模型描述，与读一条长度为n的输入需要多少计算，也不能互换。对masked unique hard-attention、模型规模决定但不随输入长度增长的有理数精度，一组有限构造用短模型检查二进制counter与相邻tiling约束，使最短可接受输入非常长；在该形式语言模型内，Transformer可比等价RNN的编码指数级简洁，non-emptiness检查又是EXPSPACE-complete。这里比较的是最坏情况的表示长度和验证复杂性，不是相同参数数/训练预算下真实softmax模型的质量或kernel速度；精度也必须计入RNN表示大小。简洁描述可能把困难移到寻找witness或验证，而非消除成本。构造与可学习性、有限实现和任务表现须分别验收；不满足hard-attention/精度/语言条件时，保留原Attention、递归状态和hybrid的实测取舍，不用这条存在性分离宣布SSM普遍劣势或所有LLM验证不可行。[精确模型下的构造与边界](https://arxiv.org/html/2510.19315v1#S3)。
 <!-- source-family:SF-2025-ARXIV-2510-19315 -->
@@ -139,15 +194,14 @@ softmax 读取还存在另一种受限极值压力，不能与线性记忆的容
 
 一条条件分支对旋转后的 Q/K 归一化，再以 t-distributed 映射整形相似度；这保留位置变换与 mask，却改变原 dot-product 对范数的依赖。相对同温 cosine 基线，收益还要求证据/背景的相似度差与映射压缩程度满足相应条件，不能由排序不变推出归一化证据概率必然增加。[Sirens/LYRA 的受限对照](https://arxiv.org/html/2609.26718v1)微调整个末 block，其他方法未全部使用匹配训练，部分任务及较大整形参数会退步，不把收益唯一归因于 QK 变换。它也没有减少 dense Attention 的复杂度或 KV 容量，额外 FLOPs 分析不是实机延迟。校准或任务质量不通过时，保留原 QK、位置扩展与显式检索；诊断继续分别改变位置、背景数量和内容，而不是把所有失败统称距离不足。<!-- source-family:SF-2026-ARXIV-2609-26718 -->
 
-评估至少应切分：
+以后不再读某份历史，也不等于它从当前回答状态中消失。早层已经让问题与候选读取历史时，后层即使屏蔽原source，竞争值仍可经这些中间状态影响选择。[受限Speech-LLM](https://arxiv.org/html/2611.05124v1)的同late-mask正反state transfer支持这条传播路径，source-role投影也可跨不同答案内容改变选择；但可用的role信号并不让其他值自动失活。这里的value是答案内容，不是attention的V张量，彼此正交的干预方向也不证明下游计算独立。
 
-- 信息所在绝对位置与相对距离。
-- 单点 retrieval 与多证据 composition。
-- 干扰信息数量与冲突。
-- 输入长度、输出长度和任务类型。
-- 正确率、拒答、引用与延迟成本。
+这项边界还取决于回答格式：同实验的open生成大多随direct-source访问阻断而恢复，MC仍有state-carried错误，不能把后者外推到所有自然对话。Oracle反事实替换只诊断参与路径，不是可直接部署的清理器；某个模块替换改善当前题，也可能同时抹掉之后真正需要的旧事实。应共同验当前答案、history-needed回读、已形成state与后续source可见性，所有匹配/干预和真实任务回归均付费；没有自动控制依据时，保完整原模型、可信显式原文与分项不确定性，不由cache删项、role可读或当前题恢复批准证据已隔离和记忆无损。<!-- source-family:SF-2026-ARXIV-2611-05124 -->
 
 固定输入长度后，还可分别测支持证据占比、首末证据之间的非证据比例，以及推导依赖图的最长链；增加并行查找的数量，不自动增加顺序推理深度。这把证据量、分散程度与依赖压力从窗口长度中拆开，却依赖证据边界和图的标注资格。[受限长上下文研究](https://arxiv.org/html/2610.22067v1)用自动扩展证据和答案辅助图构造诊断，局部关联会随任务人口变化，图也不是模型内部推理或最小必要证据的真值；应保留来源、人工误差与长度/位置配对控制。标注、图构造、重复作答和分层评价均付费，不能仅凭这些 proxy 决定压缩、检索或更换模型；资格不可靠时，保留人工支持跨度和原任务结果，不从三个轴签发普适难度定律。<!-- source-family:SF-2026-ARXIV-2610-22067 -->
+
+也可以反过来固定读取接口，问不同任务需要传多少信息。[BAPO 的受限形式模型](https://arxiv.org/html/2505.08140v1#S3)要求任意前后缀切分都能正确回答。后缀收到有限位数的前缀摘要以及至多 `b` 个前缀 token：选择器根据后缀、切分及各 token 自身的值和位置独立标记；若标记超过 `b` 个，任取 `b` 个都必须能解，不是假设可以联合挑出最优的一组。在这个抽象里，索引允许直接点取目标，而图可达性即使输入中包含所有边，也不能仅凭常数大小的单步消息解决。追加中间状态能以更多生成步换取较小的单步通信，却不保证总 token 更少。这个界不是模型头数或硬件带宽的测量；比较长窗方案时应在近似输入长度下分测单点定位、全局组合，并随实际生成预算复测。
+<!-- source-family:SF-2025-ARXIV-2505-08140 -->
 
 比较容量曲线时，还应分开“相对自身最佳表现还能保留多少”和“是否达到同一任务要求”。设负载K、干扰D下回读率为p_D(K)，单绑定ceiling为C_D，chance为b，且C_D>b；自身归一化r_D=(p_D−b)/(C_D−b)适合比较退化形状，却会把ceiling损失移出曲线。绝对要求π>b对应r_D≥(π−b)/(C_D−b)，不同模型或干扰条件的相对门槛因此不同。在回读率不增的前提下，ceiling已低于π便没有合格负载；等于π仍可能在首点或plateau合格，高于π也不能把域外交叉当实测容量。
 
@@ -169,32 +223,6 @@ Probe 可解码不证明信息拥有因果控制，滑动窗口和特定模型�
 
 理论构造说明 achievable loss 会受有效源跨度影响，却没有证明具体 Transformer 一定实现该 predictor 或训练能找到它；tokenizer 还要平衡 vocabulary、输出层成本和长尾 token。无法证明新 tokenizer 改善真实 source-span coverage 时，应保留原 tokenizer，并按源文档跨度而非 token 数比较能力。
 
-## 决策地图：先判断要移动哪个瓶颈
-
-| 方案 | 主要改变对象 | 没有自动解决 |
-| --- | --- | --- |
-| RoPE scaling / long training | 位置与训练分布 | Attention/KV 成本 |
-| FlashAttention | Dense Attention IO | `T^2` pair FLOPs |
-| Sparse/local Attention | 连接数量 | 全局信息质量 |
-| Hybrid linear/softmax | 长历史状态 + 周期性精确寻址 | 双重状态与执行复杂度 |
-| Native learned sparsity | 训练时连接与实际 KV traffic | selector 错误与专用 kernel |
-| Ring Attention | 设备容量与分布执行 | 总资源与通信 |
-| GQA/MQA/quantization | KV elements/bytes | 位置外推与信息利用 |
-| Offload/ShadowKV | Memory hierarchy | 传输延迟与选择误差 |
-| RAG/compression | 进入窗口的信息量 | Retrieval/压缩损失 |
-| Test-time neural memory | 在线压缩、写入与遗忘 | 精确回读、污染与状态治理 |
-| Context-turnover recurrent state | Working context 之外的计算连续性 | 精确归档、无界位置与跨会话治理 |
-
-这张表是 Long Context 的工程决策核心：先识别当前约束，再选择直接作用于该约束的设计。
-
-从 dense softmax 的完整历史出发，状态预算与读取成本会推动不同分支，而不是形成一条必然替代的时间线：
-
-- 线性 Attention / 递归状态压缩历史，降低随长度增长的状态成本，但限制未来查询可恢复的细节。
-- Hybrid 将固定状态与显式 Attention 组合，保留两种访问方式，也同时承担它们的执行与管理成本。
-- Query-aware sparse Attention 继续保留可寻址历史，只选择部分位置参与当前计算；索引器可以原生训练，也可通过 continued training 迁入既有模型。这是另一条设计分支，不是从固定状态演化出的必经后继。
-
-下面先处理位置与训练这一共同前提，再沿历史保存方式分开讨论：保留可寻址历史时，问题是怎样少读、由谁选择；将历史压成状态时，问题转为容量、写入与遗忘；需要两者时，再决定 hybrid 分工和 checkpoint 迁移。外部工作集改变模型看到什么，分布执行与 KV 分层则负责把选定语义落实到资源上。它们可以组合，不构成必然替代的阶段。
-
 ## 共同前提：先验证目标距离上的位置有效性
 
 位置插值、RoPE scaling、relative bias 或长序列 continued training，主要解决模型是否能在新距离上形成有效位置关系。
@@ -202,6 +230,19 @@ Probe 可解码不证明信息拥有因果控制，滑动窗口和特定模型�
 它们不自动降低 Attention FLOPs，也不减少 KV Cache。继续训练还需要长样本、更多 activation memory 和分布设计。
 
 因此这条路线的主要输出是模型有效性，不是系统容量。
+
+保留同一历史读取范围时，近邻和远端也可以用不同的位置精度。一个[受限推理分支](https://arxiv.org/html/2401.01325v1#S3.SS2)在邻窗内保留原相对距离，在远端把位置分组、平移以接上邻窗边界；先合并两段打分，再对同一因果可见集合做一次 softmax。它不是把两个各自归一的输出拼接，也没删远端 token。分组会合并一些远端距离，改变远端打分，也会通过共同分母重分配近邻的权重。[Ch13 的 LaMPE 分支](13-position-encoding.md#选择位置接口还要固定任务与训练史)回答如何按输入长度校准分段坐标；这里关心坐标变了以后，同一读取范围内的近远权重如何竞争。验收需绑定模型及其相位规则、组大小和邻窗边界，并分测近邻与远距任务；有限长窗对照已有分项反退。若目标距离不可可靠读取，保留已验位置配置或窗口；原有成对读取和完整 KV 都没有因位置分组而消失。<!-- source-family:SF-2024-ARXIV-2401-01325 -->
+
+相对距离的单位也可以随查询变化。[CoPE v1](https://arxiv.org/html/2405.18719v1#S4)给同一 query 的每个可见 key 一个 sigmoid gate，从当前端回扫累计 gate 作为距离。所有 gate 都接近 1 时，累计距离接近普通 token 计数。某类 token 权重高的 head 则更多地用这些 token 的位置比较先后。实现把距离截在所学位置表的上界，并按附录 B 的分数位置插值获得位置 logit，再叠加到原内容分数进入 softmax。这个分支保留原因果可见范围，也增加累计、查表和插值；表上界饱和的距离仍可能混在一起。合成计数和受测语言建模只能校验特定位置结构，距离没有学准或开销不合时保留普通相对位置编码。<!-- source-family:SF-2024-ARXIV-2405-18719 -->
+
+比较哪种结构把有效距离推得更远之前，要先确认两条基线都能按预期使用注意力。[受限长度外推对照](https://arxiv.org/html/2611.31113v1#S4)发现，直接以 BF16 累积时，小于当前舍入步长的更新可能持续落到原值；即使 Adam 的内部状态在变，储存的 Q/K 归一化增益也可能一直未动。继续用固定温度比较拓展长度，就容易把缩放失配归成结构收益。
+
+可同时报告两份结果：原默认设定说明用户实际能得到什么；在独立校准样本上按各模型和目标长度选定注意力温度、再用留出样本对比，才用来排查结构归因。温度作用在 QK 归一化之后，不是输出采样温度。还要记录是否存在 FP32 主权重，并直接查看增益是否更新；校准不能替代精度诊断，结构正对照也不应随调温全部消失。论文中部分表观优势消失、已知位置扩展对照仍有收益，但小模型和种子数有限，不因此改变未经同条件验证的生产参数。<!-- source-family:SF-2026-ARXIV-2611-31113 -->
+
+位置缩放也可以按层分配，而不要求每层以同一比例读取距离：给各层RoPE位置index使用各自的缩放系数，再用少量Bezier控制点表示整条层间曲线，离线搜索并以不同答案位置的任务分数选择固定配置。[受限层校准分支](https://arxiv.org/html/2606.27705v1#S3)保持主干权重，却仍用标注校准与许多候选forward；曲线平滑或last-token相似度较稳不证明全部语义保持，也不授完整长窗。有限对照有general能力与摘要任务反退，500条MDQA上的计时等同原FA2基线，相对额外forward方法的倍率不能写成相对原模型普遍加速。每层尺度、位置/长度支持和校准人口须共同绑定；若更换它们，依赖旧相位的状态也须重新验收，这是采用边界而非已测缓存保证。全部搜索、短长输入回归和实际请求计费；位置支持、质量或净费用不合时，保统一受测缩放、原窗口或更长训练，不由weight-frozen和少控制点批准零准备、无损能力与无限context。<!-- source-family:SF-2026-ARXIV-2606-27705 -->
+
+训练长度能否约束更长输入的行为，还取决于短输入是否保留模型计算所需的统计，而不只是位置函数有定义。[受限limit-transformer分析](https://arxiv.org/html/2510.27015v1#S4)为两个模型共同构造短串simulation：只有它们在所有不超过N的输入上一致，且该短串同时近似保留两者计算，才得到长串误差界。单层有限精度结果依赖周期位置、局部相对项、特定log-length放大与截零规则，平均误差结果还限定长短人口关系；双层无限精度分支另有限定的位置接口，复杂度可随权重范数指数增长。因此这不是有限trainset拟合或普通BF16训练后自动外推的保证，也不提供通用最小训练N。应共同保存模型/位置与数值规则、短长输入支持、误差范数和所需统计，再验实际长任务；理论构造、训练/选点和独立长度切片回归都付费，合成小模型的定性曲线不代自然长文质量或服务容量。条件无法对应、长短支持改变或实际任务退步时，保已验长度、较长训练/显式分段及原任务评价，不以较短拟合或一个存在界批准无限context。
+<!-- source-family:SF-2025-ARXIV-2510-27015 -->
 
 决定长窗继续训练何时停止，还应把先前短窗tokens与新增长窗tokens分账，并区分训练轨迹和评价读出。可保持constant学习率继续训练，保存最新raw checkpoint用于续跑，只对近期数份权重平均后测量；平均观察更平滑，不等训练已回滚或免费恢复optimizer。[受限LCCP scaling对照](https://arxiv.org/html/2610.29352v1)用reference模型选出的长依赖tokens拟合有限区间曲线，负offset已排除其渐近解释，不能由短文loss饱和宣布长窗无收益，也不能由此批准无限续训。长样本、activation、checkpoint存储/平均和后续适配都付费；proxy、长短任务或边际收益失配时，保留预算终点、raw与merged分开验收及原较短窗口，不把更低LongPPL换成部署容量、真实检索或SLO保证。<!-- source-family:SF-2026-ARXIV-2610-29352 -->
 
@@ -217,6 +258,8 @@ Probe 可解码不证明信息拥有因果控制，滑动窗口和特定模型�
 
 <!-- source-family:SF-2026-ARXIV-2604-14339 -->
 
+当历史由许多可以独立编码的文档组成时，文档内的位置不必随整个语料库一起增长。[MSA 的一条方案](https://zenodo.org/records/19103670)保留每份文档自己的位置编号，并缓存路由用的键和供 Attention 读取的压缩 K/V。请求先用路由键选少量文档，再把选中的 K/V 接到本次请求自己的生成状态；文档 ID、文档内位置和请求在此次读取中的位置是三件事，不能用一个全局 token 偏移量替代。这避免了加入新文档就把旧文档的位置推到更远，但请求仍要付路由、缓存驻留及选中内容加载的费用，文档内独立编码也不会自动恢复跨文档顺序。需要同一时间线上的事件关系、相关文档召回或原文细节时，须用真实任务检验相应路径，并保留显式检索与可负担的联合读取作为对照；能索引的语料总量不能写成每次请求都已读到的有效上下文。<!-- source-family:SF-2026-ARXIV-2603-23516 -->
+
 ### Multimodal Long Context 需要联合迁移数据与位置策略
 
 把文本长上下文配方直接搬到 VLM，会混淆视觉 token 密度、文档布局和长度外推。更完整的 continued-pretraining 合同要共同版本化 document pool、视觉页面编码、长文问答与转录任务比例、位置策略，以及短上下文到超训练窗口的分层评价；否则“支持 128K”无法说明模型实际使用了哪些模态证据。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13831 -->
@@ -229,7 +272,7 @@ Probe 可解码不证明信息拥有因果控制，滑动窗口和特定模型�
 
 ## 保留可寻址历史：从访问图约束到稀疏选择
 
-位置关系可用以后，下一问是每个 Query 是否必须读取全部历史。这里先保留历史的显式身份，只改变可见范围与选择规则；如果连历史本身都无法承担，再转向下一节的固定状态。
+位置关系可用以后，下一问是每个 Query 是否必须读取全部历史。这里先保留历史的显式身份，只改变可见范围与选择规则；如果连历史本身都无法承担，后文再依次讨论用压缩表示替换原文，以及将历史写入固定状态。
 
 先区分两种改变：稀疏 Attention 保留可寻址历史而减少读取边，固定状态模型则把历史写入受限状态，不再逐项保存。前者主要改变访问图，后者同时改变记忆容量与更新规则；两者可以组合，但不能共用“少算一些 Attention”的解释。
 
@@ -242,6 +285,8 @@ Sliding-window、local、block-sparse 或 global/local hybrid Attention 减少�
 因此比较 dense、sparse 和 recurrent/hybrid 时，应在相同语料构造和评价预算下分别测单事实检索、跨文档配对/矛盾、聚合与长度外推，并把训练所见长度、mask/状态路径和所省计算一起记录。[受控语料复杂度研究](https://arxiv.org/html/2609.29245v1)在其 2K～32K、22 项任务和有限模型上观察到：低关系复杂度任务中 block-sparse 与 full attention 接近，高复杂度任务的差距随长度增长；短上下文训练向 64K/128K 外推亦显示条件差异。这是**评测任务与访问图匹配**的证据，不是任意任务都需要全连接，也不是对百万 token 规模的证明。对稀疏路径必要的跨文档边无法稳定定位、或高复杂度质量门禁失败时，应增加全局交互、分阶段显式配对/检索，或在可负担范围内回退 dense；以局部证据查找为主、语料关系稀疏且延迟敏感时，原有稀疏/递归分支仍成立。论文用候选 oracle 算法给任务分级，并未证明每类任务的严格复杂度下界；其部分合成任务和不同模型训练预算也限制了普遍化。
 <!-- source-family:SF-2026-ARXIV-2609-29245 -->
 
+验证访问图后，模型规模和可保留的注意力边也不是两个独立旋钮。在同一推理阶段比较总 FLOPs，要计入不随留边比例下降的投影、MLP 等计算，也要计入选边和实际注意力计算。较大模型即使能用更少的边达到任务质量门槛，也可能因这笔计算底价超出紧预算；如果省下的注意力计算足以抵消较大模型新增的计算与选边开销，较大模型配更稀访问图才可能在同算量下胜过较小的稠密模型。[有限等算量对照](https://arxiv.org/html/2504.17768v1#S4.SS1)中，输入长度和推理阶段会改变这两种选择的可比范围；[不同任务的反侧](https://arxiv.org/html/2504.17768v1#S4.SS3.SSS2)仍要另验，不能用平均分的交叉批准删掉跨文档关系边。少读不等于少驻留，等 FLOPs 不等于等时延或费用；实际选型还要对齐阶段、批形状、真实负载和任务质量门槛，失配时保留较密读取或原模型。<!-- source-family:SF-2025-ARXIV-2504-17768 -->
+
 若确实选择块内独立、查询再作全局读取，切块与模型适配还应共同训练，而不只在原 checkpoint 换 mask：可让下一候选边界的 hidden state 预测前一处语义 cut，并递归调整粒度；再用 full-attention teacher 指导 block 学生，给各块加入可学习 sinks、随机改变跨块可见 mask，在未扰动人口做 KL，并按 full/block teacher 的词位 CE 差重权训练。[受限分块蒸馏](https://arxiv.org/html/2605.15913v1)把分段、可见支集与适配误差分责；mask 扰动不是删除源文档，teacher 差值也不是 token 的真实因果重要性。内部块独立不使任意重排、改 offset 后的 KV 恒等，位置、mask、segmenter 与学生版本仍定义复用身份。部分code/任务在适配或去重权对照下反退，平均接近不证明全连接能力无损；teacher 多次求值、分段标注、student 训练和完整服务费用均计费，较短训练 step 或局部 TTFT 不代净吞吐/SLO。关系边、训练支持或质量预算失配时，保留更大块、全局交互与完整 prefill，不把应用设想当作 thinking、RL、MoE 或 Agent 已验证。<!-- source-family:SF-2026-ARXIV-2605-15913 -->
 
 FlashAttention 与 sparse Attention 必须区分：
@@ -250,6 +295,12 @@ FlashAttention 与 sparse Attention 必须区分：
 FlashAttention  same dense semantics, better IO execution
 Sparse Attention fewer pair connections, changed model semantics
 ```
+
+若各 head 都只读相同的短窗口，省算规则很简单，但远处的位置可能对所有 head 同时不可见。另一种设计保留共同的近邻窗口，远区用同一块步长、不同 head 偏移分配历史，让各 head 看不同的片段。[S²-Attention 的受限设计](https://arxiv.org/html/2407.17678v1#S4.SS2)在受测配置保留两层 dense，再在后续层用这些 shard。所有 head 的位置集合能做成完整覆盖，但任何单头仍只读自己的份额，注意力分母也改变；能找回一个分散的远处证据，不等于能无损计算不同 shard 间的关系。
+
+少读取也不等于少驻留。同一历史块即便本步未被某个 head 访问，只要该 head 在以后可能重新读取，就不能从其 KV 状态中淘汰；绝对位置和访问规则允许确认退出后不再回读时，才有逐 head 减少驻留的空间。物理页或 KV 组仍由运行时判断何时没有在途或未来读者。比较时应把训练适配、稀疏 kernel 与实际 KV 布局都算进去：等 FLOPs 的 sliding window 和有限 needle 结果支持此设计作为替代分支，不承诺一般长文质量或尾延迟。任务需要跨 shard 的直接关系，或运行时无法兑现少驻留时，保留已验的 dense 或 local/global hybrid，而不是用 head 的 union 代替任务回归。<!-- source-family:SF-2024-ARXIV-2407-17678 -->
+
+若多个 Q head 共享一个 KV 组，组内给不同 Q 分配远区 mask 就要保留它们将来读集的并集；近邻窗口相同、组内共用远区的跨步子集，可以避免这个并集扩大，组与组之间仍可分配不同偏移。[S²-Attention v2 的图 7](https://arxiv.org/html/2407.17678v2#S5.SS1)在所测设置中发现，固定短窗时加远区读取降低了验证损失；用组内同 mask 的稀疏读取达到与进一步缩减 KV heads 相近的缓存预算时，困惑度更低。这两项是局部对照，不证明任意 mask 都能与 GQA 独立叠加，也不替代实际驻留、长距离任务质量和服务延迟的验收。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-00768:start -->
 ### Local 与 Global Attention 是互补算子，不只是精度—成本折中
@@ -261,6 +312,11 @@ Sparse Attention fewer pair connections, changed model semantics
 exact-v1 的结论建立在 fixed-precision、fixed-depth formal-language recognizer 和有限 positional predicates 上，并以所选自然语言实验作一致性证据；它不证明任意 LLM、任意深度或生产 workload 的质量排序。该理论只解释为何 global/local hybrid 可能改变函数类别，具体窗口和 kernel 仍需由训练分布、硬件与 SLO 验收。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-00768:end -->
 
+不再训练router时，也可以先在校准数据上选择哪些层保留全局读取，而不按固定间隔交错：从prompt全SWA路径出发，每次只恢复一层FA，以teacher-forced回答NLL的变化给层排行，再冻结一份固定数量的prefill层菜单。[受限层选择](https://arxiv.org/html/2606.27791v1#S3)在校准时让answer位置仍以FA读取，部署decode也全层FA，因此少用prefill FA层不等减少全部KV、decode计算或生成总成本；这是离线配置而非每query在线门。有限64例校准与跨数据评价支持任务化选择，但9层的64.6仍低于full FA的73，接近18层的点估计也不授统计等效；prompt长度很短时SWA本来覆盖全历史，层排名不能沿用相同解释。全部逐层校准、选择/缓存及完整prefill/decode回归均付费，局部GPU时长与估算break-even不签Serving SLO。模型、窗口或任务漂移时，重校准并保固定hybrid或full FA，不由NLL代理与少层数批准无损或信息流因果。<!-- source-family:SF-2026-ARXIV-2606-27791 -->
+
+
+有限窗口是否足够，还取决于数据源而不只取决于 Attention 可表达的函数：先分 full-history 到有限 history 的截断误差，再分 observation 量化、有限网络表示与实际优化误差。[受限 non-Markov 预测分析](https://arxiv.org/html/2610.41038v1)中，stationary ergodic 只给渐近 entropy gap，一般 filter stability/continuity 也可仅渐近，N阶Markov另在Dobrushin复合α<1时给几何界；某个收缩条件不成立也不证明必须无限窗。Gather/枚举式构造的规模、范数与样本复杂度可随窗口指数增长，近全局 DP 求解不是普通 SGD 保证。量化/表示制备、训练与独立持出预测均计费；源条件、预算或实际质量不合时，保较长显式历史、压缩/检索与直接任务验证，不由存在性定理批准自然LLM的实用有限窗或生产SLO。<!-- source-family:SF-2026-ARXIV-2610-41038 -->
+
 local/global互补还可以把选择粒度从“读哪些历史位置”移到“当前query是否调用全局读取”。一条需继续训练的分支先为所有token计算local表示，再由各层token门决定是否对这些表示的完整causal历史执行global attention，并把结果加回local路径。关闭的是当前query的global计算，不是整层MLP，也不是该token对未来的可见性：global K/V仍须写入，不能据query稀疏率声称缓存等比例缩小。执行时可先compact活跃queries，但causal mask与输出scatter必须保留原位置身份；训练后另删某些global模块则是改变信息路径的第二项设计，需要独立质量回归。<!-- source-family:SF-2026-ARXIV-2603-17484 -->
 
 门的学习也不能只奖励少算。若关闭路径根本不计算global输出，next-token loss对这道门的代理credit会消失，成本正则可能把它继续推向关闭；有限训练分支偶尔为全部queries计算global输出、仍保留硬门的forward乘法，以给关闭门提供STE训练信号。这不授无偏梯度、全关不会发生或精确kernel recipe。[L2A的有限对照](https://arxiv.org/html/2603.17484v1)仍有检索、引用及多轮指代退步，阈值/局部窗口、继续训练、补算、query搬移与完整KV都计费，单kernel速度或平均TTFT不能认证服务SLO。短上下文不偿额外local/router成本、关键远程依赖漏读或无法再训练时，保留原dense/固定hybrid与任务回读；只有独立校准并回归后才采用整层pruning，不把它与跳过当前读取混为一项收益。<!-- source-family:SF-2026-ARXIV-2603-17484 -->
@@ -268,6 +324,8 @@ local/global互补还可以把选择粒度从“读哪些历史位置”移到�
 另一条分支不是先计算 local 再选择是否叠加 global，而在同一层共享 Q/K/V 的 full 与 sliding-window 输出之间逐 token 互斥选择。训练时两路都算，以 hard gate 的 straight-through 梯度学习路由；再用 next-token loss 与两路输出差异调低困难位置的局部计算惩罚。监督表示在当前训练目标下的资源偏好，不是 global 必然正确或推理时可取得的真值；完整继续训练也不能保证原 checkpoint 的能力不变。Decode 可以先路由再只执行选中分支，但未来 query 仍可能需要完整历史，所以共享 KV 不等按局部路由比例淘汰 cache。<!-- source-family:SF-2026-ARXIV-2603-26380 -->
 
 [Switch Attention 的受限 1.5B 对照](https://arxiv.org/html/2603.26380v1)支持这种访问分支及训练正则的局部作用，而非任意模型或全任务质量保持；部分检索切片仍弱于 full attention。其 prefill 当前仍计算两路，硬件高效实现未完成，报告的 FLOPs 和读取 token 数不能直接换算端到端加速或服务 SLO。额外继续训练、双路计算、router、完整 KV 驻留与回归均计费，位置依赖、路由校准或总成本不合格时保留原 dense、固定 hybrid 或上述 local-plus-global 路径，不让平均分或稀疏率批准默认替换。<!-- source-family:SF-2026-ARXIV-2603-26380 -->
+
+稀疏路径训练后要切回full读取，还可在训练中共同暴露两种执行域，而不只给每个query学一扇门：随机选择稀或全attention为main，将另一条只用于本层输出对齐，分别停止参照侧梯度，再由main继续下一层。[SSA的受限分支](https://arxiv.org/html/2511.20102v1#S3)试图减少未选路径的训练失配，却不是训练两份完整网络，也不使输出相似等同attention分布、信息支集或任务行为相同；共同坍缩或不同V抵消仍可给出相近读数。应绑定训练/部署mask与RF、两支QKV、stopgradient/逐层聚合、loss权重和checkpoint；后稿修正的累加规则不能倒授首稿完整recipe。同QKV/logits下删集合重归一的局部误差界，也不自动覆盖不同网络及多层生成。训练仍付本层full+稀两attention，扩大RF与不同训练预算须分别验，检索/长度外推和分项质量仍有反退。全部预训/继续训练、对齐与路由、KV/packing和新旧长度回归均计费，单attention倍率不代decode或服务SLO；访问支持、数值或净质量不足时，保原dense、已验训练RF/固定hybrid与证据回读，不由可切模式、小output差或更多可见token批准全域无损和免费扩窗。<!-- source-family:SF-2025-ARXIV-2511-20102 -->
 
 重输入、轻输出还提供相位分治的访问图：用local base流生成并保存全部历史KV，为需要输出的token另建global查询流，读取这些KV后形成logits；prefill主要批量生产local历史，decode每步同时推进base状态和输出查询。这不是推理时把旧checkpoint的mask切换一下，而是需要共同训练的双流接口，也不因local窗口而释放完整KV。[Orthros v1](https://arxiv.org/html/2610.13735v1)支持受限模型转换及长prefill成本下降，但双流增加训练token/FFN与状态，部分检索切片仍退步，128Kneedle另需长数据继续训练；decode并不普遍胜过hybrid，输出变长会缩小优势。无法再训练、远程关系回归失败、KV容量主导或输出很长时，原dense、固定hybrid与既有query路由仍合理。<!-- source-family:SF-2026-ARXIV-2610-13735 -->
 
@@ -306,6 +364,8 @@ bounded KV 和 tile skipping 换取中间证据丢失、tool output 淹没窗口
 
 流式观测的写入窗口还可与事后查询窗口分开：新visual tokens只读取近期chunks，以持续处理新帧；query到来后再从保留的旧chunk archive选择稀疏历史，读取其K/V。[受限双可见性分支](https://arxiv.org/html/2606.19849v1#S3)因此不让近窗口自动拥有删除全部旧视觉的权限，训练可见性、query检索规则与部署淘汰身份须匹配。选后attention有界，并不使archive、全历史相似度搜索或总缓存变常数；pool/drop也可能先丢掉检索所需细节，旧chunk被召回不证明包含完整事件。应分别验新帧ingestion、远期证据覆盖、query响应和时间定位，不能用可重叠stage模型的最高FPS签回答吞吐；从完整query提交后开始的TTFT也不含收帧、排队与积欠追赶。采集/等待、视觉编码、drop/archive/检索、适配训练与完整问答/回归均付费；chunk增大会迁移瓶颈，较强压缩仍有反退。旧事件、细节或端到端预算失配时，保原视频/较大直接窗口、更宽检索与重新prefill，不由小近期窗口或高稳态FPS批准无限历史充分和实时SLO。 <!-- source-family:SF-2026-ARXIV-2606-19849 -->
 
+事后到达的 query 查旧 K/V，与已经到达的 query 等待后续输入，是两种不同的读时序。若任务允许延后提交，并允许早到的位置读取后文，[Attendre 首版](https://arxiv.org/html/2401.04881v1#S3.SS2)把尚未计算的查询放入 Q 池，把新输入的 K/V 写入另一池；早到的 Q 出队时只读已到达、仍保留且任务允许的 K/V。因果生成仍不能读未到的输入，也不能用后文改写已提交的输出。双池都有界，仍要支付检索、逐层累积的等待和输入结束时结清剩余查询（flush）的成本。不能等但允许局部回答时，立即用当前可见窗口；必须拿到完整证据而窗口留不住时，等完整输入后再编码。 <!-- source-family:SF-2024-ARXIV-2401-04881 -->
+
 ### Context Anchor 从 Passive Sink 演进为独立状态轨道
 
 BOS/attention sink 可自然聚合全局信息，却不保证它保存的是当前 query 所需 evidence。硬替换 BOS 会破坏原
@@ -338,6 +398,10 @@ Head-level route 更细，却容易造成同一 kernel 内不规则 memory acces
 要定义延续、重算或 fallback。固定配置在 batch 规整、graph capture、cache sharing 或 calibration 不可靠时仍然
 合理。Flux Attention 的作者结果只覆盖特定模型、A800、batch 1、BF16 和 sparse kernel，不是 production goodput。
 
+不做在线selector时，也可把稀疏连接的变化预先固定在层序中，而不是每层都保同一窗口。将局部neighborhood中相同索引的tokens组成非连续Scatter组，再用另一份Gather分组重连这些通道，可在少数层之间提供中继路径；它分配的是通信机会，不证明模型一定传递或正确组合所需证据。[受限静态relay设计](https://arxiv.org/html/2610.34056v1#S4)的两层全可达依赖抽象partition与重叠条件，不能转授任意长度、因果mask或实际网络；固定局部neighborhood大小R（即Scatter组数）时，Scatter为N²/R，不能把所有分支都称线性。
+
+执行端可让一组query共用可规则计算的local-to-global索引函数，将所需非连续K/V加载后密排计算；函数仍可依当前query的局部索引，不意味着所有query读同一集合。原position、mask、分组/层序与packing必须共同保存，结构化加载也付费。图像使用Scatter/Gather交错，语言实例则是少数隔块层与window/sink交错、只Prefill稀疏而Decode仍dense，不能拿语言检索替图像relay或自回归生成质量背书。适配/蒸馏、索引/搬运与完整生成回归都计费，纯attention倍率不等请求SLO，受测teacher-forced检索和多数SCROLLS任务仍低于原dense；可达、质量或净预算失配时，保较宽窗口/原dense、已验静态布局或动态selector，不由静态或global reach名称批准无训练热替换和无损长期证据。<!-- source-family:SF-2026-ARXIV-2610-34056 -->
+
 #### Sparse Attention 的 Block Size 也是 Per-head 路由状态
 
 固定 block size 让 layout、kernel 和 KV contract 可提前编译，在 head 行为近似时效率稳定；不同 head 的远程依赖与局部密度不同时，同一粒度会让部分 head 过算、部分 head 丢失上下文。adaptive branch 为每个 head 选择 block size，并让 route、mask、kernel/layout 与 KV retention 共同进入 execution identity，而不是把算法稀疏率与可实现速度分开报告。
@@ -356,25 +420,9 @@ Attention 的 selector state，是在静态稀疏与逐 token 重路由之间增
 
 ### 从固定访问图到可训练选择器：同时约束语义与硬件
 
-另一种压缩路径把 chunk 内的直接 token 访问与跨 chunk 的 summary handoff 分开：处理当前 chunk 时保留细粒度原文，完成后通过 summary 接续后文；cache 显式维护各自的三个状态段，summary 只能读取其所属 chunk，不能偷看后续文本。Chunk 边界必须完成 direct→summary 的交接，不能让 partial chunk 既退出直接窗口、又尚未进入完整 summary，形成两端都不可见的盲区。训练、attention mask 与 cache identity 必须一致，不能用一次 prompt 摘要替代完整 handoff 协议。<!-- source-family:SF-2026-ARXIV-2604-24432 -->
+固定块连接容易排布 kernel，却不能根据当前 query 改写可达集合。动态选择也不一定要另训一个 router：[MoBA 原报告 §2.2–2.3](https://github.com/MoonshotAI/MoBA/blob/28458cc7909e1f15f4a66e7112b9123a63002e7d/MoBA_Tech_Report.pdf)先用每个已结束块的 key 均值和当前 query 打分，再读取排名靠前块的原始 KV；当前块单独做 causal attention，避免块均值让 query 间接看到未来。远处各块与当前块共享同一个 softmax 分母，精确的是**选中支集内**的 attention，不是完整历史上的 dense 结果。由于没有独立的门控参数，full 与 sparse 路径可以共享模型参数，并在训练阶段或层之间混用；参数兼容不等于训练外直接替换后仍有相同质量。
 
-它用受限跨 chunk 信息通道换长上下文预算，同时增加 summary 训练、三段 cache 生命周期和边界更新成本；压缩会丢失尚未知道未来 query 是否需要的证据，不保证摘要语义无损。精确引用、细粒度远程依赖或 chunk 分布迁移时，应保留原文检索/回读或更大 direct window，并分别检查吞吐与任务质量。
-
-训练用的 chunk 边界却不必成为推理中释放原文的唯一边界。若每隔固定数量 raw token 插入 gist，并让后续位置只读历史 gist、sink 与有限局部原文，就可以用全序列的统一因果访问图训练，避免当前 chunk 的未压缩邻文长期掩盖跨块压缩路径；推理仍可分块 prefill，并在原 token 不再属于未来可见集合后释放它。[UniGist 的受限分支](https://arxiv.org/html/2509.15763v1#S4)还将分散 gist 列打包成 GPU 可跳过空 tile 的物理布局，但必须携带原索引恢复因果 mask，并保持 raw token 的位置距离，不能把物理重排当作逻辑时序改变。局部窗口太大可能绕过 gist 学习、太小又伤语言建模；这条路径需要继续训练、额外 gist/sink 状态和专用 kernel，gist 历史仍随长度增长。其有限 3B/8B 对照仍有低于完整 attention 的质量，单层计时也不证明端到端生成加速。精确细节、任务质量或实现成本不合时，保留原文回读、完整 KV 或原 chunk-summary 路径，不把“未来不再可见”偷换成“未来不再有用”。<!-- source-family:SF-2025-ARXIV-2509-15763 -->
-
-历史压缩的交接也可以发生在同一次前向的层间，而不等待一个 chunk 结束：在输入首尾加入可学习的 register，浅层仍让完整 prompt 参与计算，再从后续层移除原 prompt 位置，只让 register 和新生成位置继续读取；浅层保留细节 KV，深层保存较短的派生状态。[受限短输出对照](https://arxiv.org/html/2507.00715v1)支持这种需共同训练的分层分支，不是对任意 checkpoint 的无损 eviction，也不是跳过剩余层。因果前缀不能预先读取后面的历史，后缀才有汇总全部前文的可见性；attention sink 或稀疏统计本身不证明任意细节可以安全删除。Register、交接层、位置解释、逐层可见 mask、cache layout 和生成读出应与训练版本一起冻结，分别验细粒度任务与短输出质量，并计入浅层完整 prefill、全部后层、beam、适配和校准费用；最大可容纳批量的吞吐提高，不等同批量请求时延、通用长历史保真或服务 SLO。任务、长度、位置兼容或预算回归时，保留完整 prompt/原 KV、较晚交接或既有 chunk summary 与外部原文回读，不从少量 register 的平均成绩批准不可恢复的证据删除。
-<!-- source-family:SF-2025-ARXIV-2507-00715 -->
-
-summary的边界也可来自模型生成的成分结构，而不是固定chunk；当一个成分闭合时，内部attention或独立组合器把子成分汇成表示，再决定后续生成是否仍能直接读取原子成分。这把“摘要怎样形成”与“细节还可否回读”拆成两个选择，不能因为已有summary就认定细节可安全隐藏。[受限句法LM对照](https://arxiv.org/html/2506.22978v1)中，隐藏子成分可能改善局部句法测验却损语言生成，且外部组合/非二叉结构并非所有任务兼容。结构动作还改变执行：按词同步的beam会因各路径组合次数不同产生等待，更短动作序列不保证更少前向或更低时延。应共同绑定结构producer、组合器、可见mask与搜索/停止约束，分别验细节任务、生成质量和完整搜索费用；原文的有限GPT2/银树输入与近似PPL不授普遍压缩增益。边界错误、细节回归或净成本失配时，保留子成分直读、固定chunk/原文检索及普通token模型，而非用结构更紧凑批准无损历史。
-<!-- source-family:SF-2025-ARXIV-2506-22978 -->
-
-如果不仅缩减读取范围，还改变历史的表示，编码器与解码器就要共同承担新的契约。一种受限分支把基础词表扩展为私有离散码，学习用变长码序列表示原文：可由解码器直接回答，也可先让另一个模型在码空间生成，再解码回文本。它不是原 tokenizer 的可逆切分；码的身份、编解码权重与生成分支必须匹配，压缩率也不等于事实保留率。固定 summary、完整原文或外部检索，在不愿增加这套训练和版本耦合时仍合理。
-
-重构目标还要与自由解码、未来任务和总成本分别验收。[变长离散码的受限对照](https://arxiv.org/html/2603.25340v1)并未证明任意原文精确恢复：自由解码随长度退化，码空间推理不是所有任务更好，压缩前向计入后短输入还会更慢。重叠窗口的一致性也不保证跨窗事实或未知查询可恢复。需要支付编解码训练、压缩和输出还原费用，并保留原文回读/更低压缩预算作为失败回退；不能把较高BLEU、不同符号粒度的PPL或短码长度当无损、真实推理能力或服务SLO保证。<!-- source-family:SF-2026-ARXIV-2603-25340 -->
-
-历史表示还可以不先编码成新离散词表，而把每个固定 K 原始 token 的 embeddings 聚合成一个连续输入：先求均值，再加上近零初始化的残差 MLP，由适配过的 reader 直接消费。训练同时更新压缩器与 reader 的 adapter，只在未压缩的目标输出上计算语言 loss；回答仍逐个生成原词表 token，不把新输出继续按 K 压缩。这改变输入表示与 reader 接口，不是 tokenizer 的可逆合并，也没有教会压缩器逐字重构原文。K 的分组、encoder、reader 与位置解释需要一起验收。<!-- source-family:SF-2026-ARXIV-2604-15153 -->
-
-[K-Token Merging 的有限对照](https://arxiv.org/html/2604.15153v1)只覆盖0.5B模型与三类任务；K=4 虽使输入位置减为四分之一，树推理、分类和代码 PPL 仍有退步，最佳三次结果也不能代替均值与不确定性。大规模辅助 curriculum、压缩器、适配训练和可选 K-gram cache 都增加费用，自定义压缩—性能综合分不认证普遍优越，更没有实测完整 serving 速度或 HBM 优势。精确引用、未知查询、质量或总成本不合格时，保留原始文本、较小 K、普通 summary 或检索回读，不能从短连续序列推断事实无损、输出也被压缩或任意大模型兼容。
+块越大，打分和搬运越容易批量化，但稀有相关 key 更容易被块均值稀释；细块改善选择分辨率，也增加候选评分和调度。作者在匹配训练的长度外推中观察到长尾仍可退化，单 attention kernel 的收益也不能用来批准压缩 KV 驻留或推断服务 SLO。这里选择的是**本次读取**，不是永久删除历史；当关键证据的覆盖或小批量净成本不达标，仍保留更宽的读取预算或 dense 路径。<!-- source-family:SF-2025-ARXIV-2502-13189 -->
 
 固定 mask 与 prompt-conditioned routing 决定读取范围；若希望选择器随模型一同学习，就还要约束训练和访存。Native Sparse Attention（NSA）给出这一分支的具体机制。它不是在已训练 dense model 上临时剪掉
 KV，而是在训练中并行学习三条路径：压缩 block 提供 coarse global summary，query-aware
@@ -383,6 +431,23 @@ memory block、GQA/MQA 的 KV sharing 和 Tensor Core 执行。它解决了两�
 sparsity 可能偏离训练分布，随机 token 选择即使减少 FLOPs 也可能因不连续访存没有实际
 加速。新增成本则是 selector/gate 的训练、专用 backward/kernel、稀疏模式校准，以及选错
 远程 block 时不可恢复的信息损失。
+
+有三路 attention 并不等于选块算法已经定义完整。压缩窗口可以彼此重叠，选择块则是随后实际读取的区间；必须先定义哪些压缩窗口产生分数，再定义一个选择块从哪些窗口聚合。漏掉第一个完整窗口或把相邻窗口的方向写反，都可能改变 Top-k，而不是同一模型的无害内存重排。[NSA v1 到 v2 的公式纠错](https://arxiv.org/html/2502.11089v2#S3.SS3)说明为什么要把坐标映射、边界 mask 和 GQA 组内的聚合次序列入 selector 的一致性检查。仅凭修正文档不能确定越界实现；移植时以与目标模型匹配的参考路径核对起始区间、部分块及候选排序，未闭合前保留已验证实现。
+
+在保存全部可寻址KV的分支中，还可问每块summary丢掉了哪一阶query响应，而不只把selector当黑盒。令q已吸收attention scale，块的精确未归一mass是 `sum exp(q·k)`，读取全部keys才能算准；等长L块的log-mass二阶展开包含共同的logL、均值项 `q·mean(k)` 与协方差项 `qᵀCov(k)q/2`。[COBS的受限机制研究](https://arxiv.org/html/2607.09052v1#S5)把每块key协方差压成低秩/子空间descriptor后缓存，Decode用它估计mass；GQA先按各query head自己的总mass归一再聚合打分，随后读所选原KV，因而summary独立于未来query但评分仍能反映块内分布。该选块准则放松了value差异、忽略部分head权重与GQA非线性惩罚，不是任意输出误差的精确最优。协方差二次项恒非负，不能表达偏斜方向，高rank会误抬distractor块，作者multi-key实验反而退步；约1.2B、RULER式SFT与NoPE差异也限制对照。descriptor构建/量化、读流量、选块及真实kernel/完整任务回归都付费，较少KV读取不等端到端加速；质量、rank或净预算失配时保较低rank、更宽远程预算或dense读取，不将精确mass oracle的能力转签给近似selector。<!-- source-family:SF-2026-ARXIV-2607-09052 -->
+
+原生三支路也不必在每一层同时执行：可以把局部window与远程compressed/selective读取分给交替的层，把少数远程层的选择预算加宽；局部层保存近期状态，远程层仍保留可寻址历史及压缩代表。这是需要共同训练的路径分配，不是对旧checkpoint临时删去某条支路。[ASA的受限分支](https://arxiv.org/html/2511.00819v1)还区分两类表示：局部使用latent读写，远程选择则让多个query heads共享K/V投影，以适配分组压缩和选块。Layer placement、window、latent维/共享映射、位置与选择支持因而共同定义模型身份，不能由“交替一半层”直接推全模型cache减半，更不能由局部窗口批准删除远程历史。<!-- source-family:SF-2025-ARXIV-2511-00819 -->
+
+相邻query复用首query的选块结果，可以让kernel沿sequence维切分、摊薄选择和访存，但它也改变了各query实际可读的集合，不是同一稀疏算子的免费重排；原位置与causal mask仍须保留。拆层、latent表示与这种共享选择应分别验质量及净费用，直接删支路的退步不能替代重新训练的对照，平均检索/长文分数更高也仍可伴个别任务反退。全部历史与代表驻留、投影、选块/gather、专用前后向、训练适配及完整生成回归都计费，单kernel前后向倍率不签同质量请求SLO。远程证据、因果支持或净预算不合时，保原三支NSA、较宽远程预算或dense/fixed-hybrid，不因共用latent、较少KV或层序规则就批准无损转换与普适最优布局。
+
+可训练selector也可以只附着于冻结dense模型，而不与backbone从头共同训练；此时“选得对”还不等于输出概率可直接决定读取预算。[受限selector对照](https://arxiv.org/html/2606.22874v1#S2)在全key上匹配KL时出现过尖分布，自选top-K支集内重归一训练则给出不同shape；这只是所测分布的经验边界，不是支集外校准证明。若再把每block最大score经softmax后按top-p取集，所累积的是selector的block分布，不是原Attention token质量之和，sink/recency与最低预算也须显式保留。该分支减少Decode读取，却仍保存完整backbone KV并新增selector cache，Prefill仍dense；量化selector可省memory却因dequant损延迟。额外训练、打分/排序、双cache与全部生成回归均计费；shape、关键证据覆盖或净预算失配时，保留固定top-K、保守稀疏或dense，不由低KL或高p批准无损读取和生产SLO。<!-- source-family:SF-2026-ARXIV-2606-22874 -->
+
+若 indexer 本身仍读取全部 keys，最终 sparse Attention 的少边数不保证整体 subquadratic。另一条分支递归压缩 key chunks，以少量 learned reference queries 近似每块的注意力质量，再从树顶逐层 top-p 展开，最后对到达的原始 KV 做 Attention；它保存可寻址历史，不是把原文全部替换成不可回读的 summary。[ZHA v1 III–V/VII](https://arxiv.org/html/2610.42112v1#S3)只训练冻结 backbone 之外的参考 queries，却把新的质量预算移到了树层之间：固定每层 p 会使累计保留质量随 p^L 衰减，直接提高到每层 p^(1/L) 又可能让高层接近全选，失去渐近稀疏优势。如何随深度分配预算依赖实际数据的相关结构，不由树形本身保证。
+
+这一分支还增加建树、逐层打分/排序、串行 launch、低并行度和完整 KV 驻留费用。作者检索质量只在有限模型及至 256K 的范围验证，NoPE 模型存在明显反退；百万至十亿长度的速度是 batch=1 单层 Attention 子系统的 roofline 外推，没有优化 kernel 或同长度质量实测，不能视为有效窗口或端到端服务收益。层级误差、关键证据覆盖或净成本不合格时，保留单级选择、更保守预算及 dense 回读，而不以预测指数替代真实质量与延迟验收。<!-- source-family:SF-2026-ARXIV-2610-42112 -->
+
+每层共享 pooler 的 KV 树可采用另一读取方式：[RecSA](https://arxiv.org/html/2611.07232v1#S3)让未选子树 summary 与选中 exact tokens 在同一 softmax 中竞争，并按本层候选列表编码相对 RoPE。固定每层 k 时 O(log L) 只界逐 query 选择/读取，不消除全 KV、建树或 Prefill 总费；summary 失真和真实长距任务须另验，极长 host-transfer 倍率不是纯 HBM 收益。训练、树维护与全部 kernel 仍计费；支持或净收益失配时增大展开量或回 dense，不由树结构批准无损历史。
+<!-- source-family:SF-2026-ARXIV-2611-07232 -->
 
 淘汰决定也不必在token刚生成时完成：近期K/V先留在sliding window，等局部右侧tokens已经生成、仍同在窗口时，再由按head的轻量CNN读取其pre-RoPE K/V并评分；移出窗口前才将选中项转交远期稀疏cache。这是在已有信息上延迟决定，不是因果解码偷看尚未生成的未来。[laLTE的受限分支](https://arxiv.org/html/2510.20787v1#S3.SS1)还把训练中的soft密度惩罚与推理的hard容量上限分开：前者鼓励保留少量项，却不保证任意输入下的界；后者仍需top-b替换和明确的最差情况退路。Cache若存post-RoPE keys，评分前须恢复对应坐标，环形窗口、稀疏compaction与两次读取的重叠mask也要共同维护。与线性状态按层混合只提供另一条历史通路，不让被淘汰细节自动可恢复；部分检索任务仍低于完整Attention或纯线性基线。额外CNN、训练、逆旋转、搬移/替换和双状态回归全部付费，单H100固定batch的hybrid-layer计时不是整模型端到端或服务SLO。局部上下文、容量或质量失配时，保完整KV、更大窗口或已验固定hybrid，不由渐近线性或少量保留项批准无损历史。
 
@@ -430,19 +495,11 @@ Leaf 分数精确不修复 ancestor pooling 漏选，所选原 KV 上的精确 a
 
 Pool 的漏选还可能来自位置编码而不只是摘要容量：block 内内容近稳定时，RoPE 的相位旋转使跨 token 均值按频率衰减，局部位置信号与较慢变化的内容分量不能默认保有相同比例。[一条无需重训的选择分支](https://arxiv.org/html/2602.08426v1#S3)分别对高、低频 band 的 pooled Query/Key 评分，用各 band 相对全向量的 RMS 比例调整温度，再取两张 Top-P mask 的并集；band 可以重叠，温度也只是选择校准，不恢复已经消失的信息或证明 dense 等价。只放大近零高频还会放大噪声，因此 block size、频段、阈值、真实 density 与任务质量要共同验收。有限 long-context 对照仍有检索质量退步，attention prefill 的加速不包含完整 serving；额外评分、mask union、tile overfetch 与校准漂移均付费。内容不满足近稳定条件、关键证据漏选或净延迟不合算时，保留更细粒度、原 selector 或 dense 回退。<!-- source-family:SF-2026-ARXIV-2602-08426 -->
 
+从实现角度看，这条分支用低频的平滑block估计与高频的局部变化共同提名候选，尝试降低逐token选择开销；代价是frequency split、energy calibration、实际union density与RoPE variant都进入兼容状态。位置规则稳定、选择开销不值得支付时，固定block/window仍更简单；作者单卡Prefill结果不能外推到Decode、其他RoPE scaling或任意GPU。
+
 层次 key 索引不是减少全历史评分的唯一方式。若 hybrid 模型已维护顺序递归状态，可以让它的累计表示提供 span-search key：query 先只评分固定 stride anchors，再对选中的连续 span 读取原 KV，最后用 selected-span search scores 的 softmax 合并输出。在 stride 间距与 span extents 满足覆盖条件、候选 span 家族共同覆盖全部 eligible keys 时，没有 token 被固定 pattern 永久排除；top-k 实际读取仍可能漏掉证据。令 \(T\) 为序列长度，两级方案若每 query 的 search 为 \(O(T^p)\)、span 读取为 \(O(T^{1-p})\)，总成本为 \(\max\{O(T^{1+p}),O(T^{2-p})\}\)，理论平衡 \(p=1/2\) 得到 \(O(T^{3/2})\)，不是免费 dense 等价，也不是任意层数搜索都已实现。<!-- source-family:SF-2026-ARXIV-2601-18401 -->
 
 这种分支减少评分与读取计算，却不删除完整 KV；离散 top-k 不求导，只有本轮选中的 span 经过 soft gate 获得梯度，未选证据可能长期缺乏 credit。Routing 冗余和长度课程增加预算、减轻失败但不消除。[受限 feasibility 实验](https://arxiv.org/html/2601.18401v1)在 Nemotron-30B-A3B、单 B200、batch 1、32K chunk 下展示 10M 执行可行，质量只用训练 4K–64K 后的 NIAH 至 256K 检查，仍有失败，不能把最大运行长度当 effective context。短 Context 不偿 kernel 开销、router 漏检或无法再训练时，保留 dense、更宽 selector 或明确原文回读；效率与质量各自验收，不用结构可达签发正确率。20 步 Decode 吞吐与未披露精度也不能认证生产 SLO。
-
-若需要保留全部合法历史的近似贡献，而不是只读取被选中的原KV，还可以分别聚类Q与K：先由query簇中心为每个key簇形成加权K/V与log-mass摘要，再让原query的残差读取其簇专属摘要，以value-key协方差补一阶变化。这改变的是远端信息的表示，不是dense softmax的精确重写；[受限预训练分支](https://arxiv.org/html/2509.10406v1#S3)为减矩计算又省去部分query条件，较多簇/迭代虽降局部误差却可能比Flash更慢，不能从渐近复杂度推所有长度更快。因果版本让对角合法块走精确attention、远端下三角块走近似，并按各块logsumexp合并；聚类和摘要本身也须遵守对应可见性，不能用最终mask消除已混入摘要的未来信息。簇/容量/迭代、矩修正、重排/合并与全部训练和回归均计费，单层误差和小模型局部替换不授大LLM免重训、原梯度或Serving净加速；细节/质量或费用失配时保留更细簇、精确局部与原dense/已验selector，不由可计算全历史贡献批准有效Context。
-
-<!-- source-family:SF-2025-ARXIV-2509-10406 -->
-
-远期历史还可以逐token降低表示宽度，而不先删token或把多个位置聚成摘要：近窗读取原hidden，远处读取down-projection后的窄表示，再升回共同维度以复用key/value投影，最后仍在所有合法历史上做attention。升维只适配消费者shape，不会恢复已丢信息；同一历史token随query距离跨过窗口边界，也须切换到相应表示。它保留位置身份，却把远处细节容量换成较窄的训练接口，不等局部窗口已经充分。
-
-[受限DAR对照](https://arxiv.org/html/2606.18587v1#S3)中，距离分配比把全部token统一降维更能保住语言建模，极窄远表示和部分任务仍退步；70M–410M预训与1B适配不证明所有大模型或长证据可如此压缩。其实际实验仍存双套K/V，缓存反而加倍，按需重建/absorbed projection只是后续方向，不能把概念低维当成已实现HBM或延迟收益。额外投影、两表示训练/驻留、窗口选择和完整任务回归均付费；细节、边界或预算失配时，保完整表示、较宽远端或原selector，不由较低远维和近似PPL签发无损上下文。
-
-<!-- source-family:SF-2026-ARXIV-2606-18587 -->
 
 ### Selector 可以进入 Forward，但必须显式承担语义责任
 
@@ -461,6 +518,9 @@ size、top-k、local window 与 sparse kernel 必须随 checkpoint 版本化；�
 Selector 的监督还会决定它究竟模仿“Attention 看过哪里”，还是学习“有限预算下什么对任务有用”。用 dense-attention ranking 作 teacher 容易迁移且便于校准；把连续 gate 注入 attention logits，则可让最终 LM loss 直接训练选择器，避免相似度与 task utility 错位。后者获得端到端 credit，却把 selector miss 直接带入模型语义，并新增 pooled summary、稀疏 kernel 和 continued-training 依赖。预算宽松或 exactness 优先时，teacher-owned selector 与 dense fallback 仍应保留。
 
 <!-- source-family:SF-2026-ARXIV-2609-13141 -->
+
+分层selector还可与跨层producer共享：在中间层把chunk编码成summary与KV，上层复用这份memory，各chunk内部先归一，再按检索score混合输出，而非把所有选中tokens拼成一次softmax。[HSA的受限分支](https://arxiv.org/html/2511.23319v1)让local窗口与共享全局支路共同训练；先短窗口/较广HSA，再改变窗口与检索预算，所述梯度竞争仍是解释假说，不是已隔离的唯一因果。TopK索引离散，选中score有梯度不使漏选项连续可导；共享与窄KV也限制各层独立表示。双向chunk producer的完成时钟必须另核：原floor边界未排未完成块，最终读取mask不能消除已混入的未来信息，此处不认证原实现泄漏或提供可直接执行的causal recipe。应绑定producer层/块范围、真实可见性、归一与共享KV、训练阶段和局部/检索预算，分别验自然长文、回取与原能力；合成copy改善仍可伴语言建模退步。全部encoder/summary、TopK检索和驻留、长训/SFT及独立causal与质量回归均付费，operator较快不等整模型净速。可见性、召回或预算未闭时，保合法完整历史、已验selector或dense/固定hybrid，不由大可接长度与共享memory批准有效context和生产SLO。
+<!-- source-family:SF-2025-ARXIV-2511-23319 -->
 
 可训练选择器还可以先学习连接的距离几何，而不是先得到每对完整相似度。分别让位置编码后的 query 与 key 选择局部、中程或全局 regime，再用双方分布组合出 pair-dependent decay，作为 attention 的额外 bias；只有双方都选 global 的连接保持不衰减，单侧 global 并不自动否决局部选择。这样可在计算 dot product 前提出访问候选，但soft训练仍需全pairs，有限decay floor也只是衰减而非删除。
 
@@ -487,9 +547,17 @@ draft attention pattern
 
 <!-- source-family:SF-2025-ARXIV-2510-12251 -->
 
+视频历史还可以在未来问题未知时先压缩，再在问题到达后检索，而不始终保留全部KV供selector重选：按相邻帧特征变化分segment，额外编码按空间位置作时间均值的summary，以通用guidance的query挑选可保留frame-level KV；实际问题只从这份较小bank再选读取。[一条受限流式分支](https://arxiv.org/html/2511.07278v1#Sx3)分开了写入保留与读取相关性，但后来的question不能从已删除KV恢复细节，均值summary也不保事件先后；它是一整帧patch组，不是免费单token，未压缩summary、局部window和代表key都须计容量，bank随segment追加仍增长。跨层各自softmax后用共享累计阈值分预算，还须验离散prefix能否恰达总数；阈值二分会跳过某些整数，不能照印式承诺精确容量或信息最优。应共同保存帧/segment边界与关闭时点、原时间/空间支持、guidance和实际question、每层保留索引、KV/summary版本及位置规则；局部窗口编码与把检出tokens视作连续序列的RoPE重新定位不是原全历史attention的等价，未闭的query获取、merge/尾段和重定位接口不补通用recipe。全部视觉/summary编码、guidance前向、评分排序/索引、bank驻留、读取重定位与最终生成和独立稀有细节/时序回归均付费；未来问题覆盖、原时间支持或净质量预算失配时，保可信原视频/完整KV或显式检索、较保守压缩与同步读取，不由training-free、90%候选帧压缩或较高均分批准完整语义、常数内存、零等待和端到端净速。<!-- source-family:SF-2025-ARXIV-2511-07278 -->
+
 ### 选择器的成本如何摊薄：刷新、复用与地址状态
 
 Sparse Attention 还包含两个独立 ownership 轴。第一，谁周期性读取 full history 并刷新 selector；第二，哪些层或 heads 复用该 selector 与 KV。让少数 full layers 同时产出 block scores 与 global KV，再由后续 sparse layers 复用，可以摊薄全局检索；保留 layer-local sliding-window KV 则维持局部 representation。另一分支只让少数 retrieval heads 刷新 token indices，其余 heads 继承选择集合。
+
+在更长历史上，也可以共享一份编码后状态，而不是共享一份已生成的 KV。[MemOnce 的受限分支](https://arxiv.org/html/2611.27973v1#S3)把每个 chunk 压成末段的一小组 hidden states 持久保存；对新查询在近窗上下文中形成 query，只在跨层共用的历史索引上筛一次，再把近期及选中块按时间排序。各全 Attention 层从同一批取回的 hidden states 投影出自己的临时 K/V。于是物理上并没有保留全部原始层 KV，局部层消费合同也没有被共享索引接管。索引和长期 bank 仍随历史增长，检索、装载、投影和召回误差都要算；作者百万 token 配置中的活跃历史状态小，不等总内存不增长，短窗 prefill 还有反退。只在可接受有损检索、确实摊销长窗成本时使用，近窗可全部驻留或任务要求可回读任意证据时保留 FullKV 或原文检索。<!-- source-family:SF-2026-ARXIV-2611-27973 -->
+
+历史表示本身也可以有明确的淘汰边界。[Neurocache](https://aclanthology.org/2024.naacl-long.50.pdf)把每个旧 token 的中层状态投影进定容缓存。一次近邻搜索后，可沿命中位置补入相邻状态，并把前面若干 token 已取回的候选交给本步的缓存注意层。这里扩大的是已有候选的邻域，缓存中已经淘汰的状态仍取不回来。比较定容缓存与随历史累积的块索引时，需要同时核对淘汰漏读、逐次扫描缓存的费用和邻域扩展后的实际读集。作者的多文档问答对照有低于文本检索的结果，跨文档取证应保留独立的文本证据路径。 <!-- source-family:SF-2024-NAACL-LONG-50 -->
+
+不重新训练 dense checkpoint 时，也可以先校准每个 KV group 的索引接口：把该组已有 Q 投影及其均值作为候选，以 dense 平均 head attention 为目标选 KL 最小者，再用主 K 的 chunk 均值作代表；在线只共享选中的 chunk，实际 attention 仍用各 head 原 Q 与原 KV。[免梯度 retrofit 的必要机制与反侧](https://arxiv.org/html/2611.03200v1#S2)进一步把选中 physical page IDs 直接交给 kernel，避免 gather 新缓冲，却仍保留全部历史 KV，并新增代表 cache，省读取不等于省容量。Prefill 相邻位置共享 query 均值还改变了选择信息集：即使 eligible 交集与 position mask 排除未来 K/V，选择本身仍可能依赖较晚 Q；这是由其公式推得的依赖边界，不能据此认证 strict-prefix invariance、旧前缀 KV 跨 prompt 复用或训练因果性，也不等于完整已知 prompt 的 serving 方法无效。严格前缀合同需另验 causal selector 或不跨位置共享的 G1。其质量与固定输出吞吐实验不是同一完整 Pareto 点：G1 的 budget/cache 设置不同、部分 RULER 未 valid 且 MRCR 有 server-health 失败，build、硬件拓扑和生成变长也影响端到端成本，任务 bootstrap 不替重复运行或 SLO；校准、索引、额外状态与更长输出均须计费。质量、信息集或摊销失配时，扩大 budget、缩小共享范围或回退 dense，不把局部读带宽收益当任意模型无损加速。<!-- source-family:SF-2026-ARXIV-2611-03200 -->
 
 冻结权重中的 `W_K^T W_Q` 几何还可作为不读取运行时 attention score 的候选 admission signal，用于提出哪些 head 更可能承担 retrieval、哪些更适合 streaming。它减少校准 prompt 和在线 profiling 成本，却不把 head role 变成输入无关真值；最终 sparse selection 仍需长上下文任务、输入分布与 dense fallback 验收，multimodal 或 cross-attention 也不能直接继承该分类。
 
@@ -503,6 +571,9 @@ invalidation: model/profile/context revision
 ```
 
 更粗的复用减少 selector 与 memory traffic，却会放大 stale selection、head imbalance 和 index error；更细粒度选择质量更灵活，却增加 irregular gather、专用 kernel 与 metadata。Dense/full+window 在短上下文、实现成熟度或低迁移风险优先时继续成立。
+
+分层筛选是否值得，还取决于每个 rank 实际要打分的历史长度，而不只是请求的全局 Context。粗筛可以省掉大量逐 token 打分，但多一段汇总、筛选和精排，也多一份调度与 kernel 启动开销。[LongCat Sparse Attention 的受限对照](https://arxiv.org/html/2608.01662v1#S4.SS3)在长 Prefill 启用了两阶段索引，而分片后的 Decode 每个 rank 比较的历史更短，保留单级索引反而更合算。上线应按阶段、分片与真实长度分别测这笔账，并检查粗筛漏选；这不是通用的长度阈值，也不表示索引结构缩小了全局 KV 容量。
+<!-- source-family:SF-2026-ARXIV-2608-01662 -->
 
 跨阶段共享还要区分“投影源相同”和“KV 数值相同”。一种训练结构让 self-decoder 的 full-attention 层输出成为后续 cross-attention 的投影源：每个 cross-full 层仍用自己的参数重新生成 K/V，Q 来自当前层；再在第二个域中让 sparse 层复用这些 full 层的 KV 与选择结果。这样 prefill 可以在 self-decoder 末退出，后续消费已形成的源表示，而不是为普通 checkpoint 任意删除后层。强制把最近 token 纳入候选，又可用同一选择集合承担局部覆盖，不必另维护 sliding-window 分支。
 
@@ -532,13 +603,6 @@ fallback；短文档、成熟 dense kernel 或必须精确回读时，现有 den
 预训练中的可训练性；其文档平均长度远小于 4,096，generic PyTorch 原型反而慢数倍，因此不能据此声称已获得
 长上下文能力或端到端加速。
 
-Block selector 还必须尊重 position encoding。对 RoPE 后的 K 在 block 内直接求均值，可能让不同频率分量
-发生相消；因此“pool 后再打分”并非与位置表示正交的通用近似。一条受限分支是把低频与高频子空间分开：
-低频承担较平滑的 block-level semantic estimate，高频补充局部位置变化，再合并两个候选 mask。它能降低
-token-level selection tax，却增加 frequency split、energy calibration、union density 与 RoPE variant 的
-兼容状态。固定 block/window 在 position rule 稳定、selection overhead 不值得支付时仍更简单；作者单卡
-Prefill 结果不能外推到 Decode、其他 RoPE scaling 或任意 GPU。
-
 ### Attention Coreset 给出容量下界，不直接给出 KV 淘汰算法
 
 完整 KV 保留逐 token 寻址，在稀有事实回读、provenance 和误差不可接受时最稳妥；它的代价是容量随序列增长。
@@ -556,39 +620,67 @@ Prefill 结果不能外推到 Decode、其他 RoPE scaling 或任意 GPU。
 
 从静态subset存在性再走一步，可让流式算法维护低阶特征矩与高阶tail的加权coreset，再以分区、重心变换和merge-reduce更新摘要，而非始终保存全部K/V。[受限streaming attention界](https://arxiv.org/html/2606.07205v1)在Q/K范数、精度、维度和每固定query成功概率的明确条件下，收紧误差容忍与空间需求的关系；误差按softmax向量范数和value矩阵范数缩放，不是最终文本正确率或任意相对输出误差。摘要更新与查询仍付费，理论空间也不等物理HBM节省；尤其生成token反过来决定后续stream的adaptive AR场景仍是原文open question。因此streaming构造不自动补齐真实KV淘汰、provenance、GPU kernel或服务SLO，超出假设或需要精确回读时，完整KV和原受控selector继续成立。<!-- source-family:SF-2026-ARXIV-2606-07205 -->
 
+小的query–key cosine也不能单独认证缓存易压缩：softmax看到的是内积除以sqrt(d)，角度范围还要乘上key/query的范数预算。一条[受限有界相似度分析](https://arxiv.org/html/2610.35020v1#S2)令每pair cosine在[a,b]、V范数至多1；在a<0<b与指定区间条件下，保留量按exp((b−a)rkrq/sqrt(d))/eps²增长的均匀有放回采样，可对独立固定query以至少2/3概率控制加性L2误差，容量过大时仍保完整历史。固定a,b、d=ω(log n)与常误差等条件下，非负重权原token子集的最坏下界近匹配上界，说明近0角度本身不消除这类容量压力，不表示uniform在所有模型或任意压缩表示中最优。经验quantile范围与排除attention sink并不满足所有pair的定理前提，也未认证同一随机摘要对连续自适应生成全程成功。摘要制备、范数/支持核验、query计算与任务回归均付费；需要稀有事实、provenance或条件不合时，保full KV、受控selector及原streaming分支，不把几何相关图或理论token数当物理HBM、质量与SLO保证。<!-- source-family:SF-2026-ARXIV-2610-35020 -->
+
+## 将原文改为压缩表示：先完成信息交接
+
+上一节的selector仍可返回原始历史位置；下面则开始用gist、register或编码后的表示替换原文。省掉原文访问后，后来的query只能读取压缩结果，因此必须先说明写入完成的边界和仍可回读的细节，再谈短输入或小cache的收益。
+
+若需要保留全部合法历史的近似贡献，而不是只读取被选中的原KV，还可以分别聚类Q与K：先由query簇中心为每个key簇形成加权K/V与log-mass摘要，再让原query的残差读取其簇专属摘要，以value-key协方差补一阶变化。这改变的是远端信息的表示，不是dense softmax的精确重写；在key与value同为单位向量、query有界且温度与双线性算子范数固定的受限模型中，[中心化压缩界](https://arxiv.org/html/2611.02237v1#S8)说明保留每组总mass与未归一质量加权重心可消去组内一阶偏差，使attention输出误差随最大组半径二次下降。把重心重新归一到球面还需另付显式误差，不能将此界外推到独立K/V、高温度下仍小误差或组内身份与近邻顺序的精确恢复。[受限预训练分支](https://arxiv.org/html/2509.10406v1#S3)为减矩计算又省去部分query条件，较多簇/迭代虽降局部误差却可能比Flash更慢，不能从渐近复杂度推所有长度更快。因果版本让对角合法块走精确attention、远端下三角块走近似，并按各块logsumexp合并；聚类和摘要本身也须遵守对应可见性，不能用最终mask消除已混入摘要的未来信息。簇/容量/迭代、矩修正、重排/合并与全部训练和回归均计费，单层误差和小模型局部替换不授大LLM免重训、原梯度或Serving净加速；细节/质量或费用失配时保留更细簇、精确局部与原dense/已验selector，不由可计算全历史贡献批准有效Context。
+
+<!-- source-family:SF-2025-ARXIV-2509-10406 -->
+<!-- source-family:SF-2026-ARXIV-2611-02237 -->
+
+远期历史还可以逐token降低表示宽度，而不先删token或把多个位置聚成摘要：近窗读取原hidden，远处读取down-projection后的窄表示，再升回共同维度以复用key/value投影，最后仍在所有合法历史上做attention。升维只适配消费者shape，不会恢复已丢信息；同一历史token随query距离跨过窗口边界，也须切换到相应表示。它保留位置身份，却把远处细节容量换成较窄的训练接口，不等局部窗口已经充分。
+
+[受限DAR对照](https://arxiv.org/html/2606.18587v1#S3)中，距离分配比把全部token统一降维更能保住语言建模，极窄远表示和部分任务仍退步；70M–410M预训与1B适配不证明所有大模型或长证据可如此压缩。其实际实验仍存双套K/V，缓存反而加倍，按需重建/absorbed projection只是后续方向，不能把概念低维当成已实现HBM或延迟收益。额外投影、两表示训练/驻留、窗口选择和完整任务回归均付费；细节、边界或预算失配时，保完整表示、较宽远端或原selector，不由较低远维和近似PPL签发无损上下文。
+
+<!-- source-family:SF-2026-ARXIV-2606-18587 -->
+
+另一种压缩路径把 chunk 内的直接 token 访问与跨 chunk 的 summary handoff 分开：处理当前 chunk 时保留细粒度原文，完成后通过 summary 接续后文；cache 显式维护各自的三个状态段，summary 只能读取其所属 chunk，不能偷看后续文本。Chunk 边界必须完成 direct→summary 的交接，不能让 partial chunk 既退出直接窗口、又尚未进入完整 summary，形成两端都不可见的盲区。训练、attention mask 与 cache identity 必须一致，不能用一次 prompt 摘要替代完整 handoff 协议。<!-- source-family:SF-2026-ARXIV-2604-24432 -->
+
+它用受限跨 chunk 信息通道换长上下文预算，同时增加 summary 训练、三段 cache 生命周期和边界更新成本；压缩会丢失尚未知道未来 query 是否需要的证据，不保证摘要语义无损。精确引用、细粒度远程依赖或 chunk 分布迁移时，应保留原文检索/回读或更大 direct window，并分别检查吞吐与任务质量。
+
+原文在请求前是否已知，决定谁能生产这个交接状态。对已知文档，离线 embedder 可以提前制备表示，兼容的冻结 reader 再按请求的上下文预算选采样密度；留全量候选向量要付更多驻留成本，换来事后选密度，只缓存事先选定的采样点则更省空间，但换密度可能重算。复用要绑定原文版本、分块、embedder 与 reader checkpoint、采样密度和位置规则；制备、驻留和读取都付费，先算只有在同一表示被重复访问时才有摊销。对尚未到达的会话历史，在线 embedder 只能在块完成后生产压缩表示；未完块仍走直接访问，不能用未来内容填交接状态。[Extensible Embedding v1](https://arxiv.org/html/2402.11577v1#S2)的多文档均分上升时，MultiFieldQA 仍从 36.80 降至 33.90；细节切片不通过时回读原文、扩大直接窗口或降低压缩率。<!-- source-family:SF-2024-ARXIV-2402-11577 -->
+
+有时摘要不是交给下一段的唯一输入。[Smooth Reading v1](https://arxiv.org/html/2507.19353v1#S3)训练模型一边逐块生成相关线索，一边在继续读时延续同一过程的隐藏状态，并让控制标记选择继续还是回答；另起推理并把此前摘要重喂的对照会经过不同的信息交接。要分别检查延续状态、文本摘要与提前结束：少读后文可能减少开销，也可能错过关键证据或反例。线索生成、训练、状态与回读都计费；证据位置不清或提前结束的质量代价过大时，保留完整读取、回读或较保守的停止规则，不以省 token 认证答案。
+<!-- source-family:SF-2025-ARXIV-2507-19353 -->
+
+交接没有丢块，也不保证压缩窗内各个位置同样可读。固定 stride S 的压缩在未来 query 出现前打包历史，源 token 除了绝对坐标，还有相对于窗口原点的偏移 mod S。只平移几个 token，同一条证据就可能被分到另一组邻文，或者在同窗里获得不同的保留权重。[受限相位审计](https://arxiv.org/pdf/2609.36322v1)固定检索键值、输入长度与查询位置，配平各组的源位置统计并扫源相位；DeepSeek-V4 和受控小模型对照发现均值会掩盖周期弱点，全注意力对照没有出现同等周期。未跨窗的相位也有差异，不能只责怪跨窗切断；有限的 head/gate 干预与理想化模型也不是所有压缩器的定律。验收应记录窗口宽度、stride、位置原点与长度，同时报告总体和最差相位，另计原文回读、额外缓存或再训练的成本。细粒度证据不能通过验收时，保留较轻压缩或在可取得原始状态时走未压缩回读，不用均值批准无损。<!-- source-family:SF-2026-ARXIV-2609-36322 -->
+
+训练用的 chunk 边界却不必成为推理中释放原文的唯一边界。若每隔固定数量 raw token 插入 gist，并让后续位置只读历史 gist、sink 与有限局部原文，就可以用全序列的统一因果访问图训练，避免当前 chunk 的未压缩邻文长期掩盖跨块压缩路径；推理仍可分块 prefill，并在原 token 不再属于未来可见集合后释放它。[UniGist 的受限分支](https://arxiv.org/html/2509.15763v1#S4)还将分散 gist 列打包成 GPU 可跳过空 tile 的物理布局，但必须携带原索引恢复因果 mask，并保持 raw token 的位置距离，不能把物理重排当作逻辑时序改变。局部窗口太大可能绕过 gist 学习、太小又伤语言建模；这条路径需要继续训练、额外 gist/sink 状态和专用 kernel，gist 历史仍随长度增长。其有限 3B/8B 对照仍有低于完整 attention 的质量，单层计时也不证明端到端生成加速。精确细节、任务质量或实现成本不合时，保留原文回读、完整 KV 或原 chunk-summary 路径，不把“未来不再可见”偷换成“未来不再有用”。<!-- source-family:SF-2025-ARXIV-2509-15763 -->
+
+历史压缩的交接也可以发生在同一次前向的层间，而不等待一个 chunk 结束：在输入首尾加入可学习的 register，浅层仍让完整 prompt 参与计算，再从后续层移除原 prompt 位置，只让 register 和新生成位置继续读取；浅层保留细节 KV，深层保存较短的派生状态。[受限短输出对照](https://arxiv.org/html/2507.00715v1)支持这种需共同训练的分层分支，不是对任意 checkpoint 的无损 eviction，也不是跳过剩余层。因果前缀不能预先读取后面的历史，后缀才有汇总全部前文的可见性；attention sink 或稀疏统计本身不证明任意细节可以安全删除。Register、交接层、位置解释、逐层可见 mask、cache layout 和生成读出应与训练版本一起冻结，分别验细粒度任务与短输出质量，并计入浅层完整 prefill、全部后层、beam、适配和校准费用；最大可容纳批量的吞吐提高，不等同批量请求时延、通用长历史保真或服务 SLO。任务、长度、位置兼容或预算回归时，保留完整 prompt/原 KV、较晚交接或既有 chunk summary 与外部原文回读，不从少量 register 的平均成绩批准不可恢复的证据删除。
+<!-- source-family:SF-2025-ARXIV-2507-00715 -->
+
+这份交接也可以发生在两个模型之间：让较小的预训练causal encoder读完整原文，在其尾部追加固定数量的可学习query，只取这些位置的末层hidden，再将固定连续latent与任务prompt交给较大的decoder。[C3的受限重建分支](https://arxiv.org/html/2511.15244v1#S3)不需要把原文先画成图，也不是在原模型里随意删掉KV；尾query能读前文，latent与reader的宽度/坐标、位置和训练版本仍须相容。它将长输入的读取工作移给encoder，未将这份工作取消；两个模型、query与适配接口共同定义压缩产物，不能把N个高维浮点向量当N个离散文本token或同样bit数。
+
+重建原文与让未来任务正确使用它是不同目标。原Fox英文600–1300token的重建precision不是全文exact match、任意QA或百万token的容量证明；更大latent预算也非逐点更好，尾部错误和定性选例不支持人类遗忘机制或无损。与光学输入的tokenizer、encoder/decoder容量和数据通道不同，不能用相同latent数量签理论压缩上界。全部长文编码、两模型训练/驻留、query/适配与生成原长输出，以及真实任务和重复调用回归都付费；固定slots不自动给端到端净速。输入支持、reader兼容或任务质量不合时，保原文回读、较低压缩与经验证的summary/检索，不由较短decoder前缀批准不可逆删除证据或任意checkpoint直接接入。
+<!-- source-family:SF-2025-ARXIV-2511-15244 -->
+
+summary的边界也可来自模型生成的成分结构，而不是固定chunk；当一个成分闭合时，内部attention或独立组合器把子成分汇成表示，再决定后续生成是否仍能直接读取原子成分。这把“摘要怎样形成”与“细节还可否回读”拆成两个选择，不能因为已有summary就认定细节可安全隐藏。[受限句法LM对照](https://arxiv.org/html/2506.22978v1)中，隐藏子成分可能改善局部句法测验却损语言生成，且外部组合/非二叉结构并非所有任务兼容。结构动作还改变执行：按词同步的beam会因各路径组合次数不同产生等待，更短动作序列不保证更少前向或更低时延。应共同绑定结构producer、组合器、可见mask与搜索/停止约束，分别验细节任务、生成质量和完整搜索费用；原文的有限GPT2/银树输入与近似PPL不授普遍压缩增益。边界错误、细节回归或净成本失配时，保留子成分直读、固定chunk/原文检索及普通token模型，而非用结构更紧凑批准无损历史。
+<!-- source-family:SF-2025-ARXIV-2506-22978 -->
+
+如果不仅缩减读取范围，还改变历史的表示，编码器与解码器就要共同承担新的契约。一种受限分支把基础词表扩展为私有离散码，学习用变长码序列表示原文：可由解码器直接回答，也可先让另一个模型在码空间生成，再解码回文本。它不是原 tokenizer 的可逆切分；码的身份、编解码权重与生成分支必须匹配，压缩率也不等于事实保留率。固定 summary、完整原文或外部检索，在不愿增加这套训练和版本耦合时仍合理。
+
+重构目标还要与自由解码、未来任务和总成本分别验收。[变长离散码的受限对照](https://arxiv.org/html/2603.25340v1)并未证明任意原文精确恢复：自由解码随长度退化，码空间推理不是所有任务更好，压缩前向计入后短输入还会更慢。重叠窗口的一致性也不保证跨窗事实或未知查询可恢复。需要支付编解码训练、压缩和输出还原费用，并保留原文回读/更低压缩预算作为失败回退；不能把较高BLEU、不同符号粒度的PPL或短码长度当无损、真实推理能力或服务SLO保证。<!-- source-family:SF-2026-ARXIV-2603-25340 -->
+
+历史表示还可以不先编码成新离散词表，而把每个固定 K 原始 token 的 embeddings 聚合成一个连续输入：先求均值，再加上近零初始化的残差 MLP，由适配过的 reader 直接消费。训练同时更新压缩器与 reader 的 adapter，只在未压缩的目标输出上计算语言 loss；回答仍逐个生成原词表 token，不把新输出继续按 K 压缩。这改变输入表示与 reader 接口，不是 tokenizer 的可逆合并，也没有教会压缩器逐字重构原文。K 的分组、encoder、reader 与位置解释需要一起验收。<!-- source-family:SF-2026-ARXIV-2604-15153 -->
+
+[K-Token Merging 的有限对照](https://arxiv.org/html/2604.15153v1)只覆盖0.5B模型与三类任务；K=4 虽使输入位置减为四分之一，树推理、分类和代码 PPL 仍有退步，最佳三次结果也不能代替均值与不确定性。大规模辅助 curriculum、压缩器、适配训练和可选 K-gram cache 都增加费用，自定义压缩—性能综合分不认证普遍优越，更没有实测完整 serving 速度或 HBM 优势。精确引用、未知查询、质量或总成本不合格时，保留原始文本、较小 K、普通 summary 或检索回读，不能从短连续序列推断事实无损、输出也被压缩或任意大模型兼容。
+
+压缩历史还可以保留一组随chunk数增长的代表token，而不强制所有远历史进入固定slots：近处继续读取原K/V，每个较远分组用随机特征形成代表key与value，再把两组交给同一个softmax读口。[FlashEVA的受限重写](https://arxiv.org/html/2511.00576v1)是在分组normalizer等近似之后组织这份新输入，使非因果路径可借成熟attention内核；它不把分组代表还原成原token，也不把原full-softmax变成无损计算。因果路径还须约束原token与组摘要的可见范围，避免未闭group或未来位置进入当前读取；按固定group大小保留代表时，缓存仍随历史增长，不能套固定状态的定内存解释。<!-- source-family:SF-2025-ARXIV-2511-00576 -->
+
+这里同时有表示、执行和迁移三笔账：局部窗口与压缩粒度改变可回读细节，内核决定同一新算子的物化费用，已有checkpoint另需训练适应该算子。通用短任务均分接近仍可伴检索任务大幅反退，数值裁剪、warmup与位置/输出门变化也不能被算作纯kernel收益；一份平均显存曲线由prefill主导，不证明长decode的压缩cache不再增长。全部特征/代表生成与驻留、自定义mask、适配训练、kernel校验及原长度/召回回归都计费；短序列可能由特征开销变慢，不同batch下的最高吞吐也不签同质量服务SLO。精确访问、因果支持或净收益不足时，保原full/local attention、较细分组或已验hybrid，不因能调用softmax内核或名为control variate就批准无偏、无损与免训练替换。
+
+有损时间分辨率也可以在进入第一层前分配，而不要求每层维护递推记忆：按embedding通道用一组因果、对数间隔的时间滤波器汇聚远历史，再与近期未压token拼接，交给原Transformer消费。[SITH的有限输入分支](https://arxiv.org/html/2510.22109v1)保留近细远粗的时间结构，但滤波槽不是原文token，无法承诺任意旧事实精确回读，也不是固定状态的免费在线更新。槽数、时间尺度、近期窗口、位置解释及仅近期计算loss的训练人口应共同绑定；小模型per-word PPL不能与不同分词的token PPL直接排序。滤波、历史输入访问与适配训练都计费，远程细节、未知查询或总成本不合时保完整/更大窗口与原文检索，不由对数槽数推出无限记忆。
+<!-- source-family:SF-2025-ARXIV-2510-22109 -->
+
 ## 将历史压入状态：先定义读写，再讨论容量
 
 完整 Attention 把各位置的 K/V 保留下来，当前 query 再决定读取哪些历史；这让精确回读合理，却让状态随长度增长。另一种选择是在 token 到达时就合并信息。固定维状态省去逐条历史，代价是未来 query 只能消费已压缩的结果，不能要求恢复任意被覆盖的细节。
 
-固定状态下比较深度，必须先说固定的是哪项预算。每层 width 不变时，增加层数同时增加总 hidden state 与参数，不能把更多记忆全归为组合深度；总 hidden units 固定时，较浅的状态可能保留更自由的连接；参数量固定时，分层组织则可能以较少连接维护特定延迟信息。三种比较回答不同问题，memory-task 表达性也不等自然语言中的精确回读、有限精度容量或可学习性。<!-- source-family:SF-2026-ARXIV-2604-02201 -->
-
-[RNN 深度的受限理论与实验](https://arxiv.org/html/2604.02201v1)支持在所列架构与任务上分账这些预算，而非所有 recurrence 越深越好；depth-only 非线性与普通 recurrent 非线性有不同前提，不能把前者的 state-tracking 边界搬给所有 RNN/LSTM。语言模型层数可饱和、优化更慢，固定参数的 S4 与检索切片也不一致改善。逐层状态、参数、训练与串行更新都计费；任务依赖、优化或预算不适配时，较浅/更宽递推、显式 Attention 或混合路径仍成立，按目标任务和真实执行验收，不由理论容量批准服务收益。
-
-状态压缩与训练并行性还应分开：线性递归可直接用结合律scan，非线性递归也可将整条序列联立成方程，再以Newton线性化和block bi-diagonal reduction并行求解。[ParaRNN的受限路径](https://arxiv.org/html/2510.21450v1#S2)把限制从“状态更新必须线性”换成“Jacobian结构可廉价求解，且少数迭代足够收敛”，而不是取消限制：最多L步的终止保证没有实用加速意义，dense Jacobian的存储与乘法也会使方案不可行。实际GRU采用对角、LSTM采用对角block的recurrent矩阵，并以后续MLP补cell内的feature mixing；因此不是原dense cell的无损自动并行。三步收敛仅作者所测cell成立，naive sequential的峰值倍率不替匹配架构的全训练成本，有限7B质量亦非全面胜过Mamba。Jacobian制备、迭代/workspace、融合kernel和全训练回归均计费；收敛、结构或任务质量不合时，保线性scan、原顺序递归、显式Attention或混合路径，不由可并行求解批准任意长度精确记忆或Serving SLO。
-
-<!-- source-family:SF-2025-ARXIV-2510-21450 -->
-
-固定状态宽度后，cell 内部仍有一项选择：给每个 gate 都配置稠密 recurrent 变换，还是把主要预算留给候选状态生成，让 gate 使用较便宜的对角作用，再用低秩支路补充候选。这改变了受限容量如何分配，不改变压缩历史的基本边界。[小型 recurrence 对照](https://arxiv.org/html/2610.30154v1)的收益主要来自低秩分支，状态变宽后优势消失，二阶历史与 EMA 不是已辨识的主要原因；文本任务也并非全面胜过完整门控。更少 dense FLOPs 不等更快 wall time，逐步 launch 可抵消节省。低秩选择、训练和实际执行均须验收；大容量、成熟 fused kernel 或较复杂 gate 更重要时，完整 GRU/LSTM、较宽状态和显式历史仍是合理分支，不从合成小状态结果推出长文档容量或大模型加速。<!-- source-family:SF-2026-ARXIV-2610-30154 -->
-
-固定容量也可以把观测到达与内部更新分成两个时钟：每收到一个新 observation 才改写其编码条件，在下一观测前用共享权重对 latent state 做有限次更新，再把这个 state 携到后续观测，而非每个输入重新初始化。episode reset、观测顺序、内部迭代数与读出时点共同定义接口；更多内循环增加计算，不等获得更多原始信息，也不保证压缩状态保留任意旧事实。<!-- source-family:SF-2026-ARXIV-2604-01577 -->
-
-[Thinking While Listening v1 的受限对照](https://arxiv.org/html/2604.01577v1)在短训练/长测试的合成、maze与MiniGrid任务支持这种carry分支，但共享/不共享同时改变参数与学习率，选定最佳seed的LLM对照也不是普遍能力排序。训练内循环收益可饱和，双循环降低GPU效率并使推理更慢；energy/PCA结构只是诊断，不授内部推理因果或无限稳定记忆。编码、重复更新、状态/训练图与调参均计费；顺序支持、reset或净质量失配时，较少迭代、普通递推、显式历史和混合路径仍合理，不由长合成成功批准真实流deadline。
-
-压缩时已经知道什么，比最终任务名称更重要。若完整源状态 x 已可见、未来任务来自已知有限线性算子族 T_u，只在形成保留状态前收到至多 K 种 advice，具体任务 u 要稍后才揭示，那么每条 advice 必须保留其任务集合的共同充分状态。将该集合的算子堆叠为 T_C，连续编码与连续解码、单位球上的最坏情形精确恢复所需最小坐标数是 p*(K)=min_{至多 K 个任务分组} max_C rank(T_C)。决定容量的是同组任务的联合行空间，而非单个任务的秩或任务数量；只有共享核心外的私有子空间互为直和且等维时，才有对应的简洁闭式容量界。它明确展示“先得到有限任务线索”与“压完后面对任意未知 query”是不同约束，不能把前者的低维结论移给后者。
-
-这里计算的是连续实坐标，不是有限精度 bit、learnability 或实际 KV 占用。一般近似恢复只得到以堆叠算子的截断奇异值及任务组大小限定的上下界，最优 advice 分组本身又是强 NP-hard；论文的 attention 例子固定 keys 和有限未来 query/block 家族，未证明真实语言模型的自由 continuation 可按同样比例压缩。构造分组、估计任务算子、维护 advice 身份和重新验收都增加成本；线索不可靠、未来任务越界或要求 provenance/任意精确回读时，完整 KV 或外部可治理历史仍合理。工程实现应另核精度误差、查询覆盖与更新成本，不把该理论存在性当成在线淘汰算法。 [必要机制与反证](https://arxiv.org/html/2609.21523v1)。<!-- source-family:SF-2026-ARXIV-2609-21523 -->
-
-可见状态有限，还没有说明训练时需要保留多深的依赖图。一个有损分支先在句内做 causal Attention，再从句末读出一个向量，后续句通过 cross-attention 读取滚动保留的若干句向量。这样把过去 token 的可寻址历史换成语义摘要，推理时可见窗口可以固定；但若 memory write 不 detach，后续 loss 会沿读取、写入及先前表示的祖先继续反传。窗口里只剩有限个向量，并不意味着这些向量背后的训练 graph 也有限，或任意旧事实仍能精确回读。
-
-因此 visible memory window、training stream/reset boundary 与 gradient credit horizon 要分别选择。Detach 可切断祖先、减少反传工作，却使后续任务无法再训练产生早期摘要的路径；按 stream reset 或逐步增加训练流长则控制另一种信用分配边界，不是免费删除 activation。[Thought Gestalt 的必要机制与消融](https://arxiv.org/html/2512.25026v1)只在 WikiText-103、至多50M训练tokens及约85M非embedding参数的受限模型上支持这种质量—训练成本取舍，句边界、packing及其余设计仍参与结果。它不证明工业规模推理更快、无限记忆或解决反向关系推理。需要逐token provenance、任意精确回读或信用跨度难以验收时，完整KV、显式历史或detach/reset较短的训练路径仍合理；运行状态与训练图须各自测量。<!-- source-family:SF-2026-ARXIV-2512-25026 -->
-
-另一种有损分支保留精确的segment-local buffer，只让固定summary跨边界：同一causalTransformer先读旧summary和当前records，最后由WRITEqueries产生下一summary，随后清旧cache；WRITE位于records之后，不能倒流影响本segment的决策。[受限recurrent-summary策略](https://arxiv.org/html/2610.25758v1#S3)让后续decisionloss穿过每次write，而不另设摘要目标；固定参数下normalizedWRITE再经固定projection覆写可限制row norm，但不保证语义保真，additive写入的较弱上界也不等必然发散。清除、阻读和跨task移植summary能改变行动，支持这份policy实际消费它，仍非一般事实记忆证明；小型部分可观测任务的长horizon收益不迁移为基础LLM结论。部署state不随task长度增长，训练却回放整task并保跨write梯度，参数/临时workspace也不含在peragentstate数中。完整训练、state重建、write与query均计费；精确证据、容量或迁移不合时，保留显式历史/更大window、受控detach/reset与外部检索，不把固定槽位或boundednorm称无限记忆。<!-- source-family:SF-2026-ARXIV-2610-25758 -->
-
-读写也可以按完整问答轮分离，而不把WRITE位置放进同一causal序列：decoder在本轮始终读取旧STM快照与当前query/已生成答案的局部KV，完成回答后，独立encoder再编码这整轮，由旧slots作为query读取编码结果、形成下一份STM。[这一受限读写分支](https://arxiv.org/html/2510.03561v1#S3)可在本轮复用旧快照的投影，却把整轮编码、写入和下一轮可见性变成另一条依赖；后台更新没有完成时，后续请求仍须等待或明确消费旧版本，不能把异步当零等待、无积压。固定slot数也只限制运行状态容量，不保任意旧事实；当前回答的逐token解码、整轮encoder与写入都依赖实际轮长，不能从固定S推出任意请求恒时。训练若让decoder读取含完整当前轮的编码，即使detach或加小noise仍有未来信息，必须与部署只读真实过去轮的资格分开验收。STM内容、参数、快照和派生KV应分别绑定更新/重试/reset，计入全部阶段训练、读写与并发驻留费；顺序、旧事实质量或总预算不合时，保同步更新、显式历史/可信摘要检索与可回读原文，不由较短prompt latency批准无限记忆或完整服务SLO。
-
-<!-- source-family:SF-2025-ARXIV-2510-03561 -->
-
-固定摘要也可分散到每一层，而不只在序列末或完整回答后维护一份STM：当前segment读取该层旧memory，再由memory queries汇聚segment表示，边界后只更新一个slot；旧memory detach限制跨segment训练图。[ELMUR的受限分支](https://arxiv.org/html/2510.07151v1#S3)按最早写入anchor轮换slot，不是检索命中便更新recency的LRU；位置距离clamp还会合并远期时间身份。空槽替换后作固定blend，其给定写入序列中的指数系数不等旧信息的总因果贡献，因为新write也依赖旧memory；非零系数更不保语义召回。凸组合的状态范数界需要有界write与initial条件，不能从一个系数推出全网络稳定或无限记忆。每层read/write、slot/anchor、reset、detach和训练/部署信息条件须分别绑定，全部teacher轨迹、双crossattention、MoE/MLP、memory驻留更新与独立长程回归都付费。Offline imitation的局部POMDP成功不是在线RL或真实机器人保证，MLP对照也可能同准更快；容量、时间身份或净收益失配时，保显式历史、较大窗口/简单memory和可审计回读，不由百万合成horizon、固定slot或MoE名称批准任意长文保真与服务SLO。<!-- source-family:SF-2025-ARXIV-2510-07151 -->
+### 线性Attention的最小读写桥梁
 
 先看最简单的可核对桥梁。令 q、k、v 为列向量，选择有限维非负特征映射 phi，使相似度采用 `phi(q)^T phi(k)`，则因果线性 Attention 可写为：
 
@@ -601,23 +693,7 @@ o_t = S_t phi(q_t) / (z_t^T phi(q_t))
 
 展开 S、z 后，仍是对过去 value 的归一化加权和，但无需逐项重读 K/V。分母须非零，数值实现还要处理小分母；有限维特征核一般不是 softmax 指数核的精确替身。固定 r、d_v 时单步状态与更新成本不随历史长度增长，长序列的总计算和训练 activation 却没有消失。这里的线性指长度复杂度；投影、归一化和整层网络并不因此都成为线性函数。
 
-给矩阵状态加遗忘门后，归一化量也必须与实际读出的历史权重相容，不能因为额外除以一个标量就继续称为 value 的归一化加权和。若 gate 对不同 value 通道分别衰减，先累积各通道的 key 质量、再把它们平均成一个分母，会改变各通道的相对尺度。取两步、一个 key 维度和两个 value 通道，令 query 与两个 key 都为 1、两个 value 都为 `(1,1)`，第二步 gate 为 `(0.9,0.1)`；状态成为 `(1.9,1.1)`，以平均质量 `1.5` 相除得到 `(19/15,11/15)`，已不保持相同 value。这个[受限归一构造](https://arxiv.org/html/2509.18467v1#S4.SS2)仍可作为可训练的不同算子，却不能继承前述 S/z 桥的全部解释；将 gate 限制为各 value 通道同权是额外条件，不是实现时可默补的事实。对 Q/K 增加短因果卷积可以提供局部特征，不能消除这一读出区别，也增加小缓存与计算。蒸馏后的长检索改善仍可能伴随短任务退步，teacher 前向、适配与全部状态费用也须结算；等价条件或质量不成立时，保留有明确质量状态的归一核、显式 Attention 与局部窗口混合路径，而不是用“normalized”标签承诺无损替换。
-
-<!-- source-family:SF-2025-ARXIV-2509-18467 -->
-
-有限状态也可先定义一组可学习 prototype 通道，让每个到达 token 对通道产生归一化写入权重，再由各通道累积过去 value 及相应 mass、用不同衰减尺度维护因果 EMA；当前 token 先读取截至上一位置的通道摘要，再将自身写入供后续读取，而非逐项历史 KV。这里 prototype 提供固定数量的读写坐标，不等于发现了独立人类概念；past-only 边界、衰减、mass normalization 和 reset 须作为同一状态接口，不能用未来 token 更新当前读取。它是重新选择历史 factorization 的模型分支，不是原 softmax 的精确缓存压缩。<!-- source-family:SF-2026-ARXIV-2602-11852 -->
-
-通道数固定可使历史状态不随长度增长，却把细节、写入冲突和长程召回转为容量问题，训练 graph 与投影/归一化工作也未消失。[ProtoT 的受限小模型对照](https://arxiv.org/html/2602.11852v1)中，更长 context 的 perplexity 可反退，短 context 训练吞吐亦低于 Transformer；单 H100 长 context 推理的局部交叉点不能代替全训练或服务 SLO，可命名 prototype 更不认证内部推理 faithfulness。EMA 尺度、低 mass 或任务回归时，完整 KV、有限 kernel summary 与已有 SSM/hybrid 继续共存，应联验任务质量、真实状态费用和端到端执行，而非因长度复杂度或解释性标签默认替换。<!-- source-family:SF-2026-ARXIV-2602-11852 -->
-
-固定状态也可以只接管远历史，而不是替换全部精细访问。视频的 chunk 内及相邻边界对运动连续性敏感，一条受限混合分支在局部和重叠区域保留 softmax，在更早历史用可学习 kernel summary，并对两部分共同归一化；重叠 token 必须从远历史集合排除，不能计算两次。因果边界按 chunk 而非每个空间 token 定义，所以 chunk 内双向访问不等于读取未来 chunk。这里购买的是不同距离的表示精度分配，不是原 softmax 的精确压缩。
-
-已有双向 teacher 也不能直接换上因果 summary 就保持行为。可先固定原 block，只学习 query/key feature map 去匹配 teacher activation，再以全模型目标修复局部适配留下的跨 chunk 偏差；后一步增加训练费用，并让这条路径区别于单纯 runtime cache 优化。ReHyAt 的视频受限对照支持这一适配分支，但递归公式把全部远历史重复加入累计状态，字面上不足以证明与并行形式等价；也仍保留部分 full-attention block，不能据局部状态定长宣布全模型无限时长定内存。物理控制与人偏好并非全面改善，mobile block 时间也不等端到端生成 SLO。精确回读、适配质量或递归一致性不满足时，原 full attention、局部窗口及直接训练的 recurrent 路径继续共存。<!-- source-family:SF-2026-ARXIV-2601-04342 -->
-
-有限核状态的长度线性还须兑现到训练IO。对可分离的因果核，前向可累积prefix状态，反向则从末端累积suffix贡献，按需重算而不让通用autograd保存每个位置的完整外积；这是同一受限算子的物化选择，不是把softmax精确改成线性。[一项CUDA前后向重排](https://arxiv.org/html/2510.21956v1)使用单位化Q/K与1+qk核，支持比较状态驻留、重算和线程数据复用；仍有维度、输入/输出与投影费用，论文求和索引的表面不一致也不能代实现等价证明。相同步数收敛较慢而墙钟较快是两种结果，不能把A6000/FP32的局部倍率借给所有精度和服务。应分别验算子数值、同质量训练时间与真实内存，维度、质量或kernel支持不合时保普通显式Attention、成熟线性核或hybrid，而非只按O(L)选型。
-<!-- source-family:SF-2025-ARXIV-2510-21956 -->
-
-有损时间分辨率也可以在进入第一层前分配，而不要求每层维护递推记忆：按embedding通道用一组因果、对数间隔的时间滤波器汇聚远历史，再与近期未压token拼接，交给原Transformer消费。[SITH的有限输入分支](https://arxiv.org/html/2510.22109v1)保留近细远粗的时间结构，但滤波槽不是原文token，无法承诺任意旧事实精确回读，也不是固定状态的免费在线更新。槽数、时间尺度、近期窗口、位置解释及仅近期计算loss的训练人口应共同绑定；小模型per-word PPL不能与不同分词的token PPL直接排序。滤波、历史输入访问与适配训练都计费，远程细节、未知查询或总成本不合时保完整/更大窗口与原文检索，不由对数槽数推出无限记忆。
-<!-- source-family:SF-2025-ARXIV-2510-22109 -->
+用两个非负、正交地址 `e1=[1,0]`、`e2=[0,1]` 作手算例：写入值1与3后，标量value对应的 `S=[1,3]`、`z=[1,1]`，以e1或e2查询分别读出1与3。若两次写入都使用e1，状态变成 `S=[4,0]`、`z=[2,0]`，同一地址只能读出平均值2，不能再说明要找的是第一次还是第二次记录。省掉逐项历史的同时，地址几何与聚合规则已经决定了可恢复什么；实际特征不正交时还会出现串扰。
 
 ### SSM：把累加器推广为有动态的状态
 
@@ -631,9 +707,123 @@ y_t = sum_(i=1..t) C A_bar^(t-i) B_bar u_i
 
 当 A_bar、B_bar、C 跨位置不变时，展开式是只依赖距离的卷积：训练可并行计算整段，逐 token Decode 可用递推。这两种执行方式承载同一算子；实际模型通常约束 A 的结构，避免每步密集 N×N 状态转移。连续时间参数的离散化是构造 A_bar、B_bar 的一种方式，不是所有递推都必须采用的定义。
 
+标量 `h_t=0.9h_(t−1)+u_t` 中，一份输入经过10次后续更新的系数为 `0.9^10≈0.349`。更慢衰减能延长影响，却会让更多写入共同占用同一状态；“仍有非零系数”也不等于原值可被独立读出。固定卷积表达的是这种已声明的距离响应，而不是任意未来query都能重新选择原记录。
+
+训练侧能并行，还可由仿射更新的组合直接理解：先后执行 `(A1,b1)` 与 `(A2,b2)`，合成结果为 `(A2*A1,A2*b1+b2)`。这个有序组合满足结合律，因而可构成并行scan；它通常不交换，不能随意调换token顺序。如果A/b还依赖尚未得到的旧state，就不能直接套用“已知全部仿射项”的同一scan条件。矩阵结构决定每次合并多贵，结合律本身不保证真实加速。
+
+在前缀长度已知、转移与输入无关时，还可以从有限卷积的频域表示开始。[RTF 的有限长分支](https://arxiv.org/html/2405.06147v1#S3.SS2)用有理传递函数参数化冲激响应，直接训练对应截断尾部修正的分子。在所需长度的单位根上，分子与分母各由零填充系数的 FFT 给出，在分母有足够数值裕量时逐频相除，逆变换还原有限卷积核。再用足够填充做输入与核的线性卷积，以保留因果顺序。这避免为整段物化每时刻的状态。后续逐 token 更新仍需状态，切回伴随递推前要把截断分子转换成相应的原读出并核对数值。FFT 临时量、靠近极点时的条件数及转换费用仍要计入；长度或精度不合时保留已验的递推或 scan。<!-- source-family:SF-2024-ARXIV-2405-06147 -->
+
+### 固定预算、查询时点与训练信用
+
+一次因果扫描适合边到达边处理的输入：读到文档 `D` 时，系统只更新一份固定状态，不必保存原文。但如果问题 `Q` 最后才出现，在扫描文档时就不知道该保留哪条事实。原文仍可读取、且问题已知时，可以把 `[D,Q]` 重放为 `[D,Q,D,Q]`：第二遍扫文档时，问题已进入条件，状态可以有针对性地保留证据；代价是再付一遍输入处理，外部也必须能重取原文。[JRT v1 §3](https://arxiv.org/html/2407.05483v1#S3)把集合不交问题归约到一般关联回读（GAR），用随机通信复杂度证明：在文中的有限状态流式模型下，`p` 遍重放仍需要 `Ω(min(|A|,|B|)/p)` bits。固定遍数不能消除随较小集合增长的最坏情况存储下界；这不是任意自然语言任务或所有模型的召回界。
+
+若能重新训练，也可以让已给定 prompt 的预设前缀使用非因果 prefix linear attention，以其聚合状态初始化后续因果计算。[JRT v1 §4](https://arxiv.org/html/2407.05483v1#S4)以掩码预测监督前缀、以 next-token prediction 监督因果后缀；额外的前缀投影和聚合留在 Prefill，不等于生成时可看见未来 token。在模型维度固定时，线性 attention 的 Decode 状态和每步计算仍不随历史长度增长。流式输入不可重读、问题在生成后才到，或需要精确读取任意旧事实时，一遍递推、有显式历史的 Attention 与外部检索仍各有适用条件；不能从有限问答和 kernel 对照推断端到端净加速或无损记忆。<!-- source-family:SF-2024-ARXIV-2407-05483 -->
+
+固定总状态之外，还可为每段历史各保留一份 recurrent state，让 query 分别读取后再聚合。它保留比单状态更多的可寻址容量，却把问题转成“该信任哪个 segment”：只用位置或 segment 内 key 的平均对齐，无法分辨平均值相同、但少数 key 与 query 强烈匹配的两段。一条分布感知分支为每段另存低维 projected keys 的均值 `mu` 与完整二阶外积均值 `M`，用 `mu^T q'` 和 `q'^T M q'-(mu^T q')²` 计算对齐的均值与方差，再将两份分别归一化的路由权重门控混合。这里的二阶矩描述段内 key 分布，不是更新方向的 momentum，也不等于精确恢复 full softmax。<!-- source-family:SF-2026-ARXIV-2610-37645 -->
+
+[有限多状态对照](https://arxiv.org/html/2610.37645v1#S3)支持这项读出分工，但 `L` 个状态的容量为 `O(L(d²+d_r²))`，Prefill为 `O(TL(d²+d_r²))`；当段长固定、`L`随历史增长时，它不再是固定内存或总体线性时间。独立 routing projection、完整二阶统计、额外参数与两阶段 mid-training 都需付费，复用原 key/query 的消融还会退化。Gated DeltaNet1.3B与Mamba2-780M的16K结果没有证明任意规模、无训练迁移或服务吞吐；状态数量、统计维度或任务质量不合适时，固定状态、mean-only路由、显式 Attention 与 hybrid继续共存，不以更好的局部检索授无限精确记忆。
+
+回到固定总容量的分支，固定容量是否可学，还可先给student一个明确的历史压缩teacher，而不只从下游loss同时学会记住与读取：让可重看当前完整observed-prefix的非因果teacher先学query-independent bottleneck，再在多个prefix终点用同shape目标监督recurrent student，另保任务loss。[受限观测记忆蒸馏](https://arxiv.org/html/2606.21562v1#S3)的teacher不看未来帧，但拥有student部署时不再保留的全部旧历史；这份权限与教师训练/反复prefix前向都须计费。同shape/L1匹配不证明任意query的信息充分或架构容量从不受限，有限sim pose的较长测试也不授自然语言精确回读与真机安全。Bottleneck、prefix人口、segment/梯度窗口与下游质量须共同验收；压缩、teacher支持或总预算失配时，保显式history/keyframes、较大state或较短已验窗口，不由teacher可压缩推出student已递归保存全部历史。<!-- source-family:SF-2026-ARXIV-2606-21562 -->
+
+固定状态下比较深度，必须先说固定的是哪项预算。每层 width 不变时，增加层数同时增加总 hidden state 与参数，不能把更多记忆全归为组合深度；总 hidden units 固定时，较浅的状态可能保留更自由的连接；参数量固定时，分层组织则可能以较少连接维护特定延迟信息。三种比较回答不同问题，memory-task 表达性也不等自然语言中的精确回读、有限精度容量或可学习性。<!-- source-family:SF-2026-ARXIV-2604-02201 -->
+
+[RNN 深度的受限理论与实验](https://arxiv.org/html/2604.02201v1)支持在所列架构与任务上分账这些预算，而非所有 recurrence 越深越好；depth-only 非线性与普通 recurrent 非线性有不同前提，不能把前者的 state-tracking 边界搬给所有 RNN/LSTM。语言模型层数可饱和、优化更慢，固定参数的 S4 与检索切片也不一致改善。逐层状态、参数、训练与串行更新都计费；任务依赖、优化或预算不适配时，较浅/更宽递推、显式 Attention 或混合路径仍成立，按目标任务和真实执行验收，不由理论容量批准服务收益。
+
+即使状态维度、深度与训练预算固定，初始化也会决定递归先学会保留最近输入，还是较早开始按内容寻址。[Mimetic Init 的受限构造](https://arxiv.org/html/2410.11135v1#S3)在初始离散转移接近单位、输入更新尺度接近 1 时，将核心读出近似为由因果掩码约束的内容双线性匹配；再使读写投影的乘积接近单位映射，有利于相似输入彼此匹配。这个近似给训练一个可用起点，不增加状态维度，也不恢复显式 KV 或归一化 softmax。原复制消融中 Mamba 1 的清楚收益主要来自近单位转移，Mamba 2 还受投影与近恒等卷积组合影响；训练长度及有限外推、关联召回和真实语言训练应分别验收。应保留转移、投影、卷积和训练配置，计入重新训练及逐任务回归；较长或易干扰输入不合时，可用更保守的状态更新或显式历史检索。 <!-- source-family:SF-2024-ARXIV-2410-11135 -->
+
+固定状态还可以沿组轴分配，而不只增加递归深度：把同一输入复制到N组，每组Mamba维护自己的序列state，组间以N轴attention交换，再循环若干层并mean readout。[INN的受限分支](https://arxiv.org/html/2511.22813v1)区分序列记忆与组间通信，不把attention权重当独立认知模块或硬稀疏图；对序列线性也未消除N²通信、每组状态与循环的完整计算。组间参数共享/初始化及L符号未唯一时，不补精确recipe。比较须共同保存组数/宽度、状态与通信层、循环/读出和训练量；2.6M Mamba对4.2M INN不是固定参数容量对照，调参失败不证明普通stack固有不稳。100M-v20M同表数不能作独立重复，50x-v1.5x张力不拼服务倍率，小词表/任务仍有反退。全部多组state、attention/循环、训练搜索与长短任务回归均费；容量、通信或净质量不合时，保较少组/较浅宽递推、原Mamba/显式attention与外部可检状态，不由生物名称或较好toy记忆批准通用智能、无限记忆和净实时。
+<!-- source-family:SF-2025-ARXIV-2511-22813 -->
+
+固定预算之后，还要说明状态上允许什么更新：只写一次、按常值覆盖、依自身旧值增量更新，与在变量间复制或交换，并非同一种记忆压力。把同一条有限状态轨迹按这些操作改写，再共同控制变量数、更新位置与长度，才能区分“记住一个值”和“持续组合更新”；[受限分层状态研究](https://arxiv.org/html/2611.03094v1#S2)还表明，表达性必须绑定精度、舍入和attention算子，不能把exact arithmetic下的非负谱边界直接移给逐乘舍入的递推，也不能把logprecision的averaging hard attention当实际softmax。每个有限任务可构造一套深宽不随输入长度增长的网络，并不等于同参数、有限训练后能学会或长度外推；同源任务的操作层级、格式、训练所见长度与数值规则都应进入验收，不能从一个S5 hardcase或最佳格式总分宣布架构已能维护任意状态。造数、训练、不同格式/长度回归和逐层状态计算均付费；任务/数值条件不合或长测试失败时，保显式历史、可检验外部状态和原hybrid分工。<!-- source-family:SF-2026-ARXIV-2611-03094 -->
+
+在给定该层按输入生成的写入 $B$、读出 $C$ 和每头标量转移 $a$ 时，把状态转移限制为 $A_t=a_t I$ 可以把同一递推展开为因果线性读出。过去位置 $s$ 对当前 $t$ 的系数是 $C_t^\mathsf{T}B_s$ 乘以从 $s+1$ 到 $t$ 的转移连乘（$s=t$ 时为空积）。这个系数可用遮罩后的矩阵乘累加，不做 softmax 归一。[SSD 的分块执行](https://arxiv.org/html/2405.21060v1#S6)先以零初态并行计算各块内部输出和状态增量，再以块总衰减和增量作跨块 scan，得到各块真实左边界状态并加回它对块内位置的贡献。这样 Prefill 把大量工作交给矩阵乘，逐 token Decode 则继续更新同一个有限状态。在相同因果边界与精确算术下两条路径计算同一读出，落到有限精度仍须验收分块大小、衰减累积、工作区与输出偏差。标量系数共享改变了可表达转移，普通对角 scan 和显式 Attention 仍适用于其约束。 <!-- source-family:SF-2024-ARXIV-2405-21060 -->
+
+状态压缩与训练并行性还应分开：线性递归可直接用结合律scan，非线性递归也可将整条序列联立成方程，再以Newton线性化和block bi-diagonal reduction并行求解。[ParaRNN的受限路径](https://arxiv.org/html/2510.21450v1#S2)把限制从“状态更新必须线性”换成“Jacobian结构可廉价求解，且少数迭代足够收敛”，而不是取消限制：最多L步的终止保证没有实用加速意义，dense Jacobian的存储与乘法也会使方案不可行。实际GRU采用对角、LSTM采用对角block的recurrent矩阵，并以后续MLP补cell内的feature mixing；因此不是原dense cell的无损自动并行。三步收敛仅作者所测cell成立，naive sequential的峰值倍率不替匹配架构的全训练成本，有限7B质量亦非全面胜过Mamba。Jacobian制备、迭代/workspace、融合kernel和全训练回归均计费；收敛、结构或任务质量不合时，保线性scan、原顺序递归、显式Attention或混合路径，不由可并行求解批准任意长度精确记忆或Serving SLO。
+
+<!-- source-family:SF-2025-ARXIV-2510-21450 -->
+
+并行训练的对象也可以是显式Attention的输入校正，而不是把全部历史压成一个递归向量：将前一位置的block输出与当前token embedding交给correction网络，让当前token先带上已有context，再进入原D层Transformer。训练可在整段上反复更新这份校正，推理则按位置顺序、每token执行一次D层block和correction；但每层KV仍随history增长，不能把这个RNN式依赖称为固定memory或免读历史。[受限Context-Ready分支](https://arxiv.org/html/2606.27538v1#S3)把串行深度与历史存储分开，有限K并行训练也不自动等于任意前缀的精确顺序计算，局部收缩诊断不能替全域条件。较少层的局部语言建模/计时与pointer任务支持一条设计分支，单run、不同width或同iteration却不等相同训练总费，A100 batch1短计时更不授Serving SLO。全部K轮训练、correction参数、KV与迭代workspace及独立质量回归均付费；近似误差、长历史或净质量费用不合时，保原Transformer、较小校正或已验顺序路径，不由较浅网络批准无限记忆和普遍加速。<!-- source-family:SF-2026-ARXIV-2606-27538 -->
+
+下面两条并行分支把可随请求内输入更新的参数当作记忆状态，这类参数称为 fast weights；用输入构造学习目标并更新它们，是 test-time training（TTT）的一种记忆写入方式。这里先考察更新轨迹能否并行，写入目标和状态生命周期在后文“将写入变成学习过程”一节展开。
+
+非线性fast-weight写入也可以先近似整条inner-gradient轨迹，再并行求特征，而不是把每一步SGD依赖当成不可改变的串行边。[ParaTTT的受限分支](https://arxiv.org/html/2610.38255v1#S3)先估计hidden-gradient trajectory、并行forward，再在给定features下精确读取readout并反传更新；features本身在finite-N Prefill只是近似，不能由readout精确倒推完整token recurrence精确，单token Decode也无需refinement。L2/softclip、共享有界步长与decay/contraction下的几何结论未覆盖实际hard projection、hidden-delta与centering，后者还改变目标递归；undamped迭代到N≥T的有限步exact不等日常两步精确。340M/1.3B只同recipe/seed，更多迭代可使PPL或32K结果退步、最佳eval迭代数常靠近训练数，Attention在若干recall任务仍更好。轨迹估计、多pass/迭代workspace与完整训练/长短任务回归都计费，随机MLP层同error的局部倍率不授全模型SLO或任意替代Transformer；收敛、近似或总预算不合时保顺序TTT、linear scan或显式Attention。<!-- source-family:SF-2026-ARXIV-2610-38255 -->
+
+并行训练fast weights还可以先切断一部分长依赖，再由另一份状态保留较长跨度，而不近似求解整条原始递归：local记忆在每个shard边界重置，shard内按较短chunk更新，global记忆按较大chunk跨shard继续更新，当前读取同时消费两者。[TNT的受限分支](https://arxiv.org/html/2511.07343v1#S4)用重置边界换local的context parallel，丢掉的local旧信息却不因global存在自动完整恢复，global本身仍有串行更新和有限容量。把query映到近期keys的span也不等正交投影或原训练分布保持；直接相加归一key外积时，重复keys可放大范数，zero key、累计范围和重置时钟需另验。训练后再用更小local chunk适配以改善decode，是新训练工作点，不是临时改chunk的函数等价，也不由chunk内并行证明整条推理更快。应共同绑定local/global初始化、shard/chunk边界、更新/读取次序、query变换与第二阶段checkpoint，全部多记忆状态、scan/全局更新、双阶段训练和长短依赖/原任务回归均计费；长期支持、数值或质量预算不合时，保原顺序fast weights、已验固定chunk、显式Attention或hybrid，不由短local窗口、固定state或训练倍率批准无限保真和服务净速。<!-- source-family:SF-2025-ARXIV-2511-07343 -->
+
+固定状态宽度后，cell 内部仍有一项选择：给每个 gate 都配置稠密 recurrent 变换，还是把主要预算留给候选状态生成，让 gate 使用较便宜的对角作用，再用低秩支路补充候选。这改变了受限容量如何分配，不改变压缩历史的基本边界。[小型 recurrence 对照](https://arxiv.org/html/2610.30154v1)的收益主要来自低秩分支，状态变宽后优势消失，二阶历史与 EMA 不是已辨识的主要原因；文本任务也并非全面胜过完整门控。更少 dense FLOPs 不等更快 wall time，逐步 launch 可抵消节省。低秩选择、训练和实际执行均须验收；大容量、成熟 fused kernel 或较复杂 gate 更重要时，完整 GRU/LSTM、较宽状态和显式历史仍是合理分支，不从合成小状态结果推出长文档容量或大模型加速。<!-- source-family:SF-2026-ARXIV-2610-30154 -->
+
+固定容量也可以把观测到达与内部更新分成两个时钟：每收到一个新 observation 才改写其编码条件，在下一观测前用共享权重对 latent state 做有限次更新，再把这个 state 携到后续观测，而非每个输入重新初始化。episode reset、观测顺序、内部迭代数与读出时点共同定义接口；更多内循环增加计算，不等获得更多原始信息，也不保证压缩状态保留任意旧事实。<!-- source-family:SF-2026-ARXIV-2604-01577 -->
+
+[Thinking While Listening v1 的受限对照](https://arxiv.org/html/2604.01577v1)在短训练/长测试的合成、maze与MiniGrid任务支持这种carry分支，但共享/不共享同时改变参数与学习率，选定最佳seed的LLM对照也不是普遍能力排序。训练内循环收益可饱和，双循环降低GPU效率并使推理更慢；energy/PCA结构只是诊断，不授内部推理因果或无限稳定记忆。编码、重复更新、状态/训练图与调参均计费；顺序支持、reset或净质量失配时，较少迭代、普通递推、显式历史和混合路径仍合理，不由长合成成功批准真实流deadline。
+
+压缩时已经知道什么，比最终任务名称更重要。若完整源状态 x 已可见、未来任务来自已知有限线性算子族 T_u，只在形成保留状态前收到至多 K 种 advice，具体任务 u 要稍后才揭示，那么每条 advice 必须保留其任务集合的共同充分状态。将该集合的算子堆叠为 T_C，连续编码与连续解码、单位球上的最坏情形精确恢复所需最小坐标数是 p*(K)=min_{至多 K 个任务分组} max_C rank(T_C)。决定容量的是同组任务的联合行空间，而非单个任务的秩或任务数量；只有共享核心外的私有子空间互为直和且等维时，才有对应的简洁闭式容量界。它明确展示“先得到有限任务线索”与“压完后面对任意未知 query”是不同约束，不能把前者的低维结论移给后者。
+
+这里计算的是连续实坐标，不是有限精度 bit、learnability 或实际 KV 占用。一般近似恢复只得到以堆叠算子的截断奇异值及任务组大小限定的上下界，最优 advice 分组本身又是强 NP-hard；论文的 attention 例子固定 keys 和有限未来 query/block 家族，未证明真实语言模型的自由 continuation 可按同样比例压缩。构造分组、估计任务算子、维护 advice 身份和重新验收都增加成本；线索不可靠、未来任务越界或要求 provenance/任意精确回读时，完整 KV 或外部可治理历史仍合理。工程实现应另核精度误差、查询覆盖与更新成本，不把该理论存在性当成在线淘汰算法。 [必要机制与反证](https://arxiv.org/html/2609.21523v1)。<!-- source-family:SF-2026-ARXIV-2609-21523 -->
+
+线索何时到达，还会与状态允许的更新代数共同决定所需深度。把任务收窄到从 n 个 bit 中读出指定位置：index 在 bit 串之前出现时，一层非线性 RNN 可以先记 index、再只写入被选 bit；在论文的实数算术模型下，规模随 n 为次多项式的一层仿射状态网络或所定义的单层 Attention 却不能解决任意长度的同一任务，两层则有相应构造。index 在 bit 串之后出现时，压缩层必须先为未知选择保留信息；[受限索引分离](https://arxiv.org/html/2607.22361v1#S3)用 prefix fingerprint 的坐标维度与当前读出所需算术操作数共同定义 causal complexity，证明每层复杂度随 n 为次多项式、层数固定的这类因果网络不能解决任意长度的右置索引。非因果 full linear Attention 的两层构造与 softmax Attention 的单层构造说明，结论区分的是更新/读出能力与 query 顺序，而非所有固定层网络都不可能检索；它也不同于前述 advice 分组的共同充分状态容量界。
+
+这里的存在性和不可能性都绑定论文的实数算术模型：位置嵌入与权重可以随 n 变化，所计算子不包含 LayerNorm 的 sqrt，因此不能直接宣布全部现代 SSM、有限精度实现或同一训练后 checkpoint 具有相同分离。小宽度合成实验只对这些分支作有限互证，训练失败不是下界证明，构造可解也未保证可学或长度外推。比较时须同时保存 index 时序、更新代数、逐层状态/算术预算与参数是否跨长度共享，计入显式 Attention、额外层、位置编码搜索和全部训练/检索回归；若先验时序或数值条件不合，显式历史、外部可检状态与 hybrid 仍是合理分支，不由 toy indexing 的深度界批准自然语言无限记忆或服务净速。<!-- source-family:SF-2026-ARXIV-2607-22361 -->
+
+可见状态有限，还没有说明训练时需要保留多深的依赖图。一个有损分支先在句内做 causal Attention，再从句末读出一个向量，后续句通过 cross-attention 读取滚动保留的若干句向量。这样把过去 token 的可寻址历史换成语义摘要，推理时可见窗口可以固定；但若 memory write 不 detach，后续 loss 会沿读取、写入及先前表示的祖先继续反传。窗口里只剩有限个向量，并不意味着这些向量背后的训练 graph 也有限，或任意旧事实仍能精确回读。
+
+因此 visible memory window、training stream/reset boundary 与 gradient credit horizon 要分别选择。Detach 可切断祖先、减少反传工作，却使后续任务无法再训练产生早期摘要的路径；按 stream reset 或逐步增加训练流长则控制另一种信用分配边界，不是免费删除 activation。[Thought Gestalt 的必要机制与消融](https://arxiv.org/html/2512.25026v1)只在 WikiText-103、至多50M训练tokens及约85M非embedding参数的受限模型上支持这种质量—训练成本取舍，句边界、packing及其余设计仍参与结果。它不证明工业规模推理更快、无限记忆或解决反向关系推理。需要逐token provenance、任意精确回读或信用跨度难以验收时，完整KV、显式历史或detach/reset较短的训练路径仍合理；运行状态与训练图须各自测量。<!-- source-family:SF-2026-ARXIV-2512-25026 -->
+
+另一种有损分支保留精确的segment-local buffer，只让固定summary跨边界：同一causalTransformer先读旧summary和当前records，最后由WRITEqueries产生下一summary，随后清旧cache；WRITE位于records之后，不能倒流影响本segment的决策。[受限recurrent-summary策略](https://arxiv.org/html/2610.25758v1#S3)让后续decisionloss穿过每次write，而不另设摘要目标；固定参数下normalizedWRITE再经固定projection覆写可限制row norm，但不保证语义保真，additive写入的较弱上界也不等必然发散。清除、阻读和跨task移植summary能改变行动，支持这份policy实际消费它，仍非一般事实记忆证明；小型部分可观测任务的长horizon收益不迁移为基础LLM结论。部署state不随task长度增长，训练却回放整task并保跨write梯度，参数/临时workspace也不含在peragentstate数中。完整训练、state重建、write与query均计费；精确证据、容量或迁移不合时，保留显式历史/更大window、受控detach/reset与外部检索，不把固定槽位或boundednorm称无限记忆。<!-- source-family:SF-2026-ARXIV-2610-25758 -->
+
+读写也可以按完整问答轮分离，而不把WRITE位置放进同一causal序列：decoder在本轮始终读取旧STM快照与当前query/已生成答案的局部KV，完成回答后，独立encoder再编码这整轮，由旧slots作为query读取编码结果、形成下一份STM。[这一受限读写分支](https://arxiv.org/html/2510.03561v1#S3)可在本轮复用旧快照的投影，却把整轮编码、写入和下一轮可见性变成另一条依赖；后台更新没有完成时，后续请求仍须等待或明确消费旧版本，不能把异步当零等待、无积压。固定slot数也只限制运行状态容量，不保任意旧事实；当前回答的逐token解码、整轮encoder与写入都依赖实际轮长，不能从固定S推出任意请求恒时。训练若让decoder读取含完整当前轮的编码，即使detach或加小noise仍有未来信息，必须与部署只读真实过去轮的资格分开验收。STM内容、参数、快照和派生KV应分别绑定更新/重试/reset，计入全部阶段训练、读写与并发驻留费；顺序、旧事实质量或总预算不合时，保同步更新、显式历史/可信摘要检索与可回读原文，不由较短prompt latency批准无限记忆或完整服务SLO。
+
+<!-- source-family:SF-2025-ARXIV-2510-03561 -->
+
+固定摘要也可分散到每一层，而不只在序列末或完整回答后维护一份STM：当前segment读取该层旧memory，再由memory queries汇聚segment表示，边界后只更新一个slot；旧memory detach限制跨segment训练图。[ELMUR的受限分支](https://arxiv.org/html/2510.07151v1#S3)按最早写入anchor轮换slot，不是检索命中便更新recency的LRU；位置距离clamp还会合并远期时间身份。空槽替换后作固定blend，其给定写入序列中的指数系数不等旧信息的总因果贡献，因为新write也依赖旧memory；非零系数更不保语义召回。凸组合的状态范数界需要有界write与initial条件，不能从一个系数推出全网络稳定或无限记忆。每层read/write、slot/anchor、reset、detach和训练/部署信息条件须分别绑定，全部teacher轨迹、双crossattention、MoE/MLP、memory驻留更新与独立长程回归都付费。Offline imitation的局部POMDP成功不是在线RL或真实机器人保证，MLP对照也可能同准更快；容量、时间身份或净收益失配时，保显式历史、较大窗口/简单memory和可审计回读，不由百万合成horizon、固定slot或MoE名称批准任意长文保真与服务SLO。<!-- source-family:SF-2025-ARXIV-2510-07151 -->
+
+### 有限核的误差、访问与执行
+
+特征宽度r也不必各层相同：同一总预算下，可用校准Q/K样本形成核Gram矩阵G，按`tr(G(G+lambda I)^-1)`估计每层的有效自由度，再依相对大小分配宽度并训练相应feature map，lambda为正则量。为保持同层head的张量布局，可先取各head估计的最大值；但采样人口、lambda、最大值与取整共同定义分配器，平均宽度相同也不等实际kernel或状态峰值完全相同。[受限逐层分配研究](https://arxiv.org/html/2507.03340v1#S3)的最优采样误差界依赖指定分布与采样密度，实践却用有限Gram估计、省去对数项并学习features，不能继承最优性或把核近似误差直接变成下游质量保证。其部分模型/任务仍不如固定宽度或原模型，单段生成计时也不是服务SLO；全部校准、Gram/求解、feature训练、状态和长短任务回归均付费。分布、数值或真实质量预算失配时，保固定宽度、更宽state、显式Attention或原hybrid，不由较小有效自由度批准无损线性化与无限记忆。
+
+若有限特征来自attention期望的importance sampling，质量还取决于proposal是否代表当前query群，而不只取多少随机features。把连续位置均值当landmark简单且便宜，但远处相似queries可能被拆开、邻近不同queries又被混合；可按query相似性分簇，用各簇均值形成proposal，并直接用proposal均值作确定性features，去掉该次随机采样，形成另一种确定性近似。这不是softmax精确等价，也不同于给所有query一份固定recurrent summary；分簇、landmark预算与完整恢复训练共同定义替换算子。
+
+[LARA++的有限视觉蒸馏](https://arxiv.org/html/2611.22947v1#S7)支持该分支，但更少landmarks会明显损害细粒度分割，按固定比例增加landmarks又使clustering二次增长。少FLOPs仍可因小kernel launches与traffic更慢；同harness A100的FA2/FLA对照、视觉恢复质量和GPT2因果state节省是不同评价域，不授所有linear attention、从头训练hybrid或超长窗排序。Proposal/聚类、teacher与恢复、state/临时量和全模型质量均付费；长程支持、细粒度质量或净费用不合时，保更宽features、原dense或已验hybrid，不由相对Top1接近、局部低内存或长度外推批准无损替换和普遍加速。<!-- source-family:SF-2026-ARXIV-2611-22947 -->
+
+为什么有限核通常只能近似原softmax，可以直接展开指数：`exp(q·k)=sum_n (q·k)^n/n!`，每阶内积可写成q与k的n阶张量特征内积，于是各阶都能维护递归的key/value统计。精确重写却需要无限阶；朴素第n阶特征宽度按`d^n`增长，固定截断购买的是有限状态与误差的交换，不是免费的精确softmax缓存。[受限递归分析与消融](https://arxiv.org/html/2507.23632v1#S3)在小规模语言建模中观察到增加阶数接近softmax、门与归一化选择影响稳定性，但不证明任意线性kernel都等于同一Taylor截断，也不使学习到的norm替代逐输入等价。高阶状态、归一与训练费用须同质量回归结算；长程细节或数值不合时，显式K/V、较低阶核与已验hybrid仍应共存，不由“可递归表示”推出实用定内存精确替换。<!-- source-family:SF-2025-ARXIV-2507-23632 -->
+
+核的执行费用较低，也不自动说明它能从有限demonstrations学会所需任务；还要限制任务函数和上下文分布。一条[受限ICL泛化分析](https://arxiv.org/html/2607.00479v1#S3)对指定的非归一化linear-Transformer函数类，以variation-norm目标、iid任务及任务内iid样本、矩条件、相对Gaussian参考的density-ratio和各向异性特征谱衰减约束，把速率与有效方向的复杂度联系起来。这里dimension-independent只指误差界的指数，常数仍可poly(d)，相应构造还随任务数扩大模型、取每task样本量为N³；它不是固定pretrained checkpoint只用少量token即可替换softmax的结论。测到一个投影矩阵的谱衰减，也不证明自然语义分布满足这些资格，转换现成模型仍是待验证的设计视角。特征/covariance估计、样本、求解与模型/state驻留都付费；正则、分布或有限质量不成立时，保显式Attention、原核/混合路径与实际ICL任务回归，不由理论指数批准无损线性化、无限context或净服务加速。<!-- source-family:SF-2026-ARXIV-2607-00479 -->
+
+给矩阵状态加遗忘门后，归一化量也必须与实际读出的历史权重相容，不能因为额外除以一个标量就继续称为 value 的归一化加权和。若 gate 对不同 value 通道分别衰减，先累积各通道的 key 质量、再把它们平均成一个分母，会改变各通道的相对尺度。取两步、一个 key 维度和两个 value 通道，令 query 与两个 key 都为 1、两个 value 都为 `(1,1)`，第二步 gate 为 `(0.9,0.1)`；状态成为 `(1.9,1.1)`，以平均质量 `1.5` 相除得到 `(19/15,11/15)`，已不保持相同 value。这个[受限归一构造](https://arxiv.org/html/2509.18467v1#S4.SS2)仍可作为可训练的不同算子，却不能继承前述 S/z 桥的全部解释；将 gate 限制为各 value 通道同权是额外条件，不是实现时可默补的事实。对 Q/K 增加短因果卷积可以提供局部特征，不能消除这一读出区别，也增加小缓存与计算。蒸馏后的长检索改善仍可能伴随短任务退步，teacher 前向、适配与全部状态费用也须结算；等价条件或质量不成立时，保留有明确质量状态的归一核、显式 Attention 与局部窗口混合路径，而不是用“normalized”标签承诺无损替换。
+
+<!-- source-family:SF-2025-ARXIV-2509-18467 -->
+
+有限状态也可先定义一组可学习 prototype 通道，让每个到达 token 对通道产生归一化写入权重，再由各通道累积过去 value 及相应 mass、用不同衰减尺度维护因果 EMA；当前 token 先读取截至上一位置的通道摘要，再将自身写入供后续读取，而非逐项历史 KV。这里 prototype 提供固定数量的读写坐标，不等于发现了独立人类概念；past-only 边界、衰减、mass normalization 和 reset 须作为同一状态接口，不能用未来 token 更新当前读取。它是重新选择历史 factorization 的模型分支，不是原 softmax 的精确缓存压缩。<!-- source-family:SF-2026-ARXIV-2602-11852 -->
+
+通道数固定可使历史状态不随长度增长，却把细节、写入冲突和长程召回转为容量问题，训练 graph 与投影/归一化工作也未消失。[ProtoT 的受限小模型对照](https://arxiv.org/html/2602.11852v1)中，更长 context 的 perplexity 可反退，短 context 训练吞吐亦低于 Transformer；单 H100 长 context 推理的局部交叉点不能代替全训练或服务 SLO，可命名 prototype 更不认证内部推理 faithfulness。EMA 尺度、低 mass 或任务回归时，完整 KV、有限 kernel summary 与已有 SSM/hybrid 继续共存，应联验任务质量、真实状态费用和端到端执行，而非因长度复杂度或解释性标签默认替换。<!-- source-family:SF-2026-ARXIV-2602-11852 -->
+
+固定bank的总容量与每token活跃的读写量还可以分开：先由当前输入为全部m个memory rows打分，再让同一top-k支集同时决定写入和读出；未选row保持旧值，被选row按归一化affinity与更新门保留/写入，读出再聚合这些row。这里稀疏的是状态访问，不是删除未活跃容量，也不是只让FFN选择少量experts；在本层输入已知且更新对旧state仍为仿射时，训练可保scan结构，而Decode携带完整bank逐步推进。
+
+[Factorization Memory的有限对照](https://arxiv.org/html/2511.00315v1)支持比较这条容量/访问分工，却仍要付全m打分、bank驻留、投影和稀疏路由费用；固定很小k可随m增长而饱和，扩大bank不保证所有信息都可取回。其短窗loss需要更多compute、部分下游任务反退，长文预测loss与单H100平均生成计时也不证明精确远程召回、任意大模型替代或服务SLO。训练、形状/kernel与全长度任务回归都计费，访问支集、质量或净费用失配时，保dense bank、更宽k、显式Attention或hybrid，不由少量active rows签发无限记忆。<!-- source-family:SF-2025-ARXIV-2511-00315 -->
+
+固定状态也可以只接管远历史，而不是替换全部精细访问。视频的 chunk 内及相邻边界对运动连续性敏感，一条受限混合分支在局部和重叠区域保留 softmax，在更早历史用可学习 kernel summary，并对两部分共同归一化；重叠 token 必须从远历史集合排除，不能计算两次。因果边界按 chunk 而非每个空间 token 定义，所以 chunk 内双向访问不等于读取未来 chunk。这里购买的是不同距离的表示精度分配，不是原 softmax 的精确压缩。
+
+已有双向 teacher 也不能直接换上因果 summary 就保持行为。可先固定原 block，只学习 query/key feature map 去匹配 teacher activation，再以全模型目标修复局部适配留下的跨 chunk 偏差；后一步增加训练费用，并让这条路径区别于单纯 runtime cache 优化。ReHyAt 的视频受限对照支持这一适配分支，但递归公式把全部远历史重复加入累计状态，字面上不足以证明与并行形式等价；也仍保留部分 full-attention block，不能据局部状态定长宣布全模型无限时长定内存。物理控制与人偏好并非全面改善，mobile block 时间也不等端到端生成 SLO。精确回读、适配质量或递归一致性不满足时，原 full attention、局部窗口及直接训练的 recurrent 路径继续共存。<!-- source-family:SF-2026-ARXIV-2601-04342 -->
+
+有限核状态的长度线性还须兑现到训练IO。对可分离的因果核，前向可累积prefix状态，反向则从末端累积suffix贡献，按需重算而不让通用autograd保存每个位置的完整外积；这是同一受限算子的物化选择，不是把softmax精确改成线性。[一项CUDA前后向重排](https://arxiv.org/html/2510.21956v1)使用单位化Q/K与1+qk核，支持比较状态驻留、重算和线程数据复用；仍有维度、输入/输出与投影费用，论文求和索引的表面不一致也不能代实现等价证明。相同步数收敛较慢而墙钟较快是两种结果，不能把A6000/FP32的局部倍率借给所有精度和服务。应分别验算子数值、同质量训练时间与真实内存，维度、质量或kernel支持不合时保普通显式Attention、成熟线性核或hybrid，而非只按O(L)选型。
+<!-- source-family:SF-2025-ARXIV-2510-21956 -->
+
+### 从固定动力学走向选择性与耦合
+
+另一种记忆并不压进同一个固定状态，而是显式保留若干旧状态：在对角一阶递推外，加入延迟状态的反馈，用相邻两格历史的插值表示非整数delay。[受限delay分支](https://arxiv.org/html/2607.10244v1#S3)由此可让每步更新只读有限位置，但buffer容量随最大delay增长，不是普通SSM同样大小的state突然获得免费精确远记忆；delay的可学习小数部分也不等可微的任意索引。固定标量、零输入的系数绝对值和小于1给一条充分稳定条件，不能自动签全非线性网络、任意历史或训练梯度稳定。频域训练还须从含延迟的transfer function取kernel：有限IFFT会混入循环alias，contour damping虽可压alias，却增加反缩放的舍入压力，padding长度本身不保证无限echo精确。应共同绑定最大delay、插值/索引、初始历史、读写顺序、稳定参数化与FFT数值；全部历史驻留、workspace、训练和真实长度质量/定制kernel回归都付费，专用CUDA对未特化baseline的速度不能全归架构。有限synthetic结果不授大LM质量或任意远程检索；容量、数值或目标不合时，保原固定state、显式Attention/窗口与已验hybrid，不由常数步计算批准常数内存或无限上下文。
+
+<!-- source-family:SF-2026-ARXIV-2607-10244 -->
+
+状态转移还可在输入驱动上另保一个慢变量：先令v_t=beta*v_prev+alpha*u_t，再让h_t=A_bar*h_prev+v_t，堆叠[h,v]后得到可组合的block-triangular仿射递推。[受限momentum-state分支](https://arxiv.org/html/2511.21550v1#S4)增加驱动的历史支持，不是optimizer梯度或真实物理速度；alpha未含1−beta时也不等归一EMA。两个极点/读出和实际时间跨度须分别验，固定beta<1时beta^T仍衰减，近1特征值既不保所有方向梯度，也不独自保证主状态稳定。初始化、两状态/输入gate、scan组合/舍入和读出应共同保存；原梯度指数/界常数未齐不补通用recipe。全部额外state/complex支路、训练/选beta与长度/真实任务回归都付费，同O(LN)非零常数费。IMU局部取舍已有更慢/更多memory，不能搬为LM长窗净收益；状态、数值或预算失配时保原一阶SSM、较窄已验慢状态、显式Attention与hybrid，不由momentum或scan名称批准任意长无衰减、无爆炸和全模型加速。<!-- source-family:SF-2025-ARXIV-2511-21550 -->
+
 输入相关不必一概等于失去卷积并行：另一类模型先以因果local算子生成两条序列v与g，再令`y_t=Σ_(j≤t)v_j*g_(t−j)`，以至少2L零填充的FFT乘积、逆变换及前L截取实现线性而非循环卷积。两路只消费各自prefix时，此输出不看未来，却将同一实例的mixing限制为每channel的下三角Toeplitz结构，不是任意query-key匹配，也不自动获得SSM的定长递推state。[必要因果结构与反侧](https://arxiv.org/html/2605.00292v1)中，局部attention/短conv仍有价值，精确检索低于完整attention；标准FFT也须支付投影、padding/workspace与整段计算，训练吞吐不等逐tokenDecode或服务SLO。检索精度、在线state或净成本不合适时，保留完整/窗口attention、已有SSM及匹配过的hybrid，而不把O(LlogL)当普遍替代证明。<!-- source-family:SF-2026-ARXIV-2605-00292 -->
 
 固定 dynamics 还把“状态能否稳定运行”与“这些 dynamics 能否高效学出”分开。在线数据和更新预算很少时，预设 recurrent basis、只拟合 readout 是合理分支；开放学习 pole 则增加 BPTT、识别和曲率压力。[受限线性分析](https://arxiv.org/html/2602.21454v1)中，两非重合实 pole 即使都远离 unit circle，其无限 impulse-response 平方误差的最优 Hessian 也可在 pole 相近时变得任意病态；forward 稳定不保证 pole-learning 好优化。互异非零 pole/gain、零初态、无噪声及已知可逆输入下的有限识别条件，不能迁成 noisy 神经网络的样本/收敛保证；无线实验的 recurrent-matrix condition number 也不是 loss Hessian。固定 basis 用较简单更新换取表达限制，basis 与任务失配或数据充足时仍应比较 learned transition、输入相关 gate 与显式 Attention，而不是因局部曲率反例宣布所有 pole 都不该学习。<!-- source-family:SF-2026-ARXIV-2602-21454 -->
+
+固定reservoir也可以由可编程的物理动力学承担，而不让训练每次都回传到完整状态转移：先用持久配置选择器件的响应regime，再以输入脉冲激发短时状态，从这些瞬态取特征，只拟合后端readout。持久配置与快状态因此是两种不同变量，前者不是为每条输入保存长期事实，后者的衰减常数也不是任务可回忆长度；输入幅度、节拍、初始化和读出时点共同决定模型接口。改变其中任一项，都应重验状态支持与目标任务，不能只凭器件仍有两种记忆行为沿用原模型。
+
+[一项双记忆FeFET的受限对照](https://arxiv.org/html/2511.07830v1)展示非易失极化配置与volatile channel relaxation配合数字ridge读出的分支，但局部时间常数近似不等完整非线性网络定理，单一合成序列也不证明普遍echo-state性质或语言记忆。更少state不能单独抵消较差误差或更多能量，reservoir局部能耗须与编程/初始化、脉冲和测量外围、特征归一、readout训练/执行及重校准共同计费；微米器件测量与纳米仿真更不能合成已制造阵列。动力学漂移、输入时间尺度或净质量费用失配时，保留数字fixed basis、较完整可训练递推与显式历史，不让微观保持时间签发可学性、任务无损和量产就绪。
+
+<!-- source-family:SF-2025-ARXIV-2511-07830 -->
 
 固定递推的初始化也不必完全与任务无关：先从有标签训练样本估输入—目标cross-covariance，把其频率幅度当作任务proxy，再预拟合首层LTI的频率响应，随后交给主网络训练，是一条有监督的预校准分支。[受限S4D实验](https://arxiv.org/html/2509.20789v1#S4)支持偏好失配时比较这条路径，但不能把cross-covariance当完整非线性任务结构；原初始化已匹配时可能近无益甚至反退，多层可训练或输入相关的selective状态也不继承固定特征kernel的结论。有限causal卷积矩阵的谱不精确等于采样频响，归一谱匹配亦不约束未归一目标的增幅，因此不从更贴近一条任务频谱推导普遍泛化保证。样本/标签人口、白化或截断、序列展开与采样、首层预拟合及后续训练应共同留档；统计估计、FFT、每head预拟合/搜索、全部主训练和迁移回归都付费，少数据不自动等净省计算。任务统计、数值或预算不适配时，保留默认初始化、较少校准、固定basis或已验hybrid，以独立任务曲线选择而非把频率峰命名为真实语义。
 
@@ -641,7 +831,23 @@ y_t = sum_(i=1..t) C A_bar^(t-i) B_bar u_i
 
 同一递推公式的表达力还取决于算术语义，而非只有state维数：在排除NaN、更新为自映射、固定乘加舍入顺序并按时间完成递推时，非负diagonal浮点更新是有限有序状态上的单调映射，无法形成parity所需的非平凡周期；允许负乘子则已经改变条件。相反，明确采用p-bit unsigned wraparound的`q←q+1 mod 2^p`可形成周期，并不等于普通量化总能增强能力。[必要构造与反例](https://arxiv.org/html/2606.01765v1#A10.SS2)只支持这些算术/读出条件，非2幂模计数仍有边界，也未证明训练能找到构造。Accumulator、overflow/rounding、求值顺序和readout须进入模型身份；编译重排、scan或precision变更另验状态轨迹与任务，条件不符时保留原递推或显式历史，不由实数公式、有限状态或一个存在性构造签发任意长度精确记忆。<!-- source-family:SF-2026-ARXIV-2606-01765 -->
 
+非负对角递推仍能维持可覆盖的离散记忆。[有限精度的 SSM 表达力研究](https://arxiv.org/html/2405.17394v1#S3.SS3)给出两层构造，第一层记录最近的指令，第二层只在写入指令后覆盖保存位，其他时刻保持旧值。在小数位数固定、整数位数不设上界且非负对角转移依赖输入的模型类中，定理 3.4 将可预测建模的正则语言精确限定为无星正则语言，这里的建模指识别每个合法前缀的可接续符号。该构造只界定给定任务可以要求怎样的更新和读出，训练能否找到它以及真实模型能否跨长度泛化仍要分别验证。<!-- source-family:SF-2024-ARXIV-2405-17394 -->
+
 固定卷积核擅长稳定的距离规律，却难以让某次写入随内容决定“记住还是忽略”。Selective SSM 让步长 Delta、写入 B 和读出 C 依赖当前输入，离散后的转移便随 token 改变；不必把基础 A 也改成逐 token 预测。固定卷积不再适用，但在本层输入已知时，仿射状态更新可组合成 parallel scan，Decode 仍逐步递推。并行 scan、融合与反向重算解决执行问题，不证明模型能保留无限关联。
+
+输入相关的写入与读出，也会使“哪些state mode重要”随上下文改变，而不只改变一份固定state的数值。在本层输入轨迹已固定、各mode不交互的对角实现中，可把输出写成各mode的post-gate贡献与skip之和，再记录贡献的Gram矩阵；删除一组mode的平方输出误差含该组全部交叉项，不能只加对角能量。[受限state-usage仪表](https://arxiv.org/html/2607.11796v1#S3)由此能核某个keep-set在该轨迹上的误差，但能量top-r不等全Gram最优，改变前层后也不能把原误差身份直接复合到整网；Mamba-2后接的gated normalization还会耦合mode，精确分解须止于pre-norm。有限freeze-signal对照支持写入B对重要集迁移的作用，不认证所有模型的唯一语义机制。先完整读被评分窗口再选mask的两遍oracle只给headroom，同窗可低于unpruned也不证明提前可预测的剪枝器；半窗/prefix选择仍有明显缺额。应共同保存输入/窗口与calibration人口、mode/层、gate和读写信号、交叉项与量尺，以及mask何时获知哪些tokens；捕获/重建、Gram或online计算、全部校准/双pass与真实端到端质量费用都付费。数值、可用前缀或净预算不合时，保完整state、较保守静态选择与显式Attention/hybrid，不由局部精确误差或较小有效order批准无限关联、普遍无损压缩和实际吞吐收益。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2607-11796:gram-instrument -->
+
+判断这些动态是否真的超出对角递推，不能只看当前坐标里的矩阵形状。在同一实数或复数域上，若整个可实现的transition family两两交换且每个成员都可对角化，经典同时对角化条件便给出一个与输入、时间无关的固定basis；连同写入、读出和初态一起换基，输出与原有输入窗口保持不变。[受限SSM分类](https://arxiv.org/html/2611.03101v1#S2)区分了这件事与仅有input–output等价：当转移可逆时，也能用依赖完整前缀的坐标把transition变成identity，但历史依赖被移进写入和读出，不能据此宣称仍是原来的token-local接口或免费并行算法。这里的条件只判定指定实现的固定基类，不排序整套网络能力；局部接口可传更多独立value，也不保证自然语言loss更低，作者有限单seed语言模型对照就未把较高局部写入—读出秩的合成召回优势转成这种收益。换基后的参数生成、前缀状态与数值/训练成本仍须分别结算；需要保留顺序效应、窗口约束或精确回读时，保留原非交换更新、显式Attention与已验hybrid，不用形式等价取消实际接口限制。<!-- source-family:SF-2026-ARXIV-2611-03101 -->
+
+Selective参数的生产还可以有多个候选，而不为每个expert复制一份历史状态：在B、C和Delta等输入相关投影上用top-k专家汇聚参数，再由这些参数形成离散转移/写入，交给共同的SSM scan；输入、gate与输出的channel投影也可另用专家。路由改变的是本步算子怎样被提出，不能把expert数直接当独立记忆数，也不同于只在FFN增加MoE容量。固定state仍要承担写入冲突与远程细节丢失，router和全expert权重、投影/dispatch及训练预算并不因少量active分支消失。
+
+[MossNet的受限参数混合研究](https://arxiv.org/html/2510.26182v1#S2.SS2)给出这条分支，但其印出的attention展开把历史位置路由写成当前概率，且cross-head/shared-value形式本就不是传统MHA；不以该等价标签认证表达力或任意SSM转换。大模型另含局部attention，active参数/同token预算也不等同总容量和训练费用；短窗内存、部分质量与GPU吞吐仍有反侧，mobile CPU量化不可拼成GPU全域优势。参数/状态身份、全部训练、router/局部KV和目标长度回读须共同验收；质量、容量或执行费用失配时，保普通selective SSM、FFN-MoE或显式Attention/hybrid，不由专家数批准无限记忆、全模型常数内存或生产净速。<!-- source-family:SF-2025-ARXIV-2510-26182 -->
+
+参数混合还可以显式区分任务恒定偏好与当前输入的选择，而不把每个task都变成独立state模型：从共享视觉backbone各stage形成task feature，分别用task router选择共享参数experts，在原linear产生的B/C上加expert混合与learned D维task向量的空间broadcast，再交给同坐标的selective scan。[一条受限多任务参数分支](https://arxiv.org/html/2511.14503v1#S4)中的prior是训练参数，不是第二条SSM的输出、每图groundtruth或另一task当前hidden；共享容量/共同训练也不等运行时task之间写同一历史state。采用时须绑定task集合、feature宽度、router/原linear/固定prior的相加、B/C与Delta的序列坐标及各task读出，不从global interaction名称补未披的跨task状态协议。
+
+空间序列可沿四个方向分别执行Hilbert展开，将输出inverse回原grid后求和，再与local skip、stage权重和taskdecoder消费；有限多方向取舍不保证全部二维邻接、旋转不变或任意动态稳定。原双softmax/TopK归一、方向state初态/shape与裁剪未唯一闭合时，不补原精确recipe；文字把输入交给全部expert后加权，也不能把TopK直接算作只执行K/N。有限dense任务有深度、法向、saliency和boundary反退，Δg依每张表baseline归一，不是统一accuracy/跨表可直接相减的pp；更多expert/扫描亦非每项都优。共享ViT、全部task卷积、可能dense的expert、四向scan/重排与驻留、stage融合、训练标签/调参与全任务回归均付费。Task支持、坐标、旧任务质量或总预算不合时，保原linear/selective SSM、普通扫描/共享adapter或专用taskdecoder，不由固定prior、专家数和序列线性批准无负迁移、真实几何/行动安全与全模型净速。<!-- source-family:SF-2025-ARXIV-2511-14503 -->
 
 内容门控的收益还要与被抑制信息的位置一起验收。一个受限的加权读出分支，让当前样本的写入门乘上后续forget门的连乘；学会压低已见噪声模式的写入，可以减少污染贡献，却不能同时保证更远的干净样本仍被保留。[Mamba ICL的有限二分类对照](https://arxiv.org/html/2510.00399v1#S4)在噪声靠近query时出现明显退步，甚至低于所比linear Attention，说明局部门不是免费的鲁棒性。训练中的正交模式、污染标签和clean query不代表开放语义噪声，门值也不是事实或攻击真值；论文印式初态消项与强收敛桥未闭，不照成通用执行配方。噪声构造、训练、状态/门和不同距离与污染人口的完整回归均计费；远程支持、噪声迁移或净预算失败时，保留显式Attention/完整历史或已验hybrid，不由局部抑制签发任意上下文防污染保证。<!-- source-family:SF-2025-ARXIV-2510-00399 -->
 
@@ -652,13 +858,22 @@ y_t = sum_(i=1..t) C A_bar^(t-i) B_bar u_i
 遗忘位置还必须对应输入的真实几何，而不只对应展开后的序号。图像按栅格排成序列后，相邻序号未必是二维近邻，统一距离衰减也未必适合当前生成任务；一条[受限空间门控分支](https://arxiv.org/html/2507.01652v1)让栅格位置参与递推gate。在`S_t=Diag(lambda_t)S_(t-1)+k_t v_t^T`中把某边界的`lambda_t`设为1，只停止这一步旧state的衰减，并不清空历史、切断跨行信息或恢复全部二维依赖，不能把这种操作称为state reset。原有限ImageNet对照中，空间gate改善部分FID，precision仍可低于softmax；长度线性也依赖固定state维数，不能取消二维布局、训练与串行生成的质量—费用验收。应共同冻结tokenizer、网格宽度/扫描和边界约定、gate及state读写，结算重新训练、投影/kernel、完整采样与decoder费用；布局迁移、递推身份未闭或质量/预算退步时，保留原gate、显式局部或完整Attention，不由一个空间规则批准通用视觉邻接或无损替换。
 <!-- source-family:SF-2025-ARXIV-2507-01652 -->
 
+剪去一个视觉 token 可以省掉它的输入写入，同时仍让递推经过原扫描位置。[受限视觉 SSM 对照](https://arxiv.org/html/2409.18962v1#S4.SS1)用位置图在删项处跳过输入写入，已有状态继续推进。在固定转移的简化例子里，两个保留位置 `q_i`、`q_(i+1)` 之间要按原间隔施加 `A_bar^(q_(i+1)−q_i)`，压紧索引后只推进一步会改变衰减。选择性递推仍由相应的逐位置状态转移决定，原间距无法补回被删的观测。位置图、索引和状态推进都要计费。ViM-S 的有限对照中，对齐减少了剪枝后的准确率损失，也降低了部分吞吐收益；布局变化、下游结果或吞吐预算无法通过复核时保留密集路径。<!-- source-family:SF-2024-ARXIV-2409-18962 -->
+
 即使每层都能递归更新状态，整序列 embedding 也未必已经按长度定内存执行：若先让全部 tokens 过第一层再进入第二层，中间激活仍随长度保留。另一种执行顺序让固定大小的 chunk 连续通过全部层，每层保存自己的递归 state，下一 chunk 再接着这些状态计算，最后由 EOS 读出整段摘要。[有限线性时间 embedding 实现](https://arxiv.org/html/2604.18199v1)利用块内 dual 并行与块间递归，将长度项从激活驻留移到固定 chunk；这里是固定模型、batch、state 维度与块大小下的内存口径，state 维度随长度增长就不再是同一保证。Causal state 可传递与 dual 算子是前提，不能直接套到双向 Transformer，代数等价也不等 BF16 逐 bit 一致或长序列信息无损。状态保存、块内算子、所有层投影和 embedding 训练都付费，硬件/batch 改变还须重选 chunk；质量或长程读出不达标时，保留完整或滑窗 Attention、原递归路径与独立质量验收，不从 O(1) 状态推普遍替换能力。<!-- source-family:SF-2026-ARXIV-2604-18199 -->
+
+当任务在开始时已给出整个预测区间的位置或时间特征，逐 token 因果读取就未必是必要约束。可以仍让每层沿一个方向递推，却把该层末状态加到下一层的可学习初状态，使早位置在后续层间接读取整段已知输入。未来位置只有已知特征、没有未来真实值时，这不是偷看预测答案；但它也不是每层做反向扫描，更不能继承前一分支的 chunk 到达即完成所有层的流式执行合同。
+
+[TempoPFN 的受限时间序列对照](https://arxiv.org/html/2510.25502v1#S3.SS1)支持这种跨层初态分支，而非线性 recurrence 本身足以替代任意 Transformer 的结论。其层内卷积、MLP、时间编码与合成训练仍参与能力形成；较短消融与主训练预算不同，部分短期误差指标及其他开关组合仍有反退。末状态传递、整段中间激活、训练数据制备与完整区间读出均计费，不能把固定状态或一次前向叫作零额外费用。输入尚未到齐、任务要求严格自回归或独立质量/预算不合时，保留原因果递推、显式双向编码或 Attention，不让已知未来位置替未来观测和无限记忆签字。<!-- source-family:SF-2025-ARXIV-2510-25502 -->
 
 输入相关Delta规定了可调接口，却没有规定该调哪一层、哪项activation。一个[局部SSM诊断分支](https://arxiv.org/html/2602.22719v1)先以token-weighted activation的entropy/敏感性定位，再用逐项消融筛Delta-sensitive分量，最后在固定调整人口上搜索scalar gain；几何指标只提假设，不能替代消融，也不把未给完整basis的“subspace”直接实现成投影。有限Mamba-130M/Pile调整中，所选层在一项IFEval对照只维持baseline，随机或high-variance选择反退，其他增益不授所有steering都有效。训练另一种多timescale/gate/sparse-attention架构是不同bundle，不能借它给局部gain归因；其约2.8倍per-token/1.5倍净计算与每层参数成本也不支持“256参数即可忽略”的统一口径。诊断、消融和gain搜索均付费，完整hardware/dtype/SLO未披露；目标人口变化或质量下降时关闭额外gain，保留原selective recurrence或显式Attention，不以entropy降低认证无限记忆。<!-- source-family:SF-2026-ARXIV-2602-22719 -->
 
 长度外推的校准还要明确缩放施加在哪里，而不只选择哪一层。在对角selective recurrence中，历史转移含有`exp(-A ΣDelta)`，但调Delta还可能同时改变写入项，因而不能仅由转移乘积相似就把它与直接调转移参数视为同一干预。[受限Mamba长度对照](https://arxiv.org/html/2509.19633v1)把转移参数作为另一校准入口，冻结基座后按长度/任务搜索缩放；这不等于已获得任意输入下的稳定谱配方，原文A与log(A)缩放及离散化口径仍需核清，所印稳态积分/归一推导也不能作为通用保证。固定线性系统在独立输入下的状态方差、selective网络的实际状态轨迹和长程任务质量是三个验收对象；更小状态范数不认证保留了所需信息。校准要记录实际参数变换、写入/遗忘接口、样本长度与目标，计反复前向或反传、逐层搜索、原模型和完整下游回归费；受测A校准在部分长度/任务仍弱于Delta或过滤分支，常数缩放也可恶化。未知长度/输入、数值或质量预算不成立时，保留原参数、Delta-only校准、小窗口或显式Attention/hybrid，不从少量可调参数授无限记忆、无损或净加速。
 
 <!-- source-family:SF-2025-ARXIV-2509-19633 -->
+
+输入响应与转移时标分开校准，还不够：若输入gate的bias改变，同一activation人口上的softplus分布也变了；为匹配目标sensitivity而调bias后，必须联动补偿transition参数，才仍对准原目标timescale。[受限DAMI分支](https://arxiv.org/html/2610.41994v1#S3)先用实际逐层activation校准gate响应，再以同人口的平均softplus调整decay，是双目标依赖接口，不是任意b/A各自独立初始化；低—高—低层profile只是所测target，不是新默认。decay envelope忽略后续写入干扰，不代表真实内容无损寿命；约100M模型/5Btokens的短外推与部分真实任务反退，也不授LLM尺度普胜。Activation采集、搜索/补偿、重训和下游全回归都计费；人口、数值或质量失配时保原参数、独立校准诊断或显式Attention/hybrid，不由预设时标批准无限记忆。
+<!-- source-family:SF-2026-ARXIV-2610-41994 -->
 
 固定状态的容量还取决于内部耦合，而不只是维度大小。对角转移便于 scan，却限制状态间混合；一种替代分支让每个通道的多阶历史组成 companion state，再在小块内使用稠密 channel mixing。前者增加时间阶数，后者增加通道耦合，两者不能混称为更大的同一种记忆。[结构化递推的受限证据](https://arxiv.org/html/2602.12021v1)还把稳定控制落实到联合的输入与状态权重：将一行全部 recurrent 系数和 input gate 的绝对值和限制在 1 以内，零初态且输入有界时，状态的无穷范数不超过输入的 supremum；非零初态则取初始状态范数与输入 supremum 的最大值。仅检查每个时刻转移矩阵的特征值，不能替代时变乘积的这个条件；该前向有界性也不证明梯度不消失或渐近收敛。
 
@@ -680,7 +895,27 @@ S_t = S_(t-1) [ alpha_t (I - beta_t k_t k_t^T) ]
 o_t = S_t q_t
 ```
 
+先令 `alpha=1` 并假设key为单位向量，则这一步等价于 `S_new=S_old+beta*(v−S_old*k)*k^T`：先读出旧预测，再只写预测残差。沿当前key，读出变为 `(1−beta)*S_old*k+beta*v`，beta=1才在这些条件下完全替换；对另一query q的变化则乘 `k^T q`，所以相近地址仍会相互影响。全局decay再增加对其余方向的遗忘，不能把定向覆盖误读成无干扰的数据库更新。
+
 `alpha_t` 控制全局 state decay，`beta_t` 与 delta term 控制当前 key 方向的定向替换。它把显式的 `T` 个历史 KV 压缩为 recurrent state，并通过 chunkwise parallel form 让训练仍可使用大块矩阵计算；交换条件是 state capacity、association collision、顺序依赖和专用 kernel。论文自身仍把 Gated DeltaNet 与 sliding-window attention 组成 hybrid，说明 fixed-state recall 与显式局部 token access 是互补关系，而不是线性状态已经无条件替代 softmax Attention。
+
+定向覆盖当前 key，不等于删除一段过去的输入。后面即使读到同一批 token，删掉这段记录后，深层收到的 hidden state 仍可能不同，进而生成不同的 key、value 和门控。只把写入时的差额用原轨迹的转移矩阵向后推，漏掉了这些后来产生的差额。完整重放是基线：从记录之前的可信状态开始，跳过要删的片段，再处理其后的固定输入。
+
+[Unwrite 的受限分支](https://arxiv.org/pdf/2612.04321v1#page=6)把这份重放的成本提前：在仍能取得记录之前状态时，为可能要删的记录启动一条跳过该记录的分支；以后同样读入后缀，但独立计算各层状态与写入。到删除时才把当前差额加回。单记录、纯递推、同一后缀及无截断时，这个状态与重放相同到算术精度；低秩截断会引入并传播误差，独立跟踪两段也不能把差额相加当成联合删除。混合架构只 mask 该段的显式 KV 时，后续 KV 仍可能带有该记录影响；保留分支自己的后缀 KV 又需按长度付费。只有目标记录可在写入时标记、且每条分支的在线计算和储存可接受时，才适合用额外维护换较低的删除时延；否则保留可验证的重放。此处处理的是推理状态，不撤销过去的输出、外部动作或持久数据。<!-- source-family:SF-2026-ARXIV-2612-04321 -->
+
+先只考虑没有额外全局衰减的 Delta 写入。若不想手设固定的残差步长，可以直接求下一状态：在 `||S−S_old||_F² + β||S k−v||²` 中，`β≥0` 权衡保留旧状态与拟合当前关联。精确解仍是 `S_new=S_old+δ(v−S_old k)kᵀ`，但 `δ=β/(1+β||k||²)`；当键非零时，沿键的实际改写比例 `δ||k||²` 小于一，正交方向不变。[Longhorn 的受限实现](https://arxiv.org/html/2407.14207v1#S3.SS2)为了用逐元素 scan，把转移中的 `kkᵀ` 替换为仅含 `k_i²` 的对角矩阵。它保留了按键范数调节的步长，却丢掉跨坐标的耦合，因此实际递推不再是上述近端问题的精确解。有限 recall 和语言建模对照应当与这种近似、固定状态容量和专用 kernel 一同解释；需要准确的跨坐标写入或逐 token 回读时，原秩一 Delta 或显式 Attention 仍是不同选择。<!-- source-family:SF-2024-ARXIV-2407-14207 -->
+
+另一种替代分支从一个固定 token 区间内的连续过程推导定向改写系数，而不把当前学习率直接当作离散步长。令区间内的键和值不变，把预测残差沿键写成线性微分方程；由于转移只有一个非平凡的秩一方向，区间精确积分仍是一份秩一写入。若键的平方范数为 λ、连续步长为 β，有效系数是 `(1−exp(−βλ))/λ`；当键为零时状态不动，系数以 β 作极限。[EFLA 的受限方案](https://arxiv.org/html/2512.12602v1#S3)在正步长时让键方向按指数保留，正交方向不变，逐段仍可组合成仿射更新。这里的精确只相对区间固定方程与实数算术，不等于保留旧权重行为、无浮点消差或匹配 softmax 历史。小乘积、低精度、跨块初态与反向都要回对逐步递推，少训练损失也可伴下游退化。各系数及专用 kernel、累乘/重算、重训和全任务费用均计；数值、兼容或全链成本不合时，保原 Delta、显式历史与完整质量回归，不从同阶复杂度或精确一步批准任意训练和推理净速。<!-- source-family:SF-2025-ARXIV-2512-12602 -->
+
+显式历史补偿也不必只保最近窗口：在recurrent写入时，可用gate与prediction残差范数为当前token提出保留分，另存少量历史原K/V，让后续query同时读取压缩state与所选条目。[受限surprise-cache分支](https://arxiv.org/html/2607.02303v1#S3)进一步把state更新所需的unit-key归一与cache读取的sharpening分开，避免为增强显式回读而任意改坏递推的数值合同。这里exact只指所保条目的表示，不代表selector选中了未来query所需内容，更不使输出等于fullattention；写时难预测、更新gate大与永久语义重要是三个不同命题。应保存state/cache版本、score/容量、chunk边界与sink/近期规则、两条读写归一及原位置，分验稀有回读、普通任务和真实cache执行。评分/筛选、显式KV驻留/读取、state与全部训练/质量回归均计费，fullrecompute的matchedrecency读数不替cache decode吞吐；漏选、数值或净成本不合时，保较宽近窗、完整KV/受控retrieval与原已验GDN，不由有限保留数或合成needle成绩批准无限精确记忆和Serving SLO。
+<!-- source-family:SF-2026-ARXIV-2607-02303 -->
+
+若不同key channels需要不同遗忘速度，可以把标量`alpha_t`改为逐通道向量，同时保留沿当前key的delta改写。在本节右乘的state约定下，先对旧state右乘`Diag(alpha_t)`，再右乘`I-beta_t k_t k_t^T`，最后写入`beta_t v_t k_t^T`；这两步不一般交换。它细化的是背景遗忘，而不是另把擦除或写入gate完全解耦，也不增加可独立精确寻址的历史槽位。受约束的对角加低秩结构可把chunk内更新组织成矩阵计算，代价是更多gate、累计decay数值与专用kernel；显式Attention或hybrid仍负责压缩状态难以保住的细粒度回读。
+
+[Kimi Linear的受限方法与对照](https://arxiv.org/html/2510.26692v1#S3)支持这一设计选择，但同日官方PDF又纠正chunk传播上界、后继转移起点与初始state；修订不认证其余公式、代码或benchmark已闭合，更不能把修后索引写回v1。实现应从逐步recurrence核对跨chunk carry、输出和梯度，再验证数值与执行收益，而不直接照抄有歧义的展开式。作者同1.4T配方的hybrid对照仍有任务反退，3:1层比例与NoPE并非任意负载的最优解；5.7T发布模型和较大batch理论加速也不能冒充同预算因果或生产吞吐。全部gate/state、显式层KV、训练和kernel验收均计费，召回、数值或净收益不合时保留标量GDN、显式历史和原hybrid。<!-- source-family:SF-2025-ARXIV-2510-26692 -->
+
+同一chunk递推的训练费用，还取决于先对哪份等价计算图求导：先显式构造逆矩阵，再分别反传其产出的中间量，虽容易复用前向代码，却可能保留最终梯度并不需要的adjoint。将delta更新写成三角residual系统后，可先合并输出与后继state送来的residual梯度，再用一次转置求解得到共享敏感度，直接回到输入、旧state与gate；[ReWY的受限恒等与控制](https://arxiv.org/html/2611.01940v1#S3)由此消去expanded WY中的多份中间反向，而不detach历史或改变写入规则。因果三角mask、跨chunk边界和共享gate仍须完整回传，局部乘法数减少也不等整个训练同比加速。融合、重算与存储选择还会改变live range和数值范围；实数等价不授浮点逐bit一致，把原FP32工作矩阵降精度的计时也不能混入同精度收益。局部算子通过不代替全模型gradient与训练验收，原研究部分完整模型只保留超阈值的性能记录。保存/重算、精度fallback、编译profile和全部数值/质量回归均付费；梯度、数值或净预算不合时，保原已验WY/scan与较保守精度，不由7到3或更快backward批准长程能力、全训练净速和Serving保证。
+<!-- source-family:SF-2026-ARXIV-2611-01940 -->
 
 旧状态与新写入的比例也可以由归一化质量决定，而不只由自由预测的 gate 决定。以 chunk 为单位，对每个 key feature channel 沿时间维累加 `exp(K)` 得到当前质量 `w_s`，再维护 `z_s=z_(s−1)+w_s`；旧矩阵状态乘逐 channel 的 `z_(s−1)/z_s`，当前 prediction-error 写入乘 `w_s/z_s`。这里 key 的局部特征以 `w_s` 归一，query 则沿 feature 维作 softmax，两者不能交换为同一种逐 token 归一化。这给 delta update 增加了历史质量的相对权重，但没有新增可独立寻址的无限槽位。与两个相邻 chunk 的显式 softmax K/V 共存时，先从该近窗之前的远状态读取，再把即将离开近窗的 chunk 写入 memory，使近窗与远 state 不把相同历史重复计入；这是读写与可见性合同，不是保留全部历史的无损证明。<!-- source-family:SF-2026-ARXIV-2601-06463 -->
 
@@ -692,17 +927,28 @@ o_t = S_t q_t
 
 Gated DeltaNet-2 继续细分这个 update contract：channel-wise decay 负责背景遗忘，erase gate `b_t` 决定沿当前 key 清除哪些旧内容，write gate `w_t` 决定提交哪些新 value channels。原 Gated DeltaNet 用同一个标量 update gate 耦合定向擦除与写入，因而“需要纠正旧关联但只少量写入”和“保留旧关联但大量写入”不能独立表达。解耦获得更细的 memory editing，自身代价是更多 gate state、反向与 kernel 复杂度；作者的 1.3B/100B-token 实验只能作为该 recipe 的受限证据，不能证明它普遍优于 softmax 或其他 recurrent architectures。
 
-解耦gate也不能仅由特征值或gate落在零一之间推稳定。[一条受限memory分支](https://arxiv.org/html/2610.26825v1#A3)指出，按b⊙k测量却沿k修正的非对称erase，会把与k正交的输入耦合到k并增大其Euclidean norm；以u=√b⊙k在两侧形成I−uᵀu，才在unit-key与所述gate范围下避免这种单步正交扩张。这与前面对称chunk代数是同一形状的另一约束，不意味着一般非对称转移必然发散，或对称erase足以保证带持续写入的总state有界；后者还需统一严格收缩和有界forcing等条件。有限更新rule消融差额较小、部分任务反退，不能将整体memory收益归给这项修正；gate计算、训练和kernel验证仍计费，数值或召回不稳时保留原已验GDN/显式历史与混合路径。
+解耦gate也不能仅由特征值或gate落在零一之间推稳定。[一条受限memory分支](https://arxiv.org/html/2610.26825v1#A3)指出，按b⊙k测量却沿k修正的非对称erase，会把与k正交的输入耦合到k并增大其Euclidean norm；沿用本章列向量约定，令`u=√b⊙k`，在两侧形成`I−u u^T`，才在unit-key与所述gate范围下避免这种单步正交扩张。这与前面对称chunk代数是同一形状的另一约束，不意味着一般非对称转移必然发散，或对称erase足以保证带持续写入的总state有界；后者还需统一严格收缩和有界forcing等条件。有限更新rule消融差额较小、部分任务反退，不能将整体memory收益归给这项修正；gate计算、训练和kernel验证仍计费，数值或召回不稳时保留原已验GDN/显式历史与混合路径。
 
 固定state也可通过多个memory banks扩容，而不是把每个历史token继续放进KV。同一实现令所有memory experts参与计算，以共享address但不同投影分别产生dense read/write权重；同一次交互后的写入与下一次query读取因此是两个消费者，不是MoE式只激活少数专家。更多banks可改善所测capacity，却同步增加state、trainable projections及全部读写计算，matched steps不等matched总成本；constant pertrajectory state只是不随该轨迹长度增长，不含共享weights，也不保证事实无损或总session storage常数。短history、精确逐字回读或撤销义务更强时，fullcontext/外部检索仍合理；应同时核单轨state、全模型、历史构建与query费用，不把logical-state压缩或较平TTFT当作无限记忆和净服务优势。<!-- source-family:SF-2026-ARXIV-2610-26825 -->
 
 解耦擦除与写入之后，还要决定被修订的是整个 value 预测，还是某个 key–value pair 的标量关联。一条[受限矩阵记忆分支](https://arxiv.org/html/2610.26834v1#S2.SS1)沿 `v k^T` 方向修订 `v^T S k` 与目标的差，使另一 pair 的受扰量同时依赖 key 与 value 的重叠；任一方向正交可保护的是该标量关联，而不是整个 value 向量。较少侵入也可能不足以擦除旧内容，同 key 的多个 value 仍可累积，所测重复 key 检索有明显反退；标量关联数量不能与完整 value 检索容量直接比较。论文的期望有界与稳态结论依赖独立同分布关联、指定范围内的固定步长及特征覆盖等条件，不为 learned gates 和完整模型签发无条件稳定或梯度保证。写入/遗忘、归一化与并行 kernel 仍须共同训练和验收；容量、残留干扰或净费用不合时，原 vector-delta、显式 Attention 与混合路径继续合理，不从一种更细修订方向推出普遍长程召回优势。<!-- source-family:SF-2026-ARXIV-2610-26834 -->
 
+矩阵memory还可沿value侧重组地址，而不只沿key读取后纠正value。[Dual DeltaNet的受限分支](https://arxiv.org/html/2610.38578v1#S3)接在KDA key-side残差更新之后，由value features读地址再校正；这份顺序两侧变换可因式为从旧decayed state计算的rank-two writes，不是两个独立同权重Attention，也不使固定state容量无界。Chunk并行仍需保两侧读写的时间身份，参数/state-size匹配往往同时调MLP宽度与head数，不能把质量差唯一归给新增gate。130M–1B/2K训练的有限结果中，1B retrieval可输GDN2，gated分支也非每metric胜出；更高arithmetic intensity不等更低latency，H200固定batch64与生成长度时可比KDA更慢，recomputation默认亦不同。所有投影/双侧更新、训练/选择、新kernel与完整状态/质量回归都计费；容量、稳定性或净预算不合时保原key-delta、显式Attention与混合状态，不由rank-two或局部榜分批准无限关联、通用召回与净加速。<!-- source-family:SF-2026-ARXIV-2610-38578 -->
+
 但把 erase 与 write 分开仍不保证所有已读信息都可编辑。若 fast-weight update 只能沿当前 key 的方向修改状态，未来 query 仍可能从与该 key 正交的子空间读到旧干扰；写入规则的方向因此也定义了“可纠正子空间”。一种受限扩展是从 query 派生额外 erase direction，再与原有 key-directed delta 共同更新。它增加了可编辑性，却同时增加 gate、方向估计与训练稳定性成本；短上下文、干扰很弱或附加方向收益不足时，原有 key-gated update 更简单。`arXiv:2608.13668v1` 只在 340M 模型、15B training tokens 和作者的合成 retrieval/语言任务上支持该机制，部分消融并不显著，不能把约两倍 usable context 外推为通用结论。
 
 <!-- source-family:SF-2026-ARXIV-2608-13668 -->
 
+额外擦除方向也不必从当前 query 派生：可另学习一个 cleanup address，先衰减旧 state，再沿该地址压低旧内容，最后沿当前 key 计算 delta correction 并写入新 value。两个地址分开后，模型能在写别处之前编辑旧干扰，却不保证学到的方向恰好对应“过期事实”；decay、erase 与 write 一般不交换，反转最后两步还会擦到刚写的新值。一个严格的逐 token 构造把原更新拆为两次 DPLR substep：第一步只擦除、写入零 value，第二步做原 delta write，仅读取第二步输出；它复用了递推结构，也把内部序列长度翻倍，不能当作原 kernel 的免费等价替换。
+
+[Erase-then-Delta 的受限证据](https://arxiv.org/html/2606.26560v1)支持这份独立地址和顺序分责，不认证其打印 chunk 展开式与递推已经一致。Dense/MoE hybrid 对照同时改变 safe gate 与少量参数，raw write-key recall 还不如 KDA，长 context 分项并非全胜；gate-strength 分配和局部扰动也不是已删除语义或任务收益的因果证明。独立投影/gate、双子步、完整训练及数值/质量回归均付费，未计时的“moderate overhead”不作净加速依据；召回、展开式或净预算不合时，保留原 key-delta、query-derived 扩展或显式 Attention/hybrid，不由多一个方向批准无限精确记忆。<!-- source-family:SF-2026-ARXIV-2606-26560 -->
+
 这种思想与 LSTM 共享“有限状态需要学习保留和遗忘”的祖先，但 state contract 不同。LSTM 主要维护向量 cell state，并用 input/forget/output gates 做逐维递归更新；DeltaNet 一类机制维护矩阵 fast-weight state，用 Query 读取、用 key-value association 与 prediction error 定向改写。前者更像更新当前序列摘要，后者显式暴露内容寻址的关联结构。两者都把历史压进固定状态，都会碰撞、覆盖和遗忘；Gated DeltaNet 的 chunkwise parallel algorithm 改善的是训练执行路径，不会把有损状态变成完整 token archive。
+
+加速现有GDN时，还要先声明改变的是模型operator，还是同一operator的执行。若只保chunk逆系统的对角与邻块，按pair-head跳过部分read correction/write，却仍传播全部gap decay，已经是近似递推；为当前输出临时补回邻chunk贡献而不写persistent state，又定义了另一条输出规则。[SparseGDN的有限分支](https://arxiv.org/html/2610.41420v1)把这两层与CSR/compact/mapped等稀疏执行分开：同mask下执行优化一致，不等于对dense模型无损。
+
+动态selector和budget需与chunk、state/output补偿及decay身份共同冻结；tail×lifetime×gate只是选择代理，不是任务误差界。有限Qwen/RULER有分项反退，1.50–1.94倍是含selection的GDN core prefill，排投影/MLP/Attention与decode，不是整model速度；OOM不可计算不存在的speedup。Selector、物化、state维护、所有训练/任务与执行回归都计费；稀有关键transition、长程质量或净预算失配时，保dense GDN、较宽更新预算或显式Attention/hybrid，不由较少state事件签发dense等价与开放任务可靠性。
+<!-- source-family:SF-2026-ARXIV-2610-41420 -->
 
 仿射 scan 的并行条件还允许另一种写入折中。若非线性更新必须读取尚未算出的 `S_(t-1)k_t`，每个 transition 便依赖中间 state；可先用仅依赖已知 input 的短卷积生成 local proxy，再在该 proxy 上迭代形成非线性 residual 分量，将多个 outer products 注入写入项 B，同时保持 A/B 不消费中间 recurrent state。这里 state-independent 是训练侧可预先构造 transition 的接口条件，不是无 input 条件或没有历史；多分量注入的 rank 至多为 L，只有独立方向才达到上界，residual subtraction 也不自动是正交化。<!-- source-family:SF-2026-ARXIV-2602-10796 -->
 
@@ -720,6 +966,11 @@ signed gate也增加符号前缀状态与kernel接口成本；实际实现用累
 
 [复数矩阵记忆的有限语言对照](https://arxiv.org/html/2604.05030v1#S2)只支持约100M、WikiText-103和单RTX4090训练；其decode状态固定、每步O(Hd²)，所披露训练仍构造O(T²)的score/decay矩阵。参数近匹配不等计算匹配，PPL与training throughput均弱于原Transformer，unit-normalized Q/K还出现重复输出。Complex matmul、状态保存、归一化与训练均计费，vector叠加干扰的改善不证明长context passkey可精确恢复；质量、关联容量或实际预算不稳时，保留实数matrix/已验旋转或delta分支、softmax历史与外部检索，不让固定字节数自证可寻址信息无界。<!-- source-family:SF-2026-ARXIV-2604-05030 -->
 
+并行记忆单元是不同于上述复数矩阵的另一条分支：把输入分别投影到多个 complex diagonal dynamics，每个单元以可学习 leak 将旧 state 与当前输入作仿射组合，再由 decoder Attention 读取这些单元的当前输出。这里 Attention 的地址是固定的 memory units，而不是此前每个 token 的 KV；增加单元数可以增加分工与读取成本，却不能恢复已在 recurrence 中丢失的历史。仿射 transition 的有序组合具有结合性，允许时间维 scan，但这只提供并行算法条件，不等于任意实现已经获得全序列对数执行深度。<!-- source-family:SF-2026-ARXIV-2610-41850 -->
+
+[DMT 的必要方法与语言对照](https://arxiv.org/pdf/2610.41850v1)区分理想 scan 与实际 chunk 内并行、host 串行跨 chunk 的路径；固定单元/宽度下 decode state 不随历史增长，训练 activation 与单元间 Attention 仍付费。复特征值训练时未被持续限制在稳定域，不能由初始化推导长期有界。TinyStories 的 PPL 弱于所比 Transformer/Mamba，OWT 的训练量和参数也不完全匹配；单 H100 的 FP32/complex64、无 FlashAttention Transformer 成本对照不认证现代 BF16 LLM 净加速。当前 state 的可读性、语言质量或实际 kernel 预算不合适时，保留成熟实数/复数矩阵分支与显式历史，不把固定字节数批准为无损无限记忆。若再用随机低秩矩阵近似transition，单步无偏也不能继承原递推的稳定性：例如每步独立等概率取`diag(2a,0)`或`diag(0,2a)`，均值是`aI`，但平方范数期望每步乘`2a²`，所以`1/√2<a<1`时均值收缩而均方发散。[独立线性采样分析](https://arxiv.org/html/2611.00787v1#S3)因此用固定正定度量`P`下的`E[RᵀPR]≤cP`核二阶传播；`c<1`给出带条件数前因子的衰减界，不能把较好渐近率当有限horizon更稳，也不能把该固定独立采样结论移给输入依赖、相关噪声或非线性学得transition。较低rank要连同采样重标、度量条件数和轨迹误差计费，支持或数值边界不合时保确定性原transition、较高rank与已验采样，不由单步重构误差或无偏标签批准无损长程状态。
+<!-- source-family:SF-2026-ARXIV-2611-00787 -->
+
 还可以把几何约束放到状态本身，而不只限制转移矩阵。给定酉群的闭 Lie 子群 G、初始 `H_0∈G` 与切空间更新 `U_t∈Lie(G)`，精确 `H_(t+1)=H_t Exp(U_t)` 保持状态在 G 中；用群内 prototype 与 `Re tr(H* P_v)` 读出，是另一种表示/预测合同。[受限群状态分支](https://arxiv.org/html/2602.18417v1#S4)的 Attention 先聚合矩阵，再把相对更新投影到切空间并经 Exp 返回，不能说加权平均本身仍在群中，也不能把这与向量状态上的非扩张线性转移混为一谈。闭包不证明完整梯度、目标优化或任务质量稳定，有限精度与近似 Exp 的闭包偏差仍需检查；矩阵状态、指数映射、prototype 读出和切空间混合都增加成本。现有实验仅 O(d) 的小型字符 LM、单 seed 和参数近匹配，不验证全部子群、等计算预算或基础 LLM。表示限制过强、数值漂移或执行成本不合适时，保留普通向量/矩阵 recurrence、已验收的正交转移及显式历史，不从群内有界状态批准无界精确记忆。<!-- source-family:SF-2026-ARXIV-2602-18417 -->
 
 #### 写入几何与时间惯性是不同的扩展方向
@@ -727,6 +978,8 @@ signed gate也增加符号前缀状态与kernel接口成本；实际实现用累
 固定矩阵状态的写入还可区分“当前预测误差多大”和“这个 key 在历史中与哪些方向高度相关”。在线 ridge 分支维护 key Gram 矩阵及其逆；在声明的初始化与可逆条件下，读取侧的预条件可等价搬到 key 的写入侧，并用递推更新保留相同状态关系。它不恢复被压掉的全部历史，而是让重复或相关 key 的几何影响下一次定向写入。<!-- source-family:SF-2026-ARXIV-2604-21100 -->
 
 精确 inverse 带来顺序依赖、额外统计和数值成本；若以对角二阶矩及前缀统计换取 chunk 执行，就不能再声称精确两端等价。decay、gain 与 log-centering 等训练配方也不是全局稳定性定理。340M/1B 受限实验有额外预条件成本及若干任务退步，NIAH 改善不能脱离 recipe 宣称普适长文收益。统计代价不合算时仍保留普通 delta/gated update，需要逐字追溯时回到显式 Attention 或检索。后面讨论的更高阶状态解决的是表示多元关系的容量问题，并不自动消除这条写入几何的执行成本。
+
+二阶统计还可不显式维护精确inverse，而在读取时解带ridge的系统：为key Gram保非负门控状态，以其Frobenius范数设`lambda=a*||H||F`，在H半正定且非零等条件下把条件数限制到`(a+1)/a`，再作固定次数的近似迭代。[受限Gated KalmaNet分支](https://arxiv.org/html/2511.21016v1#S3)把数值范围、求解精度与记忆容量连成同一取舍，不使低精度每步或全gradient自动稳定。Chunk边界仍需预计算，块内Gram展开与近似implicit backward须另验；只对query导数的等价不能推广全部参数。更多ridge/衰减会损失历史，固定矩阵不是完整KV，有限语言与recall中也仍有Attention更强的切片。统计状态、块长、门/ridge与迭代/梯度版本应共同保存，矩阵求值、预计算、额外训练和回归全计费；数值、质量或kernel预算不合时保普通delta/gated update、较稳求解与显式历史，不由条件数界、Bayesian名称或局部kernel图批准不遗忘、exact滤波和大模型Serving净速。<!-- source-family:SF-2025-ARXIV-2511-21016 -->
 
 写入几何还可以由一个辅助概率模型导出，而不把“uncertainty”当作答案置信度。一条[受限序列层分支](https://arxiv.org/html/2605.31163v1)在输入给定的 linear-Gaussian 设计模型中，同时传播关联均值与 key-space covariance，让历史已约束方向的增益收缩、碰撞写入转向尚未约束的残差；query 只从均值读出，不用来反写记忆。每步把预测 covariance 重置为 isotropic 才退成 delta-rule，而 additive 更新来自另一套 latent-input 假设；这不是所有高效层的统一真实生成模型。Covariance 对应辅助模型而非语义真值，有限 collision/recall 不证明任意内容都可无损保留，340M 蒸馏检索收益仍伴语言建模和局部任务退步。Grouped dense covariance、均值状态、顺序更新、训练与回归都付费；数值、质量或kernel预算不合时保留成熟 delta/gated recurrence、对角近似与显式历史，不由 Bayesian 名称批准校准正确性或大规模 Serving 收益。<!-- source-family:SF-2026-ARXIV-2605-31163 -->
 
@@ -754,6 +1007,8 @@ retrieval 与 needle workload，不能把吞吐或质量收益外推到大模型
 
 ### Fixed-state Recall 要分解 Transition、Convolution 与 Interference
 
+固定状态保住了什么，也可通过另训reader作条件诊断：冻结预训producer，将卷积buffer和SSM末state共同初始化可训练decoder，按不同输入长度分别训练重构原序列。[受限Mamba记忆研究](https://arxiv.org/html/2512.15653v1)测到的是这套状态、reader和训练分布下的可恢复性，不是只测SSM容量，更不能把全部遗漏等同物理信息消失。自然文本、随机输入和长度的差异还混有decoder能力与训练频率；较大模型不一定重构更好，词被生成也不证明次数和位置正确。应保存producer/checkpoint、全部状态、长度与decoder训练人口，分别验逐字、计数、顺序及真实消费者。每长度reader训练、状态提取、生成与独立原任务回归均付费；读出或精确回看支持不足时保显式历史、可信局部窗口和外部检索，不由有限重构失败签发SSM普遍容量上限或无限记忆保证。 <!-- source-family:SF-2025-ARXIV-2512-15653 -->
+
 观察到模型使用 memory gate，也不等于它已学会远程检索。一种 segment memory 在写入当前段之前先读取旧状态，再以 head-wise `α` 混合压缩检索与局部 Attention；可检查 `α`、层间分布和输出是否变化，却不能仅凭 gate 非零把收益归因于可用的远期证据。训练的 padded sequence 长度同样不是有效依赖支持：如果真实文档大多较短，模型可能反复更新状态，却很少遇到必须从旧段精确取回信息的监督。
 
 先读后写还需要说明数值稳定操作属于哪一个时间点。若 memory 是在线学习的非线性 fast weights，刚写入便把权重范数拉回初始尺度，可能在下一次读取之前改变新学到的映射。一条[受限实现分支](https://arxiv.org/html/2602.13680v1)把顺序改为：当前 chunk 先从旧的、尚未再归一化的 fast weights 读取，再沿输入维度按初始权重范数归一化 memory 权重，随后用当前 chunk 更新。归一化的对象是 memory network 的权重，不是 readout；它也不同于 Q/K 的 RMSNorm 或输出 gate。这样将“让刚写入的状态先被读取一次”和“为下一次写入控制尺度”分开，但不证明状态更新无损，也不能把非线性 memory 的读写直接搬成普通 affine scan。<!-- source-family:SF-2026-ARXIV-2602-13680 -->
@@ -768,15 +1023,29 @@ Gating 可以抑制短上下文 memorization shortcut，迫使模型学习跨距
 
 ### 固定矩阵状态的 Rank 是可寻址关联容量
 
-recurrent matrix memory 用固定大小状态压缩历史，避免 KV 随序列增长；但能同时保存和独立读出的关联受更新矩阵的有效 rank 约束。训练可能逐步招募新的 rank direction，并通过表示几何复用它们，而不是为每条记忆分配独立槽位。于是“state 大小不变”不代表可存关系无限，rank、读写冲突和组合结构才是容量诊断。
+recurrent matrix memory 用固定大小状态压缩历史，避免 KV 随序列增长；但“能独立读出多少关联”必须先说明读出算成功的条件。若要求原样重建 value，共享方向上的干扰必须被消除；若只要求辨认目标，带误差的向量仍可比所有其他候选更接近正确答案。训练可能逐步招募或复用 rank direction，而非为每条记忆分配独立槽位；固定 state 不意味着无限容量，有效 rank 也不是所有读出合同的统一计数。
+
+[单头 Hebbian 记忆的受限构造](https://arxiv.org/html/2612.03155v1)将 key/value 各取为固定的一组单位向量，要求任意配对都可读。用外积之和作状态、在原键上做不归一的线性读取时，且 `d_k,d_v≥2` 时，`d_k` 维键允许精确重建的最大关联数为 `d_k`。但若只要求最近候选识别，或者要求一个共同误差半径同时纳入所有正确值并排除所有错误值，适选的键值几何可在同宽维度下容纳超线性多个关联；后者比最近候选识别更强。两种判据仍受相应线性读取的二次上界，能否达到上界未证。不能把这些构造当成任意自然文本、任意值或有限精度下的可用容量；面向生成的回读仍需另验余量、干扰及准确性，必要时保留显式历史。<!-- source-family:SF-2026-ARXIV-2612-03155 -->
 
 提高 rank 会增加状态计算、数值漂移和干扰；受控关联任务中的必要性与干预结果也不能直接给出自然语言记忆容量。rank 饱和、读取冲突或长期质量退化时，应扩大 state、分层/稀疏保存 item，或回退显式 KV/retrieval。<!-- source-family:SF-2026-ARXIV-2609-17594 -->
+
+固定 key 子空间还允许直接改变状态的执行表示：[SPARE 的受限分支](https://arxiv.org/html/2611.07552v1#S3)保存 d_v×r 系数，把 query/key 投到校准子空间，在 compact 状态上直接递推读写，而不每步分解再重建 dense 矩阵。逐 head rank 与有界 write 补偿可减少状态流量，但只有 key 完全落在所选子空间时才保持原递推；实际是有损容量取舍，受测关联质量从 70.51 降至 56.84，不能叫 lossless。projection、校准/训练、补偿与真实 kernel 均付费，固定 batch/图的局部速度不代 continuous batching；任务支持或净收益不合时升 rank 或回 dense，不以较小状态批准同质量无限记忆。
+<!-- source-family:SF-2026-ARXIV-2611-07552 -->
+
+固定校准子空间之外，还可随当前序列维护低秩因子，直接从因子与近期更新buffer读出，而不每token重建dense状态。每次只将buffer并入少数active方向，余下方向暂时冻结，再按奇异值阈值截断；这降低更新成本，却会让局部基之间的冗余逐渐积累。[SinkState的受限分支](https://arxiv.org/html/2611.14246v1#S4)将冻结部分交给CPU异步合并，但结果只有在GPU尚未再次改写同一冻结部分时才能换入，迟到就丢弃重排；异步因此依赖一段明确的有效期，而不是可随时提交的旧状态。阈值控制的是因子保留规则，不是未来查询误差或语义无损证书。初始化、局部SVD、buffer、CPU合并与往返搬运均计费，分散各层compaction可降低尖峰却也提高部分中位延迟。受测模型仍有单项质量退步，idle CPU与链路条件也不能移植到所有部署；rank过高不省内存、质量或净费用失配时，保dense状态、较宽rank或已验固定子空间。
+
+<!-- source-family:SF-2026-ARXIV-2611-14246 -->
 
 #### 扩大特征阶数会把长度成本转成维度成本
 
 固定状态的容量也不是只有“向量或矩阵”两个选项。更高阶 tensor state 能保存多元 interaction，并继续用 rank-one update 与 contraction read 维持随序列长度线性推进；它解决的是矩阵 fast-weight 难以区分更复杂组合关系的问题。代价则从序列长度转移到状态阶数：宽度为 `W` 时，朴素状态规模随 `W^o` 增长，训练稳定性、kernel 和 checkpoint 都更难。因而它是 `vector summary → matrix association → higher-order interaction` 的条件分支，不是无限上下文；短序列、精确回读或内存受限时，局部 Attention、普通矩阵状态和外部检索仍更合理。
 
 <!-- source-family:SF-2026-ARXIV-2609-12814 -->
+
+高阶状态还存在“表示了多少独立单项式”与“为硬件展开了多少坐标”的差别。对d维输入采用p次多项式核`(q^T k)^p`时，朴素张量特征有d^p项，却重复保存了只差排列的乘积；按各坐标出现次数归并，再以相应多项式系数的平方根缩放，可用`binom(d+p-1,p)`个坐标保持同一个核内积。这是该多项式的代数重写，不是指数softmax的精确替身，也不消除阶数增长。[Power Attention的受限实现](https://arxiv.org/html/2507.04239v1#S4)在MMA消费时按tile即时展开Q/K，避免把全序列展开特征物化到HBM；但完全去重的对称索引不规则，tile内保留部分冗余反而可能更适合GPU。原算子、归一化/门、展开布局和chunk状态应分别验收，当前实现的偶次约束不能转授所有p；更小代数state也不等任意shape更快。A100局部kernel与LongCrawl训练NLL/FLOP仅支持相应工作点，长context额外tokens、墙钟和下游few-shot能力仍需分开，作者亦保足够预算下完整Attention可能反超的边界。全部展开/归并、state、kernel与训练回归都付费；容量、数值或任务预算失配时，保较低阶、普通矩阵状态、显式Attention与已验hybrid，不由长度线性或更少重复坐标批准无限记忆和服务SLO。
+
+高阶交互也可由几份矩阵统计组合，而不显式保存全部token关系：未衰减二阶分支累加key外积S与query-value矩C，另存后key对较早C的交叉修正G，按包含当前位置的因果mask读取`q_t^T(S_t C_t−G_t)`；少掉G就改变了允许哪些历史配对。[HLA的受限恒等式](https://arxiv.org/html/2510.27258v1#S3)可将这组状态按段合并，G除两段各自项还需后段S乘前段C，因此同一输出公式、mask与merge共同定义执行身份，不是softmax的无损替代。这里仅采用无衰减二阶：原衰减merge不满足声明结合律且与逐token式不合，不继承其scan/反传等价或完整recipe；可选ratio也因分母可负/零而不授概率或稳定性。固定head宽度的state不随长度增，不使训练所有位置/chunk、矩阵merge、投影/FFN和反传免费，实数代数相同更不等有限精度逐位或实测吞吐。真实长程任务、数值/内存与完整预算须另验；mask/merge、支持或净质量不合时，保普通线性state、局部/显式Attention或hybrid，不由更高阶名称批准无限记忆、严格更强可学能力与服务净速。
+<!-- source-family:SF-2025-ARXIV-2510-27258 -->
 
 固定状态还可以增加 recurrent feature order 提高表达容量，但这会把随序列长度增长的 KV 成本换成随 head
 dimension 快速增长的 state、kernel 与数值成本。二阶 feature 的 state 对 sequence length 可保持固定，却可能近似
@@ -815,6 +1084,10 @@ provenance、稀有 token retrieval 或成熟 runtime 更重要时继续合理�
 
 纯 recurrent state 把历史压成固定向量，容量稳定却难以保留稀有实体；完整 Attention 保留每个 token，检索精细却让计算和 KV 随长度增长。中间分支不按 token 等距保存，而由模型识别 distinct item，仅为少量 item 分配可寻址 cache，并让 recurrent state 承担其余背景。它获得了稀疏召回能力，也引入 item identity 漂移、写入冲突和 cache miss；当历史短或所有 token 都可能关键时，完整 Attention 仍更可靠。
 
+保留可寻址item之后，还要区分“当前读出权重为零”与“影响已被删除”。一条[受限支持向量记忆分支](https://arxiv.org/html/2607.12204v1#S3)对冻结keys维护带固定box参数C的门控解：reserve的系数严格为零，条件满足时驱逐它不改变这份解与读出；active item则须沿decrement路径重解，不能仅把旧系数乘小。比较对象应是相同C、相同求解规则在保留集合上的重算，不能随剩余长度重新标定C后再宣称同算法遗忘。<!-- source-family:SF-2026-ARXIV-2607-12204 -->
+
+这份资格只限可行、唯一且数值有效的冻结状态分支，不随“exact”名称扩到模型权重或后续派生keys。fp64维护路径与ridged batched训练不同，当前chunk的raw-cache mask也没有long-range SV证书；重复keys上decision function相同更不能替含values的读出签字。维护逆矩阵、病态去重与重算增加费用，margin集合清空的已知edge仍需生产处理；受测实现慢于普通softmax，大模型训练收益未闭。条件不合时保普通Attention或更完整历史，保守重算并另验隐私，而不以局部删除替代全模型遗忘。
+
 #### 容量诊断不能由结构或静态权重直接推出
 
 保留 item、扩大 rank 或改变 state 形状，描述的仍是可用资源；是否真正保存并读出了信息，还要观察状态在具体输入下的行为。
@@ -833,8 +1106,6 @@ Selective SSM 的 state 诊断也不能只看训练后静态权重。输入相�
 
 ## 将写入变成学习过程：Test-time Memory 的目标与生命周期
 
-内部memory先要区分训练期学好的知识分支与请求期间可写的状态。可以在离线把前一chunk检索到的embedding当监督，训练causal predictor生成下一chunk共享的memory，再用逐token/head gate送入冻结backbone的中间层；推理时不查原datastore。[DFM的有限分支](https://arxiv.org/html/2610.25100v1#S3)改变的是知识注入与共享监督粒度，不是持久保存本次用户经历，预测向量也不带原始source的事实权限。省去online search仍支付额外参数、预测/cross-attention和语料更新训练；target构建少读items还包含top-k变化，不能全归chunk或称无损。骨干冻结仍会改变输出且局部QA可退，具体prompt-only评价不证明任意生成中的持续更新。语料变化、可引用性或质量不合格时，保留原backbone、显式历史和可追溯RAG，不让内部memory预测代替当前证据核验。<!-- source-family:SF-2026-ARXIV-2610-25100 -->
-
 Attention 保存可直接寻址的 token history，线性 RNN/SSM 把历史压入固定大小状态。Test-time
 neural memory 提出另一条分支：把 memory 本身做成可在线更新的参数化模块，用当前输入产生
 的 prediction error 或 gradient 作为“surprise”信号，再通过 momentum 与 forgetting/
@@ -844,6 +1115,12 @@ Titans 是这一分支的具体架构案例；MIRAS 则把 sequence model 拆成
 architecture、attentional bias、retention gate 与 memory learning algorithm。这个抽象的长期
 价值在于，它把“长上下文”从选择哪些历史 token 扩展为“谁拥有历史状态、用什么目标写入、
 怎样遗忘、怎样更新”。
+
+把最小在线写入目标写出来，可以看清它与前面delta规则的联系：对当前已允许观察的 `(k,v)`，取 `loss(W)=0.5*||Wk−v||²`，一次普通梯度更新得到 `W_new=W+eta*(v−Wk)*k^T`。这是指定线性memory与平方目标、单步更新下的等式；换成MLP、多个内环步骤、动量或不同正则后，就要重新定义实际读写算子。训练得到的初始化和更新规则属于模型资产，请求期间变化的W才是当前记忆状态。
+
+### 训练期知识与请求内状态的不同更新时标
+
+内部memory先要区分训练期学好的知识分支与请求期间可写的状态。可以在离线把前一chunk检索到的embedding当监督，训练causal predictor生成下一chunk共享的memory，再用逐token/head gate送入冻结backbone的中间层；推理时不查原datastore。[DFM的有限分支](https://arxiv.org/html/2610.25100v1#S3)改变的是知识注入与共享监督粒度，不是持久保存本次用户经历，预测向量也不带原始source的事实权限。省去online search仍支付额外参数、预测/cross-attention和语料更新训练；target构建少读items还包含top-k变化，不能全归chunk或称无损。骨干冻结仍会改变输出且局部QA可退，具体prompt-only评价不证明任意生成中的持续更新。语料变化、可引用性或质量不合格时，保留原backbone、显式历史和可追溯RAG，不让内部memory预测代替当前证据核验。<!-- source-family:SF-2026-ARXIV-2610-25100 -->
 
 单份可写 memory 与冻结的初始化把状态分成快、慢两类，在一段输入只需要一个适应节拍时很直接。若不同信息需要在不同时间跨度上积累，还可以把多个可学习 memory 模块按各自的参数更新频率组织起来，而不是只增加网络深度或多存几份 bank。[Nested Learning 的机构披露](https://research.google/blog/introducing-nested-learning-a-new-ml-paradigm-for-continual-learning/)把各组件的 context flow 与 update rate 作为这一选择的描述方式，CMS 则以不同更新频率的模块表达连续的记忆时标。这里增加的是“哪些信息由哪个可学习状态、以多快的节拍写入”的设计轴；较慢的参数更新不等于对一个 context buffer 作 EMA，也不会自动把模型内部状态变成可追溯的外部事实记录。
 
@@ -859,6 +1136,17 @@ architecture、attentional bias、retention gate 与 memory learning algorithm�
 或 binding 假设改变，等价关系也可能失效。普通 KV 在精确 token addressing 时仍合理，外部 Agent Memory 仍由
 第77章治理。
 
+写入目标也可以是已经观察到的下一token所产生的同层hidden，而非局部重建聚合：以当前MLP激活作key，经已训练投影把下一位置状态作value写入down-projection fast weight。[受限NTP条件分支](https://arxiv.org/html/2606.21803v1#S3)训练只让后续chunk读取此前chunk的写入，且舍去跨chunk末token配对，因此目标不会回流到自身预测；它不是原NTP交叉熵的直接参数梯度。推理改在已见prompt的有限后缀上解带ridge的完整回归，再只影响Decode，原prompt KV不重算，答完恢复权重；共同target不等训练outer-product与推理solver同一目标。去whitening可崩溃，部分短窗检索与通用任务仍反退；持续预训、投影、prefill中间量、Gram求解与请求reset均付费。支持、数值或净质量预算失配时，保冻结MLP/原KV、较弱写入与显式回读，不把closed-form或未来已知监督签为免费、无限记忆和无损适配。<!-- source-family:SF-2026-ARXIV-2606-21803 -->
+
+
+请求内写入也可以不逐步反传主网，而由预先训练的 control network 调节局部 plasticity：主网络保留 fixed 与 plastic 两份连接，control 读取 hidden 和已经获得的 correct 反馈，给出 scalar gate，使 pre×post×gate 决定局部更新。[AutoHebb 的受限分支](https://arxiv.org/html/2610.40757v1)把每次经历的局部写入与外层训练分开；control 和 fixed weights 仍通过带标签的 BPTT 学习，不是整个体系免梯度，在线反馈的可得时点也不能省略。<!-- source-family:SF-2026-ARXIV-2610-40757 -->
+
+关联与 outcome 可由不同 plastic 层承载，但有限比较不证明所有任务至少需要两层。理想化收敛还依赖可分、步长、近正交/对称支持与持续出现的训练事件，不能直接传给原网络或任意有限 episode；更大任务仍会退化，元训练中的测试更新也是特权。Plastic state/reset、控制反馈、BPTT 轨迹和全部任务回归均计费；反馈、支持或保留能力不合时，保原 delta/TTT、显式历史和固定网络，不把局部可塑性批准为无限知识或已接入 Transformer。
+
+调制状态也可以组织成独立的事件集合，而不只是一张持续更新的plastic矩阵：每个对象携带payload、类型、位置、寿命和内部状态，经发射、迁移、停靠、释放与衰减，在到达位置改变activation、参数、局部更新规则或memory。[Neuro-Vesicles的设计提案](https://arxiv.org/html/2512.06966v1)把“如何传递调制”和“到达后改什么”分开，使事件状态及其生命周期成为网络状态的一部分；这不是普通Attention的精确重写、已接入Transformer或经过性能验证的新长上下文能力。实现这种离散分支须共同声明事件身份、更新次序、释放目标与reset，有限寿命也不自动限制持续发射下的总population。若改用连续density训练，还须先区分content总量与每对象均值、补齐非负性/离散化和梯度语义；原印式将mean称作contentsum后再乘density，不能直接授已核等价或唯一可执行近似。全部事件驻留/路由、发射与释放网络、轨迹控制/训练和独立任务回归都付费，稀疏事件不当然比tensor便宜。状态、训练支持或预算未验时，保固定conditioning、较简单局部plasticity/显式历史与原网络，不由生物类比、可微名称或有限寿命批准稳定训练、无限记忆和硬件净收益。
+
+<!-- source-family:SF-2025-ARXIV-2512-06966 -->
+
 历史写入还可以由预先训练的递归模块完成，而不在每次请求中更新基座权重：窗口内保留原K/V，只有出窗K/V进入固定容量state，当前query分别读取近端attention与压缩记忆后相加。冻结原骨干，以full-attention teacher的输出分布训练新增模块，并在训练中随机改变窗口，能够把“哪段历史被压缩”和“新增路径怎样消费它”一起适配。冻结的是模型参数，不是请求内state；它也不同于将每条历史保存到外部可审计Memory。
 
 [受限AHN对照](https://arxiv.org/html/2510.07318v1#S3)中，平均长任务可以改善，exact recall却几乎仍是window水平、远低于full attention，故压缩不等逐字信息无损；较小梯度也不能证明相应token已被完整存储。Teacher前向、模块训练、双路径状态和长短任务回归均付费，矩阵乘FLOPs估算省略部分算子，不代表端到端速度或SLO。任务需要精确证据、模块消费失准或净费用不合时，保留原full/window attention、显式历史或外部检索，不由冻结base批准任意context的免费插件。<!-- source-family:SF-2025-ARXIV-2510-07318 -->
@@ -866,6 +1154,8 @@ architecture、attentional bias、retention gate 与 memory learning algorithm�
 单个 chunk 的重建更新可能迅速覆盖较早关联，因此写入目标之外还可增加一次 consolidation：先按当前数据更新 fast weights，再按逐参数 importance 把它们拉回较慢的 anchor；streaming EMA anchor 随历史缓慢移动，而 importance 可由更新幅度或更新与漂移的乘积作代理。这不是把多个 memory 模块设成不同学习频率，也不应把这些代理直接叫真实 Fisher。它用额外 anchor/importance 状态与修正计算换取保留—可塑性的可调接口，anchor 仍是参数参考，不是可追溯事实记录。<!-- source-family:SF-2026-ARXIV-2604-07350 -->
 
 [Fast Spatial Memory 的有限重建对照](https://arxiv.org/html/2604.07350v1#S3)支持小 chunk 下研究这一分支，未证明无限序列、不遗忘或 action-conditioned dynamics。过强修正可能压制新信息，未受硬界约束的步长也可能越过 anchor；稀疏视图和 importance 失准仍会退化。训练、每 chunk 梯度、两份状态与后续读取都计费，更多可用 frames 不是所有场景端到端更省。需共同绑定 chunk 人口、更新/修正次序、anchor cadence 与 reset；历史变化、质量或预算失败时，保留原 TTT、较大 chunk、显式历史/几何 bank 与重观测，不让记忆正则取得事实或删除语义。
+
+若适配目标只想保留近期视频影响，还可在 frame 入窗、尚未适配时缓存其 feature，离窗时用时间条件化恢复把当前输出拉向这份旧 feature，再按预测残差与历史相似性决定是否继续更新。[FFN 的受限 TTT 分支](https://arxiv.org/html/2606.26515v1)由此改变遗忘 target 与更新时机，不是精确撤掉旧梯度或求出同一滑窗最优，更不等隐私删除；比较真实下一 frame 的 surprise 至少引入一帧 lookahead/延迟，不能与 strict-causal 路径同权计价。旧 feature 的参数版本、buffer/窗口、skip/恢复次序与实际可见帧须共同保存，未闭的阈值/聚合不补成完整 recipe。冷启动、前瞻、feature 驻留、恢复/适配梯度和任务回归全付费，单步时间须对实际采样率结算而非授高 FPS；未来帧不可用、旧目标失配或净质量费用不合时，保原 TTT、较短明确窗口、固定 encoder/显式回读，不由只触及少量 frame 批准总内存常数或无限时长可靠。<!-- source-family:SF-2026-ARXIV-2606-26515 -->
 
 写入目标也可以来自已经执行的历史读取，而非直接重建每一对 key/value。一个受限分支保留有界 episodic buffer 处理例外，以连续状态承载背景，再把反复检索得到的输出作为停止梯度的 teacher，训练低秩 semantic adapter 近似这些读取；router 选择何时仍调用 episodic 路径。这样，“是否少检索”与“被省去的读取能否由参数近似”成为两个必须联合验收的问题。[CRAM 的必要方法与反侧](https://arxiv.org/html/2602.12204v1)中用于衡量近似质量的 q 本身仍依赖真实 retrieval output，不能据此宣称部署 gate 无需读取便能免费获知误差。检索次数减少也不保证整体状态可用：局部 dynamics 和 activity 任务发生质量退步，attention reduction 并非端到端时延。buffer/连续状态驻留、teacher 检索、adapter 更新、评分与路由均计费；重复模式不足、分布变化或误差不可校准时，保留真实 episodic 读取、固定路由和原 Attention，而不是把 learned 近似当事实证据。<!-- source-family:SF-2026-ARXIV-2602-12204 -->
 
@@ -906,8 +1196,8 @@ hidden states
 
 因此 runtime 必须把 fast weights 当作 request/session-owned mutable model state：identity 至少包含 model
 revision、initial state、chunk/order、update rule、precision 与 reset/checkpoint boundary。Batch 中无意共享会
-造成跨租户污染，失败重试若从错误状态继续也会改变输出。Attention 在短上下文和精确 token provenance 上
-仍更可靠，外部 RAG/Agent Memory 在 ACL、delete 与引用要求下仍更可控；sparse fast weights 只补充模型内部
+造成跨租户污染，失败重试若从错误状态继续也会改变输出。Attention 在短上下文和逐 token 寻址上
+仍更可靠；精确 provenance 还需原文、位置与来源绑定。外部 RAG/Agent Memory 在 ACL、delete 与引用要求下仍更可控；sparse fast weights 只补充模型内部
 低 FLOPs 持续写入这一分支。
 
 ### 写入目标的有效期必须覆盖状态的使用期
@@ -926,6 +1216,10 @@ state before chunk k
 这会让训练目标更贴近 state lifetime，却增加 delayed credit、跨 chunk replay、reset boundary 和 online update cost。
 同一 sequence 不同 prefix 的 relative reward 也不等于原始 same-prompt GRPO；normalization population、state version
 与使用窗口必须写入 objective identity。短状态或写入作用可立即验证时，local loss 仍是更稳定的旧方案。
+
+不保留过去activation的反传图，还可改为在查询时重建旧输入，再训练一条局部代理，而不只截断原梯度：写key/value时另把输入向量存入关联权重，query按相同匹配权重读出输入的加权重建，由当前慢投影重新产生输出并接收监督。[受限MHN分支](https://arxiv.org/html/2511.04593v1#S3)据此训练慢query/value投影，key另用查询—重建key对齐；这不是跨过去写入步骤求导，也不证明恢复了原BPTT梯度。重建的噪声、winner碰撞和训练代理与实际读出不同，都可能让当前代理下降而真实读取退步；已知有限符号上的防碰撞投影不自动扩到开放输入。证据仅四类不重复符号/短context的模拟，快权重逐序列重置，比较容量、学习率和初始化亦不同，不能签无限记忆、生物实现或LLM净加速；原文部分更新/梯度印式未闭，不作可执行recipe。输入备份、关联写入/读回、局部重训与独立实际读出回归共同计费；重建、身份或质量不稳时，保留显式历史、较长反传窗口或原受限局部目标，不让一份可读记忆替慢表征学习与真实任务验收。
+
+<!-- source-family:SF-2025-ARXIV-2511-04593 -->
 
 外环训练还要区分“实际执行了多少次写入”与“保留多长的梯度路径”。[一种低秩context适应分支](https://arxiv.org/html/2507.06415v1#S3)冻结base，以context语言建模更新adapter，再按更新后的问答表现学习其初始化；为节省meta-training反传图内存，仍执行全部内环更新，却只对最后一段更新保留计算图。这截断的是初始化如何收到早期写入的credit，不是把早期context从已更新state删除，也不保证压缩后任意未来问题仍可回答。写入步数、梯度保留窗口、adapter与optimizer状态、读取目标和reset须分别绑定；少存graph不等少做forward/gradient或推理免费。受限合成任务与小模型对照也不隔离全部收益来源，先产supporting facts的训练目标不能与直答基线混为同一输出协议。meta-credit截断造成质量退步、首读预算不足或需要精确引用时，保留较长反传窗口、显式历史与外部检索，不把有损参数记忆当事实或删除凭证。
 <!-- source-family:SF-2025-ARXIV-2507-06415 -->
@@ -949,8 +1243,11 @@ context evidence + initialized memory state
 隔离时，单次 forward memory、Attention 或外部 RAG 仍更合理；只有预计重复读取、收益可测且 reset/rollback
 明确时，显式优化的 context state 才可能跨过 break-even。
 
+摊销条件可以直接写成 `C_write + N*C_read < N*C_full`：左边是一次优化写入加N次读取，右边是原路径N次完整处理。只有 `C_read < C_full` 才有有限的成本摊销点，而且必须先满足相同质量要求。准备、状态搬运、重试和失效后的重新写入都计入对应成本；较小的state并不单独证明首次读取延迟更低。
+
 这并不是免费的无限上下文。在线参数更新增加 write compute、数值稳定性、污染与 session
-reset 问题；压缩后的 memory 也不能提供 Attention 那样逐 token 的精确 provenance。作者在
+reset 问题；压缩后的 memory 也不能提供显式 token history 那样的逐项回读接口。Attention 的逐 token 寻址
+也不单独提供 provenance，仍需保留原文与来源绑定。作者在
 特定规模和 benchmark 上的结果只证明该设计值得继续研究，不能证明它已经替代 Transformer
 或外部 RAG。
 
@@ -984,6 +1281,10 @@ chunk identity
 → exhaustive-task bypass or fallback
 ```
 
+固定大小state除了靠gate决定写什么，还可以在训练目标中明确“为哪类未来保留什么”：用state预测所声明的未来量，同时以信息瓶颈代理限制它携带的输入细节。辅助decoder或互信息上界把压缩压力接到表示学习，不是运行时自动知道哪些旧证据以后永远无用。预测目标、未来horizon、压缩系数与辅助模型共同决定保留偏好；对均值预测足够，也不等对完整未来分布或任意后到query充分。
+
+[MPS-SSM的受限对照](https://arxiv.org/html/2508.03158v1#S3)采用有限权重的预测—压缩联合目标；较强压缩可以抑制所测噪声，也会损害clean任务，MSE小和辅助重构不授严格最小充分性或不变性。应分别验原始质量、声明扰动和未见未来查询，计入辅助decoder、系数搜索、训练及完整状态更新费用；噪声假设或目标支持失配时，保较弱压缩、原SSM/hybrid、显式历史与必要回读，不让固定state自行取得证据充分或停止资格。<!-- source-family:SF-2025-ARXIV-2508-03158 -->
+
 ### Recurrent State 的控制信号不能取得 Truth Authority
 
 内部低维 state 可以提出 evidence activation、继续迭代或停止的控制信号，却不能证明当前答案正确或证据已经充分。state detector、更新规则、stop threshold 与模型版本必须共同校准；误判会造成漏读、过早停止或无效循环。<!-- source-family:SF-2026-ARXIV-2609-16055 -->
@@ -999,7 +1300,22 @@ reset、checkpoint、migration、isolation 与 provenance 之间可验证的组�
 
 线性 Attention、SSM 与前面的 delta-rule memory 都把增长历史换成受限状态，但它们的写入、遗忘与读出规则不同，不能仅凭“recurrent”合并成同一种模型。压缩状态负责背景积累，少量完整或局部 Attention 层负责显式读取，便形成 hybrid 的基本分工；完整层保留多远、局部窗口多大，仍决定哪些历史可以直接访问。
 
+[Megalodon](https://arxiv.org/html/2404.08801v1#S3)让 attention 直接读本块，块间传复数 EMA 的末态和时间归一化的累计统计量。前者传递衰减后的序列信息，后者让下一局部块使用一致的历史归一化，不必搬整段历史 K/V；合并仍需遵守块起止与递推顺序。训练对照里，额外状态在短上下文会有损耗，较长序列才可能由局部 attention 摊回；更长文本上较低的困惑度不是远端 token 可逐个读取。<!-- source-family:SF-2024-ARXIV-2404-08801 -->
+
+也可以把跨块记忆写成可由普通 attention 读取的潜在槽。[TransformerFAM](https://arxiv.org/html/2404.09173v1#S2.SS2)用本层的旧槽和本块 token 算出下一块继续使用的新槽；本块 token 同时读旧槽、当前因果前缀和滑窗保留的旧块。这是注意力更新过的摘要，而不是复数滤波、被逐出 token 的原 K/V，或跨层任意共享。不需要为槽新增注意力权重矩阵，但作者仍学习初始槽并做 LoRA 适配；槽递推会增加块间依赖与运行费用，具体探针不能证明任意历史无损。<!-- source-family:SF-2024-ARXIV-2404-09173 -->
+
 这也保留了旧方案的成立条件：逐字引用、稀有关联和未知未来查询依赖完整历史时，显式 Attention 或检索仍合理；稳定流式处理、可压缩背景与长历史预算受限时，固定状态更有吸引力。Hybrid 同时支付状态更新和 KV 管理成本，需在目标长度、干扰和检索任务上验收，不从渐近复杂度直接推断吞吐或质量胜出。
+
+将多份文档pack进同一序列时，两类历史状态也必须在边界分别隔离：Attention的mask、SSM的递归carry与局部卷积history不是同一份状态。一个受限实现用position tensor标识文档边界，在递归指数中施加大负偏移，以极小carry近似重置；[Falcon-H1的报告域](https://arxiv.org/html/2507.22448v1#S2.SS2)提供这一工程分支，但“非常小”不应写成所有精度下严格为零。
+
+例如exp(-80)约为1.8e-35，低于FP16的最小subnormal，却仍高于BF16的最小normal；不能用同一个1e-45阈值证明二者都已清零，实际算子和累积精度还会改变舍入。即便递归carry足够小，也须另验卷积和Attention是否跨文档读取，并保pack位置、状态初始化与精度的共同身份。边界标记、reset算子、双状态维护与独立跨文档回归均计费；隔离未证或质量回退时，保显式逐文档reset/不跨文档packing与原mask，不由近似指数衰减批准整个hybrid严格文档独立。<!-- source-family:SF-2025-ARXIV-2507-22448 -->
+
+两种状态的组合还需说明本层的信息流：级联block先让一路更新表示，再将结果交给另一路；parallel block则让两路消费同一输入，保留独立输出后再融合。融合可以是平均、可训练投影或以一路输出作key/value的attention读出，因此“各有一半层”不定义同一个hybrid。[受限的Mamba/SWA对照](https://arxiv.org/html/2510.26912v1#S4)中，级联顺序、融合方式与FFN放置会改变短窗/长窗回忆表现；表示相似度或平均attention较高只提供诊断，不能证明两路已经学会互补或某种排列普遍最优。
+
+这也使架构和数据适配成为需分开的预算轴：在保持原预训练分布附近追加paraphrase回忆训练，可改善所测回忆/常识取舍，却不等所有阶段都适用，早期混入与某些专门recall数据仍可能退化。双路状态、额外聚合/FFN、teacher合成和持续训练都付费；相同参数或tokens不代表同FLOPs、wall-clock及服务延迟。受测430M/1.3B与有限2.8B适配不能规定更大模型的固定顺序；目标长度、召回或净预算不合时，保留原级联/较简单融合、显式Attention与外部检索，按完整模型的长短任务联合回验。
+<!-- source-family:SF-2025-ARXIV-2510-26912 -->
+
+Hybrid 的显式读出也可拆成方向与幅度，而不让归一化权重同时承担两种职责。[受限的三路 mixer](https://arxiv.org/html/2606.25156v1#S3)把非零的 attention value-sum 单位化，用有效匹配数量代理与 null sink 另给有界幅度，再加 gated-delta matrix memory；显式历史、匹配强度和有损背景状态分别消费。单位范数不证明方向或分布随长度不变，单步转移不扩张也不证明持续写入的总状态有界；零范数与数值规则仍需实现核验。有限小模型组合对照中，单独读出或只加 memory 不足，window/distractor 也可反退；每位数字命中率不是整条稀有关联精确恢复，多个配置更不等重复 seed。全局读取仍保留增长 K/V，并支付额外状态、训练、归一化与 kernel 费用；原文部分诊断口径未闭，不照录绝对稳定 recipe。目标长度、召回或净费用不合时，保留原 softmax/已验 GDN、较短窗口与外部检索，不把 PPL 改善批准无限精确历史或生产吞吐。<!-- source-family:SF-2026-ARXIV-2606-25156 -->
 
 同一层也可以让两类记忆在读取时直接竞争，而不先各自归一化、再用外部gate混合输出：只将滑出窗口的K/V递归写入固定slots，近期原K/V留在精确窗口，当前query对拼接后的两组keys作一次softmax。长期分支得到的总权重于是由两组logits的指数和共同决定，每个head与query都能改变分配；这与只看当前输入预测scalar gate不同。Token何时从窗口移入压缩state、slot容量及两路的位置规则，都是模型语义，不是只改缓存布局；有限slots仍不能无损保留任意远端细节。
 
@@ -1023,6 +1339,10 @@ retrieval 较弱，于是每七层 linear block 后保留一层 softmax Attentio
 
 冻结方向还取决于要先学会哪种能力。若任务同时要求顺序组合状态与按key回读，可以先关闭Attention对forward的贡献，让递归路径单独学习，再恢复Attention及共同训练；[延迟Attention的受限合成对照](https://arxiv.org/html/2510.00258v1#S2)给出与先冻recurrence相反的分支，而不是规定所有hybrid采用同一课程。训练至长度25的模10求和加关联回读有局部外推收益，但不同组合到75/100仍会退，且额外1500轮递归训练未与完整baseline计算量匹配，不能唯一归因shortcut已消除。阶段的forward可见路径、可训练参数、优化器与学习率及训练预算须共同保存，预训练、联合训练、双状态和两类任务回归都计费；任务、长度或净预算不合时保留原联合训练、另一冻结方向或已验显式/递归分工，不从小型LSTM任务推广全部SSM或自然语言模型。<!-- source-family:SF-2025-ARXIV-2510-00258 -->
 
+辅助Attention还可以读取尚未累积的写入提案，而不读取已形成的memory state：短窗先提出增量，让较长窗只在原始增量间计算有界纠正，再将纠正后的增量写入递归carry。一条[受限相位记忆研究](https://arxiv.org/html/2611.04902v1#S3)保留raw proposals作为Attention源，不把纠正值反复反馈；单坐标单步角度界却不限制累计状态或整网效应。它与加长state读窗改变了不同的信息流，参数和直接可见范围也不完全匹配，不能只凭较好外推归因某一个接口。
+
+验收时须分开训练梯度路径与运行时依赖：保持forward不变、只截断helper对原始提案的Q/K/V输入梯度，和在同checkpoint推理时关闭纠正，是两种干预。三层modulo-5逐位置监督中，上层纠正移除后仍大体保留较小seed差异，梯度截断只部分逆转；下层纠正却在推理时仍不可少，上层state读窗也能减差异。更长测试仍明显退化，故不证明通用credit-assignment因果、内部算法已吸收helper或自然语言记忆成立。全部训练/搜索、额外Attention与写状态、按长度/seed及checkpoint规则的回归都计费；外推或净预算不合时，保原局部递归、显式state读取或已验混合课程，不由单步有界或上层可移除批准全层删路。<!-- source-family:SF-2026-ARXIV-2611-04902 -->
+
 这条混合路线也可以从**训练预算**而非仅从推理 KV 出发。显式 Attention 擅长按内容回读，递归状态擅长顺序累积；“先更新状态，再根据该状态选择历史”需要两种能力组合，而不是简单把更多层换成较便宜算子。在限定深度、精度与复杂度假设下的形式任务及合成 state-based recall 中，混合可表达单一路线难以完成的组合；这不证明自然语言里的每项收益都由该表达性差异造成。
 
 因此架构验收应同时比较固定训练预算的质量与达到同一目标所需的 token/计算，再分解 recurrent 比例、放置、gate 和数值状态。受限 Olmo Hybrid 实验把大部分 sliding-window 层改为 GDN、保留周期性全局 Attention，在约 7B/6T-token 路线上取得数据效率证据，却调整了形状/recipe，部分代码、QA 与 held-out 指标仍退步；合成任务的负特征值收益也不能解释所有语言建模 scaling 差异。较少 token 不直接等于更短 wall-clock：新增状态、反向和 kernel 成本仍须测量。检索精度或已有执行栈更重要时，原 Attention 主线仍成立；只有质量—训练成本—服务状态三者共同受益，才值得替换。[混合架构、受控比较与消融边界](https://arxiv.org/html/2604.03444v1#S5.SS1)
@@ -1045,9 +1365,16 @@ hybrid layer layout
 → per-layer exact-access budget
 ```
 
+精确回取由softmax完成，也不说明前面的递归层只负责便宜背景：[受限hybrid干预](https://arxiv.org/html/2611.01909v1#S5)在相同字典、不同查询的配对输入上，交换递归state或其末位置读出，可改变后续reader的query与目标。移除该块后最终答案仍正确，可能只是更晚的reader补偿，因此应分开核query构造、当前reader选择与终局答案，而不由零总分损失批准删块。跨模型转移还需要拟合表示对齐，并在多reader链上保持接口；反向替换仅部分恢复，单token合成检索也不代表自然语言模块可任意互换。所有双路运行、state/读口干预、alignment与独立任务回归均计费，路径、对齐或质量失配时保原组合与显式读取，不由可重定向或少量拟合批准无损裁层和服务净速。
+<!-- source-family:SF-2026-ARXIV-2611-01909 -->
+
 增加 Full Attention 比例能提高精确访问容量，却会恢复成对计算和 KV 流量；一味扩大高效层窗口也可能让这些层重复承担自己并不擅长的 retrieval。作者在若干 hybrid backbones 上的 scaling 与 probing 只支持这种职责分化在其训练合同内出现，不给出跨架构通用比例。短上下文、硬件无法高效执行异构层或任务要求任意位置精确回看时，纯 Full Attention 仍是更清楚的基线。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-15378 -->
+
+上述固定布局之外，还可以为每个 block 配对 Attention 与 SSM，让同一模型按 request 的上下文选择完整布局。为避免 Decode 中改路后发现所需历史状态根本没有构建，一条分支只在 Prefill 汇聚输入、逐 block 选择一个 branch，并把选择固定到本次生成结束；训练用两路 soft mixture、推理改为 hard routing，因此需要共同训练与回归，不能当任意旧 checkpoint 的免费开关。它改变的是每个请求的精确访问预算，不是逐 token 随时切换的无损动态结构。<!-- source-family:SF-2026-ARXIV-2610-37432 -->
+
+[受限 request-adaptive hybrid 对照](https://arxiv.org/html/2610.37432v1#S4)还揭示执行条件：shared FFN/norm 可保留整批处理，仅分开两路计算再合并，但 compaction、merge、profile 与异构 state 都有费用；GreenContext 的 SM 分区也不等普通 CUDA streams 自动隔离。相同文本 prefix 且此前各 block 的 branch history 一致，只保证当前 block 的输入 hidden 可复用；要复用本 block 产出的 KV/SSM state，还须本 block 的选择也一致。首次分歧时，应从该 block 的输入重算本 block 及后继，具体缓存责任仍由[第45章](../part-05-inference-system/45-why-kv-cache-speeds-up.md)承接。单H100、强共享article-prefix及指定batch的收益不批准未知arrival或tail-SLO，也不证明后续任务变化时原Prefill决定仍最佳。路由质量、复用支持或净费用不合时，保留已验固定hybrid与Full Attention；下面的逐层校准仍是另一种合理布局选择。
 
 把所有层统一替换成 recurrent 或 linear state，执行规则最整齐，却隐含“各层对精确 token 访问同样不敏感”的
 假设。逐层替换实验可以先测量该假设：若早层在移除 softmax 后质量下降更大、深层更能容忍压缩状态，则运行时
@@ -1070,6 +1397,8 @@ checkpoint + target workload
 层敏感性校准还可以用于选择随后重新训练的布局，而不是直接认证当前权重的转换结果。一个分支先冻结 midtraining 结束时的模型，只学习各层 full/sparse 混合系数，按系数选择稀疏层，再回到 midtraining 开始时的 checkpoint 重新训练所选布局。因此必须分别保存 selection checkpoint、训练起点、placement 与后续训练身份：旧权重即时替换的退步和重训后的结果不是同一个实验，也不能把结束时的层排序当作早期权重已经具备的能力。稀疏层的 sink/local window 不等于其余 full-Attention 层也只有固定窗口；校准与再次训练预算、异构 KV 和 kernel 成本仍要共同承担。任务或长度切片退步时，可扩大精确访问预算或回到已验收的 dense/fixed-hybrid 布局；重训路径与直接部署校准并存，不构成免费转换或普遍无损保证。<!-- source-family:SF-2026-ARXIV-2512-23966 -->
 
 布局探索也可细到每层的KVhead：训练时以hard-concrete gate混合full与sliding-window Attention，在逐层或全局约束下共同更新模型与分配，再硬化成固定布局继续训练。[受限ConSA分支](https://arxiv.org/html/2606.18056v1#S3)中soft mixture、gate非零的概率与最终FA/SWA基数是三份对象：`P(z>0)`可用于expected L0，却不是内部仍有连续质量时的`E[z]`；按参数符号硬化也不自动继承期望预算或无损性。应分别核训练目标/配置、实际硬head数、完整质量与KV/kernel执行，不能把fullhead比例直接当相同资源比例或任意长窗保证。匹配checkpoint/token训练预算的局部收益仍伴任务反退，改gate参数化/正则/硬化的对照也不独占为一个约束器的因果。搜索阶段混合求值、两阶段训练、异构缓存/编译与长短窗回归均付费，理论FLOPs不等端到端净速。硬预算、长度支持或质量不合时，扩大full访问预算、重校准或保已验dense/固定hybrid，不从可学习分配批准精确预算、所有头均可替或部署SLO。<!-- source-family:SF-2026-ARXIV-2606-18056 -->
+
+精确访问预算还可在同层的query-head之间分给显式历史与递归state，而不只在full和局部窗口之间选择。一条[受限head-wise迁移分支](https://arxiv.org/html/2606.20097v1#S4)用同长clean/corrupt答案的activation/path patch估计受测检索效用，留部分head为full Attention、其余转GDN；输出仍按原head索引拼接，先各自归一尺度再学习scalar，随后用局部hidden匹配、全局logit蒸馏与长窗训练修复组合。Patch效应绑定干预和读出，不认证低分head在任意任务都可安全替换，权重搬迁也不保持原函数；norm/scale、位置处理与KV扩展同时改变，不能只归因“发现关键头”。减少full头在高压缩比下损失复杂检索/推理，部分无norm或其他布局在个别任务更好，最终general均分也仍低于原base；显式KV与固定state共同驻留，head比例不等真实cache或吞吐比例。Patch校准、teacher/三阶段迁移、异构kernel及长短任务回归均付费，未披完整速度不由渐近计算自签加速。任务、head布局或净质量费用失配时，保每层较保守full预算、原固定hybrid或dense Attention，换checkpoint后重校准，不把retrieval小样本稳定当普遍能力证书。
 
 迁移目标也可以只是full、固定局部窗口与identity三种Attention路径，而不转换成recurrent state。先逐层暂时移除Attention，测当前checkpoint在指定任务上的损失，再在保留full层数的预算下搜索组合；单层敏感度只是初始化，层间交互仍要靠完整candidate回验。随后冻结MLP等基座，只以Q/K/V/O适配参数联合学习token目标及保留full层的teacher Attention分布，可以修复部分能力，但不把被移除层恢复成精确读取。仍保留full层就不能称整个模型渐进线性，也不能把SWA层固定窗口当全模型KV上界。[受限Qwen3-4B对照](https://arxiv.org/html/2604.22050v1)主预算40M tokens、10M只是消融工作点，部分质量仍下降；单A10、固定1024输入/输出的平均TTFT与并发吞吐不授长程任务或尾延迟保证。搜索、healing、异构状态与kernel都计费，任务/长度漂移或净收益不足时，应重做校准或回到原dense与已验固定hybrid，而不是沿用旧层排名直接替换。<!-- source-family:SF-2026-ARXIV-2604-22050 -->
 
@@ -1102,6 +1431,10 @@ kernel 规整性。实验比较还必须固定 optimizer、learning rate、训�
 
 [第19章的 depth-wise KV sharing](./19-kv-cache.md#depth-wise-kv-sharing-是-model-contract不是-runtime-eviction)已定义共享映射属于模型合同；这里进一步检查接收层能否消费该表示。同样的约束延伸到跨层 KV mixing：被复用的 K/V 不是“同一 token 的通用缓存”，而是由 source layer、projection、position、precision 与 receiver contract 共同定义的派生状态。若 runtime 只按 token prefix 命中，可能把旧 mixing topology 下的 cache 交给新模型路径。cache key 应绑定跨层连接与投影 revision；配置变化时失效重算。复用能缩短状态路径，却用更复杂的身份、训练耦合和失效规则换取收益。<!-- semantic-body-binding:SF-2026-ARXIV-2608-18486 -->
 
+跨层都需要历史，不等于每层都必须维护独立的可写memory。若已验证若干层保存的内容近似、但坐标框架不同，可以让一个指定层写共享recurrent state，其余层通过各自学习的read-map消费，再与本层滑窗读取组合。[一条受限混合分支](https://arxiv.org/html/2611.04327v1#S3)将写入责任与多个读取接口分开；表示相似或置零后暂不降分，只能支持候选共享，不能直接把一层状态交给另一层当作无损替身。Writer顺序、可见前缀、层映射与重置边界仍属于同一状态身份。
+
+训练与部署还可需要不同工作集：中间层memory有时帮助梯度传播，却在适配完成后才可移除，部署state较少不等训练也按同预算运行。局部output-matching loss下降可能伴完整质量崩塌，应同时验证语言目标、远距召回与原任务；有限两模型在更长上下文仍有反退。全部teacher transfer、训练state、写入/多reader与gate计算及独立长窗回归均付费，短窗不需额外memory、映射不稳或质量/净费用不足时，保原SWA、独立state或显式Attention历史，不由跨层相似签发通用无损共享。<!-- source-family:SF-2026-ARXIV-2611-04327 -->
+
 #### Output gate 不等于跨时间的 Memory gate
 
 跨层 routing 与前面的 memory transition 都可能用 gate 控制信息流，但不能因此与 gated softmax attention 混为同一机制。后者仍先计算标准 SDPA，再用当前 query 产生的 head-specific sigmoid gate 调节该 head output，可抽象为：
@@ -1122,12 +1455,20 @@ Local/Global 分工还能改变**加深网络时要保存多少历史**。把整
 
 它不是免费的深度：local state、循环 FLOPs、训练稳定性和一次性全局 KV 的表示瓶颈仍要计入，Cross-Decoder 共享同一历史也限制逐层重写 KV 的自由。短 Context、无需额外循环、或各层确实需要不同全局表示时，普通 Transformer、固定 YOCO 或不循环的 hybrid 仍合理。[受限 YOCO-U 实验](https://arxiv.org/html/2604.01220v1)只支持作者架构、模型与披露的训练/服务配置，不能把较低 KV 直接外推为生产吞吐或 SLO 胜出。模型层在此决定状态形状；第 45 章再管理其物理驻留和身份。<!-- source-family:SF-2026-ARXIV-2604-01220 -->
 
+各层也不必共享一份已经成形的全局 KV，可以共享一份能按需重建它们的历史表示。[GoldFinch 的受限分支](https://arxiv.org/html/2407.12077v1#S3.SS2)用前段递推层为每个位置生成窄 key code；持久历史只保存该 code 与 token ID。读取时，原 token embedding 与 code 共同生成共享的 proto-key，各 Attention 层再用自己的变换从 proto-key 生成 K、从原 embedding 生成 V。它不是从普通 checkpoint 的逐层 K/V 无损压缩，也不是固定大小递推状态：每个历史位置仍有一份记录。对该模型，固定 `G` 个全局 Attention 层时，只需让最后 `2G−1` 个 prompt token 走全模型以建立相邻时间步所需状态，故 Prefill 总量随长度 `T` 线性增长；每步 Decode 仍要扫描长度约为 `T` 的历史，并支付解码表示、临时缓冲与 Attention 成本。作者的小模型 PG19 对照中，不带位置编码的版本超训练长度后损失上升；窄历史适配、长程质量或完整 Decode 费用不合时，保留共享的成形 KV 或已验逐层 KV，不把持久字节节省当成吞吐保证。<!-- source-family:SF-2024-ARXIV-2407-12077 -->
+
 共享全局KV之外，还可以让部分接收层只读指定源层的compact memory readout，再由当前hidden产生的学习投影与门控融合；其他接收层仍保留全局历史访问。[受限decoder-hybrid-decoder分支](https://arxiv.org/html/2507.06607v1#S2)因此区分固定大小summary与精确history lookup，不把两者当同一种可互换缓存。Readout不是任意内部recurrent state，源层、normalization、projection与接收布局须随checkpoint绑定；被替换层的常数向量消费也不消除剩余attention的序列成本。有限对照中，短任务均分较好仍可伴长程回取变差，改门与norm的联合效果不证明单一最佳配方。状态读写、额外门/投影、训练搜索及全局KV仍计费；压缩来源失配、长程质量回归或实现不规整时，保普通cross-attention、已验固定hybrid和逐层状态，不把随机权重速度与另一路质量结果拼成生产SLO。
 <!-- source-family:SF-2025-ARXIV-2507-06607 -->
 
 另一种递归不重复执行整段网络，而发生在同一层的时间轴：过去位置的持久 KV 由该层输出派生；当前位置先以层输入形成临时 KV，计算完输出后才提交未来可读的持久 KV，避免当前 token 在同一步读取自己的循环结果。这给同层历史增加了有效计算路径，却仍为每个历史 token 保存状态，不能当作固定容量的 recurrent summary；训练时同层位置间的依赖和服务时的逐 token 提交也必须按同一状态契约验收。<!-- source-family:SF-2026-ARXIV-2604-21215 -->
 
 这一路线用时间依赖、临时与持久两种 KV 的身份和额外计算换表示能力，和 YOCO-U 的跨层共享并不互相替代。公开受限实验不能证明通用质量或推理 SLO 胜出；顺序依赖与全长 KV 不划算时，普通 Attention、跨层共享或前面的固定状态/稀疏分支仍更合理。模型层定义何时写入、写的是什么，第45章再负责物理驻留与失败恢复。
+
+### 共享结构的取舍还取决于目标任务与恢复预算
+
+共享全局 KV 在显存受限时合理，但是否保留它，不能只由预训练 loss 决定。不同层读同一表示与每层独立生产 K/V，可能得到相近的语言建模损失，却保留不同的后续适配空间。因而架构筛选除了核缓存大小，还要在目标 midtraining、SFT 与 Agent 任务上比较；相同训练 token 预算也不等相同 FLOPs 或完整训练费用。[一组大模型架构对照](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/resolve/af26e7869af601441d5cdf75a1272469ddc3d059/assets/technical_report.pdf)在相近 PPL 下观察到不同的 agentic 表现，知识型评价却没有同样差距；这支持任务条件化的架构判断，不证明所有 sliding window 或跨层共享都不合适。
+
+如果目标任务暴露了共享瓶颈，可以放开窗口，并让原先只消费其他层 KV 的层重新成为独立 producer。后一步需要补入 K/V 权重，例如从最近的已有 producer 初始化，再支付继续训练与目标任务回归的费用；仅改读取配置不能恢复尚未学会的表示。上述受限实验中，小规模模型经过完整恢复训练后可以移除更多共享；大规模模型没有相同的恢复预算，只做手术与 midtraining 时反而以保留 YOCO 更好，最终去掉窗口和部分跨层复用，却保留原 global 层的部分共享。因此应共同选择“要改变哪些连接”和“有多少预算修复它们”，而不是把小规模可恢复当作全规模应彻底取消共享的结论。需要回退时保留原 checkpoint 与已验共享拓扑；新增 KV、训练、初始化扰动和任务回归均须计费。下面的 dense→hybrid 转换是另一方向的分支，并非同一条必然替代路线。<!-- source-family:SF-2026-MISTRAL-LARGE4-TECHNICAL-REPORT -->
 
 ### 从 Dense Checkpoint 迁移到 Hybrid State Model
 
@@ -1148,6 +1489,10 @@ position rule 和 kernel identity；单层 MSE 也不保证端到端行为保持
 迁移数据不足或 runtime kernel 不成熟时继续成立。单 GPU NIAH/吞吐结果只能支持作者转换 recipe，不能证明
 任意 Transformer 都可低成本变成 hybrid model。
 
+替换整个 mixer 时，任务 logits 太晚才暴露哪一层丢失信息。可以先在相同的 teacher 层输入上，让受结构约束的 SSM mixing matrix 近似 Attention 权重，再拟合整块输出；复制兼容的 embedding、MLP、norm 和输出头后，最后用 teacher 的输出分布修正层间误差。[Phi-1.5 到 Phi-Mamba 的受限消融](https://arxiv.org/html/2408.10189v1#S4)显示，早期矩阵拟合可改善后续块对齐，即使后续训练又拉大矩阵距离。接近的是所测输入与目标，不是原函数等价。矩阵物化、teacher 中间量和 logits、阶段训练及长短任务复验均付费；只有黑盒答复而缺 teacher 内部量时，不能直接采用这条路径。若精确回读退步或净成本超出预算，保留原 Attention 或更保守的 hybrid。<!-- source-family:SF-2024-ARXIV-2408-10189 -->
+
+选层还可以先付一份短恢复预算，再问“替换后能否恢复”，而不把未经训练的移除损失当作固定重要度。[Apriel-H1的受限转换分支](https://arxiv.org/html/2511.02651v1#S3)先以整层移除后的任务损失筛起点，随后在当前hybrid上分别替换候选mixer、短暂蒸馏，再按恢复后的loss选择下一批；这两种probe的移除对象、评价目标与训练支持不同，不能混成同一真实层排名。完成一轮结构适配后，其余层的输入与互补关系已变，应重新测候选可恢复性，并绑定当前checkpoint、候选模块、恢复数据/步数、teacher及评价人口；较低短期loss不证明完整生成与长程回读已保持。复制Q/K/V/O只给初始化，后续全模型恢复、额外SFT与权重合并也须分别验收，不能全归选层策略。每候选试训、teacher前向、逐阶段恢复和完整长短任务回归都计费；单输入长输出的decode峰值不能替Prefill、真实batch与全部转换成本。排名不稳、精确回读或净质量预算不合时，保留更多Attention、原dense checkpoint或已验固定hybrid，不由一次低移除分数或较少显式层批准任意模型低成本转换与服务净速。
+
 同样复制 teacher 的 Q/K/V/O，也不等于新 recurrent block 已继承原来的记忆动力学：decay 决定保留时标，write gate 决定写入强度，output gate 又决定这份状态怎样进入 residual。[受限 GDN 转换分支](https://arxiv.org/html/2606.16429v1#S3)先由 teacher 的注意距离、entropy 与输出幅值给这些量提供初始化，再在相同 hidden input 上短暂对齐层输出；这些统计只是特定参数化下的启发，不是 softmax 与递推的精确等价。单做统计初始化仍可能质量很差，局部拟合之后也须全模型恢复；短任务或 PPL 接近 teacher 时，长上下文回读仍可明显落后。校准人口、保留 attention 布局、所有 gate 与恢复 schedule 应共同绑定，并支付 teacher 统计、局部训练和后续长短任务回归；少用 Stage-2 tokens 不等完整墙钟或转换成本同比下降。状态时标、校准支持或质量不合时，保留更多 attention、原 dense checkpoint 或更多恢复训练，不由较好的起点批准完整能力与固定内存保证。
 
 <!-- source-family:SF-2026-ARXIV-2606-16429 -->
@@ -1158,6 +1503,8 @@ position rule 和 kernel identity；单层 MSE 也不保证端到端行为保持
 迁移也可以不按整层决定留下 attention：同一 head 并行维护局部精确窗口与固定大小的矩阵 recurrent state，再用 data-dependent output gate 混合两者。局部窗口保留近期寻址，递归路径累积更长历史；受限构造复用原 Q/K/V，采用 512-token sliding window 与 4 个 sink tokens 配合 mLSTM，但不是原 full attention 的精确等价。每个 head 的 gate、窗口/sink policy 和两类 state 共同定义模型身份，不能仅以固定递归状态声称所有历史都能被精确回读。<!-- source-family:SF-2026-ARXIV-2603-15590 -->
 
 这类迁移先冻结原 embedding/MLP、用输出 MSE 拟合新增组件，再以真实 token CE 与预计算 teacher 分布的 KL 共同适配全参数；拟合接口与能力恢复分开验收。它增加双路径计算、distillation 数据和训练费用，有限 benchmark 的 tolerance recovery 不保证所有行为保持，长检索和 STEM 仍有反侧。可选的同 seed 专家权重合并仍接受第28章的共同 base、独立 holdout 与更新兼容责任，不等同推理 ensemble。编译/static-cache 的单 H100 微测也不授生产服务 SLO；迁移质量、状态接口或净成本失配时，原 dense checkpoint、逐层保留 attention 和原生 hybrid 继续成立。<!-- source-family:SF-2026-ARXIV-2603-15590 -->
+
+层内双路径不一定要为递归另加可训练的 gate projection。[Liger v1](https://arxiv.org/html/2503.01496v1#S3)继续用预训练 `W_K` 产生 key，并在其输出上做无参数聚合和相应门控变换，让同一权重也为递归状态的保留/衰减提供信号；不是把 K 从注意力路径移除，也不保证转换后的函数与原 softmax 等价。后续仍用 LoRA 恢复任务质量。混合块部署要同时维护固定窗口的 KV 和递归状态；若模型另保留全注意力层，不能从混合块推出全模型固定状态。门控、短窗口或长程回读的回归不合格时，保留显式 attention 或原 checkpoint，而不是把低迁移预算当作无损保证。<!-- source-family:SF-2025-ARXIV-2503-01496 -->
 
 既有checkpoint迁移为linear/MLA混合时，还可能先修改normalisation与位置接口：按校准集统计将QK归一化近似吸收到projection，将RoPE作用维与其余维分开，再只warmup结构变更部分，最后续训全模型。[受限迁移配方](https://arxiv.org/html/2606.15079v1#S2.SS1.SSS3)在这里省的是重建已有模型的起点，不是保持每个输入的原函数；用固定平均尺度替逐输入RMS与保留动态标量的代数路径不同，转换后PPL上升本来就需恢复。新增gate、投影布局、Norm处理、位置子空间与解锁阶段应随artifact保存，原公开mask口径未闭处不能自行补成可执行步骤。校准、分阶段训练、后续长短context能力与kernel回归全部付费，少量线性层或更低KV不能保证全任务无损；质量、数值或净预算不合时，保显式Norm、原dense/较保守hybrid与已验checkpoint，不由阶段loss恢复签发等价转换。
 
@@ -1226,6 +1573,12 @@ memory size、lookup 和 write cost 随历史增长；更粗 checkpoint 接近�
 这不是“既常数内存又精确回读”，而是把容量旋钮从 token 粒度移动到 checkpoint 粒度。Memory Caching 的实验
 支持该中间分支，但没有 production kernel、迁移、租户隔离和端到端 SLO 证据。
 
+保存边界也可以借句末标点形成，而不只按固定token间隔：在每个边界插入少量learned gist tokens，让它们读取本句原文与此前gists，后续序列再消费这条压缩轨道。[Sentence-Anchored Gist的受限分支](https://arxiv.org/html/2511.08128v1#S3)通过新增词表/输出头和继续训练学习这份接口，不是把普通句号自动变成无损语义摘要。每句固定gist数不等固定压缩率；极长句或无标点输入仍可能保留很大的原文工作集，短句密集时gist条数甚至可能超过原token数。边界、mask可见性、特殊token及模型版本须一起保存，标点切分并不是可靠的语义或标签oracle。
+
+质量也须分别测原token、跨压缩边界的预测和实际生成任务：新增gist容易预测，可以降低混合序列的PPL，却没有提高原文字质量；标签落在边界哪侧也可能大幅改变ICL读数。原有限模型的短任务、召回与长QA均有反退，不支持任意上下文近无损；完整mask物化又可能使长窗内存不可承受，较少可见历史不等已有专用kernel或净时延收益。全部继续训练、gist生成/驻留、mask与长短任务回归都计费；边界、原token质量或实际执行预算失配时，保较少压缩、原显式KV/固定窗口及可追溯外部材料，不由更低混合PPL、固定每句slot数或一个平均分批准无限记忆与服务加速。
+
+<!-- source-family:SF-2025-ARXIV-2511-08128 -->
+
 压缩slot还可以直接由后续任务的RL目标训练，而不是先生成一份被当作事实的文本摘要：将交互历史分段，只让当前segment读取此前summary tokens与本段观测，使后续reward的梯度经过summary通路。这里保存的是当前policy可用的有损计算状态；policy参数更新后，应重算summary及其KV，不能把旧权重生成的压缩状态无条件接给新policy。截断跨段反传能减少训练成本，却改变长期credit能到达的位置；累积summary仍增长，更多summary也不必更好。有限环境中的跨episode收益不证明新语义类别、任意长度稳定或精确回读，streaming位置偏移亦须另验。分段/可见性、policy版本、重算和梯度截断应一起保存，全部RL交互、summary重建与回归计费；任务、长度或状态兼容不合时，保较短已验分段、显式KV与可追溯外部历史，不把可训练压缩称为无限记忆。[RL压缩记忆的受限机制](https://arxiv.org/html/2510.19732v1#S3)。
 <!-- source-family:SF-2025-ARXIV-2510-19732 -->
 
@@ -1262,6 +1615,12 @@ Long Context 回答“窗口内能处理多少”，Retrieval 回答“有限窗
 外部状态也不必只保存原文 chunk。另一条受限分支先抽取事实，再把与特定层和模型版本绑定的 residual vector 存入外部库，查询时只重建命中的表示。它把 raw-context archive 压成可选择的派生状态，可能越过单次上下文窗口，却新增 extraction、routing、anchor、模型兼容和组合推理失败；activation vector 不是事实 owner，更不能替代原文证据。需要精确引用、多事实关系或跨模型迁移时，应回退普通 RAG 与可追溯原文。
 
 <!-- source-family:SF-2026-ARXIV-2609-12686 -->
+
+示范压缩还可以保留“适合这个任务的内部state候选”，而不把整批demonstrations每次放回窗口：比较带/不带示范时各head的activation差，先提议敏感位置，再在每个位置把context增强状态聚成有限候选，训练选择这些候选的离散参数。[STV的受限多模态分支](https://arxiv.org/html/2511.08246v1)部署时用各位置选定的候选替换原activation，而不是加一个统一方向或自动找回被压掉的原始示范。差大不证明该位置有正因果效用，按head取边缘最优也不等于对所有head耦合后的任务目标求得joint最优。
+
+冻结模型weights不等没有任务优化：候选选择仍可通过有标签的完整模型前向与REINFORCE训练，global selector亦不是每query的可靠动态路由。应共同绑定support示范、模型/层/head与token位置、bank/聚类和选择器、替换时机及标签切分；原main未闭的prefill/decode hook不能补成全token配方。全部成对context前向、状态提取/聚类、selector训练、bank驻留与新旧任务回归都付费，位置搜索更快不等完整流水线同幅降本。任务、hook支持或净质量失配时，保较少显式示范、已验单向量/不替换与可追溯原文，不由定长bank、无weight更新或较好短答分数批准无限ICL、无训练及通用迁移。
+
+<!-- source-family:SF-2025-ARXIV-2511-08246 -->
 
 Soft Context Compression 还需要把“压多少”与“怎样解码”分开。固定 ratio 最易实现、batch shape 稳定，
 适合信息密度相近的输入；但稠密公式、稀疏日志和自然语言冗余度不同，同一 ratio 会让一部分样本浪费
@@ -1312,8 +1671,8 @@ multiple states → deterministic merge operator
 merged state → query-specific finalization
 ```
 
-这不是无损压缩。它用较小、可合并的状态换掉逐 token provenance 和任意回读能力；正确性还依赖 state schema、
-merge 的结合律/交换律、数值范围和模型是否把输入正确映射到该 algebra。集合式 workload、分片并行且允许任务专用
+这不是无损压缩。它用较小、可合并的状态换掉逐 token 历史记录和任意回读接口；正确性还依赖 state schema、
+merge 是否满足重分组所需的结合律、是否允许重排（这才要求交换律）、数值范围和模型是否把输入正确映射到该 algebra。字符串拼接可以重新分组，却不能交换分片次序；可合并不等于可以任意重排。集合式 workload、分片并行且允许任务专用
 operator 时，它可以位于完整 context 与外部数据库查询之间；需要原文引用、任意 lookup、删除或 ACL 时，保留 raw
 history 与外部 authoritative store 仍然合理。模型只负责提出 aggregation state，执行器拥有 merge commit，评估则
 必须同时检查局部 state、跨分片 merge 和最终答案，不能只看最终文本碰巧正确。
@@ -1334,6 +1693,13 @@ Ring Attention 将长序列 blocks 分布到多个 devices。每个 device 持�
 - 训练与推理的适用方式可能不同。
 
 它把单卡 memory 问题转化为分布式执行问题。
+
+如果真正拖慢的是环上成批搬运 K/V，而不是长序列容量本身，可以交换哪一侧常驻。[TokenRing 的另一条分支](https://arxiv.org/html/2412.20501v1#S3)将 K/V 留在各自设备，让 Q 块经过各分片；分片计算局部归一化输出及 log-sum-exp，局部结果沿另一方向返回和合并。归并必须按同一 Q、位置与掩码规则结合局部统计，不能把已经分别归一化的输出直接相加。它没少算 Q–K 配对，只把通信转给 Q 与结果，并尝试重叠两个方向的传输与计算。
+
+选择哪侧驻留要看 Q/KV 头比例、结果形状、链路与调度是否能重叠；把消息改成两路并不保证总字节或等待一定更低。原论文的受限 A10 测量说明了拓扑敏感性，不等任意多节点、训练反向或“无限”上下文的保证。K/V 移动可被现有环有效隐藏、Q 或结果更大，或链路难以并行时，固定本地 Q 的低缓冲 Ring 仍合理。
+<!-- source-family:SF-2024-ARXIV-2412-20501 -->
+
+设备既可以沿一个维度复用数据，也可以分到二维计算块。Ring 固定本地 Query，不断接收另一侧的 K/V，缓冲需求低；当跨设备等待成为瓶颈，可以把 Q×KV 的逻辑块分配成二维 tile，让每台设备缓存并复用多个 Q 和 K/V 块。[Mesh-Attention 的有限对照](https://arxiv.org/html/2512.20968v1#S3.SS2)仍计算同一掩码内的 Attention，需要归并跨 tile 的部分统计和输出，反向还须把梯度归回原属设备。因此 tile 节约的是数据搬运，不是减少应计算的 Q–K 配对。它用更高的单层临时峰值换通信；所测 256 GPU 配置的等待仍占大头，GQA 缩小 K/V 后，相对 Ring 的收益也减小。应按显存、实际链路和掩码负载选择 tile；峰值装不下或链路优势消失时，保留低缓冲的 Ring，而不是追逐一次 attention 微基准的倍率。 <!-- source-family:SF-2025-ARXIV-2512-20968 -->
 
 ### 减少或分层管理 KV Cache
 
@@ -1386,7 +1752,7 @@ MLA 的 post-projection QK RMSNorm 可拆为可吸收到权重的静态部分与
 
 从扩大可见窗口出发，位置外推、Prefill 二次复杂度、KV 容量和信息利用率会成为相互制约的压力；具体先触及哪一项，取决于模型、任务与执行资源。因而后续方案不是同一条速度排行榜，而是多条条件分支：稀疏 selector 减少读取，sliding/prefix policy 保留不同类型的历史，recurrent 或 parametric state 把跨段信息迁出显式 token window。
 
-这些机制共同要求 context state 带有位置、可见性、预算、更新规则和 fallback identity。更小的状态换来更低 memory/compute，却会引入 selector drift、中间证据丢失、写入污染和训练—推理可见性不一致。需要完整回看、selector 未校准或状态语义变化时，应回退 dense context、检索或更大 KV；位置扩展本身不能证明模型真正利用了远距离证据。
+这些机制共同要求 context state 带有位置、可见性、预算、更新规则和 fallback identity。压缩状态或减少读取可能降低部分 memory/compute 成本，却会引入 selector drift、中间证据丢失、写入污染和训练—推理可见性不一致；总收益仍须扣除写入优化、额外状态与执行开销。需要完整回看、selector 未校准或状态语义变化时，应回退 dense context、检索或更大 KV；位置扩展本身不能证明模型真正利用了远距离证据。
 
 ## 本章在知识树中的位置
 
@@ -1430,7 +1796,105 @@ Long Context 不是一个模型参数，而是一组联合约束。位置机制�
 
 不同方案只移动特定瓶颈：位置扩展、IO 优化、稀疏连接、分布执行、cache 压缩与检索各有不同失败模式。正确决策必须同时看质量、延迟、并发和成本。
 
+维修日志至少已经带着可解释的文本位置；若下一次输入是维修视频或传感器片段，还要先问位置号来自哪个时间轴、压缩后能不能认出同一个部件。[第23章](../part-03-multimodal-world-models/23-multimodal-representation.md)接手的是这个表示问题，不是接着把文本窗口做得更大。
+
 ## Review notes
+
+- [NSA v1](https://arxiv.org/html/2502.11089v1#S3.SS3) → [v2](https://arxiv.org/html/2502.11089v2#S3.SS3) §3.3 式 (7)–(11)；只采用窗口支持集和选择块下标纠错，不由紧邻的 shape 说明或未声明的越界细节补全参考实现。未复现。见 [2025-03-01 Daily](../../papers/2025/03/01/README.md)。
+
+- `SF-2026-ARXIV-2603-23516` — [作者 03-18 技术文](https://evermind.ai/blogs/breaking-the-100m-token-limit-msa-architecture-achieves-efficient-end-to-end-long-term-memory-for-llms)、[03-19 Zenodo 精确正文](https://zenodo.org/records/19103670) §3、§4.1、§7 与[之后的 arXiv v1](https://arxiv.org/html/2603.23516v1)。仅采用文档局部位置、路由访问与请求位置分工，不采用较大储存规模作为有效上下文，不复制未复测的性能或复杂度外推。外部记忆长期留存仍归 Ch77，运行时布局与迁移仍归推理系统。
+
+- `SF-2025-ARXIV-2511-08246` — Daily2025-11-13补Nov12；sole R126 exact-v1 §2–3/Eq1–9/T1–5/§5首次必要有效复用，2+2+2=6，head敏感位置/聚类state bank→带标签离散selector与部署替换gap深入。保大差非因果、各head mode非joint最优、100-v400support/20token/H20及缺附录hook未闭、全部建bank/selector/完整前向费；88s只是位置搜索，不采98.5%全费/无任务优化或无限ICL。未核图像素/源码或复现；完整PRE/root精确碰撞/真实SAVE/fullselfread/同sole实际POST仅后到层，不预I/DAY。
+
+- [2609.36322v1](https://arxiv.org/pdf/2609.36322v1) 的图 2、§3–5 与附录 C.1 支持特定 stride 压缩的相位审计。固定长度的单 token NIAH、有限训练和干预并不证明任意任务、机制或服务代价；原始局部数字只留 [日报证据](../../papers/2026/10/01/README.md)，未复现。
+
+- `SF-2025-ARXIV-2512-20968` — [Daily 2025-12-26](../../papers/2025/12/26/README.md) 补 12-25，v1 §3.1–3.2/3.6–3.8、§4.1/4.4–4.7/T3/T5/Fig.9–10，3+2+2=7。只采二维通信复用与暂态显存反侧；Attention 层读数不是整模型或整训练，未核运行或复现。
+
+- `SF-2026-ARXIV-2611-22947` — Daily2026-11-19；exact-v1 §4–7/C/D，3+2+2=7，仅query-cluster proposal与确定性近似/成本域深入；不把去随机采样当总误差保证。保A100/FA2.3.6、小GPT2与vision蒸馏/不同recipe、clustering二次与traffic proxy、超16K外推和ADE反退；不推翻from-scratch hybrid，未核代码/复现。root R27证据/R29 PRE通过，actualPOST以后到独核为准。
+
+- `SF-2025-ARXIV-2508-03158` — Daily2025-08-07；exact-v1 §3.2～3.4/4 T1及C/D必要，2+1+2=5，仅训练期预测—压缩目标gap深入；保有限lambda/MI代理、MSE不等完整分布充分、clean反退与全部辅助训练费，未核代码/复现。
+
+- `SF-2025-ARXIV-2507-04239` — Daily2025-07-09窗July8，exact-v1 §2～6/Lemma4.1～4.2/B2/D/E必要，2+2+3=7；仅多项式对称坐标/expand-MMA与硬件布局差额深入，采用B2式27～31非负整数重数，不照搬式26binary笔误。保偶次实现、A100B8H12局部、LongCrawl64/BF16/RWKV7与额外token混杂、64K非compute-optimal、参数+state非实测等latency/完整Attention可能反超及全费；未核代码/复现，PRE/SAVE/自读/POST以实际为准。
+
+- `SF-2025-ARXIV-2507-03340` — Daily2025-07-09窗July8；exact-v1 §3.1～3.3/Alg1/4.2/T3～6/Limit，2+1+2=5，仅经验DoF→逐层宽度consumer gap局部深入。保最优q与iid/矩资格、实践有限Gram/max-head/省log/learned features不继承最优，T3与Pythia均值反退/计时非SLO及全费；未核代码/复现，PRE/SAVE/自读/POST按实际。
+
+- `SF-2025-ARXIV-2507-22448` — Daily2025-08-01；2+2+2=6，仅Jul31报告新增§2.2 reset真实数值反证域，May模型core不重计；R38标准必要。保exp(-80)与FP16/BF16不同范围、conv/attn分验/全费；21allocations proxy不授普适比例/净速。未核实现复现，PRE/SAVE/自读/POST按实际。
+
+- `SF-2025-ARXIV-2507-23632` — Fermat，Daily2025-08-02窗Aug1；[exact-v1](https://arxiv.org/html/2507.23632v1) §3–5必要，2+1+3=6；仅指数核无限递归展开与有限截断state差额局部深入。保d^n/无限阶资格、有限300M/2B/1024–4096实验、gate失稳/未完scale，不泛全部linear/SSM或服务净速；未核代码或复现。PRE/SAVE/完整自读/sole actualPOST以本日实际记录为准。
+
+- `SF-2025-ARXIV-2512-15653`；Daily2025-12-19补Dec18；2+1+2=5，exact-v1§3–7，R36；仅convbuffer+SSM共同初始化reader/分长度重构gap深入。保130M–1.4B/4–256/Pile200k282M/700heldout/EOS或300/A6000多周、重复计数可负/位置方向张力/790M可胜1.4B、precisionbatchtrainCIwallND/全费，未核代码；PRE/SAVE/自读/POST按实际。
+
+- `SF-2025-ARXIV-2512-08082` — Daily2025-12-11补Dec10；exact-v1 §3–6及E.4标准必要，2+2+2=6；仅MCL筛选人口-v分布等价测量及额外full/short读出成本gap深入。保oracle/阈值/采样条件、CAD反胜与短输入额外费；不采普遍历史可删、无损解码或服务倍率。未核代码/复现；完整PRE/实际SAVE/自读/solePOST以后到本日记录为准。
+
+- `SF-2026-ARXIV-2607-12204` — Daily2026-07-16补Jul15；[exact-v1](https://arxiv.org/html/2607.12204v1) §3.1–3.5/4/10，2+1+2=5，仅固定C/可行唯一冻结keys的gate解与删除对象差额深入。保fp64-vs-ridged训练、local mask非SV证书、duplicate decision非含values读出、数值误差/空margin edge及完整费用；不采通用加速/权重或后续派生state遗忘，不核代码或复现。root R7必要/R8真实owner/PRE通过，actualPOST依本日独核后到记录。
+
+- `SF-2026-ARXIV-2607-09052` — Daily2026-07-14补Jul13BJT，2+2+3=7；exact-v1 §3/A1–3、§4–5、§7.1–7.7/§9必要，二阶query-independent block descriptor与mass近似分责。保NSA复制非原结果、1.2B-v1.7B预算、NoPE/dense confound、RULER式SFT、rank/skew负反侧和traffic非端到端速度，未复现/核kernel。实际PRE/SAVE/唯一POST仅依本日canonical后到层，不预签。
+
+- `SF-2026-MISTRAL-LARGE4-TECHNICAL-REPORT` — W45，报告首次公开Nov02；采用官方immutable修订`af26e7869af601441d5cdf75a1272469ddc3d059`的§3、PDF p4–8。ORG研究者与root已分别核必要原文；仅采用任务条件下共享结构取舍、producer补建与恢复预算边界，不采用未核吞吐/全规模单因子归因。8e22完整恢复与8e23手术加midtraining的条件不同，最终仍保部分YOCO；未运行作者代码或复现实验。实际正文与邻接由本周独立复核验收。
+
+- `SF-2026-ARXIV-2611-07232` — Daily2026-11-07/Nov06，exact-v1；消费 SYSTEM 必要与独立 reviewer nov07_arxiv_training 实际通过的 owner/最小 PRE，仅本差额深入。正文保关键反侧/假设/全账及回退；未核代码或复现、不授普遍保证。作者真实 SAVE/全段双肩及本人注自读后交非 Source 作者 actual POST。
+
+- `SF-2026-ARXIV-2611-07552` — Daily2026-11-07/Nov06；exact-v1，消费 SYSTEM 对应必要证据及 nov07_arxiv_training 独立核准的具体 owner/最小 PRE，仅此差额深入。正文保有限配置、关键反侧、完整费用与回退；未核代码/复现或普遍保证。作者真实 SAVE/全段双肩/本人注自读后交该非 Source 作者 actual POST。
+
+- `SF-2025-ARXIV-2511-15244` — Socrates，Daily2025-11-21补Nov20；原2+2+2=6，exact-v1 S3–5/T1–2必要，仅小encoder尾query→固定latent→独立reader交接gap深入。当前官方对象6f30ac1的C3.py初始化/forward/chat只核projector/placeholder实际消费者，不回填Jan2026训练code/flags到2025实验；保重建precision非exact/QA、浮点slots非同bit/理论上界、较大N非逐点优/尾部错误与全编码训练解码费。不采百万token/无损/净速，未看Fig3 SVG路径像素/全部定性图/执行模型或复现；完整PRE/SAVE/fullselfread/same sole actualPOST仅本日真实层，不预I/DAY。
+
+- `SF-2026-ARXIV-2606-27705` — Daily2026-06-30补Jun29；exact-v1 §3–4/limits与必要D/E/H，2+1+2=5；sole R25首次必要/作者采用，仅层scale离线Bezier校准gap深入。保MMLU/摘要反退、200校准/500heldout、scale[1,2]与全搜索费；不授零监督/130k可靠/ServingSLO或RSM语义因果。未核代码复现，PRE/actualPOST依本日REVIEW。
+
+- `SF-2025-ARXIV-2511-14503` — Cicero，Daily2025-11-20补Nov19BJT；PAMM旧TOPIC4/Ohm有效AB与R6日界复用，sole R457正式必要前2+2+2=6、R458仅IV-A/B/C、R459分调用V-A/B1/C1–6/C8/VI与T1/2–6/8，由writer完整消费。保真实先后：旧及R457双SSM producer描述经R458原件明确纠正，PP是learned D维task向量broadcast到B/C，非另一SSM产prior；不删历史/追认原错误。仅task-router共享B/C experts+原linear+固定task prior→四向Hilbert SSM→inverse/sum-local-skip/stage-taskdecoder完整接口gap深入。TopK不授真实稀疏dispatch/仅K活跃成本，双softmax/归一/state初态/shape未补recipe，不授task间实时state交换/旋转不变/无负迁移。NYUD795/654/PASCAL4998/5105、ViT-B/L/四或五dense任务/40kiter B6/K9 of15，optimizer-loss配置引用InvPT、输入crop/HWprecision/checkpoint/seedCI/全wall-peak ND；T1与T2相同task值Δg1.86/2.76依baseline不同不拼。saliency84.51弱84.87、depth.5102弱.5096/normal18.52弱18.47/boundary78.10弱78.40，更多K/Hscan局部反退/PP非可加因果保。全部预训标签/各task适配、router/全expert-prior、scan重排驻留/skip-stage与全任务回归费保，未看Fig2/3/8像素/阶段表7/源码或新运行。完整PRE/SAVE/fullselfread/sole实际POST只后到真实层，不预签。
+
+- `SF-2026-ARXIV-2606-27791` — Daily2026-06-30补Jun29；exact-v1 §3–4/AppA，2+1+2=5；sole R19首次必要、作者实际采用，仅offlineFA层选择/prefill-decode权限差额深入。保allSWA→singleFA校准、answer/decode仍FA、64×37成本、64.6<73/非等效及HWprecisionND；不授KV减少/1354生产break-even，未核代码复现，PRE/actualPOST依本日REVIEW。
+
+- `SF-2026-ARXIV-2606-27538` — Daily2026-06-30补Jun29；exact-v1必要范围/反侧见本日SUPPLEMENT第三批，same sole R8首次必要、作者实际采用，原2+2+2=6，仅具体接口差额深入。正文保有限配置、全部代价和回退，不授通用精确、真值或净速。未核实现或复现；实际POST仅以后到本日REVIEW为准，不预签。
+
+- `SF-2025-ARXIV-2511-07830` — Daily2025-11-13补Nov12；writer §59与sole R87 exact-v1 §2–7/式1–2/表1–2/compact必要层有效，2+1+2=5，持久器件配置/快状态/输入节拍与readout接口gap深入。唯一MODEL-LONG-CONTEXT，不再提缺owner结构；只配置-v-状态-v-可训readout分责，保RchCov近似/局部bias、微米probe-v-纳米仿真、单合成/16state与更优error/energy反侧、训练归一/初始化及外围总费。不采普遍echo-state/LLM无损、1000倍全链能效或可量产，未核材料recipe/全像素/代码或复现。完整PRE/root精确碰撞/真实SAVE/fullselfread/同sole实际POST只据本日后到层，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-08128` — Daily2025-11-13补Nov12，exact-v1 §3/4Tables1–2/5/AppA/C/D，2+1+2=5，句界/可见性与原token测量gap深入。保Llama3.2-3B/FineWebEdu约4B、8A100/bf16、0.1/2/2B与3/30/30h单配置、Ng1recall100→1/Ng4QA37.3→32和cite30→20.4、短任务全反退、AppC ICL500对主文100口径、AppD部分compression ratio<1与128K完整mask内存；不授近无损/固定倍数或专用kernel/净速。未核代码/图像素/复现；完整PRE/精确位/SAVE/fullselfread/唯一sole实际POST仅据本日后到事实，不预签。
+
+- `SF-2025-ARXIV-2511-04593` — Turing，Daily2025-11-08补Nov07；exact-v1 §2/3/4、B.1/B.2全部及B.3报告口径/B.4直接域必要，2+1+2=5，仅query-time input reinstatement局部credit代理差额深入；2023CCN正式摘要同最低K-winner/retention机制先公开，不授本窗首创。保1-winner非K-winner融合、逐sequence reset/input projection已知符号、train WVx-tilde对report WVH、容量/学习率/初始化混杂及S4/S11/WQ-WK印式差异与全费，不采完整BPTT等价/无slot无限容量/生物或LLM性能。未独核B.5全推导/全部图/实现或复现；完整PRE/root精确位/实际SAVE/fullselfread/同solePOST只本日后到真实层。
+
+- `SF-2026-ARXIV-2611-00787` — Daily2026-11-04窗Nov03，2+1+3=6；[exact-v1](https://arxiv.org/html/2611.00787v1#S3)由root R304唯一首次必要实读Intro反例180–223、§3.1–3.3控制/构造306–461、§4.1–4.3谱界/条件567–750与结尾限制1320–1330，本人仅消费完整Source与PRE，不第二Methods。仅独立固定law/有限二阶矩的随机线性recurrence均方传播与rank1 aI2反例，不授最优attainment全分类/普遍实现、相关/输入依赖或非线性transition保证。保固定P/条件数与finitehorizon、全部采样重标/度量/轨迹误差费；root未全附录/实现，本人未核源码/复现。root实际Ch22 owner/三句窄PRE后，nov04_admission_calibration仅DMT第二完整段末追加三句，保原字与SF，另唯一marker/本人注真实SAVE；完整修改段、直接两肩与本人注已自读，实际POST待root，不预I或DAY。
+
+
+- `SF-2026-ARXIV-2610-41038` — Daily2026-11-03，2+1+2=5；exact-v1必要Source/R111 actualgap已独核，仅本日具名最小机制/条件，按root原精确双锚与段数SAVE+本人note；完整新增/直接双肩/本注自读后送唯一actualPOST。保直接反侧与全费，未核代码/复现。
+
+- `SF-2025-ARXIV-2511-02651` — Curie，Daily2025-11-06补Nov05；exact-v1 §2–5/Eq1–5及Fig1–4文字/图注首次必要sole R62，2+2+2=6，仅短恢复后的候选可替换性及当前hybrid逐阶段重估差额深入。保整层LOO任务分数≠替mixer短KDloss、初始化非等价、H1-27分支/额外SFT与merge、速度质量点分离及全部候选试训费用；不采完整MIL映射/最佳recipe、图点值或普遍净速，未核代码/像素/复现。完整PRE/实际SAVE/完整自读/solePOST依本日canonical后到真实层。
+
+
+- `SF-2026-ARXIV-2610-40757` — Daily2026-11-03，2+2+3=7；exact-v1必要Source及R77 actualowner独核；仅fixed/plastic/control三因子局部写与outerBPTT分责，保理想支持/任务扩展反侧与全费用。root原双锚≤2段+本人note后SAVE，完整自读/唯一actualPOST以后到事实；未核代码/复现。
+
+- `SF-2026-ARXIV-2610-41850` — Daily2026-11-03 窗 Nov2，2+1+2=5；official exact-v1 PDF 必要机制/LM评价/直接反侧见本日 canonical E4B，sole reader Source 与 R57 actualowner 已过。仅多 diagonal memory units 当前 state 的 Attention 读取、scan 算法/host 实现分责具体差额深入；保 λ 稳定性未证、LM反退/不等预算、无Flash FP32对照与完整费用，不采认知/科学应用或无限记忆，未核代码/复现。root仅授 PAM完整第二段后/Lie前两段及本人note；真实SAVE/自读后一次actualPOST以本日REVIEW为准，不预签。
+
+- `SF-2025-ARXIV-2510-27258` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.27258v1) §3–4.2实际有限和/merge，R51 §2–6必要与反例复用，2+1+3=6，仅无衰减二阶S/C/G causal输出/merge身份差额深入。保decay结合及serial冲突局部隔离、ratio零/负、数值与完整训练费用，不采第三阶完整正确性/strictly stronger/实测GPU吞吐。未核代码/内核/复现；完整PRE/SAVE/全自读/solePOST只本日canonical真实后到，不预签。
+
+- `SF-2026-ARXIV-2611-03200` — Daily2026-11-04窗Nov03；[exact-v1](https://arxiv.org/html/2611.03200v1) §2–4/6/A1/B1–3必要，2+2+2=6，选择信息集差额深入。仅采用校准 Q 候选→group chunk代表→原 page IDs读取接口；QShare strict-prefix 限制为本次公式推断，非作者原结论或复现。保 G1 不同工作点、RULER/MRCR未闭、build/输出变长/全费，不授省 KV 容量、完整 Pareto 或 SLO。root R12必要与实际 owner 窄授后真实保存；未核 artifact/复现，写后独核以本日 REVIEW 为准，不预日级完成。
+
+- `SF-2025-ARXIV-2510-27015` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.27015v1) §3–6/Th4.1/4.2/5.2、Lemma5.3与AppC必要，2+1+3=6，具体gap深入。仅全短输入一致/共同simulation统计与受限长串误差，保单层precision截零/周期/局部、平均Dirichlet-iid、双层position与指数norm/margin、有限合成实验及全部构造/训练费；不采§6反向epsilon措辞、有限trainset学习或任意BF16/无限context保证。未核全证明/实现/像素或复现；PRE/实际SAVE/全自读/solePOST只本日canonical真实后到，不预签。
+
+- `SF-2026-ARXIV-2610-41420` — Daily2026-11-03窗Nov2；[exact-v1](https://arxiv.org/html/2610.41420v1)必要核心/评价/直接反侧详本日canonical E2D。sole reader R15/R16 Source与R35 actualowner通过，root按B2D双锚仅授本两段及本人note。只采已核最小接口/边界，保直接反侧与完整费用，不授理论/性能/生产保证；未核代码或复现。actualPOST待本日REVIEW，不预DAY。
+
+- `SF-2026-ARXIV-2610-38578` — Daily2026-10-31/Oct30，2+2+2=6；root R37实际读exact-v1采用核心/评价/关键反侧与当窗公开/notice，作者复用有效必要，当前完整actualowner/双侧已亲读，只所报缺口深入。正文保人口/未证项、全部成本与旧分支，不授通用安全/质量/SLO，未核代码/复现。root精确窄授后真实SAVE，作者完整新增/直接双侧/本人note自读后交一次actualPOST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2026-ARXIV-2610-41994` — Daily2026-11-03窗Nov2；[exact-v1](https://arxiv.org/html/2610.41994v1)§3–4/3.4–3.5/Limitations，2+1+2=5，具体双目标依赖缺口深入。原NC由sole reader R25 actualowner核出未承载同activation下bias→transition联动而撤回；R14 Source有效复用，root另授2509-19633后/内部耦合前一段及本注。只采接口，保envelope/外推/真实任务反侧与全费；未核代码或复现，actualPOST待本日REVIEW，不预DAY。
+
+- `SF-2026-ARXIV-2610-38255` — Daily2026-10-31/Oct30，原2+2+2=6；root实际读exact-v1 §3.2–3.4/4及uniquev1/notice/Fri30组，作者复用其必要域，不冒称同附件亲读。仅nonlinear inner-gradient trajectory的并行近似接口，finiteN/readout/theory-recipe域与任务反退近正文，不采两步普遍精确/局部倍率E2E；未核实现/复现。依root双锚窄授真实保存、完整新增/直接双侧/本人注自读，待一次实际POST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2026-ARXIV-2610-42112` — Daily2026-11-03；exact-v1 III–V/VII/AppB，2+2+3=7。只采用树索引整体成本与深度累计选择预算的差额；保固定 p / 近全选双病理、NoPE 反例、256K 质量范围与 roofline 非实测边界。未运行实现或复现；Source/owner 已独立复核，实际写后验收见本日 REVIEW。
+
+- `SF-2025-ARXIV-2510-26182` — Daily2025-11-01补Oct31；MossNet exact-v1 §2–5/Eq8–13/A/T4/C2–3/T7–13/C5，2+1+2=5，参数expert→共同scan具体gap/等价反侧深入。只采输入相关投影生产接口，不采印式MHA等价、独立expert历史或无限容量；保router历史索引/矩阵积条件、总active预算/大模型SWA、短窗与吞吐反退及CPU-Q8/mobile表口径/全费。未核图像素/代码/复现，必要/PRE/SAVE/POST只本日唯一reader实际层。
+
+- `SF-2025-ARXIV-2510-26692` — Daily2025-11-01补Oct31；Kimi Linear exact-arXiv-v1 §2–6/T1–5与必要图说明，及[GitHub 858dba5对62b6d57的精确PDF纠正](https://github.com/MoonshotAI/Kimi-Linear/commit/858dba5ee09b7bf8a4830150528fa6ab0728e441)，2+2+2=6，重要纠正/真实gap深入。只采channel-alpha背景遗忘、row/column转置顺序与受约束chunk权衡，不采未闭索引配方/性能headline或普遍替代；保Eq3残余、1.4T与5.7T/批量协议分账、任务反退/预算与未披露执行条件。早GitHub/HF提交不证明公开可见，本日官方公告/纠正不证明全球first；未核代码/复现或作者看图像素，实际必要/PRE/SAVE/POST以本日唯一reader记录为准。
+
+- `SF-2026-ARXIV-2610-37432` — Daily2026-10-29；[exact-v1](https://arxiv.org/html/2610.37432v1) §4–6/8.1/8.3–8.4，2+2+2=6，采用接口深入。采用request固定route与当前block输入/输出兼容条件，保soft/hard训练转换、SM分区/状态费及shared-prefix局部负载边界；abs Morph/body Flex命名不一致，不造改名；root必要层/actualowner与修后完整PRE通过，R14实际完整新增/双侧/本人注POST通过。未核代码/复现。
+
+- `SF-2026-ARXIV-2610-37645` — Daily2026-10-29；[exact-v1](https://arxiv.org/html/2610.37645v1) §3/4.1/4.3–4.4及Table1–4；2+1+2=5，拟采用路由接口另作深入。采用低维完整二阶key矩与段内分布读出；训练2B+60M、额外state/参数及L增长复杂度限定。HTML附录损坏但未采用其recipe，未核实现/复现/Serving性能；root必要层/actualowner/PRE及R5实际两段/完整双侧/本人注POST通过。
+
+- `SF-2026-ARXIV-2606-25156`：Daily2026-06-26补Jun25；v1§3–5/T1–4/6必要，2+1+2=5。direction/magnitude proxy/matrix分责，保norm非length invariance、forcing/zero-norm、100configs非seeds、perdigit/短程反侧及全KV费用；诊断口径未闭不照recipe，未核代码或复现。root R20首次Source/actualowner/PRE通过，实际POST待核。
+
+- `SF-2026-ARXIV-2606-21562`：Daily2026-06-24补Jun23；复用同日必要Source，root R46实际owner差额与§23逐字PRE通过，2+1+2=5。只完整observed-prefix teacher→同shape recurrent memory监督，保teacher权限/全费用、非任意容量充分。未核代码/复现，actualSAVE及完整邻接自读后sole POST，不预签DAY。
+
+- `SF-2026-ARXIV-2606-21803`：Daily2026-06-24补Jun23；作者§18必要Source与root R39独立必要/owner/逐字PRE通过，2+1+2=5。仅已观察下一状态target、exclusive chunk与训练/推理solver分责，保有限后缀、原KV不重算、质量反退及全reset/求解费用。未核代码或复现；实际SAVE/完整邻接自读后交sole actualPOST，不授DAY。
+
+- `SF-2026-ARXIV-2606-20097` — Jun20补Jun19；v1 §4/5.1–5.9必要见A121，原2+1+2=5同层FA/GDN与迁移尺度gap深入。保patch条件/分母guard未齐、general协议省略、3:1与7/9:1反侧、cache.35-v.25与最终base更高，未授免训练/所有能力保持/速度SLO；未核代码/复现，PRE/SAVE/POST以后到。
 
 - `SF-2025-ARXIV-2510-21956` - Daily2025-10-29补Oct28；[exact-v1](https://arxiv.org/html/2510.21956v1)，必要方法/支持/直接反侧见本日EVIDENCE或sole reader记录。新增为线性核prefix/suffix的训练图物化接口；前面的S/z公式和后面的SSM仍各自完整，明确不是softmax无损替换。 未核实现或复现；PRE/真实SAVE/自读/actualPOST仅本日canonical后到记录，不由本注预签。
 
@@ -1614,11 +2078,11 @@ Primary-source 校验入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22874` — primary `arXiv:2606.22874v1`; Method=`arXiv:2606.22874v1 — §SpotAttention: Plug-In Block-Sparse Routing for Pretrained Long-Context Transformers; §Method; §2.1 Selector architecture`; Evaluation=`arXiv:2606.22874v1 — §Evaluation.; §Analysis and ablations; §Empirical shape gap.`; non-proof=`arXiv:2606.22874v1 — §Conclusion`; fallback=该 family 的 failure pressure 是：Sparse attention cuts these costs by attending only to a relevant subset of past tokens, but selecting that subset is itself expensive. 披露的 evaluation signal 是：Quantizing the selector's K-cache to INT4 or FP4 microscale shrinks it 3.5x at no accuracy cost. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22874` — Jun24补Jun23；exact-v1 §2/setup/4.2–4.3/5.2–5.3/Limitations必要，2+1+2=5。唯一owner MODEL-LONG-CONTEXT，本章NSA后已实际采用loss支集→selector shape→mass-budget消费边界；保block-max非token质量、完整backbone KV+附加cache、dense Prefill/only sparse Decode、量化延迟反退及全部费。root R6必要Source/actual owner/最小PRE通过，已按窄位保存；actual POST另记，不预DAY。未核代码/复现。
 
 #### Source-specific Review notes
 
-- SF-2026-ARXIV-2606-25156: `arXiv:2606.25156v1`; exact-v1 URL=`https://arxiv.org/html/2606.25156v1`; Method=`https://arxiv.org/html/2606.25156v1 — §3 Methodology; Polar Attention; Gated-Delta Memory`; Evaluation=`https://arxiv.org/html/2606.25156v1 — §4 Experimental Setup; 5 Results; C Complete Sweep`; Non-proof=`378M、2K train、256K eval 中 FinePDFs exact retrieval 为 0%，hardware transition audit 非随机；不能宣称普遍外推，Raven/softmax/更短 context 仍是共存点。`; Artifact=`https://github.com/kreasof-ai/atma`
+- SF-2026-ARXIV-2606-25156: `arXiv:2606.25156v1`; exact-v1 URL=`https://arxiv.org/html/2606.25156v1`; Method=`https://arxiv.org/html/2606.25156v1 — §3 Methodology; Polar Attention; Gated-Delta Memory`; Evaluation=`https://arxiv.org/html/2606.25156v1 — §4 Experimental Setup; §5 Results, Tables 1–4`; Non-proof=`369.72M非embedding参数、2K训练、至64K的五digit greedy per-digit命中；100configs不是重复seeds，不证明整条精确检索、任意长度不变或普遍外推，原softmax/GDN/较短context仍是共存点。`; Artifact=`https://github.com/kreasof-ai/atma`（未核代码或复现）。旧注不受支持口径及定点纠正见Daily2026-06-26补查canonical。
 
 #### 2026-06-25 source-specific Review notes
 
@@ -1642,7 +2106,7 @@ Primary-source 校验入口：
 <!-- daily-books-trace:SF-2026-ARXIV-2606-21803:start -->
 - `SF-2026-ARXIV-2606-21803` — Daily `2026-06-20`；primary `arXiv:2606.21803v1`；Books review `books-review:SF-2026-ARXIV-2606-21803`。
 
-  **已吸收的语义增量：** TTT-NTP 在推理时用 next-token prediction 写入 fast weights；write scope、chunk boundary 与 reset policy 必须成为 context state
+  **实际采用：** 上述Daily日期仅保原provenance；本次Jun23自然日补查在“先定义写入目标”正文写入已观察下一位置hidden target、exclusive chunk与ridge推理solver分责，R39 PRE后实际保存；未核实现或复现，写后状态只以后到canonical为准。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-21803:end -->
 
 <!-- daily-books-trace:SF-2026-ARXIV-2607-02980:start -->
@@ -1778,3 +2242,62 @@ Primary-source 校验入口：
 - `SF-2025-ARXIV-2510-21270`：Daily2025-10-28补Oct27，exact-v1§3–4/B.1/C必要，2+1+2=5。writer支持与sole R5反侧整体消费；仅分段key置换→物理block聚集→保原index因果mask，保GQA/段大小、selector误差/TP与全费，不采dense无损、decode或通用Serving收益。未核kernel实现或复现；PRE/实际SAVE/自读/sole actualPOST仅据本日canonical后到事实。
 
 - `SF-2025-ARXIV-2510-21450`：Daily2025-10-28补Oct27，exact-v1§2–5/B/C.1及D.2必要，2+2+3=7。writer支持与sole R6反侧整体消费；仅非线性联立/Newton/结构化Jacobian并训资格。保三步经验非普律、cell改动、min计时/naive对照、test选参与PPL反侧/全费，不采原dense GRU无损、普遍质量或净Serving收益。HTML日期宏/内部code metadata不作公开日或实现可得性证据，未访问内部code/复现；PRE/SAVE/自读/actualPOST仅据本日canonical真实层。
+
+- `SF-2025-ARXIV-2510-25502`：Daily2025-10-31补Oct30，exact-v1§3.1–3.3/4/T2–3/AppT7–8，2+2+2=6；只整horizon输入资格与跨层末/初state非因果通道，不称层内反扫/recurrence-only/causal streaming等价。保34.69M/2048合成/2M4M5M预算、T7组合/T8shortMASE反退与全费，未核artifact/代码/复现。R29必要及R30全文PRE有效，root授本窄位后实际SAVE；自读与POST据本日canonical真实记录，不预签。
+
+- `SF-2026-ARXIV-2610-35020` — Daily2026-10-28；[exact-v1](https://arxiv.org/html/2610.35020v1) §1/1.1/2/4+B/C/C1/F首次独立必要/date通过，2+2+2=6，author仅读1.1/2.1拟采域与actualowner完整邻接。仅uniformregime angularwidth×normproduct与queryoblivious additiveL2/每独立fixedquery成功≥2/3；有放回/multiplicity权与m>=n full保。Lower限非负原token subset、nearorthogonal组/opposite公共shift/独立normpadding、缺组convexhull gap≥3/4，每query分别保留概率→期望/最坏2m/3，非同时allquery或任意representation；matching须fixeda,b/d=ω(logn)/constantε≤1/2且有exp(-o(R²))松弛。F去sink/quantiles/head0几何不认证oracle everypair/质量，真实cache额外结构未排；不采importance全构造、任意head精确最优/自适应AR/工程实现，未复现。Root仅授2606.07205后单段/本人注，实际POST以后到记录为准。
+
+- `SF-2026-ARXIV-2610-34056` — Daily2026-10-28；[exact-v1](https://arxiv.org/html/2610.34056v1) §3–6/D1D4/E/F/G2/G6G7首次独立必要/date过，2+2+2=6；author只§3–4拟采机制/actualowner全肩。仅staticCQS relay/索引密排与真实两workload配置分责，抽象equalpartition cyclic2layerreach须T>=R非语义/全implementedcausal证明；固定R(局部大小/Scatter组数) N²/R，固定T(Scatter组大小)可O(NT)，不混。Matchedretrievalrank16/1200steps/约8A100GPUh，SCROLLS早rank32/320GPUh另计、FLUX43GPUh；TFNIAH.923<dense1/SCROLLS5of6低且无qualityCI。G6 16Kmask一次3.4ms后cache；G7 bf16b1GQA32q8kvhd128/层50median后sum32，g2s4 timing非retrievalblock模式/非全prefill，NSA densitycap择快非统一排行；image1KFID11.74略劣CLEAR11.70、2K非denseparity。v2仅codelink科学不变，无全版本复读；全费/旧dense与selector退路保，未核代码/复现。Root仅授Flux段后两段/本人注，actualPOST以后到记录为准。
+
+- `SF-2025-ARXIV-2510-26912` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.26912v1) §2–6及早期paraphrase反退，2+1+3=6，具体gap深入，唯一MODEL-LONG-CONTEXT。只级联/parallel信息流、可训练聚合与数据适配预算分责；保尺度/长度/FFN与teacher标识限制、额外训练/双状态全费，不采普遍最佳排列、无遗忘或生产净速。未核代码/图像像素/复现；完整PRE/实际SAVE/本人全新增与两侧/整注自读及唯一reader磁盘POST仅据本日canonical真实后到，不预签。
+
+- `SF-2025-ARXIV-2511-00315` — Daily2025-11-05补Nov04BJT；[exact-v1](https://arxiv.org/html/2511.00315v1)§2–4/Eq3–13/T1/§6/A2/Eq14–19必要，2+2+2=6，同topk限制bank读写、capacity与active work分账差额深入。保全m评分/驻留/投影、fixedk饱和、短窗compute/下游反退、长文loss非精确召回和H100平均非SLO；不采router语义/非冗余证明。未核代码/图像素/复现。PRE/SAVE/fullselfread/sole实际磁盘POST只依本日canonical真实记录，本注不预签。
+
+- `SF-2025-ARXIV-2511-00576` — Daily2025-11-05补Nov04BJT；[FlashEVA exact-v1](https://arxiv.org/html/2511.00576v1)§2.2.1–4.4/Eq4–14/T1–2/B1–4/D相关检索必要，2+2+2=6，仅增长的group代表KV→softmax消费/因果mask与迁移分责差额深入。保近似非原softmax、fixedC/chunk不同、clip/多变量适配、检索大反退、短seq更慢与全费；未核图像素/全部C/T5、原EVA全理论、代码/复现，不采6.7x/5x普遍SLO或无偏/无损。完整PRE/SAVE/fullselfread/sole实际POST仅本日canonical后到事实，本注不预签。
+
+- `SF-2025-ARXIV-2511-00819` — Daily2025-11-05补Nov04BJT；[ASA exact-v1](https://arxiv.org/html/2511.00819v1)§3–6/T1–6/A/B及§8必要，2+2+2=6，仅native三路拆层/latent分组与query共享选择的差额深入。保原文stack/式索引未闭、100.5异常、逐任务反退、表示/训练多变量、cache基线与kernel/总费分层；未核图像素/源码或复现，不采全模型50%/全部质量无损/纯kernel净SLO。完整PRE/SAVE/fullselfread/sole实际POST仅本日canonical后到事实，本注不预签。
+
+- `SF-2026-ARXIV-2611-03101` — Daily2026-11-04；[exact-v1](https://arxiv.org/html/2611.03101v1) §2.2 Def5–6/Lemma7/Thm8、moving-frame Lemma10(i)、§4.1 Thm21/Cor22及§6.2/Limitations为本段必要域，2+1+3=6；`nov04_source_slice`实际首次必要Source与actualowner，root R186完整稿PRE。仅固定basis与prefix-dependent input–output等价的窗口合同；保全realized family/数域/可逆前提、局部秩非全模型能力、单seed语言反侧与全部参数/前缀/数值训练费用，未核代码或复现。本次仅落实授权一段与本人注；实际POST待root，不预I或日级完成。
+
+- `SF-2026-ARXIV-2611-03094` — Daily2026-11-04；[exact-v1](https://arxiv.org/html/2611.03094v1) §2–6、A.4、B.1相关GDN/组合与B.2舍入cycle、D表1及直接反侧为必要域，2+1+3=6；`nov04_source_slice`实际首次必要Source与actualowner，root完整稿PRE后仅授权本段与本人注。只采操作层级、数值合同与存在容量不等可学习/长度泛化；§3.2的GDN+ aperiodic概括与严格超集冲突、B.2字面readout阈值不合所列状态均保于本日canonical，不私修或认证完整parity证明，不定GDN+完整类别，不移作生产softmax结论。保六格式取最大、generative与五选一人口不同、样本Wilson非seed方差及造数/训练/数值与长短测试费用；未核代码或复现。实际POST待root，不预I或日级完成。
+
+- `SF-2026-ARXIV-2611-02237` — Daily2026-11-04；[exact-v1](https://arxiv.org/html/2611.02237v1) §3定义/有限pilot、§4完整相关证明、§5、§7.4–7.6与§8完整压缩证明为实际必要域，2+1+3=6；`nov04_source_slice`首次必要Source与actualowner，root逐字PRE后仅授权现有聚类段内两句与本人注。只采固定温度/算子范数、有界query且key=value单位向量时的mass/未归一重心一阶抵消与半径二阶输出界，并保球面再归一误差；不外推独立K/V、高温度小误差、精确身份/近邻或任意LLM。检索norm项/小幅校准收益、方向性退步、BIGANN验证选identity及制备/检索/全费仍保本日canonical，不由其反证普遍attention收益。未读§6全动力学、全部附件或Rocq artifact，未核代码/复现。本次只refine既有论证，不增第二通用机制段；实际POST待root，不预I或日级完成。
+
+- `SF-2026-ARXIV-2611-01940` — Daily2026-11-04（Nov03BJT），exact-v1，2+1+3=6；本作者E61首次必要§2–3/4全采用operator与fullmodel、B–E完整相关梯度/掩码/边界、G精度与fallback、K完整模型数值范围；root actualowner与E61完整PRE后只授该小段。保原递推/共享敏感度、7→3局部图非完整训练、†降既有FP32精度不合格、zero-beta未除表达式/原子非bitdeterminism、部分完整模型梯度超阈仅performance及全费；无完整训练convergence/净速/Serving保证。未核代码/实现或复现。作者实际SAVE并完整自读新增/完整直接两肩/本人注；actualPOST待root，不预I或整日完成。
+
+- `SF-2026-ARXIV-2611-01909` — Daily2026-11-04（Nov03BJT），exact-v1，3+1+2=6；本作者E62首次必要§3–8完整采用的单token合成检索、removal/transplant/state/query-key controls、跨架构逆向与larger-reader反侧及A/B/C/D必要协议，不冒自然任务/全artifact。Root actualowner/原短稿PRE后仅授布局流程图后小段。保同字典100配对、later-readers补偿，zero终答损失非无当前路径、ridge校准非零训练、逆向大模型只部分恢复；alignment split/硬件dtype/seedCI未披，全部双路/干预/校准/独立任务费用保。未核代码或复现；作者真实SAVE并完整自读新增/流程图与完整前后段/本人注，actualPOST待root，不预I或DAY。
+
+- `SF-2026-ARXIV-2606-26560` — Daily2026-06-27补Jun26；[EDA exact-v1](https://arxiv.org/html/2606.26560v1)首次必要§2–4/6/AppA由helper完成、sole reader R23独核，2+2+3=7。仅learned独立erase/decay→erase→delta与Eq17双substep；隔离Eq21–22反例/未计时开销，保safe-gate/参数混杂、raw-recall反侧、evalruns非trainseeds与全费；未核代码/复现。实际owner/逐字PRE及POST以本日后到真实记录为准。
+
+- `SF-2026-ARXIV-2606-26515` — Daily2026-06-27补Jun26；[FFN exact-v1](https://arxiv.org/html/2606.26515v1)§2–4/6/Eq1–7/T1–8必要SOURCE_ROOT首备/soleR67独核，2+2+2=6。仅pre-adaptation feature恢复/条件更新及nextframe访问分责；保一帧lookahead、非精确撤梯度/隐私删、buffer/similarity/阈值未闭、实际采样率-v-0.7s/冷启动口径与全费，不授高FPS/所有流非实时/常数总态。未核实现或复现，actualowner/PRE/SAVE/POST以后到真实层为准。
+
+- `SF-2026-ARXIV-2611-05124` — Daily2026-11-05窗Nov04，2+2+2=6；本人首次必要exactv1 §2–5/A/B/C/E/F/G，nov05_independent_slice S26独立必要/actualowner/完整两段PRE通过。只late source-block与同mask双向state-transfer、MC/open分责及current恢复伤history-needed；保value非attentionV、正交非下游独立、oracle反事实非部署、MiMo5未复现排除/episode分母/pointwiseCI与同人口关联非heldout detector。硬件/upstreamrevision/费用ND不补，未核实现/复现；solePRE窄SAVE，完整局部与本人注自读/actualPOST以后到真实记录为准。
+
+- `SF-2026-ARXIV-2611-04902` — Daily2026-11-05/Nov04BJT；[exact-v1](https://arxiv.org/html/2611.04902v1#S3)，2+1+2=5；helper S85必要/S86实际gap完整PRE，仅raw proposal有界纠正→carry及同forward input-SG/runtimeOFF分责。保synthetic modulo5非LM、upperstate也减seed差异/partialSG/下层OFF与长距失败、非同容量及全费；不授全局有界/唯一creditassignment或全层删路。作者亲读完整双肩后接受窄SAVE/fullselfread，sole实际POST只按后到真实记录，不预I/DAY；未核代码/复现。
+
+- `SF-2026-ARXIV-2611-04327` — Daily2026-11-05/Nov04BJT；[exact-v1](https://arxiv.org/html/2611.04327v1)，2+1+2=5；R71 exactv1 3/4必要/完整PRE；仅单writer共享recurrentstate/各层readmap资格，保CKA非同信息/置零非全层无用、训练interiorstate/部署移除分账、远距/时延有限与全费；作者实际完整双肩接受窄SAVE/fullselfread，sole实际POST只据本日后到，不预I/DAY；未核代码/复现。
+
+- `SF-2025-ARXIV-2511-07278` — Daily2025-11-12补Nov11；StreamKV exact-v1完整Method/Eq1–13/Alg1、Implementation/全部T1–4/消融/Conclusion，2+2+2=6；仅未来query未知的write-prune→read-retrieve/summary与position消费者gap深入。保共享CDF预算N4跳过实算、summary一帧P²且预算外/bank增长、时序均值非保序、0.5fps与关闭segment、θ90实时类别68.8<ReKV69.1及全费。H20 96GB/FP16/LLaVAOV7B/local15K/retrieve8只所测；batch/并发/seedCI/完整计时ND。官方v1 PDF12013879B/SHA013686d625d8de467e60063eacb8e76ab288cbd9c0778046c5d030e43fc73bbf仅恢复AppendixA指针/无附录段，不称10页全读，未核图像素/代码/复现，不采全面保义/精确budget/固定内存或净速。必要/PRE/授权SAVE/fullselfread/solePOST只据canonical后到实际层。
+
+- `SF-2025-ARXIV-2511-07343` — Daily2025-11-12补Nov11；TNT exact-v1§2–6/Eq1–8/T1–3/B–E/Eq9–17/T4由same sole R203首次必要、writer消费，2+2+2=6，仅local周期reset/global长span/第二阶段小chunk consumer差额深入。保key外积非正交projection、重复key幅度/零key与印式累计索引未闭，150M/TPUv5/不同batch-context配置、sameC8约7.67x非C64约17.39x全归结构、gatedTransformer更快/更低ppl及stage2分项退/非全5%费用。未核图像素/JAX实现/训练，不采精确原递归/无限无损/端到端净速；完整PRE/授权SAVE/fullselfread/solePOST只canonical后到真实层。
+
+- `SF-2026-ARXIV-2607-00479` — Daily2026-07-03补Jul02；exact-v1 Definition1/3/5/6、§3/Theorem10/12与§4.4必要statement/conditions，2+1+2=5，sole R19 Source。仅函数/分布联合正则约束ICL学习资格的具体差额深入，不遍历全proof；保iid/Gaussian ratio/λ谱/variationnorm、N³与扩模型、poly(d)常数和转换未实现。不授softmax任意替换，未核代码/复现。same sole完整PRE/指定窄修已通过、root已授本窄位，作者真实保存并读回；same sole实际POST R28已通过、指定窄位已释放，不预日级。
+- `SF-2026-ARXIV-2607-02303` — Daily2026-07-04补Jul03；2+2+2=6，消费root R47首次必要，仅write-time gate×residual选择非近窗原KV与state/cache独立归一差额深入。保surprise非永久相关/exact条目非full输出、340M single seed/recency fullrecompute与反侧/全费；未核代码/复现，不授无限needle/缓存真实吞吐或SLO。root完整PRE/精确位及必要窄修已授；作者真实SAVE/selfread，actualPOST仅本日canonical后到事实，不预签。
+
+- `SF-2026-ARXIV-2611-14246`：Daily2026-11-12，2+2+2=6；R33标准及root实际§3–4，仅固定校准与在线局部SVD/冻结域合并的差额深入。保frozen有效期、迟到丢弃、阈值非语义保证、rank/CPU/搬运/尾延迟与quality反侧；不授全state exact SVD、通用零等待或生产SLO，未核实现/复现。
+
+- `SF-2025-ARXIV-2511-21016` — Daily2025-11-28补Nov27，2+2+3=7；R27 exact-v1 §3–6/C/D与F/G必要，只Gram条件数/CH近似求解及query梯度限域gap。保a.02界51/nonzeroPSD、30迭代非exact、固定d²有损state、2.8B100B+25B续训/短长context反侧与完整费；未核customkernel/实现复现，不授KF全域最优或Transformer普遍替代。
+- `SF-2025-ARXIV-2511-20102` — Daily2025-11-27补Nov26，消费sole R97 exact-v1必要与R99 current-v4机制/Alg/单attentionbound/真实费用修订，2+2+2=6，仅随机full-sparsemain/同层双向stopgradaux gap深入。保v1累加错已由v4修、局部bound不转任务/坍缩替代、RF人口/训练加费与分项退步；不采100%检索/普遍无损或免费稀疏，未核像素/code/训练复现；PRE/实际POST依后到。
+
+- `SF-2025-ARXIV-2511-21550` — Daily2025-11-28补Nov27，2+1+2=5；R116 exact-v1 IV–VI/T2–4/敏感性必要，仅augmented affine drive/主state-v梯度和真实预算gap深入。保betaT/读出反侧、BIBO漏alpha/(1−beta)/不补Adam同affine、overlap split/直接test调参未知、.0052→.007s与增memory全费；未核代码/复现，不授梯度保证。
+
+- SF-2025-ARXIV-2511-23319 — Daily2025-12-02补Dec1；2+2+2=6，§118/R169 exactv1必要标准；§135仅shared midlayerchunkproducer/双归一消费与local-global课程gap深入。当前块双向/完成时钟未闭，未采用精确causal recipe/未指控代码泄漏；保训练解释非因果/长文反退/整模型和全训练费，不采无限有效context/净速。未核像素代码复现。PRE/SAVE/POST据实际。
+
+- SF-2025-ARXIV-2511-22813 — Daily2025-12-02补Dec1；2+2+2=6，R111必要标准/R212实际gap，§155仅同输入N组序列state-v-N轴attention/循环readout分工深入。保N²/状态全费、参数数据调参不匹配/L共享未闭/表数倍率张力与小词表退，不采bioAGI/独有稳定或服务净速；未核代码复现。PRE/SAVE/POST据实际。
+- 2026-11-14：2607.10244v1原6，§3–6/A1.2/C3标准必要，仅显式delaybank-v固定state的采用差额；保零输入标量充分稳定/全模型边界、O(HNLmax)历史、FFT alias/contour数值与专用kernel对照资格/全费。不核全数值proof或实现复现。Owner MODEL-LONG-CONTEXT，标准SSM完整解释段后/momentum完整段前。
+- 2026-11-14：2607.11796v1原7，仅§3 exact-permode/Prop1短证明与§4–5仪表采用域；保固定realizedinput/fullGram交叉项、Mamba2 prenorm、static-vsamewindoworacle权限/半窗缺额、freeze-signal有限归因/未过预注册churn与全费。未运行audit/pruning代码或核全proof。Owner MODEL-LONG-CONTEXT，SelectiveSSM完整基础段后/2611-03101完整basis分类段前。
+
+- `SF-2025-ARXIV-2512-06966` — Daily2025-12-10补Dec09，2+2+2=6，sole R98 exact-v1§1–5/7–10/Fig1文字标准充分复用；writer仅因实际采用的density边界窄读式46–47/53定义，不复读全源。仅原eventpopulation/emit-migrate-dock-release-decay状态分责gap深入；C总量-v均值/ρ消费未闭明确不采用可微等价配方，finiteTTL非硬N界、§8步骤提案/9–10性能稳定待验及全部状态/训练费保。§6硬件映射原仅附带可见未验证，不读Darwin3规格/全A/代码或复现，不授严格强于tensor/LLM长程能力/芯片实现，PRE/SAVE/POST依实际。
+
+- `SF-2026-ARXIV-2607-22361` — Daily2026-07-28 补 Jul27；2+2+3=7，作者实际 exact-v1 §2/§3/§4 全采用定义/证明及 §5/A1/A2/A4/A5，root 独核必要证据与 Ch22/21/23 actualowner；仅 query 顺序×更新代数×深度的受限分离。保 n-dependent 参数/PE、实算算子不含 sqrt、finite sweep 非证明/非固定 checkpoint 长泛化与全部费用；未核代码或复现。完整 PRE/授权 SAVE/双肩自读/actualPOST 仅以本日后到真实记录为准，不预 I/DAY。
+- SF-2025-ARXIV-2512-12602（Experimental）：[exact-v1](https://arxiv.org/html/2512.12602v1) §3–6/T1、A/B必要与v1 PDF页首，R440。只同token常系数rank-one积分及仿射组合，保E21初态/E27/28记号、零key和小乘积数值、归一混杂、340M/1.3B部分反退，同阶非同费用及新旧权重不等效，非实际kernel/像素或复现。

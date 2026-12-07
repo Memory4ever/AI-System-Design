@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part IV Training System：模型能力如何产生
 **Stable Knowledge Node ID:** `TRAIN-SFT`
 **Legacy Chapter:** Ch25
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 监督微调如何把通用模型对齐到指令、任务和业务风格。
 
@@ -14,6 +14,10 @@ Pretraining 已经让模型能够续写文本，为什么它仍可能不遵循�
 本章的核心判断是：**SFT 用高质量 `(instruction, response)` demonstrations 重新加权模型的条件生成行为，使“用户请求后应该怎样回答”成为训练分布中的高概率模式。**它主要教模型模仿目标行为，不等于证明回答正确，也不能表达所有相对偏好。
 
 本章使用 `x` 表示 prompt/context，`y=(y_1,...,y_T)` 表示目标 response，`theta` 表示待更新参数，`m_t` 表示第 `t` 个位置是否参与 loss，`B` 表示 batch size，`V` 表示 vocabulary size。
+
+第 28 章留下的是已经会续写多类文本的 checkpoint。现在给它两条示范：规则完整时回答“可以放行，剩 1 件，满足至少留 1 件”；留存规则缺失时则回答“请补充至少需留多少件”。SFT 把库存、订单和给定规则放进条件，把结论、依据或追问放进目标。同一条 cross-entropy 由此从拟合普通文本续写，变成在这类输入下提高示范回答的概率。
+
+先用[角色协议](#demonstration-数据定义了什么)与 [loss mask 小例](#一个-loss-mask-小例子)核对模型能读什么、哪些位置由回答承担监督，再看[示范质量](#sft-数据质量比格式整齐更难)和[交付评估](#evaluation-应分开能力与行为)。示范已经可信时，这条路径不必依赖附加算法；若老师给的前缀和学生实际遇到的不同，再进入[蒸馏](#distillation先定义目标与-prefix再比较-teacher)，若只想分配监督位置，则从 [Mask](#从固定-mask-到有条件的监督分配)进入。两者处理的瓶颈不同。
 
 ## Pretraining 接口为什么不等于产品接口
 
@@ -52,24 +56,6 @@ assistant response
 
 因此 SFT data schema 是模型接口的一部分。训练时的 chat template 与 Serving 时不同，即使可见文字近似，也可能形成 special-token、role id 或 whitespace 的 training-serving skew。
 
-把长policy移入参数时，监督人口还应按义务类型拆开：事实记忆、行为要求与简单/复杂条件不必都用同一种QA扩写，可先安排相应继续预训，再用指令示范连接实际任务；policy ID只作回忆/路由cue，不取得授权。[一项受限policy内化研究](https://arxiv.org/html/2510.11588v1#S3)显示referral、替代和override仍弱，更多SFT甚至会损某些规则，不能从较短输入宣布动态规则已可靠执行。训练时的规则版本与来源、合成类别/预算、CPT/SFT阶段和外置当前override应分别保存；撤销、有效期和优先级仍交可信运行时，不由旧权重自行裁定。全部teacher/合成、继续训练、SFT与新旧规则回归都计费，context压缩不是生命周期净省费。规则更新、条件覆盖或独立遵从失配时，保留原显式policy上下文、检索及确定性门禁，不用参数记住规则替代最新权限与执行验收。
-
-<!-- source-family:SF-2025-ARXIV-2510-11588 -->
-
-拒绝示范还可能同时奖励与风险无关的措辞：普通活动、求助形式与真正有害意图共同出现时，条件最大似然不会自行标明哪部分应触发拒绝。通用良性 instruction 数据在分布接近时仍是便宜基线；更窄的补充分支从同一 harmful 示范中剥离显式有害意图、保留无害活动与话语结构，经外部模型及必要审核产生可回答的配对监督，再与原 refusal targets 混合。它试图分开风险意图与邻近良性语境，不是移除原安全示范或删除一个已证唯一的内部拒绝方向。末 token hidden-state 相似度与改写后的拒绝变化，只能作为关联线索，不能充当因果或安全证书。<!-- source-family:SF-2026-ARXIV-2603-11388 -->
-
-这条分支增加生成、意图审核、配比选择与训练/回归成本，过滤器仍可能漏掉隐含风险或过度清洗语境。[有限原证](https://arxiv.org/html/2603.11388v1#S5)中的248条 matched data 与约22000条通用数据并非等训练预算，规则关键词测得的拒绝和攻击成功率也不等于语义安全或有用回答：部分 benign 拒绝低于通用数据训练，却仍高于原模型，harmful 成功率同时上升。应分别检验合法请求响应、真实 harmful completion、通用能力及构造/训练总费用，不把平均 trade-off 当成 Pareto 改善或发布许可。语境匹配、审核或独立行为回归不可靠时，保留已核验的普通 demonstration、保守配比和[第72章的独立安全验收](../part-06-ai-infrastructure/72-security.md)，不让外部模型的肯定回答替代安全判断。
-
-通用安全混入还可能漏掉适配数据中的语境捷径。另一条[同预算数据分支](https://arxiv.org/html/2610.21633v1)保留良性示范的 aligned answer，只给其中一部分加入从适配数据抽出的前置情境，用“相似语境、不同请求目标”的配对削弱共现线索。它不改变原窄任务目标，更不删除有害能力；实际域内坏请求仍可能得到坏答案。搬运语境不能改变原请求含义，个人信息也须先处理；默认、语境触发、真正域内请求、回答连贯性与良性效用应分别验收，不能忽略只对连贯回答计分的分母。筛选、隐私处理及训练全计费，未知触发器或跨模型效果未证时，保留原安全监督、普通 replay 和独立发布检查。<!-- source-family:SF-2026-ARXIV-2610-21633 -->
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-21177:start -->
-长 demonstration 的显存压力还可以通过 chunk-wise forward/backward 分解，而不是直接截断序列。ChunkFT 类分支
-只在每个 chunk 保留必要边界状态并分段反传，试图降低 activation memory；这会把 chunk boundary、recompute、
-gradient accumulation 与数值等价性纳入训练 contract。作者报告的内存、时间和优化质量只属于披露模型与实现，
-不证明任意 attention/state 都可无损分块。跨块依赖、梯度对齐或墙钟收益不成立时，应回退普通 full-sequence
-backprop、checkpointing 或较短但语义完整的样本。
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-21177:end -->
-
 ## SFT 的数学仍是条件最大似然
 
 给定 prompt `x` 和 response `y`：
@@ -97,102 +83,9 @@ L_SFT
 
 Logits 仍是 `[B,T,V]`，loss 并没有换成新的模型输出类型。变化来自训练分布、哪些 positions 被 mask，以及更新通常从 pretrained checkpoint 而不是随机参数开始。
 
-监督条件也可以包含回答之后才观察到的文字反馈，而不只复制被选中的好答案：从同一问题下的原回答与真实取得的评价构造条件样本，让生成器学习“收到这类反馈的回答分布”，部署时再给定希望收到的正向评价来提出回答。一个[受限反馈条件分支](https://arxiv.org/html/2509.22638v1)把这条MLE解释为按反馈边缘加权的forward-KL拟合；该联系只在相应反馈支持与可实现、优化条件下成立，不把任意训练外正面措辞变成精确posterior或正确性证书。在线时，期望反馈用于采样，随后重新取得的实际反馈才作为训练条件，不能把希望得到的评价冒充已经得到的标签。优化器不直接消费scalar也不等整个管线无scalar筛选或judge费用，AI文字反馈仍可能继承错误，局部任务和条件池选择亦会退步。原候选生成与筛选、反馈取得、离线适配、全部在线采样/更新及独立回归都计费；条件支持不足、反馈失真或净质量回归时，保留可信demonstrations、普通verified CE与独立outcome检查，不由语言条件或自举循环自行批准忠实、安全或无hacking。
+对某个受监督位置，设 `z_v` 是 token `v` 的 logit、`p_v=softmax(z)_v`，目标为 `y_t`，则普通 CE 对该位置 logit 的导数为 `p_v−1[v=y_t]`：目标坐标被推高，其余坐标按当前概率受到竞争。参数梯度还要经这个位置的网络 Jacobian 回传，所以“模仿回答”能同时改变理解输入、读取历史与生成输出的共享参数。这个局部推导说明了行为如何被重新加权，却没有给被模仿内容签发正确性。
 
-<!-- source-family:SF-2025-ARXIV-2509-22638 -->
-
-若下游监督对象本来就是结构化事件序列，也不必把每条日志都改写成自然语言再沿用词表生成头：可以为活动ID重训输入embedding、为数值特征增加投影，让预训练backbone消费这些向量，再以独立分类与标量回归head读取同一位置；这是一条监督适配的替代接口，不是普通response-only SFT在原词表上的同一目标。[受限流程序列对照](https://arxiv.org/html/2509.03161v1)比较冻结、局部解冻与LoRA，新增输入/输出层在各分支仍须训练，冻结基座不免全前向和到接口的梯度成本。事件字段、时间可见边界、候选活动集合、输入融合与各head/loss应共同保存，不能用已完成流程的未来variant限定在线候选，也不能由next-activity准确率代替remaining-time误差或未实现的suffix生成。直接表示可能缩短叙事输入，却没有免费继承语言模型原语义；原生小序列模型在部分任务仍更好，不同搜索预算和报告的训练/验证时长也不认证推理加速。接口训练、候选构造、全部适配与逐任务回归均计费；数据较少、数值目标失配或净收益不合适时，保留原小模型、可信叙事/结构表示和独立任务head，不让少量可训练参数或一个总分签发通用流程理解。
-<!-- source-family:SF-2025-ARXIV-2509-03161 -->
-
-新增离散ID后，还须分别验收“ID连到哪些语义”“能否把中间理由写成文字”与“最终目标能否正确解码”，不能由有语言先验就默认CoT可直接迁移。一条[有限监督接口](https://arxiv.org/html/2606.14142v1#S5)先把ID与描述配对，再单独预训一枚插入文本的pause embedding，将它移入任务checkpoint，并在目标ID前放固定pause位置、只监督目标ID。这样的额外位置可供模型读取上下文，却不是已验证的自然语义推理步骤，也不等递归hidden-state展开；literal prefix与自产文字rationale的计算预算须分账。诊断中受限选项的logit仍可读而自由输出格式已退，故格式失败不直接证明知识丢失；反过来，能解粗类别也不认证精确ID语义或真实意图。词表/ID映射、各阶段可训练参数、metadata与teacher理由来源、pause位置和loss mask共同定义适配身份，全部制备、训练、prefill与任务回归均付费。桥接、原语言能力或净预算不合时，保普通target-only SFT、可信结构接口与经独立验收的显式推理，不由更少可见reasoning tokens批准通用推理或无遗忘。
-<!-- source-family:SF-2026-ARXIV-2606-14142 -->
-
-离散ID能被解码之后，还须检查监督中的哪些关系覆盖了目标，而不把所有正确预测都叫泛化。可由训练日志的一跳transition构造固定候选集，将目标落入/未落入该集的用户分开验收；这是受限覆盖代理，不是内部记忆真值。若未覆盖人口持续较差，一条[关系监督分支](https://arxiv.org/html/2606.17276v1#S4)保留next-item目标，并联合生成窗口内共购邻居与描述相似邻居，让额外关系进入参数，而不是部署时直接拼入候选。应保存邻居来源、窗口/截断、排除测试target的可见边界、各任务样本与loss权重，并分别检验覆盖组与非覆盖组、合法ID和原任务；随机邻居可使质量反退，明确删除一跳邻接也会损害仍有用的关系，故降低该代理并非训练目标本身。关系制备、embedding/ID、额外token与调参、beam解码和独立回归均付费，同epoch不等同预算。关系或分群失配时，保普通target-only监督、可信邻接与原ID映射，不由局部相对增益批准未知意图、通用泛化或‘去记忆’。<!-- source-family:SF-2026-ARXIV-2606-17276 -->
-
-没有基座内部更新权限时，监督适配还可以只发生在输出侧，而不假定能插入LoRA或回传原模型梯度。[一条受限黑盒分支](https://arxiv.org/html/2606.14222v1#S3)以当前输入和基座预测训练外部残差修正器，只在未来标签真正到达后形成snapshot；上一周期修正器在同输入上的输出可作稳定锚点，历史误差又可调修正器的消费权重与锚点强度。这两种权重分别控制当前输出和后续学习，经验softgate不是校准过的Bayesian精度，也不保证修正永不损伤基座。须共同保存基座/API版本、预测horizon、标签到达时钟、buffer、prior副本及gate状态；没有真实标签时不自行生成更新事实。完整API前向、历史驻留、暖启动、周期训练和逐任务回归均计费，周期平均开销不签发更新时刻的deadline。标签、prior或净质量不可靠时，冻结外部更新、回退原预测与独立验证，不由小adapter、有限regret类比或低均方误差批准一般生成能力和无遗忘。
-<!-- source-family:SF-2026-ARXIV-2606-14222 -->
-
-从可信预训练先验出发的轻量适配，也可能有意削弱极端错配样本的监督：冻结CLIP两侧encoder、只训连续prompt时，可把已有类别概率再做一次softmax后计算交叉熵。第二层normalization的Jacobian会压小接近one-hot预测的logit梯度，即使该预测与训练标签不符；它依靠“此处prior常比噪声标签可靠”的条件，不是在识别真实错标。[必要梯度与反侧](https://arxiv.org/html/2605.00591v1)只支持受测分类/人工噪声，logit梯度不等完整参数更新界，也不授任意LVLM或从头训练鲁棒性。额外normalization、先验与clean held-out校验仍计费；prior偏误、真实新类被压制或质量回归时，保留普通CE、可信标签清洗、原zero-shot/冻结checkpoint，而非把梯度消失一律当优点。<!-- source-family:SF-2026-ARXIV-2605-00591 -->
-
-若希望SFT保留更多可采样路径，可把训练的logit温度与困难token权重分开：先对缩温分布作带β系数的CE，再以未缩温GT概率计算focal梯度系数，并将该系数detach后乘入loss。这样保留的是one-hot标签下指定的梯度形状，不等于对缩温概率直接乘focal项，也不同于部署改temperature。[Tempered Focal的受限对照](https://arxiv.org/html/2605.00195v1)中，低概率不认证稀有但正确的模式，目标亦非proper概率拟合；更高多样性或Pass@k可伴平均正确率下降，没有证明后续RL必受益。超参、完整训练和多样性/质量/安全回归均付费，数据噪声或能力保留不合格时，保留普通verified CE、原checkpoint与独立采样选型，不让更宽分布代签正确性。<!-- source-family:SF-2026-ARXIV-2605-00195 -->
-
-保留输出分布还可直接改变demonstration的组织：同task多个输出随机排列，训练只对各output和terminal计loss；drop掉description时让首个输出只作条件、不计其预测loss，使后续样本从已有实例推断分布。[Spectrum Tuning的受限分支](https://arxiv.org/html/2510.06084v1#S3)学习的是声明任务/样本人口下的条件续写，不由exchangeable假设和有限CE取得真实用户偏好或完整posterior。模板、顺序、drop规则、END与长度上限共同定义监督接口；起点是PT与少量格式embedding，不是在原IT安全能力上无损追加。应分开valid mass、有效集合内的分布匹配、固定预算的unique valid yield与指令服从/安全，不能让只对valid归一的低JS掩掉无效输出，较多不同答案也不等事实覆盖。数据治理/多输出训练、模板、全部采样与验证/去重、人评和原能力/安全回归均费；支持、格式或安全不合时，保PT/IT各自明确用途、固定prompt及独立guard/人工，不由elicitation、多样性或校准分数批准通用指令、隐私与行动权限。
-
-<!-- source-family:SF-2025-ARXIV-2510-06084 -->
-
-条件最大似然适合复现经核验的 demonstration，但每步 teacher-forced likelihood 不直接度量模型自己续写后的序列分布。若没有可靠 outcome verifier，可以进入另一条 rollout 辅助适配分支：冻结一份 feature network，把各给定 prefix 下模型续写的平均特征，与参考 completion 的特征矩匹配。相应奖励既拉近 sample 与 reference，也以其他模型 samples 的相似项制约只向一个模式聚拢；这是改变监督对象，不是把 CE 换一种等价计算，更不是让 frozen hidden features 取得正确性权限。[EBFT 的受限目标与对照](https://arxiv.org/html/2603.12248v1)只在足够丰富、均值能识别分布的 feature 条件下连接完整分布校准；实际有限表示、短 rollout 与 reference 人口仍可能漏掉事实或有效模式，CE 和独立任务验收应分别保留。<!-- source-family:SF-2026-ARXIV-2603-12248 -->
-
-这一奖励构造还要求具体采样依赖可见：其他 sample 的 reward 若通过两两相似项含有当前 sample，仅从 reward 均值中去掉当前条目，仍不是与当前样本独立的 leave-one-out baseline；须连其他项内这份贡献也排除，并按剩余样本重新归一；原修正版要求同一 prefix 下条件独立采样数 n>2，再核对实际梯度。该固定 feature 下的估计条件不能自动传给同批 whitening、偏置权重或 clipped/normalized 实现。[第33章](./33-grpo.md)仍拥有通用 policy-gradient 与 baseline 的分责。多个 nested prefixes 可共享原序列计算并批量抽取特征，但各短续写只能看自己的已给 prefix/采样历史；它不使整个部署轨迹变成已匹配人口。冻结网络、rollout、特征与统计求值、参考制备和调参均付费，作者部分任务仍弱于基线且每步比 SFT 慢；特征支持失配、行为回归或总预算不合算时，保留普通 verified CE、可靠 outcome 更新或原 checkpoint，不以更低特征 loss 自签忠实和无损。
-
-更新权限还可以进一步收窄到输入接口，而非 response 上的全部适配参数：在多份 concept definition 中把概念名替换为 special token，冻结模型及其他 embedding，仅用普通 LM cross-entropy 学习这个 token 的 input embedding。它尝试把定义条件压成一个可调用的行为入口，仍支付全模型前向和到输入的反向传播；定义来源、tokenizer、embedding 与冻结 checkpoint 必须共同标识。它不是新事实的存储证书，也不等同普通 response SFT。[Concept Tokens 的局部对照](https://arxiv.org/html/2601.04465v1)中，否定控制主要增加 abstention，正确率与 precision 反而下降；单定义 lossless 或一般组合能力未证明。接口控制、事实质量与校准须分别验收，压缩不可靠时保留显式定义 context 和原 verified SFT。<!-- source-family:SF-2026-ARXIV-2601-04465 -->
-
-同一冻结基座的输入软接口还须区分“更新哪些参数”与“沿什么监督路径更新”：对已知事实/幻觉答案，可在错误target的负CE之外混合拒答与事实target的CE，让权重随训练从偏拒答转向偏事实，并另保留utility监督与对基座的KL软约束。[局部软prompt消融](https://arxiv.org/html/2606.00919v1#S6.SS2)中，改变为固定权重会改变幻觉/事实取舍，但单配置且固定权重与重复运行未充分披露，不能认证课程普遍更优或KL保证能力不变。其他任务仍有幻觉率上升、事实率下降；应分报事实、错误和拒答，不由单一F-score批准可靠性。负CE目标不是新事实真值，冻结主干也不免全模型前反向、标签制备、prompt选择及回归费用；路径或质量失配时，保留verified CE、固定配比与原冻结checkpoint。<!-- source-family:SF-2026-ARXIV-2606-00919 -->
-
-条件接口还可以由训练搜索提出，而不由人工给每段标注概念：在固定层为每个token chunk选择一个离散code，将对应向量加到这段hidden；训练期对已知目标采样多条code序列，选conditional likelihood较高者，再联合监督router、codebook与语言模型。[这条受限适配分支](https://arxiv.org/html/2605.14323v1)改变的是内部控制条件与训练环，不是添加可见推理token或MoE expert，也不能继承理想策略搜索的全局最优保证。目标答案可用于训练选code，部署却只有router；主文与附录搜索数不一致、解码和完整费用未闭，不能给出通用运行配方。同数据/步数不等同候选搜索预算，去code后的退步也不证明语义唯一或原能力无损。所有候选前向、路由/先验与联合训练均付费；控制失配、collapse或质量/总费不合算时，保留普通verified SFT与显式条件，不用可命名code代替独立行为验收。<!-- source-family:SF-2026-ARXIV-2605-14323 -->
-
-Demonstration中的推理也可监督连续latent分布，而不要求部署逐字复述trace：posterior读取训练CoT并行构造每步目标，problem-conditioned prior在posterior样本上teacher-force预测后续latent，并与答案/重构目标联合训练。多条有效trace可用一次采样且贯穿全轨的strategy mixture分开模式，但这种分量不认证真实语义策略；posterior均值正则、分布对齐与实际梯度平衡须分别记录，不能把改权/修正后的训练统称原ELBO。并行的是有目标的训练，不是部署的自回归latent采样；有限对照中更均匀覆盖有效答案也可能降低单次命中。目标制备、posterior/prior/decoder、全部训练与外部答案核验都计费；模式坍缩、prior失配或净质量不合时，保留显式CoT监督、单一latent路径或原verified SFT，不由紧凑latent和较快iteration批准真实推理或总成本更低。 [受限机制与对照](https://arxiv.org/html/2610.29385v1)。<!-- source-family:SF-2026-ARXIV-2610-29385 -->
-
-中间标签也可以由训练标签与固定符号约束共同反推，而不要求对符号推理器本身反传：神经网络给latent prior，推理器在当前参数与已知目标下计算posterior或其足够边缘，再将它停止梯度，作为本次神经交叉熵的软目标。[受限EM式学习分支](https://arxiv.org/html/2606.14463v1#S3)在目标概率为正、符号likelihood固定且posterior精确时，得到与边缘负log-likelihood相同的本步神经梯度；它不把符号规则认证为外部真值，也不保证任意训练轨迹相同。MAP、近似message passing、按部分约束加权的采样，或多步更新复用旧posterior，都须另验偏差、支持与最终任务，不能继承这份等价或单调保证。省去推理器的backward graph仍支付每次E-step、采样/规则求值、神经M步和独立验证；近似推理崩溃、零支持或真实质量失配时，保留可信逐latent监督、可行的精确推理或原已验训练路径，不由可插拔solver、较低局部显存或更短局部训练时间批准全局最优、grounding和通用净加速。
-<!-- source-family:SF-2026-ARXIV-2606-14463 -->
-
-推理监督也可以先学习一份带答案提示的trace提议分布，再把它产生的可核候选交回不带提示的回答模型，而不要求部署时仍知道答案。一个[受限变分训练分支](https://arxiv.org/html/2509.22637v1)先从当前回答模型采样，以条件成功率重权拟合带hint的提议器，再从提议器取得trace，用正确答案支持与提议/目标分布关系形成后续监督；两份模型、hint/verifier、采样批次和归一化分母因此必须分别标识。只复现成功样本与优化log成功概率对题目的相对权重不同，但这种局部解释不使有限组GRPO、共享参数下全部梯度或实际筛选配方自动等价。正确hint也可能诱导泄漏或捷径，几何均值ratio、有限成功估计和择优混合改变理想目标，全零支持须有明确退路，不能由ELBO名称签发无偏更新或忠实推理。该分支支付两模型适配、全部候选与答案验证、权重估计和最终训练费用，任务反退或proposal支持、数值与独立质量失配时，保留可信显式CoT、普通verified CE与可审计的成功样本更新，不把更紧的理想界或更少梯度峰值当作净成本和部署能力保证。
-
-<!-- source-family:SF-2025-ARXIV-2509-22637 -->
-
-当 demonstration 还携带可控的数值属性，控制标签存在不等于训练人口提供了足够的变化：从 reference 计算目标 readability 或长度比例，把它作为 response 条件接口，仍需检查每个目标区间的样本支持与 source→reference 的变化。验收分别测 target–output 属性误差、保义/相似度和真实任务质量；较低属性误差不证明人类可读性，不同属性的 raw scale 也不能直接平均成统一控制能力。<!-- source-family:SF-2026-ARXIV-2604-01779 -->
-
-[CATS 的有限英语适配对照](https://arxiv.org/html/2604.01779v1)显示切分、过滤与属性变化会影响所测控制，句级 compression 近一的语料不提供同样的长度变化；但 alignment、domain、长度与过滤人口共同改变，不能把差额全归于 variation 的唯一因果。部分属性误差和质量指标仍退，KS/JSD 较小也不认证 source-disjoint 或 OOD 泛化。属性提取、过滤、stratification、适配与人审均计费，模型/长度/LoRA 配方不同也限制收益归因；变化不足、保义失败或净费不合适时，保留原 verified demonstrations、显式 prompt 和独立目标切片，而不由自动目标值签发任务质量。
-
-条件监督还可以把“通常怎样回答”与“在诊断模式报告哪个训练标签”拆成同一模型的两种目标：普通样本继续预测原回答，带debug前缀的样本则预测回答及其数据源标签。来源标签来自训练管线，新增词表token使它成为可学习的输出接口；它不是模型自行恢复的不可篡改lineage，也不能证明该回答只由这个数据源造成。[DebugLM的必要目标与对照](https://arxiv.org/html/2603.17884v1)支持这种条件关联分支，真实artifact/变换记录和受控数据干预仍由[第27章](./27-data.md)分责；标签、词表、训练混合、checkpoint和读出条件须共同标识，不能用更准的标签分类替代回答质量或因果归因。
-
-该分支还可另行监督控制标签与训练样本source匹配时拒答、不匹配时保留原回答；它并不是先读取生成标签再做外部安全判决，也不删除权重中的知识。部署是否接受控制前缀与调用权限须由可信执行层决定，字符串本身不构成认证。原能力与部分任务仍会退步，response-only外部分类对照也不等同模型所见prompt人口；多来源标签还使用多次采样合集，不能继承为单个回答的完整溯源。双模式/拒答训练、生成、采样和独立回归审计都付费；标签重叠、未知来源、后续更新或质量回归时，保留普通verified CE、外部lineage与独立行为检查，不以自报标签签发无损、安全或免费修复。<!-- source-family:SF-2026-ARXIV-2603-17884 -->
-
-当目标确实是复现demonstration时，条件最大似然仍最直接；若验收接受多个不同推导或程序，只提高所见答案概率并不确定其余概率流向了未见的正确解还是错误解。此时要把演示likelihood、完整采样分布的verifier接受率与greedy一条轨迹分开验收。一个有限分支在teacher-forced response位置加正的token Shannon entropy惩罚，尝试收拢分布；它约束的是专家prefix上的局部不确定性，不是直接枚举sequence-level正确集合，也不使低熵自动等于正确。
-
-[ER-CE的反例与受限对照](https://arxiv.org/html/2609.30572v1)支持这种目标分权，而不是通用support证书：有限集合的理论还要求正确support可实现、统一非零概率下界与联合参数渐近条件，不能仅因softmax非零便搬到LLM。固定λ、低Renyi阶或answer-only目标会出现退步，固定temperature样本对照也含分布锐化混杂。全词表entropy增加loss-head显存与重算，分块仅控制局部峰值；应按target format、prefix、λ、decoder与独立verifier保存身份，分别看质量/覆盖/预算。不需要多解收拢、验证器不可靠或回归失败时，普通verified CE及原diversity审计仍合理。<!-- source-family:SF-2026-ARXIV-2609-30572 -->
-
-当demonstration目标是一组匹配而非唯一序列，监督还要声明排列资格：一次神经前向可以给出joint logits，但真正选多个互斥匹配仍须逐步更新可选集合；对称set CE可减少任意标签排序的负担，却不是完整有序匹配的精确likelihood。[受限集合监督分支](https://arxiv.org/html/2510.12273v1#S4)因此把训练surrogate、无放回采样与最终可行动作分开，单次forward不使选择步骤同时完成。Skip容纳不必全分配的目标，仍须至少一个真实动作；best-of-β伪expert还包含生成与筛选预算。目标集合/排列、mask/skip、采样规则和真实约束须共同保存，局部质量与时间并非每配置都支配。全部伪标签搜索、训练、采样和执行核验均付费；目标、合法性或净质量失配时保已验有序监督、显式匹配/约束求解与独立回归，不由set名称批准全局最优、安全调度或LLM多agent并行。
-
-<!-- source-family:SF-2025-ARXIV-2510-12273 -->
-
-若目标改为减弱指定训练样本的可生成性，所有 response token 同强度作 gradient ascent，可能同时破坏通用结构词。一个受限分支用当前完整词表 entropy 提议每个位置的 detached 权重，再归一成平均权重为一，只对 forget loss 加权、retain 样本仍用普通 CE。这里熵比单一目标 token 概率多观察了分布形状，却不等于已识别私密或语义必要内容：低熵的敏感记忆仍可能被轻罚，高熵结构也可能被过罚；权重总和不变更不保证梯度范数、效用或删除程度不变。[ETW v1 的必要对照](https://arxiv.org/html/2604.17785v1)只支持其 forget/retain 取舍，不将 KS 检验不拒绝、MCQ下降或一个乘积汇总分当作分布等同重训/不可提取的证书。全词表概率、双人口训练、超参选择和独立提取/效用评估计费，分母退化或能力回归时保留原 checkpoint、普通受控遗忘目标和外部访问/行为限制，不由 entropy 名称批准真实知识已删除。<!-- source-family:SF-2026-ARXIV-2604-17785 -->
-
-若只用entropy会漏掉低熵却依赖特定实体的completion，还可遮掉问题或forget语料中的noun线索，比较同一gold token在原/扰动prefix下的log-probability绝对差，再与entropy分别归一后形成选位或权重，只作用于forget目标，retain另验。这里的差额测输入依赖，不识别参数中的唯一知识方向，noun masking也会制造OOD或漏掉隐含指代。[必要机制与反侧](https://arxiv.org/html/2605.00364v1)支持受限forget/retain取舍，不采用未闭合SNR保证，更不证明完整删除、等同重训或抗relearning。额外maskforward、POS/权重制备、retain/reference和全部训练仍付费；hard/soft改变有效梯度尺度，不能只按selected token数声称同预算。线索、归一化或保留能力不稳时，保留原checkpoint、普通受控目标与独立提取/效用检查，不由较低MCQ或局部词位掩码签发隐私保证。<!-- source-family:SF-2026-ARXIV-2605-00364 -->
-
-Forget训练的reference也须检查可见输入，而不只屏蔽问题：在双向masked模型中，anchor即使看不到prompt，未遮掉的答案token仍会把敏感内容带回其target；可只在anchor forward全mask答案，student仍按原随机mask训练。目标方向也有有限优化差异：固定正概率anchor时，KL(student‖anchor)在student近onehot处的logit梯度可饱和，而KL(anchor‖student)给出student−anchor。[EMDU的受限拆解](https://arxiv.org/html/2610.25447v1#S3)支持这两处选择，不证明神经优化必收敛或知识已删除；许多低forget结果实际是EOS-only弃答。Anchor/retain前向、训练、不同采样预算与独立提取/效用回归全计费；reference泄漏、保留或攻击检查不合时，保原checkpoint、受控目标与外部访问限制，不由低Rouge或空回答签发隐私删除证明。
-<!-- source-family:SF-2026-ARXIV-2610-25447 -->
-
-这种分账还要沿语言维度保持。高资源语言的 demonstration SFT 可以改变其他语言的输出置信度，即使相应准确率近乎不变；只报告平均任务分数便会漏掉这条迁移路径。[受限多语对照](https://arxiv.org/html/2601.01362v1)以候选答案的 perplexity 归一成多选概率，在三种 2B～8B 模型与两套 29/42 语言任务中观察这一分离。这个 confidence estimator 依赖候选集合、模板和答案长度处理，不等同于模型口头自信、开放生成的事实概率或内部知识。因此 SFT release 应固定 base/tuned checkpoint、语言、任务与候选概率定义，联合检查 accuracy、校准误差和 entropy；某一语言的能力增益不能替另一语言的可靠性验收。
-
-在这个有限协议下，label smoothing 是降低过度集中的可选目标分支，而不是任意语言上的校准保证。它改变训练标签的概率目标，须把 smoothing 强度、训练混合和真实任务质量一起选择；较大强度也可能损害准确率。受测条件下的平均校准改善不能证明每个语言、每个 confidence estimator 或开放答案都有效，更不能由跨语变化反推唯一 latent 机制。普通 verified CE 在不需要该干预、校准证据不足或质量回归失败时仍合理；新增压力是把未出现在 tuning data 中的语言也纳入独立校准切片，而不是用更高 likelihood 或更低 entropy 代替正确性。<!-- source-family:SF-2026-ARXIV-2601-01362 -->
-
-跨语辅助监督也可以来自模型的预测损失，而不只来自人工语言类型表：分别训练单语LM，让每个模型读取同一组语言语料，把得到的损失profile作为language-level向量，再交给下游encoder的表示正则consumer。[Entropy2Vec的受限分支](https://arxiv.org/html/2509.05060v1)改变了辅助target的生产来源，不是用loss直接测得真实语言亲缘，也不是重新发明原LinguAlchemy正则；脚本、tokenizer、OOV处理与语料/训练预算都会影响这份向量。训练语言与下游seen/unseen人口、向量维度/归一化、辅助权重和任务目标须共同保存，拼接人工与模型特征还可能引入冗余、让部分模型退步。全部单语预训练、跨语评分与下游适配均计费，dense向量没有空值不等低资源监督充分。语言支持、辅助target或真实任务回归失配时，保留原类型特征、较弱或关闭辅助目标与普通verified微调，分别验各语种质量和校准，不由较低预测损失批准通用跨语理解。
-<!-- source-family:SF-2025-ARXIV-2509-05060 -->
-
-当监督本来来自多位标注者，强制选单一标签会抹去该人口的分歧；另一条目标分支按类别票数归一成 soft target，把预测类别分布的匹配与解释轨迹的 CE 分开加权，而不是用固定 label smoothing 代替实际票分布。类别集合、标注人口、分布读出位置与 tokenizer 身份应一起保存：接近集体票数不等于每个人的真实状态，解释写得一致也不保证输入证据或内部推理正确。[受限音频训练对照](https://arxiv.org/html/2603.08230v1)以 category-name logits 读出分布，CoT 却由已看到 target 的模型合成并由同模型校验；KL 记号与求和方向不一致，不能据此补成统一代码 recipe。局部 SFT/DPO/RL 对照和有限跨域增益只支持双监督作为可选分支，普通 GRPO 仍有退步，不由更好分布距离授予解释唯一因果或新人口校准。人票、转录、教师制备/校验、适配训练和额外 rollout/评分均计费；类别、读出或域条件失配时，保留审校 soft target 的分布单目标、普通 verified CE 与原类别 readout，并独立验收声学证据、分布拟合和真实任务，不以“歧义感知”自签可靠性。<!-- source-family:SF-2026-ARXIV-2603-08230 -->
-
-如果标注分歧还可能来自任务相关的错误，而不只是人群真实偏好，就不能把票分布直接当作潜在正确类别。另一条受限目标给每个已知task/annotator保存一个可学习混合权重，把观测标签的似然写成模型类别概率与均匀噪声的混合，再与语言模型共同拟合；多选读出仅在给定类别token中归一，不等同开放文本的整段概率。它改变的是训练时如何解释带身份的标签，不让模型自报的可靠性替代独立审校。<!-- source-family:SF-2026-ARXIV-2604-17289 -->
-
-[REALM的精确v1目标与对照](https://arxiv.org/html/2604.17289v1#S3)只支持这项有限分支：混合权重β不是标注者的正确率，即使潜在类别概率为一，观测到正确标签的概率仍为β+(1−β)/K；正文合成噪声口径也不能直接当参数恢复证明。模型错误、随机猜测与标注质量的共同拟合仍需识别性和held-out检查，task标签不授输入级专长。有限合成多选实验的部分条件与普通noisy SFT持平，不能由clean-label对照签发普遍上界；标注身份、类别/tokenizer、独立验证、调参与训练均计费。噪声机制、身份覆盖或质量—费用失配时，保留审校标签、真实票分布目标或普通verified CE，不从似然更高认证恢复真值。<!-- source-family:SF-2026-ARXIV-2604-17289 -->
-
-若缺少多语 response 标注，还可把“如何读同义 prompt”作为辅助目标，而把“怎样回答”继续交给已核验的 demonstration 或 preference loss。一条受限分支对同义 prompt 的多语版本取选定层末位置，用共同学习的线性 extractor 与单位归一化后构成表示矩阵，推动其 singular values 集中；主 SFT/DPO 等行为目标仍锚定 response。共线可以包含反向向量，低几何 proxy 也不证明语义同向或输出安全，不能用这一目标替代跨语言安全与任务质量验收。[必要机制与反侧](https://arxiv.org/html/2602.16660v1)只支持作者翻译过滤、十语言与固定 judge 协议；更深层或更强辅助权重会出现安全/utility 取舍，翻译质量变化也需另测。只翻译 prompt 不等免费：多语言 batch 的前向/activation、extractor、SVD 和更多训练 token 都付费，原比较不是全部等预算。应保留语言、层、权重、翻译与 judge 身份，分别查一致性、拒答/安全、utility 与总成本；条件不足或回归失败时继续普通 verified CE/DPO 和独立多语切片，不让表示相近取代行为证据。<!-- source-family:SF-2026-ARXIV-2602-16660 -->
-
-适配时还可以保留基座的一份内部行为参照，而不只追加拒绝示范：先用声明的人口与层位置提出候选拒绝方向，记录原模型在训练目标位置沿该方向的投影读数，再把当前读数偏离参照的惩罚加入任务CE。[受限ProCon分支](https://arxiv.org/html/2509.06795v1)另比较强约束只放warm-up、随后放开更新的阶段安排，以及额外安全数据的支持；这些同时改变优化路径、曝光和成本，不是几何不变或独立安全保证。所选方向只是特定probe人口的读出，投影接近不证明其余表示、真实有害输出或良性可答性保持；方向翻转、层与位置、reference checkpoint、约束强度和阶段长度均须随产物保存，不能拿绝对cosine近一代替行为验收。局部模型/任务与安全切片仍会反退，规则拒绝词ASR和模型judge harmfulness也非同一真值；应另测真实风险、过拒、原能力及同预算对照。probe/参照前向与驻留、所有层activation、额外warm-up、数据审校和独立安全/效用回归全部计费，不以少量LoRA参数或更稳方向签免费对齐。人口、方向或效用失配时，保已核安全示范/保守适配、原checkpoint和独立行为及权限检查，不让内部约束拥有部署放行权。
-<!-- source-family:SF-2025-ARXIV-2509-06795 -->
-
-同义输入的一致性也不一定要施加到整份表示：若某种风格变化应保留，却不应任意改变事实回答，可以先从配对变体的层表示估计并冻结一个候选变化子空间，再把 centered hidden states 投到其正交补空间，只在 context 的已对齐位置比较相对距离与方向。主 QA cross-entropy 仍监督答案，辅助 loss 尝试让不属于这份候选变化的表示更一致；子空间用于训练测量，不等于部署时删除所有风格方向。基座、变体生成器、层/module、basis/center、位置对齐、mask 和辅助权重应共同标识，不能仅凭“配对”或 SVD 宣布已找到了纯 nuisance factor。
-
-补空间相近不证明语义解耦：被排除的方向仍可能含任务信息，改写也可能同时改变事实、长度或难度；context 位置的 loss mask 不隔离共享参数及后层传播。需要保义与独立答案对照、原能力和不同变体人口的回归检查。[必要方法与直接反侧](https://arxiv.org/html/2603.09205v1)只支持有限 QA 训练的辅助目标分支，attention feature 的可读相关不是情绪对准确率的唯一因果，平衡 label 数也不等于匹配全部混杂。部分 in-domain 与 neutral 切片仍退步，不采用普遍无害或完整解耦；basis 提取、合成变体、成对 forward/activation、投影、训练和独立校准均付费。对齐、候选子空间或质量—费用失配时，保留普通 verified CE、可信变体增强与分层 held-out 验收，不将 proxy 一致性当行为真值。<!-- source-family:SF-2026-ARXIV-2603-09205 -->
-
-配对一致性还可以选择不同的内部读出，而不是把所有hidden states当成同一个target。一条[受限训练分支](https://arxiv.org/html/2606.05817v1#S3)用禁用adapter的基座处理clean prompt作参照，只更新attention投影的LoRA，却在共同内容位置比较冻结MLP的SwiGLU激活，或比较各head的attention分布；前者约束MLP所收到的信息，后者约束来源位置的路由。冻结MLP权重不使其输入与激活固定，两种距离降低也不证明完整输出等价；reference checkpoint、target module、位置对齐、层集合、距离与adapter范围须共同成为训练配置。
-
-Target还必须处在能看见干预的位置：若攻击文本追加在assistant标记之后，原prompt位置受causal mask限制，看不到这段未来prefill；只匹配这些位置，不能由较低内部loss认证后续行为已被修复。多轮轨迹新增的assistant和反馈位置又未必有逐一对应的clean参照，输出级或经核验的response目标是另一条需要独立验收的分支。原文某一威胁改善可伴另一威胁恶化，也不支持把不同target简单叠加；成对前向/activation、轨迹制备、适配与跨威胁安全/良性能力回归全部计费。匹配位置、参照或行为目标不合时，保留普通verified CE、已验安全示范或原checkpoint，不以内部一致性代替部署安全授权。<!-- source-family:SF-2026-ARXIV-2606-05817 -->
-
-一致性也可能通过不分对错地降低外部提示权重达成，而不是学会判断提示是否可信。[受限cue对照](https://arxiv.org/html/2610.25650v1#S3)在相同题目人口上比较输出、残差、attention与采样率的一致性训练：两种模型对训练wrong cue更稳，却也少接受指出正确答案但没有额外证据的cue；多数方法把cue移到options后就弱化，位置更稳的方法还需排除答案字母prior。故应分别测同题right/wrong cue、新位置、uncued能力与真实生成读出，不能由wrong-cue下降宣布选择性或可信纠错。剩余错误仍可由原cue heads的uncued patch修复，只说明该受测路径仍在使用，不证明所有行为机制相同或安全已擦除。相同prompt不等adapter、更新或rollout等费；训练、全部采样、测量与部署产物的merge/精度回归都计入。位置、读出或有效提示保留不合格时，保留普通verified目标、较弱辅助约束与独立行为检查，不让更低consistency loss决定提示真值。<!-- source-family:SF-2026-ARXIV-2610-25650 -->
-
-适配目标还可以把一份assistant response分成通用观察描述、领域证据与最终答案，而不要求所有区域都用同一种术语；先从合成的typed target建立这种输出格式，后续任务更新仍只按指定answer与格式合同计分。字段分离是监督与读出设计，不使domain evidence成为真实外证，也不证明共享参数里的通用视觉能力已经隔离。[受限VLM适配对照](https://arxiv.org/html/2603.20116v1)的通用与域任务切片值得共同验收，但teacher thinking预算/合成语料并不相同，局部旧能力仍退步，不能把差异全归tag或承诺无遗忘。应保teacher/version/生成预算、区段标签与loss/reward读出身份，合成、训练及独立回归均付费；语料不可靠、格式已合法却任务退化或净费不合适时，保经核验的普通demonstrations、原target格式和原checkpoint，不以字段齐全签发保持能力或执行安全。<!-- source-family:SF-2026-ARXIV-2603-20116 -->
-
-视觉 instruction tuning 还可以在行为目标之外持续提供视觉辅助监督，而不必把它只放在前置阶段：把旋转、局部颜色和 feature-derived 类别线索各自转成回答 token，与经核验的 instruction samples 共同用 autoregressive loss 训练。不同 cue 的权限须分开：已知旋转与可判定颜色不等同 teacher feature 诱导的类别，派生 pseudo-label 仍可能错；两个目标共享参数也不证明视觉和语言能力已隔离。[V-GIFT 的有限对照](https://arxiv.org/html/2604.12966v1#S3)支持比较联合人口与另做辅助训练的取舍，但后置训练可增加遗忘，等量 replay／配比并非所有基座和任务都更好；MathVista／MathVision 与 OCR 归一化口径差额不能混成统一增益。cue 制备、teacher、辅助 tokens、训练和原能力回归均付费，少用 instruction 数据不等总费用更低；伪标签资格、retain 切片或预算失配时，保留普通 verified demonstrations、原 checkpoint 与经独立验收的 replay，而不从辅助 loss 较低签发无遗忘。<!-- source-family:SF-2026-ARXIV-2604-12966 -->
+上式以有效 target token 总数作分母，长答案因而通常获得更大样本总份额；若先按每条 response 长度取均值再按样本平均，则是另一种经验目标。Packing 也只是在一份张量中组织多条样本，不能自行决定跨样本是否可互见。模板、样本边界、attention 可见性、标签 shift 与 loss 分母须一起确定，下面用一个最小例子检查。
 
 ## 一个 loss mask 小例子
 
@@ -209,14 +102,11 @@ labels = [policy, USER, 2+2?, ASSISTANT, 4, EOS]
 mask   = [   0,    0,    0,         0, 1,   1]
 ```
 
-System 和 user tokens 仍进入 context，决定 assistant tokens 的条件概率，但它们对应的 next-token positions 不贡献 loss。
+System 和 user tokens 仍进入 context，决定 assistant tokens 的条件概率，但以它们为目标 token 的预测位置不贡献 loss。沿用订单例，用户说“库存 3 件”是模型可以读取的条件，不是要求它复述的目标；若示范选择追问，监督落在追问上，而不是让模型忽略库存。回答的梯度依然会沿这些可见条件参与的计算反传。
 
-若目标从assistant改为模拟user，同一真实对话也应改写监督对象，而不是只让assistant临时扮演用户：以高层intent及此前交互为条件预测下一条user话语，并在最后assistant turn后单独训练结束标记。[UserLM的受限分支](https://arxiv.org/html/2510.06552v1#S2)把首轮、跟进和终止都变成目标，却不让从完整对话抽出的intent获得在线未来可见权，也不把低user-token perplexity认证为真实人的行为分布。Base与instruction checkpoint在拟合、角色保持和intent遵从上的次序可能不同，不能从平均分推出某类初始化全优；部署若禁结束标记、限制长度或拒采重复，实际生成分布又已改变，须与原监督目标分开验收。训练数据/intent制备、全部适配、guard拒采及独立真实交互核验都计费；角色、未来条件或停止协议失配时，保原助手目标、受限prompt模拟与真实用户验证，不由学会一个user role或让下游更难批准用户替代和可靠reward环境。<!-- source-family:SF-2025-ARXIV-2510-06552 -->
+这里的六个 label 分别对齐前六个输入位置：`ASSISTANT` 位置预测 `4`，`4` 位置预测 `EOS`。Mask 的最后两个 `1` 选择的是这两个预测目标，而不是输入 token 本身的名字。实现可以用 ignore label 或显式乘 mask 表达同一选择，但 shift 必须只发生一次，分母也必须与实际保留的位置一致。
 
 若 mask 错位一格，模型可能被训练去预测角色边界而漏掉答案 token；若把 padding 也计入 loss，模型会学习无意义的 PAD 分布。SFT correctness 首先是 token-level alignment correctness。
-
-同一份response也可以给不同区域分配不同训练职责，而不是只决定整段是否计入CE：先让初猜区域学习任务给定标签，再用格式与最终结果给后续推理、答案区域提供outcome更新。[一个受限联合训练分支](https://arxiv.org/html/2509.12108v1#S3)还比较两路当前梯度，梯度内积非正时只保留RL项；这与把所有区域一并作RL或先完成一轮SFT再RL不同，也不是把负梯度投影成共同改善方向。Loss位置分开仍共享参数和前缀，较好的最终分类不证明初猜能力无损、解释忠实或一般收敛；输出span、GT与reward来源、两路权重、实际梯度人口及reference更新身份须共同保存。原式的有符号clipping、ratio与mask连接尚未闭合，不能照录为完整执行配方；应分别验初猜、最终答案、格式及保留任务，计入全部rollout、双路反传、reference与回归成本。支持、梯度路径或净质量不可靠时，保留普通verified CE、分阶段适配与原outcome训练，不从少量曲线步数或一次自我纠正批准更低总费和可靠推理。
-<!-- source-family:SF-2025-ARXIV-2509-12108 -->
 
 ## 是否应该对 Prompt 也计算 loss
 
@@ -231,70 +121,8 @@ System 和 user tokens 仍进入 context，决定 assistant tokens 的条件概�
 
 必须记录 loss mask policy。只保存原始 JSON 而不保存模板和 masking code，无法复现实际训练 objective。
 
-监督位置正确仍不能认证被监督内容正确。长答案包含最终结果和中间轨迹时，保持同一问题与最终答案、只改变轨迹内容，是区分两路监督的一个受限对照：最终答案不变，不意味着行为分布或跨任务泛化不变。只训练QA、完整QTA、QT或无问题/答案的T-only，是不同内容与条件接口，不能用同一个“用了trace”混称；这里也不是选择性loss mask已得到实验验证。完整可信demonstration仍是直接基线，不能由Q/A保持一致就把其中迎合、误导或不安全轨迹当作无害填充。<!-- source-family:SF-2026-ARXIV-2603-12397 -->
-
-[固定QA的必要对照](https://arxiv.org/html/2603.12397v1)在合成轨迹及有限Qwen3家族中发现，改写轨迹后的多种行为评价不沿同一方向变化，部分变化在no-think输出模式仍存在；这不证明自然产生的CoT普遍忠实或不忠实，也不是所有训练预算已匹配的因果定律。相同步数与超参并不匹配不同轨迹的监督token数或总compute；作者声明专家审校，不等于我们已验证其人数、一致性或数据过程，生成器与judge仍可能引入偏差，真实对抗鲁棒性也未评价。数据构造、轨迹/答案loss分账和独立行为回归均付费；轨迹审核或预算控制不足时，保留可信demonstration、单独检查答案与行为，必要时回到普通response-only或经核验的完整trace，不由单项平均分批准训练产物。<!-- source-family:SF-2026-ARXIV-2603-12397 -->
-
-自生审阅还可以改变监督序列的拼接位置，而不把二次审阅的全部推理照搬为部署路径：先保留初次 reasoning，再让同一模型在重新看到问题与该轨迹、并收到安全审阅提示后生成检查段和新答案；训练时舍弃二次重推理，把原轨迹接上后置检查与新答案，良性样本则保留原回答。[一条受限的选择性安全监督分支](https://arxiv.org/html/2606.16808v1#S3)由此学习何时生成检查段，而非部署时必须外部再提示。重呈现后能识别部分风险，不证明原内部已有可靠的安全自知，标签出现更不是运行时硬门禁；检查内容、最终输出与误拒仍须独立评价。后续偏好训练可以奖励安全且有检查的回答，但评分器也会错，局部通用任务与过拒仍会反退；只在安全输出上比较长度或entropy，不能签发全请求成本与安全因果。原始/二次生成、偏好候选和判分、两阶段训练与全部检查输出均付费；触发、审阅或行为质量未过时，保留可信安全示范、普通response监督和独立输出/权限gate，不由自生检查批准内容释放或动作执行。
-
-<!-- source-family:SF-2026-ARXIV-2606-16808 -->
-
-监督污染还须先问改动落在哪一侧。把 sentiment label 翻转、把 QA answer 或翻译 target 换成不相关答案，是改变监督目标；在输入中加 typo 或语法扰动，则是在目标不变时改变条件分布，不能把两者合成一个“噪声率”比较。应冻结 clean test 人口，分别记录被选中样本的比例、样本内字符/词扰动、模型和 full/adapter 更新范围，再看任务质量及受影响切片。输入有扰动不自动意味着标签错误，某些 typo 条件也可能改善局部泛化，干净且可信的普通 demonstration 仍是直接基线。<!-- source-family:SF-2026-ARXIV-2604-12469 -->
-
-相同答案或任务分数，也不证明模型保留了同一内部表示。[受限噪声 SFT 对照](https://arxiv.org/html/2604.12469v1#S3)将 attention divergence/rank、层 probing/logit-lens 与 hidden-state cosine/CKA 分开观察，未改变预测的样本仍可出现表示漂移；这些诊断不能从 attention 较稳定反推 FFN 是唯一原因，probe 可读信息也不是模型实际使用路径。GPT-2 full fine-tuning 与另两模型 QLoRA、局部补充消融/seed 不构成独立规模或全任务因果证据，更不授普遍安全噪声强度。扰动制备、重复训练与诊断付费；发现标签污染或任务回归时回到已核验 target、普通训练配方和独立行为验收，不用某层相似度替代交付质量。
-
-长推理轨迹的全位置监督在 trace 质量一致时简单；若许多片段只是重复叙述，可保持整条轨迹作为 teacher-forcing 输入，仅对选定片段产生 loss。一个条件分支把针对最终答案的 Integrated Gradients 按片段汇聚，以长度归一的绝对归因强度与符号一致性共同选段，首尾仍保留；它选择监督位置，不删学生可见历史，也不证明片段因果必要。分段规则、答案 target、归因 baseline/步数与 loss mask 须共同绑定，离线前反向成本另计；负归因或低分片段仍可作为有用 Context。归因不稳定、分段迁移或质量回归时回到完整 verified trace 或普通 response-only，不把少监督位置当作总训练费用下降。<!-- source-family:SF-2026-ARXIV-2602-00425 -->
-
-另一个监督选择分支不用离线归因，而在 teacher-forced 位置读取当前学生给 reference token 的概率：detach 这个概率，再只让超过阈值的位置贡献 CE。被屏蔽的 token 仍留在条件历史中；学生概率只是监督 proposal，不是哪些词承载语义的裁决者。若仍以原总有效位置数 T 而非被保留位置数归一，mask rate 会同时改变总梯度规模，因此不能把效果全归因于“挑中了重要 token”，也不能由条件 Jacobian 下界推导实际 token 梯度范数的全序。<!-- source-family:SF-2026-ARXIV-2601-09195 -->
-
-这种在线门不增加 reference，却会错过低概率实体、罕见标记或确需纠正的内容；阈值提高也可能损害长尾任务。有限数学/知识任务对照只支持一个可选的概率门，应把 base、模板、阈值、detach 与分母定义绑定，并配对检查监督 token 数、更新规模、训练预算和不同质量切片，而非由平均分认定高概率必为核心。前向和历史处理并未随 loss 位置减少而消失；罕见事实回归、学生置信度不可靠或预算无法匹配时，普通 verified CE 或完整可信 trace 仍是直接退路。<!-- source-family:SF-2026-ARXIV-2601-09195 -->
-
-若能额外支付目标验证梯度与可信reference的准备费，监督选择还可分别问“这个位置的更新是否帮助目标任务”和“是否增加参考模型的加权参数漂移”。一个[受限路径感知分支](https://arxiv.org/html/2606.01635v1#S3)将前者的梯度对齐、后者的对角Fisher-drift proxy，各拆成局部项与有限后续窗口的Value路径近似，再按合成排序生成detached loss mask；未选位置仍作可见历史，不授完整因果信用或剪去全部前反向。Fisher来自目标prompt上的reference自采样，不是未知旧任务的真实梯度；验证样本即使不直接进loss，持续决定mask仍参与训练选择。近驻点、分布/曲率匹配或小漂移不成立时，proxy不能保证旧能力保持，有限对照也在目标或retain切片退步。验证求值、activation cache、reference/Fisher构建与存储、收缩和独立回归均计费；少监督位置可反而更慢。质量或预算不合时，保留原概率门、完整可信CE与经核验replay，不由一个平均折中分数批准免费适配或无遗忘。<!-- source-family:SF-2026-ARXIV-2606-01635 -->
-
-当前置信度还可以选择监督对象，而不只决定是否更新或给定目标的权重：让同一未标注样本的弱增强预测提供候选目标，较高置信时取argmax作hard label，较低置信时保留整份预测分布作soft target，再由强增强分支消费。[受限长尾适配分支](https://arxiv.org/html/2509.09926v1)据此保留低置信样本，但soft target仍来自模型自身，不是实际人票、正确类别或独立不确定性真值；资格门应另决定哪些样本可进入训练，而不能把低置信一概当OOD或让目标软化找回初筛已丢失的支持。置信checkpoint、类别集合、概率尺度、两目标权重和总体分母须共同绑定，mask比例也会改变更新规模；未闭的teacher梯度与空池处理不补成通用执行recipe。原预训练、弱强前向、全池初筛、适配与阈值搜索、尾类及ID/OOD校准全部计费，局部更少迭代不签完整净省，过滤也可能使原任务退步。置信失准、尾类支持或质量—费用失配时，保留可信标注CE、审校target与较窄筛选，分别验目标拟合和真实任务，不让hard或soft的形式替代正确性验收。
-<!-- source-family:SF-2025-ARXIV-2509-09926 -->
-
-概率门也可以不只保留高置信位置，而把更新集中在中间区域：令q为当前学生在真实prefix下给reference token的概率，以校准常数p̄构造detached权重q[logit(p̄)−logit(q)]₊再乘原CE，其中logit(u)=log(u/(1−u))、[·]₊表示负值截为零。极低q的权重仍趋零，接近或超过p̄的位置也不再强化；它改的是监督分配，完整历史和前向仍保留，不是识别了客观语义信息。[InfoSFT的有限对照](https://arxiv.org/html/2605.14967v1)支持这一中置信分支，但p̄用学生正确生成的置信度近似，不能冒真实expert概率；理想单次分布空间KL分析也不认证裁剪后的多步参数训练有固定KL预算或必保旧能力。低概率恰好承载新格式时，直接压低它反而学不进来，普通SFT先引入格式、随后再改权重只是一个有任务依赖的替代顺序；部分代码/多样性切片仍退步，不用平均收益替代新旧能力验收。原位置分母、总体权重尺度、学习率和阶段长度须共同比较，校准生成、完整训练与所有回归都付费；罕见标签、格式学习或保留能力不合格时，回到可信完整CE、较温和权重或已验replay，不由一行loss改动签发免费稳定性。<!-- source-family:SF-2026-ARXIV-2605-14967 -->
-
-连续动作的监督也可以保留全部样本和完整前向，只把较高当前回归 loss 的更新缩小：先对 loss 构造 detached 指数权重，再乘回原 flow-matching loss，并用权重下限及逐步放宽的温度避免新任务长期得不到梯度。[ConservativeSFT 的受限 VLA 对照](https://arxiv.org/html/2605.08879v1)把这种权重用作少依赖旧数据的适配分支，但它不是稀疏 token mask、校准后的正确性概率或真正的 KL trust region；固定单步梯度缩放后的二次风险代理下降，也不证明多步训练不遗忘。部分模型在目标任务或旧技能上仍退步，过度压低困难样本还可能只是延缓学习。权重、温度日程、目标质量终点和 retain 人口须共同冻结，完整训练、调参及新旧任务回归全计费；适配不足、置信代理失配或保留能力不合格时，保留普通可信 SFT、较小更新、经核验 replay 或独立 adapter，不把 loss 较低当成旧知识已获保护。<!-- source-family:SF-2026-ARXIV-2605-08879 -->
-
-适配时还可以把保留参照放在同一训练样本的输入位置，而不是只缩小response上的监督：在任务答案上继续普通NLL，同时让学生在输入位置的词表分布接近冻结原模型，以KL(student‖reference)约束已经见到的输入支持。[一条受限RAG适配分支](https://arxiv.org/html/2509.03934v1)因此分开输入参照与答案学习，但二者共享参数，不能由位置分开认定梯度解耦，更不能从训练输入上的分布接近推出未见prompt、完整生成轨迹或全部旧能力保持。原模型也不是真实答案oracle，原先验解释不替代规范化posterior或固定KL预算；部分通用任务仍低于base或普通LoRA，best-of-five/grid不是不确定性保证。输入/response位置、模板、reference版本、KL方向/权重及训练与保留人口须共同绑定，额外reference前向、完整词表分布、训练/选择和独立新旧行为回归全部计费；输入支持、旧能力或净费用失配时，保留普通可信CE、较小更新、已验replay或原checkpoint，不由免通用instruction数据批准免费保留。
-<!-- source-family:SF-2025-ARXIV-2509-03934 -->
-
-接入语音时，蒸馏还要区分两个参照：同一适配模型在配对speech/text输入下的输出接近，约束的是跨输入差额；冻结旧文本模型对新模型text路径的KL，约束的是原能力参照，不能让前者代替后者。[SALAD的受限训练](https://arxiv.org/html/2510.13632v1)联合这些目标，再按语义cluster上的能力缺口重采文本并合成少量speech，改变的是监督人口而不是取得真实声学标签或独立答案真值。缺口来自有限probe/teacher，过度集中某些cluster可输uniform，text replay及阶段预算也共同影响保留；StoryCloze反退和ASR-cascade较强结果不因平均缩小模态差距而消失。有限IID拟合的残余差额不是普遍不可约能力常数，合成speaker迁移也不覆盖所有现场noise或尚未训练的语音生成。应绑定两KL的方向/teacher与输入、cluster/选择器、TTS和原新文本/真实speech人口；teacher/probe/TTS、replay、所有阶段训练和独立回归全计费。参照错误、语义/声学支持或旧能力失配时，保留原text checkpoint、经核验replay、均匀采样或专用ASR→text路径，不由跨模态agreement签无忘、事实正确或全链净省。
-
-<!-- source-family:SF-2025-ARXIV-2510-13632 -->
-
-连续任务适配还可以把“暂存的新模型”和“交给下一任务的基座”分开：先以旧encoder在选定历史样本上的表示约束当前全量适配，再冻结新旧两份encoder，只训练附着于旧encoder的低秩增量，使其在新任务样本上拟合刚适配模型的表示，最后将增量合入旧权重作为下一阶段起点。[受限顺序适配分支](https://arxiv.org/html/2509.06096v1)另用初始模型的自监督loss挑历史buffer，但低loss只是在该pretext及采样规则下的选择代理，不证明恢复了原预训练分布或覆盖全部旧能力。第二阶段冻结旧权重只限定当时的可训对象，merge后基座已经改变；表示MSE与小平均参数变化也不保证行为无遗忘，分开计算的loss更不自动隔离共享参数梯度。应绑定初始selector、各阶段teacher/student、buffer与合并后checkpoint，分别验新任务、旧行为和未见输入；样本多次评分、旧模型前向、全量适配、低秩蒸馏、存储/merge与独立回归全部计费，固定部署shape不等训练省费。选择支持、蒸馏目标或旧能力回归不合格时，保留原checkpoint、可信replay/独立adapter或普通全量适配，不由阶段冻结或低对齐loss批准长期保留。
-
-<!-- source-family:SF-2025-ARXIV-2509-06096 -->
-
-多客户端持续适配还可以把任务条件表征与聚合后的保持分开：客户端使用固定容量的task-conditioned encoder学习不同阶段表示，服务端在聚合后另用生成回放做consolidation，并重新估计用于对齐的Gaussian表征。[FedGTEA的有限分类对照](https://arxiv.org/html/2510.12927v1)据此把任务漂移与服务端校准纳入一条更新链，不使FedAvg本身获得保留保证。Encoder参数不随任务数增长，不等类别头、合成样本、两两任务关系或训练费用恒定；Gaussian重估也依赖回放保真，不能将不发送原始样本或只见参数/latent自动称为隐私安全。应共同保存任务条件、各客户端/聚合checkpoint、generator/replay来源、分布估计及新旧任务验收人口，分别看新任务质量和遗忘；CIFAR10/100的有限切片/客户端数与部分retention不如对照，不能外推foundation规模或无忘。客户端与生成器训练、聚合/传输、回放重估及独立质量/隐私审计均付费；回放、任务身份或旧行为失配时，保留可信旧checkpoint、经核验replay、独立adapter或较简单聚合，不由固定参数量签发恒定生命周期成本、数据隐私和持续学习可靠性。
-
-<!-- source-family:SF-2025-ARXIV-2510-12927 -->
-
-对有风险标注的 factual spans，目标也可以不是只挑哪些位置继续模仿，而是保留普通 CE、另加压低高置信风险 target 的 complement loss。风险由句级标签及其直接支持依赖提出，当前模型概率决定这条辅助项是否启用；CE 与fact辅助项使用不同分母，必须和lambda一起记录，不能把它们当作删样本或同一CE门。风险标注仍非真值，没有给出替代正确词的监督也不使重新分配的概率自动落到真实答案。<!-- source-family:SF-2026-ARXIV-2604-01682 -->
-
-[PRISM 的受限训练对照](https://arxiv.org/html/2604.01682v1)只在标注、所列backbone与retrieval/判分协议下支持这一分支。模型门检查的是按risk权重构造的反事实分布中target仍top1，不保证真实optimizer step或任意lambda保持预测；parser通过也不等fact已验证，原稿部分mask配方口径不作统一执行recipe。factual与common平均可不同向，个别能力和较强辅助权重仍退步。事实抽取/标签制备、额外loss与训练回归都付费；风险不可靠、通用或长尾质量回退时，保留经核验CE、可信数据过滤或较保守辅助项，不由局部平均分授通用事实保持。
-
-选择信号还可以来自训练中的变化，而非当前 checkpoint 的绝对概率：先在已观察的训练轨迹上按答案 accuracy 定位最低点，再比较该 checkpoint 与初始化对同一 teacher-forced token 的 log probability 差。这条[轨迹监督分支](https://arxiv.org/html/2601.10348v1)把差值用于 proposal；AR 排除置信上升位置的 CE，但仍保留这些 token 作历史，dLLM 则借共享 tokenizer 家族的 AR selector，强制将置信下降超过阈值的位置加入随机 corruption mask，并重建 union 中的全部位置。前者选择 loss target，后者还改变可见输入，不能用同一个“重要 token mask”混称；轨迹分组也不是 reasoning 语义必要性或所有静态信号都不可区分的证明。有限同 mask 比例对照与 subset 更新支持局部选择价值，但阈值过宽/过窄均可退步，跨模型 selector 也弱于 self-selection。训练 accuracy 依赖 gold 或可靠 verifier，已观察轨迹的 argmin 不提供线上谷底识别保证；pilot、两 checkpoint scoring、teacher 生成、阈值选择和回归均计费，少 loss 位置不剪完整 forward，生成 token 更少也不证明 diffusion 求值或端到端延时更低。轨迹、selector 家族或独立任务质量失配时，保留完整 verified CE、普通 random corruption 与原 checkpoint。<!-- source-family:SF-2026-ARXIV-2601-10348 -->
-
-监督位置还不等于可见上下文：teacher forcing 的后段低 loss 可能借用了前段事实，不能认证脱离该历史后的 atomic recall。一个 focused-view 分支对每个先前 sentence 独立采样 RoPE key-side 位置偏移，保留 queries 与目标 sentence 的 keys，减弱对早文的依赖；随后以浅层 atomic、深层 passage 的分层编辑兼顾两个目标，而非把它们当作同一目标。[受限知识编辑对照](https://arxiv.org/pdf/2610.02772v1)中 atomic 改善并不保证 whole-passage 或一般能力无损，扰动与分层编辑也增加训练、调参及回归成本。输入依赖、事实 recall 与完整文章/通用能力须分别验收；普通 CE 已足或局部性回归时保留原训练/编辑路径，不由低 loss 或少可见依赖签发事实保留保证。<!-- source-family:SF-2026-ARXIV-2610-02772 -->
-
-可编辑层也可按每次请求重新提出，而不总固定同一组层：先以少量同请求前缀比较输入、中间与最终表示的依赖proxy，挑选候选层，再只在这些层的一份weight-derived低秩支集中更新。[受限逐次编辑分支](https://arxiv.org/html/2606.19679v1#S4)用这种支集替代昂贵历史feature统计，但选层依赖不是真实知识位置，weight null也不是旧activation null。要求WP=0只说明某方向被原权重抹去，不推出更新后ΔW在旧features上无影响；保护旧行为另需对应feature域上的零作用或可验证的近似界，不能从较近子空间、KL或小矩阵变化批准防遗忘。应保存前缀增强/依赖估计、选层、SVD基与实际更新，再以未参与选择的新旧事实、改写和通用任务回归验收。全部前向/前缀、分解、迭代与独立retention都付费，无历史样本参与构造不等无需历史回归；保护域、位置或净质量失配时，保固定已验层、真实feature约束、原checkpoint与可信外部context，不由较便宜null支集或局部编辑命中批准知识无损保持。<!-- source-family:SF-2026-ARXIV-2606-19679 -->
-
-参数更新后能够补出目标token，也不等于同一事实已在相反语境和另一回答格式中成立。可以把正/否定编辑与正/否定查询交叉，分别记录目标命中和本不应输出目标的情况，再把同一陈述转为true/false另验；[一项精确知识编辑反侧](https://arxiv.org/html/2510.00625v1#S4)显示，高正向命中仍可伴随相反语境的目标输出。负例中拒绝该target只排除一种错误，不提供唯一正确答案；否定补全也改变了语用，不能仅凭掉分宣布所有编辑都走同一shortcut。<!-- source-family:SF-2025-ARXIV-2510-00625 -->
-
-各测试必须保留自己的输入、答案空间和分母。只在编辑前能答true/false、且排除前后均true样本后统计的fact-checking准确率，不是全量编辑成功率；两者差值不直接测“语义缺失”大小，更不证明无关知识已保留。负例/改写标签、编辑、完整新旧行为与独立事实核验全部计费；少量参数改变也可能扩大行为影响。相反语义、格式迁移或旧能力回归未验时，保留原checkpoint、可信显式context/RAG及经核监督，不以高target命中批准事实更新完成或安全删除。
-
-保留无关行为也可以成为单独的训练与路由分支，而不只给同一个编辑adapter加KL：相关query检索显式edit record并启用偏向新对象的adapter，无关query则不读该memory、启用另以保护旧对象为目标训练的locality adapter。[受限双分支编辑对照](https://arxiv.org/html/2606.14668v1#S3)使“注入新答案”与“在此处抑制注入”分别拥有训练支持，但路由错误仍会把两种责任接反。Subject命中或较高检索pair F1不等query级相关，跨relation与no-route人口须独立校准；direct资格、record/adapter/gate版本、protected标签和支持域应共同保存。两个候选对象的likelihood次序只验证该pair偏好，不认证开放生成、全部旧能力、事实真实性或删除完成；几乎全路由的数据也验不出locality分支价值。双adapter制备/驻留、检索与全部新旧回归都计费，质量或边界失配时保原checkpoint、显式可信context及较窄编辑，不由高direct命中或无关路径存在签发无泄漏更新。
-<!-- source-family:SF-2026-ARXIV-2606-14668 -->
-
-视觉任务的监督 proposal 还可以来自同一 reference 在两个输入条件下的 loss 差，而非学生给该 token 的绝对概率：冻结已对齐模型，分别以原图和 Gaussian-blur 图计算 teacher-forced CE，按样本平均差选择数据，再按 token 差选择产生 loss 的位置；完整答案仍作为输入历史。这个[Visual Information Gain 分支](https://arxiv.org/html/2602.17186v1)测量的是指定模型/blur 条件下的相对预测收益，不是客观互信息、语义必要性或视觉真值，blur 也不保证完全消除全部可用线索。未被监督的位置仍可经条件历史影响后段 loss 与梯度，不能把 loss mask 说成反向影响消失。LLaVA/ShareGPT4V 的有限对照中，仅选样本仍在部分理解指标低于完整数据，加入 token 门才恢复局部收益，不能只按 sample 数认证普遍优越；双 scoring forward 约8RTX4090×6小时，随后 instruction tuning 仍用8A100，少 active tokens 不是总计算下降。模型、blur、reference、阈值与监督分母共同定义该 proposal；语义支持或长尾覆盖回归时，保留完整 verified CE、原数据或普通 response-only，不由高 gain 自签 grounding。<!-- source-family:SF-2026-ARXIV-2602-17186 -->
-
-监督价值还可以比较相同 gold prefix 在“给任务输入”和“不给任务输入”时的 reference-token likelihood，而非只按完整context的绝对概率选词。冻结 reference、缓存归一后的 log-likelihood gain，再以当前 policy 为近邻构造只抬升示范token的 KL-regularized target，分别回答“任务增加了多少支持”和“这一步向示范移动多少”。[CIG-SFT 的必要机制与消融](https://arxiv.org/html/2610.12995v1#S3)中，empty task input只是 marginal 的近似；gain是该模型/输入格式的监督proposal，不是客观互信息或语义因果。将投影soft target改写为scalar-weighted CE时，只有target与weight都detach才有梯度等价，loss值不必相同，归一分母仍须声明。双reference前向、缓存和训练全部计价，较小参数变化也可能受总体权重尺度影响；所测数学/代码有质量切片反退，不能由aggregate分数认证全能力保持或等总预算胜过RL。条件差失真、长尾覆盖或净质量失败时，保留verified CE、原概率门与完整可信trace。<!-- source-family:SF-2026-ARXIV-2610-12995 -->
-
-监督 proposal 还可以改变每个位置要压低哪些非 reference token，而不只是选择产生 loss 的位置。一个受限分支把接近输出端的内部层投影到词表，聚合其预测，再把概率较高的非 GT token 提为当前 hard-negative 支集；同时用最终层向内部层的 KL 蒸馏更新这个候选生成器，并用协同模型在已生成 prefix 下的条件 item probability 为候选和 GT 提供 soft target，缓解把可接受候选误罚的问题。这是 SFT 目标的替代分支，不是普通 DPO：内部层与协同模型都没有真负标签的裁决权，训练过的模型概率也不保证实际用户偏好。[ILRec v1 §2.2–2.4/3.3 与 Appendix A.1](https://arxiv.org/html/2602.17410v1)在 Llama-3.1-8B、有限三个 item 数据集的 full-ranking/leave-one-out 评价中比较去除蒸馏、soft reward、负例惩罚和改用最终层候选的分支；增加过多浅层会退步，不能把所有内部预测都当作稳定负例。原文层数与 probability/logit 记号存在含糊，不能照抄为精确 recipe 或梯度保证。额外词表 projection、KL、协同模型训练和超参搜索仍有费用，baseline 的负例数与迭代预算也不同；八张 A100 40GB 不替代未披露的 precision、batch、concurrency 或 tail SLO。候选支集不稳、长尾回归或 oracle 偏差不可控时，保留普通 verified CE，以及第34章经审校的固定 preference pairs，不由负例“来自自身”推导免费或正确监督。<!-- source-family:SF-2026-ARXIV-2602-17410 -->
+如果从二元筛选改为给有效位置连续加权，还需记录分母。假设一个 prompt 目标和一个 response 目标的权重原为 `(1, 2)`，改为 `(2, 4)` 后相对权重不变。[一种损失定义](https://arxiv.org/html/2507.07817v1#S2)仍除以两个非零权重的位置，固定 logits 下原始 loss 和梯度便同乘二；若改为除以权重和，则同倍缩放抵消。自适应优化器、梯度裁剪和其他损失项都会改变实际参数更新，不能把分母效应直接称为学习率翻倍。要比较监督内容本身的作用，先对齐 loss 尺度，再分别改变整体尺度和权重比例，用不同于选参集的数据验泛化。
+<!-- source-family:SF-2025-ARXIV-2507-07817 -->
 
 ### 监督位置与反向计算路径也要分开
 
@@ -314,35 +142,14 @@ Response-only loss 排除的是 prompt 上的预测目标，不是把 prompt 对
 
 <!-- source-family:SF-2026-ARXIV-2604-03677 -->
 
+破坏哪些输入位置，也可以由冻结模型提出的局部敏感性安排，而不只均匀抽样：在若干随机 mask 条件下，将可见 token 的 embedding 梯度投向该 token 到 mask 的方向，再归一化为候选分数，优先保留一组分散的高分 anchor。[SemMask 的受限分支](https://arxiv.org/html/2611.19560v1#Sx3)还用这份分数重权被 mask 目标的 loss，因此输入支持与监督权重同时改变；分数不是人类语义重要性真值，组合收益也不能唯一归因于生成器先做了全局规划。带间距的贪心选择还可能无法同时满足指定 anchor 数，不宜把目标式当精确求解证书。它需要对原 DLM 继续训练，不能给未训练 checkpoint 直接套新 mask；梯度采样、选点与重权、全部训练和原质量/实际 decode 回归均计费。代理、长度、任务或总预算失配时，保原随机 corruption、未重权监督与已验采样器，不由较少 denoise 步或更偏离位置顺序批准通用质量与服务提速。<!-- source-family:SF-2026-ARXIV-2611-19560 -->
+
 监督方向还可以在同一份多模态样本内交换，而不把它们都当作部署输入：除视频和问题到答案，还可用视频与答案监督问题重建，并让问题、答案与已见帧的状态在当前视频的候选帧表示中辨认后续目标；后一个有限候选对比，不是完整视频像素的生成概率。共享 soft prompt 也可由问题表示重权，再与训练期已知任务的可学习向量作对比约束，而不是在部署时用真实任务标签选一份私有 prompt。[受限持续 VideoQA 对照](https://arxiv.org/html/2507.00469v1)支持这种目标和更新面的分责，却不由反向条件预测推出真实因果，也不由任务向量分开推出旧知识占据不相交子空间。辅助目标共享参数，增加或组合后仍可伤质量与保留，已知训练边界也不等任意无边界流可用。视频、问答标签、候选帧集合、共享 prompt 与任务向量须共同绑定；多方向前向、反传、历史状态及逐任务回归全计费。边界或监督不可靠、旧任务反退或净预算不值时，保留普通答案监督、可信 replay 与独立适配分支，不以冻结主干或更低平均遗忘率批准持续更新。
 <!-- source-family:SF-2025-ARXIV-2507-00469 -->
 
-### 恢复训练可看见失败历史，但不模仿失败动作
-
-干净 expert demonstration 最容易定义监督目标，却未必覆盖 learner 实际走入的错误状态。一个恢复分支先让 learner 在环境中执行，由进展 monitor 在停滞时请求 expert 接管；SFT 输入保留之前 learner 的动作与观察，loss 只落在 expert 恢复动作上。失败历史作为条件解释“从哪里恢复”，不因可见就成为应模仿的 target；轨迹必须保存 learner/expert producer、monitor 版本、环境观察与接管边界，并区分 expert 提案与实际环境后果。
-
-这扩大恢复状态支持，却增加 monitor 误触发、expert 偏差、history 压缩与额外调用成本，动作分歧本身不是错误证据。`arXiv:2604.15093v1` 的 OpenMobile 受限移动应用实验未单独隔离 loss mask 的因果收益，同轨迹数不等同 teacher/monitor 计算预算，三次运行半极差也非置信区间。clean demonstrations 已充分、进展信号不稳或 app/version 不可追溯时，普通 verified SFT 更透明；执行权限和不可逆后果仍由第26/78章管理，不因监督标签来自 expert 就自动授权。
-
-<!-- source-family:SF-2026-ARXIV-2604-15093 -->
-
-恢复数据还应区分teacher的动作标签与执行该动作后真正到达的状态：student走入的状态可只监督冻结teacher提出的action chunk，而示教/teacher接管轨迹还可同时学习已记录执行动作；两者不把student原错误动作当target。[TILDE的有限来源消融](https://arxiv.org/html/2610.25376v1#S3.SS4)支持这两类监督互补，但只保成功恢复会改变训练人口，progress/success模型仍会漏检，不是环境真值。Teacher适配、monitor、真实接管/被丢失败和全部训练都计费，同episode数不等同时间或compute。恢复不可达、monitor失准或新状态支持不足时，保可信示教、人工/已验expert接管与独立outcome检查，不由较高恢复分数批准自主安全。
-<!-- source-family:SF-2026-ARXIV-2610-25376 -->
-
-没有在线 expert 时，恢复 target 还可以从同一任务的一组成功、失败轨迹中构造：选择一条成功参考，先按可复查的观测相似规则寻找共同当前画面，再跳过下一画面也相同的 transition；其余分岔只在保持参考步序的条件下匹配。训练输入保留失败分支的 history，response target 则取参考分支对应动作与解释，只在替换后的 response 上计算 next-token loss。这是跨轨迹监督样本构造，不是给失败轨迹每个 token 算出更真实的 advantage；成功终态也不证明参考中的每个动作最优。<!-- source-family:SF-2026-ARXIV-2603-24533 -->
-
-画面相似仍只是状态可交换性的代理：动画、加载、键盘和隐藏应用状态可能使同画面需要不同动作，reference 的 history 也未必适合 failed context。[受限 GUI 恢复对照](https://arxiv.org/html/2603.24533v1)采用灰度缩略图的 hash/SSIM、单调参考索引与最短成功轨迹；它支持该分支，不证明真实时序、不同 wrapper 或无成功样本任务均可恢复。同 RFT 初值的局部结果不抵消 rollout、执行、匹配与训练费用，榜单或 human 分数也不是同预算因果证据。找不到可信匹配、异步状态不稳定或恢复后回归时，应保留 verified correct-only、在线 expert 接管与独立环境验收，不将视觉近邻自动升级为正确动作标签。
-
-恢复监督还应回答有限执行预算花在哪些状态上。全部使用 teacher 的干净轨迹可能避开 student 真正遇到的失败；当 simulator/tool feedback 慢且昂贵时，可从当前 student 产生的同一批 drafts 中优先选择低分或执行失败状态，让 teacher 或后续 student 提出修复，按执行进展过滤并保留改进较大的 transition，再随当前 checkpoint 分 stage 做离线 SFT。失败状态是输入，不必把失败动作当监督 target；可观察进展只是选择恢复样本的依据，也不自动鉴定任务完整正确。[LLM4Cov v1 §3.2–4.4/Appendix B](https://arxiv.org/html/2602.16953v1)的局部对照固定 drafts、simulator calls 与 SFT datapoints 后比较状态优先级，支持预算分配的贡献；stage 与混合数据对照仍不证明全部训练计算相同，最差状态之外的失败/中位状态也可按条件纳入。其 memoryless 接口把完整 repository、当前 draft 和反馈作为状态，是该任务的充分性假设，不是任意 Agent 可丢历史的定律。教师调用、完整输入 token、反复 simulation 和 SFT 均付费，作者报告420k simulator calls；配置中的 GPU 数冲突不授确定硬件 recipe，coverage pass/平均覆盖也不等真实 bug correctness，部分 stage/指标仍退步。进展信号不可靠、低分样本皆无可行修复或状态支持失配时，应回退 verified teacher demonstrations、均匀/分层采样或缩小任务范围，不能把最低分优先变成普遍最优的训练规则。<!-- source-family:SF-2026-ARXIV-2602-16953 -->
-
-当真实 outcome 验证明显比取得完整教师推理便宜时，还可把“选哪些题请求示教”与“最终交付哪个模型”分开。一个[受限自课程构造](https://arxiv.org/html/2603.18325v1)保存已训练模型的答案集成，按验证器测得的当前正确次数重加权 prompt，再只为受选题请求教师 CoT、训练在该条件分布上达到常数准确率的新模型；交付的是多模型答案聚合，不是一次微调后自动得到等价单模型。它在可实现模型类、完美 outcome verifier 与正确教师等条件下减少教师轨迹查询，但筛题、模型训练、集成状态和推理调用仍付费；保证针对最终答案，若要求完整轨迹匹配就不能继承同一示教节省。随机模型还需区分多数 prompt 上的成功概率、额外抽样投票和单次回答质量。固定 reference 的拒绝采样分支同样依赖正确轨迹的 sequence coverage，不能由该构造推出线上 GRPO、覆盖扩张或带噪 judge 的普遍收益。教师/验证器不可靠、支持域不够或集成总成本不合算时，保留 verified demonstrations、均匀或分层监督与独立 held-out 回归，不只按教师调用数批准训练产物。<!-- source-family:SF-2026-ARXIV-2603-18325 -->
-
-失败轨迹还可以承担另一种监督角色，而不只是作为不计 loss 的恢复条件：在已找到正确参考解的题目上，按采样错误频率与不同错误最终答案的数量选择少量失败尝试，将它们、固定的转折提示与正确解拼成同一个 assistant response，并对整个 response 做普通 next-token 监督。此时错误前缀本身也是拟合目标；它尝试教会“尝试→转折→纠正”的序列行为，不能与只监督 expert 恢复动作的 loss mask 混称。不同最终答案只是失败分组代理，正确最终答案的 verifier 也不鉴定每步推理；没有正确参考解的全失败题须排除，不满足选择条件时保留普通 correct-only RFT。固定转折文字不是独立产生的诊断解释，额外采样与更长监督序列均付费，相同题数不等于相同训练 token 或教师预算。[受限数学轨迹对照](https://arxiv.org/html/2602.04391v1)不证明错误前缀越多越好或迁移到任意执行任务；错误拟合、长度增长或质量回归时，应退回 verified correct-only 或条件历史与恢复 loss 分开的方案。<!-- source-family:SF-2026-ARXIV-2602-04391 -->
-
-失败文本还有第三种角色：不成为 reasoning 的模仿目标，却作为判断该尝试是否正确的条件。先由外部任务验证器给当前模型的轨迹打标签，只把成功轨迹送入 reasoning 监督；所有成功与失败轨迹则转成“题目、该尝试→yes/no verdict”的评估监督，与生成任务共同训练同一个模型。这不同于前述 expert-only 恢复 loss，也不等于对错误前缀做全 response NTP；成功样本承担生成与 yes 两个任务，失败样本只承担 no 判断。推理后同模型的 yes/(yes+no) 是指定 prompt 与 logprob 接口下的 confidence readout，不是外部真值或独立 verifier。[受限迭代 SFT 对照](https://arxiv.org/html/2601.06786v1)中，排序能力与绝对概率、OOD 校准并不一致：部分 Llama1B 的 ECE/Brier 比基线更差，Qwen8B 的 GSM8K ECE 也退步。额外 K 次采样、外部验证、自评任务、温度/模型合并搜索及部署自评调用全部计费，不由少量样本或更好 AUROC 推同总预算。标签不可靠、成功样本稀缺或共享任务互相干扰时，保留 verified correct-only、独立验证器或不附加自评；这里仅采用成功/失败的数据路由，不补未核的逐 token loss、完整调参 recipe 或普遍消除 collapse 的保证。<!-- source-family:SF-2026-ARXIV-2601-06786 -->
-
-比较监督还可以让同一policy学习“题目、reference answer、两条trace→短分析与四类相对质量标签”，包括双方同好或同坏，而非把偏好pair直接交给DPO。训练可借reference和外部teacher，部署却只给题目、由模型自己生成；因此外部trace比较正确不等于生成时已具可靠自评。[受限比较训练对照](https://arxiv.org/html/2606.00869v1#S3)中，response-side拒答示范可得更高拒答F1却拒绝更多answerable题，pair监督也在小模型或部分指标落后普通SFT。应同时验有/无显式拒答指令、可回答题保留及后续RL后的行为，不由F1或假设性boundary解释签发内部元认知保证。多模型rollout、teacher比较与过滤、额外SFT和后续训练均计费；标签或迁移不可靠、能力回归时，保留verified demonstrations、独立任务验证与原checkpoint。<!-- source-family:SF-2026-ARXIV-2606-00869 -->
-
 ## 为什么少量高质量数据也可能有效
+
+到这里，监督目标已经可执行；下一问不再是“有没有 loss”，而是目标行为是否本来就在基座可利用的范围内。样本数量只能在这个前提下解释。
 
 SFT 通常不是从零创造语言能力。Pretraining 已经形成大量表示与生成模式，SFT 的任务更像是选择、组合和稳定目标行为。
 
@@ -391,11 +198,29 @@ Teacher的长reasoning也可以不成为模仿目标：从动作前的真实反�
 
 ## SFT 数据质量比格式整齐更难
 
+既然 CE 会强化目标而不核实目标，数据审查必须先于更复杂的训练目标。先用下面的普通 demonstration 合同建立可信基线，再看成功筛选、工具轨迹与反馈条件各自增加了什么支持、又遗漏了什么。
+
+高质量 demonstration 至少需要检查：
+
+- Instruction 是否可解、信息是否充分。
+- Response 是否正确，而不只是流畅。
+- Style、verbosity 和格式是否与目标一致。
+- Refusal 是否在正确边界触发。
+- 多轮上下文与工具结果是否自洽。
+- 不同 domains、语言与难度是否平衡。
+- Synthetic data 是否经过 verifier 或抽样人工检查。
+
+使用更强模型生成 synthetic demonstrations 可以扩大覆盖，却可能复制 teacher 的错误、偏好和措辞。过滤器与 judge model 也会引入自己的 selection bias。
+
 只保留成功轨迹再做 SFT，在成功标签可靠且行为策略固定时，可以理解为一种保守的 policy improvement，而不只是数据清洗。设行为策略为 \(\pi_0\)，\(Q_0(s,a)\) 是执行动作 \(a\) 后的成功概率，\(V_0(s)\) 是该状态的平均成功概率，则精确成功条件策略为 \(\pi_+(a\mid s)=\pi_0(a\mid s)Q_0(s,a)/V_0(s)\)。在固定转移、最终终止且 occupancy 有限、非终止状态可成功的离散 episodic Markov 问题中，这个分布精确解一个 \(\chi^2\) trust-region 问题：半径由成功轨迹 occupancy 加权的 action-influence \(\operatorname{Var}_{\pi_0}(Q_0)/V_0^2\) 决定；每状态在 \(\pi_+\) 下的一步期望相对 advantage \(A_0(s,\pi_+)/V_0(s)\)、\(\chi^2\) 位移与 action-influence 相等，真实成功概率弱改进，但真实整体相对收益不是这项位移本身。因此它不会靠创造原策略不支持的动作探索，低 influence 时可以几乎不改分布；这不同于保证找到最优策略。<!-- source-family:SF-2026-ARXIV-2601-18175 -->
 
 这项解释属于精确条件分布，不是有限数据、函数逼近或优化后的 SFT 必然改进证书。把连续 return 改成 top-percent 或高阈值 success 也改变目标：更大的 action-influence 只有与真实 reward advantage 足够对齐才有益，幸运的高方差轨迹可能反而被保留。过滤人口、标签目标、base policy、阈值与 held-out outcome 因而应分别检查，新增采样与验证成本仍要支付；标签不可靠或策略几乎不动时，保留经审校 demonstrations、补充可验证探索或调整采样，不用降低 SFT loss 签发部署收益。[精确理论与阈值反侧](https://arxiv.org/html/2601.18175v1)的通用随机转移拟合界还存在正文与证明的 occupancy ratio 方向不一致，故这里不采用该数值界，也不扩写成实训保证。
 
+若只能读取固定离线轨迹，还可把成功筛选后的似然看成期望回报的一个代理，而不是上述精确策略改善的重述。[重要性加权的受限推导](https://arxiv.org/html/2507.12856v1#S3)要求行为分布覆盖目标策略的轨迹；在非负奖励下，对重要性比率作对数下界，二元奖励才将优化集中到成功样本。条件化成功集改变归一化，代理目标不是回报本身。辅助分布靠近当前策略可收紧局部界，却会在它远离行为分布时增加权重估计难度。作者的语言模型实验还近似行为分布并裁剪权重；采集、成功筛选和额外似然评估都要付费，不能从有限样本的加权损失推导无偏回报、稳定改善或等价在线 RL。<!-- source-family:SF-2025-ARXIV-2507-12856 -->
+
 结构化 trace 还可以把正确中间结果被后续探索覆写作为训练问题，而不只优化最终答案。[一个受限分阶段重写分支](https://arxiv.org/html/2602.22508v1)让 teacher 在知道 gold 的条件下合成五阶段轨迹，或先独立解题、再结合 student 的正确/错误尝试重写，随后做 SFT 与 outcome-F1 GRPO。它模拟“监测→纠正→验证”的可见行为，不是线上自主产生诊断，也不是 process reward；同一强模型兼任 teacher/judge 时，阶段遵从和行为标签更不能证明内部 human-like cognition。raw-teacher/rejection 对照沿用相同 SFT+GRPO，支持结构与未改写轨迹之间的局部折中，却没有匹配 teacher preparation 的总预算；部分 raw-teacher accuracy 更高、MBT 单项 accuracy 或 degeneration 仍退步，不能只按漂亮格式或零重复宣传排序。行为指标的 correct/incorrect 条件人口、gold 权限、teacher/student 配对、改写与 judge 费用必须保留；稳定性或 held-out outcome 回归时，回退经验证的原轨迹、correct-only demonstrations 与普通 outcome 训练，不由自我纠错文字签发推导可信性。<!-- source-family:SF-2026-ARXIV-2602-22508 -->
+
+纠错示教还可从同一训练过程的不同checkpoint采集：保同题早期错误与后期正确、且工具使用不同的轨迹，再由reconciliation生成监督，接回后续SFT/RL。[Ophiuchus的通用训练分支](https://arxiv.org/html/2512.14157v1#S3)利用的是跨快照的对照，不是同一线上轨迹自主反思；“存在两个不同工具步骤”亦不自动证明整个序列发生了有效纠错。可索引重读旧mask/crop只是消费接口，observation不计loss和最终答对都不能认证工具结果真实或该调用必要。应共同保存题目/原观察、两checkpoint、正误标签、完整调用与返回索引、重整producer及后续更新范围，另验未见题和工具反退。冷启动、全部快照rollout/筛选、teacher重整、额外SFT/RL、分割工具与独立回归均计费；轨迹配对、标签或净质量失配时，保可信原示教、普通success-only数据和真实工具核验，不由跨版本wrong→right、tool bonus或可读纠错批准在线自修复、通用因果与领域安全。<!-- source-family:SF-2025-ARXIV-2512-14157 -->
 
 Tool-use SFT 还需要显式保存 decomposition 与 environment transition。把一条多步任务压成最终正确答案，会让模型学不到何时调用、如何消费 observation、哪些子任务可并行，以及 compose 失败怎样恢复。更完整的 demonstration contract 是：
 
@@ -409,19 +234,16 @@ task and tool schema
 
 分解可以降低复杂依赖的 lazy reasoning，却会在简单或强耦合任务上制造额外步骤、teacher leakage 与并行 side effect。SFT 负责模仿被验证的 decomposition；RL 的 entropy/process reward 只能作为补充，不能把多样性当 correctness。
 
+视觉工具示教还可以先在离线缓存的crop/display/scale结果上训练调用与消费，再进入真实rollout：纯文推理、cached-tool SFT与带工具奖励的RL是不同支持人口，不能只称一次通用tool训练。[ViRC的受限分支](https://arxiv.org/html/2512.14654v1#S3)按命题组和对象区域制备单元，训练截取prefix并提供目标工具类型；这是制标权限，不是部署已知缺少哪条视觉证据。冻结vision/projector和mask掉observation loss都不保证返回图正确，最长正负路径及大模型judge也不能把单元认证成真实认知或普遍最小推理单位。应绑定原图/区域坐标、prefix与工具标签来源、缓存producer/版本、可监督token和各stage策略，分验会调用、会读证据与最终答案；去视觉reward后可直接猜答，支持检查目标捷径而非自动授因果faithfulness。全部teacher/路径筛选、cached views、三阶段训练/rollout与judge、部署工具和独立视觉回归均计费；缓存支持、标签或质量失配时，保原图/真实调用、可信直接示教与普通SFT，不由格式/匹配工具bonus批准有效证据、认知理论和免费视觉推理。<!-- source-family:SF-2025-ARXIV-2512-14654 -->
+
+监督还可训练模型怎样消费一个可错的外部分析结果，而不只模仿工具调用或把结果直接当答案：将当前观测表、变量标识与既有算法提出的结构一起放进输入，以已知生成过程的目标结构作输出监督；名字重分配和列序扰动改变语义线索与数据位置，却须同步维护数据、候选结构和目标标识。[CARE的受限图融合分支](https://arxiv.org/html/2511.16016v1#S5)由此让语言先验与外部候选在同一任务输入中相遇，训练后的模型再消费相同角色的字段。GT图是训练标签，不是部署额外证据；算法输出也不是对任意生成过程都充分的统计量，监督拟合不能自行证明模型已学会依据当前数据纠正算法，或形成正确Bayesian posterior。
+
+这类训练须把“新观测样本”“新变量命名”和“新生成结构”分别验收：在同一GT图上重新采样测试，仍可奖励记住图模板而不是读取本次观测；原小图/名字扰动对照不批准跨图一般因果识别，部分原名任务也不胜未适配模型。隐藏变量删除还可能改变边的因果语义，未闭合marginal graph/潜在混杂与算法边类型前，不把该增强分支当通用缺变量recipe；开放文本的judge边解析也不能替代结构与干预真值。原数据采样/全部传统算法、同步扰动和GT制备、LoRA/长输入前向、图输出解析/判分与独立新图回归均付费，小模型局部高F1不等全链更省。数据/名字/图身份错配、外部证据不可信或新结构回归不足时，保原算法与可核边集合、普通verified SFT和明确Unknown，不让参数中的语义常识静默覆盖当前统计支持。<!-- source-family:SF-2025-ARXIV-2511-16016 -->
+
 当目标是调用模型不熟悉的库时，检索到正确 API 文档只提供知识暴露，不保证模型会组合出可执行程序。可以从 API 规格生成初始示例，记录样本由哪些规格或既有样本合成的有向无环图，交替组合样本、改写任务，并用语法、执行与语义检查裁剪图，再把保留的调用行为作为 SFT demonstrations；图边记录生成来源，不是程序调用的执行依赖。它补的是调用策略，而不是让文档本身取得答案权威。图生成、执行与 teacher/judge 成本，以及错误过滤造成的选择偏差都应计入训练数据合同。[受限新公开库对照](https://arxiv.org/html/2603.15159v1)支持这条课程分支，却没有证明真实私有库无泄漏、所有 RAG 都被取代或通用代码能力不退化；可执行参考与独立 held-out 任务仍需保留。库状态不稳定、judge 不可靠或通用能力回归时，回退经人审的调用 demonstrations、文档检索与固定测试，而不由训练 pass rate 认证接口掌握。<!-- source-family:SF-2026-ARXIV-2603-15159 -->
 
-高质量 demonstration 至少需要检查：
-
-- Instruction 是否可解、信息是否充分。
-- Response 是否正确，而不只是流畅。
-- Style、verbosity 和格式是否与目标一致。
-- Refusal 是否在正确边界触发。
-- 多轮上下文与工具结果是否自洽。
-- 不同 domains、语言与难度是否平衡。
-- Synthetic data 是否经过 verifier 或抽样人工检查。
-
-使用更强模型生成 synthetic demonstrations 可以扩大覆盖，却可能复制 teacher 的错误、偏好和措辞。过滤器与 judge model 也会引入自己的 selection bias。
+示教人口还可以围绕当前模型的具体混淆构造，而不只增加随机相似样本：从已知标签下的错分提出易混类别，再检索近似正图与负图，用负图对anchor标签及自身标签的teacher-forced概率接近程度筛候选，最后把多图及各自标签放入同一instruction，以普通CE联合监督。[受限C2FT对照](https://arxiv.org/html/2606.25034v1#S3.SS3.SSS2)改变的是谁和谁一起被看见，不是已核的embedding repulsion或InfoNCE，也不让概率接近认证真负例、客观风险或独立正确性；两项概率都低也可能通过。模型快照、label/rubric、分词与评分模板、anchor/正负角色和刷新人口须共同绑定，换模型或政策后不能沿用‘hard’身份。随机图序与混合单图样本可限制位置/多答案捷径，但组合消融不分离teacher-forcing、shuffle与配比各自因果；跨图attention只是允许比较，不证明已关注真实风险区域。全部错例采集/双标签求分、检索、额外多图tokens、全参数训练与普通/困难良性和旧能力回归都计费，整体安全均分也可掩盖公开子项与通用任务退步。标签、混淆资格或保持能力失配时，保可信单图示教、较简单混合采样与独立人工/行为审核，不由多图可辨识或低CE签发政策真值和部署安全。
+<!-- source-family:SF-2026-ARXIV-2606-25034 -->
 
 若训练输入先被另一个模型压成摘要，监督合同还要说明目标究竟要求“依据这份视图回答”，还是有意蒸馏视图之外的知识，不能静默混成同一种SFT。前一种任务中，原完整目标可能仍含摘要遗漏的细节，继续奖励逐字复现就会把有依据的提取与猜测补全混在一起；一个[受限交互意图分支](https://arxiv.org/html/2509.12423v1)先生成screen/action摘要、去掉推测项，再按摘要支持的信息改写聚合阶段的目标。这里改变的是派生输入与target的配对，不是恢复了用户真实意图：模型清洗仍会错删，精确率提高可伴召回下降，摘要中已经丢掉的真信息也不会因删标签而回来。应同时保留原观察、摘要producer、原目标/改写目标及其支持关系，分别检查摘要漏失、后段遗漏和无依据新增；需要下一交互才能产生的摘要还须绑定可见时点，不能冒充past-only部署。逐交互摘要、标签改写/人审、聚合器训练与完整session消费都计费；原信息或target资格不足时，回读较完整输入、使用经核的较窄目标或暂不接纳该样本，而不是把更短视图、更干净文本或较小模型自行签成无幻觉和净省费。
 
@@ -453,20 +275,374 @@ Rare-success 阶段还需要管理派生经验的生命周期，而不只是生�
 它以更密集监督换 reflection hallucination、跨步 poisoning、stale lesson 与参数化后难删除等风险。无法验证 lesson、需要用户级删除或任务后果很高时，应回退 raw trace、外部 memory 和人工 review。exact-v1 只支持 Qwen3-4B/30B 与四个 continual-learning tasks 的 early rare-success regime；其中 GRPO 对照并非等 rollout budget，后期收益也不单调。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12741:end -->
 
-### Distillation 不是“Teacher 越强越好”
+## 当普通示范不足以定义目标时
 
-比较teacher之前，还应把它见过的数据与student实际消费的蒸馏数据分开：固定student训练配置，分别改变teacher训练人口和student数据比例，才可判断收益来自更好的目标分布、更多监督，还是额外teacher计算。[受限数据量对照](https://arxiv.org/html/2510.15516v1#S4)表明，在低student样本条件下，KD也可能比直接监督消耗更多总计算，不能把teacher更大或已有完整预训视为免费；二者数据量相同也不证明每个软标签更可靠。Label smoothing不能解释全部观察，却不足以宣布所有KD理论被否定，表示CKA差异亦不是迁移收益的原因证明。Teacher预训/前向、数据选择、student全部训练与域外回归应共同结算；任务、数据比例或总预算失配时，保留可信直接监督、原student与已验证的小teacher，不由较少蒸馏样本或单个相似度签发普遍样本效率。
+普通 response-only CE 同时默认了可见输入、目标表示和标签含义。下面按“条件接口→数值与结构读出→分布形状→推导及辅助表示”展开替代分支：先问哪项默认前提失效，再改对应目标；不能仅因新 loss 更精细，就把它用于没有这些约束的任务。
 
-<!-- source-family:SF-2025-ARXIV-2510-15516 -->
+### 条件接口能表达规则，却不取得规则权威
 
-固定蒸馏样本总量时，也可把部分名额留给决策边界附近的输入：保留一半原例，让LLM提出另一半反事实，再由teacher确认其标签发生翻转，训练较小student。[CoD的受限对照](https://arxiv.org/html/2510.21631v1#S3)新增的是输入边界覆盖，不是teacher翻转就获得真实语义标签；最近反事实、全边界覆盖和跨生成任务迁移都未由有限二分类实验建立。标量`p(1-p)`较大也不单独推出带`xx^T`的Fisher矩阵普遍支配，不把该印刷论证当无条件样本效率定理。Teacher全量训练/前向、LLM造例与验证翻转、失败例筛除及student训练均付费。反事实有效性、覆盖或总预算不合时，保可信原例、普通KD/直接监督和独立真标签，不由少量边界样本批准无偏迁移或完整边界恢复。
+把长policy移入参数时，监督人口还应按义务类型拆开：事实记忆、行为要求与简单/复杂条件不必都用同一种QA扩写，可先安排相应继续预训，再用指令示范连接实际任务；policy ID只作回忆/路由cue，不取得授权。[一项受限policy内化研究](https://arxiv.org/html/2510.11588v1#S3)显示referral、替代和override仍弱，更多SFT甚至会损某些规则，不能从较短输入宣布动态规则已可靠执行。训练时的规则版本与来源、合成类别/预算、CPT/SFT阶段和外置当前override应分别保存；撤销、有效期和优先级仍交可信运行时，不由旧权重自行裁定。全部teacher/合成、继续训练、SFT与新旧规则回归都计费，context压缩不是生命周期净省费。规则更新、条件覆盖或独立遵从失配时，保留原显式policy上下文、检索及确定性门禁，不用参数记住规则替代最新权限与执行验收。
 
-<!-- source-family:SF-2025-ARXIV-2510-21631 -->
+<!-- source-family:SF-2025-ARXIV-2510-11588 -->
 
-Student也可由可执行程序与学习路由共同组成，而不只是另一份同形网络：少量heuristics先各自产生候选分布，router读取它们的outputs再混合；固定bank时以梯度更新router，暴露分歧/损失较大的程序交给离散改写，停滞后才按持出验证增加或删除成员。[受限程序蒸馏分支](https://arxiv.org/html/2606.19741v1#S3)把数值参数、程序内容和容量的更新资格分开，文字反馈不是可微程序的真实梯度，局部commit也不证明坐标下降收敛。Code可读不保证描述忠实，teacher同意只约束其输出，不揭示teacher内部电路或认证任务正确；router仍保留不透明的学习状态，单步与额外search后的保真也须分别验。应保存teacher/状态人口、程序版本与执行结果、路由、失败例及Add/Drop验证身份，独立检查描述—code一致、未见任务和原有能力反退。全部teacher查询、程序执行、连续训练/离散改写、失败候选与容量搜索均付费；表示支持、验证或总预算失配时，保留原teacher、固定bank/较简单student和直接监督，不由小程序集合或较高搜索分批准无损解释与普遍迁移。 <!-- source-family:SF-2026-ARXIV-2606-19741 -->
+把离散新事实写入权重时，还应把“能复述前提”“能给出所问结论”“后续更新后仍可取用”与“原能力仍在”分开验收。[受限的顺序写入对照](https://arxiv.org/html/2607.11020v1#S3)在人工事实与指定模型族中发现，重复同一句可提高复述，却不替代多样问法覆盖所带来的可用性；示教中写出推论结论并非已证必要条件。后来写入又可让旧问转向新事实。忘答事实仍有 statement log-probability lift，只证明这份局部迹未回到原先水平，不证明完整语义被无损存储、唯一故障就是内部寻址，或更换上下文已经读出了旧权重。应共同保存原句与训练人口、严格结论/宽松蕴含两套评分、逐次 write/merge、独立旧问及原能力；把真事实重新放进 prompt 是外部补证，不是参数自检。冻结原 teacher 可在受测配方中保住更多原能力，但仍丢失相当旧事实，不能把分布稳定当永久可达；局部梯度能预测下一步，也未因此控制长序列遗忘，较大干预不自动更好。全部合成、teacher 与训练/合并、逐次读回和能力回归均付费，“能力损失小”不等更新免费。单模型族、人工事实、调参/截断及小组合任务不否定一般预训练或技能学习；需要随时取回、组合或纠错的事实仍保外部canonical copy与显式上下文/检索，失配时停增量写入、回退原checkpoint，不由复述分、logp迹或保能力认证长期记忆与授权。
 
-蒸馏ensemble还要决定保存逐点预测，还是成员在不同输入上的共同变化。只匹配各输入的均值与方差，会丢掉“同一teacher在这些输入上怎样一起偏离”的相关性；一个受限分支把每个teacher看成随机函数的一次实现，由student输出均值μ(x)与factor loading Φ(x)，同一latent Z在多个输入共享，使f(x)=μ(x)+Φ(x)ᵀZ及跨输入covariance Φ(x)ᵀΦ(x′)同时可表达。Teacher独立来自该Gaussian latent-factor族是建模假设，不是epistemic uncertainty的真值；有限design points、factor不可辨识和EM局部最优都限制保真，MMD初始化及额外teacher求值也计费。有限分类/小语言模型对照中准确率、NLL与ECE并非全面保持，不能从较少驻留teacher推任意OOD校准或Serving加速。应分别验逐点分布、跨输入相关、下游质量与总费用；模型族、覆盖或数值失配时，保原ensemble、逐点/输出蒸馏和独立校准，不把单student的随机latent当作免费恢复全部教师。[随机函数蒸馏的受限证据](https://arxiv.org/html/2510.19290v1#S3)。
-<!-- source-family:SF-2025-ARXIV-2510-19290 -->
+<!-- source-family:SF-2026-ARXIV-2607-11020 -->
+
+为了判断一批事实型示范改变了什么，先固定基座、回答匹配规则和同类问题的示例来源，在有限的贪心和重复采样中记录哪些答案能被观测到。未观测到只描述这一探针的预算与设置，不能确定基座未见过该事实。[SliCK 的受限问答对照](https://arxiv.org/html/2405.05904v1#S3)先固定训练集大小改变两类样本配比，再固定已观测到的子集，对照加入或移除其余样本。早停时后者的差异较小，继续训练后差异增大，说明在该封闭问答任务中，仅比较同规模混合无法区分已观测例减少与后期拟合。采样、标注和多检查点回读要计费；维护独立的新旧问题测试与可更新的事实来源，混合失配时回退到已验证的配方或显式检索。<!-- source-family:SF-2024-ARXIV-2405-05904 -->
+
+拒绝示范还可能同时奖励与风险无关的措辞：普通活动、求助形式与真正有害意图共同出现时，条件最大似然不会自行标明哪部分应触发拒绝。通用良性 instruction 数据在分布接近时仍是便宜基线；更窄的补充分支从同一 harmful 示范中剥离显式有害意图、保留无害活动与话语结构，经外部模型及必要审核产生可回答的配对监督，再与原 refusal targets 混合。它试图分开风险意图与邻近良性语境，不是移除原安全示范或删除一个已证唯一的内部拒绝方向。末 token hidden-state 相似度与改写后的拒绝变化，只能作为关联线索，不能充当因果或安全证书。<!-- source-family:SF-2026-ARXIV-2603-11388 -->
+
+这条分支增加生成、意图审核、配比选择与训练/回归成本，过滤器仍可能漏掉隐含风险或过度清洗语境。[有限原证](https://arxiv.org/html/2603.11388v1#S5)中的248条 matched data 与约22000条通用数据并非等训练预算，规则关键词测得的拒绝和攻击成功率也不等于语义安全或有用回答：部分 benign 拒绝低于通用数据训练，却仍高于原模型，harmful 成功率同时上升。应分别检验合法请求响应、真实 harmful completion、通用能力及构造/训练总费用，不把平均 trade-off 当成 Pareto 改善或发布许可。语境匹配、审核或独立行为回归不可靠时，保留已核验的普通 demonstration、保守配比和[第72章的独立安全验收](../part-06-ai-infrastructure/72-security.md)，不让外部模型的肯定回答替代安全判断。
+
+通用安全混入还可能漏掉适配数据中的语境捷径。另一条[同预算数据分支](https://arxiv.org/html/2610.21633v1)保留良性示范的 aligned answer，只给其中一部分加入从适配数据抽出的前置情境，用“相似语境、不同请求目标”的配对削弱共现线索。它不改变原窄任务目标，更不删除有害能力；实际域内坏请求仍可能得到坏答案。搬运语境不能改变原请求含义，个人信息也须先处理；默认、语境触发、真正域内请求、回答连贯性与良性效用应分别验收，不能忽略只对连贯回答计分的分母。筛选、隐私处理及训练全计费，未知触发器或跨模型效果未证时，保留原安全监督、普通 replay 和独立发布检查。<!-- source-family:SF-2026-ARXIV-2610-21633 -->
+
+### 数值距离与不完整标签的事件目标
+
+数值误差有距离，区间标签又只观测到一个事件；它们分别改变“错到哪里”的几何与“实际观察到什么”的似然，不能混成同一种加权 CE。
+
+保留原词表CE时，还可以为数字token加一条有距离结构的辅助目标，而不把所有错数字看成同等类别错误：只在gold为数字的位置，将数字子词表内概率重新归一，利用数值RBF kernel衡量它与one-hot目标的分布距离，再对两者之差r加入图Laplacian二次项rᵀLr。[受限SMMD分支](https://arxiv.org/html/2606.27731v1#S3)平滑的是预测残差而非直接平滑正确target，因此预测等于target时辅助项仍可为零；full-vocabulary CE继续约束原输出。这个局部token数轴却不自动理解负号、小数、位值或单位，digit-only与千种数字token的支持也不同，更高confidence不能代校准或算术正确性。有限算术/clock/视觉回归并非全胜，smooth-only有时更好；辅助矩阵、LoRA训练、验证选点和内存增长均付费，局部百分比overhead不等全部代价或推理加速。数值支持、语义质量或预算不合时，保普通CE、可信数值head或显式执行检查，不让距离loss批准通用数学推理。<!-- source-family:SF-2026-ARXIV-2606-27731 -->
+
+最大似然也不要求把不完整的观察捏成一个精确答案：当标签只给出四舍五入区间、上下界或timeout时，可先声明数值support、分辨率和固定宽度有序digit-token表示，再最小化兼容集合A的负对数概率`−log ∑_{k∈A}p(k|x)`。这仍训练原backbone与已有数字token，却是在受限归一化的数值分布上拟合事件，不是普通自由文本CE或强行把区间中心当真值。[受限边界边缘化分支](https://arxiv.org/html/2611.02461v1#S4)把区间分成完整prefix子树，利用任意suffix总概率为1，只求上下界路径即可汇总事件质量与gradient；单点才退化为完整序列NLL。Log-domain归并、明确端点规则及一致的prefix概率仍要实现，精确算术恒等不消除有限精度误差；局部digit未受监督也不隔离共享参数。观察只能辨别哪些bin质量、报告是否条件可忽略，决定可学到什么，不能由边界loss补出未观察真值。转换、边界路径前反向及独立质量回归均计费，当前重复prompt的实现也可能比单label CE更慢；支持、报告机制或净预算不合时，保可信精确标签、明确reporting模型或独立数值head，不从无需枚举百万值批准全面校准与免费训练。<!-- source-family:SF-2026-ARXIV-2611-02461 -->
+
+### 同一目标的多模板梯度与反馈条件
+
+同一 example 的多种 prompt formulation 也可以先各算一份梯度，再决定怎样交给 optimizer，而不只把更多改写混入 CE batch。直接平均会合并逐坐标相反的更新；一条[受限梯度聚合分支](https://arxiv.org/html/2610.37683v1)将 per-template 梯度堆成矩阵，用 TIES 的 trim、符号选择与同号平均替代普通均值，或先按 DARE 随机丢弃并对保留坐标除以 1−p，再作符号聚合。它改变更新的聚合规则，不是更换最终输出类型；按参数维分片减少每卡驻留，却使每 rank 的 top-k 只是全局 top-k 的近似。省去的是 TIES 最后额外的 λ 缩放，不是取消 DARE 的 survivor rescale；完整梯度矩阵、额外 backward 与聚合仍须计费。
+
+聚合后的稳定性也要分开读：同一 example 跨模板的 local variance，与各模板平均分的 global 差距并不相同，稳定答错更不能算鲁棒。上述小模型 full-FT 中的局部方差改善未保证全局或 accuracy 同升，两种8B LoRA设置又没有同样优势；模型规模和参数化同时变化，不能把反侧唯一归因于 LoRA。各方法同 base examples 的一 epoch 仍不等 optimizer steps/compute，梯度方法的 LR/trim 又未独立等量调参。模板、梯度聚合、参数化与实际预算应共同保存，在未见任务分别验正确率和局部/全局敏感性；没有稳定净收益时，普通随机混合 CE、较少模板或原适配路径仍合理，不由较低局部方差批准开放生成鲁棒性。
+<!-- source-family:SF-2026-ARXIV-2610-37683 -->
+
+监督条件也可以包含回答之后才观察到的文字反馈，而不只复制被选中的好答案：从同一问题下的原回答与真实取得的评价构造条件样本，让生成器学习“收到这类反馈的回答分布”，部署时再给定希望收到的正向评价来提出回答。一个[受限反馈条件分支](https://arxiv.org/html/2509.22638v1)把这条MLE解释为按反馈边缘加权的forward-KL拟合；该联系只在相应反馈支持与可实现、优化条件下成立，不把任意训练外正面措辞变成精确posterior或正确性证书。在线时，期望反馈用于采样，随后重新取得的实际反馈才作为训练条件，不能把希望得到的评价冒充已经得到的标签。优化器不直接消费scalar也不等整个管线无scalar筛选或judge费用，AI文字反馈仍可能继承错误，局部任务和条件池选择亦会退步。原候选生成与筛选、反馈取得、离线适配、全部在线采样/更新及独立回归都计费；条件支持不足、反馈失真或净质量回归时，保留可信demonstrations、普通verified CE与独立outcome检查，不由语言条件或自举循环自行批准忠实、安全或无hacking。
+
+<!-- source-family:SF-2025-ARXIV-2509-22638 -->
+
+### 结构化读出必须先声明输出语义
+
+若下游监督对象本来就是结构化事件序列，也不必把每条日志都改写成自然语言再沿用词表生成头：可以为活动ID重训输入embedding、为数值特征增加投影，让预训练backbone消费这些向量，再以独立分类与标量回归head读取同一位置；这是一条监督适配的替代接口，不是普通response-only SFT在原词表上的同一目标。[受限流程序列对照](https://arxiv.org/html/2509.03161v1)比较冻结、局部解冻与LoRA，新增输入/输出层在各分支仍须训练，冻结基座不免全前向和到接口的梯度成本。事件字段、时间可见边界、候选活动集合、输入融合与各head/loss应共同保存，不能用已完成流程的未来variant限定在线候选，也不能由next-activity准确率代替remaining-time误差或未实现的suffix生成。直接表示可能缩短叙事输入，却没有免费继承语言模型原语义；原生小序列模型在部分任务仍更好，不同搜索预算和报告的训练/验证时长也不认证推理加速。接口训练、候选构造、全部适配与逐任务回归均计费；数据较少、数值目标失配或净收益不合适时，保留原小模型、可信叙事/结构表示和独立任务head，不让少量可训练参数或一个总分签发通用流程理解。
+<!-- source-family:SF-2025-ARXIV-2509-03161 -->
+
+新增离散ID后，还须分别验收“ID连到哪些语义”“能否把中间理由写成文字”与“最终目标能否正确解码”，不能由有语言先验就默认CoT可直接迁移。一条[有限监督接口](https://arxiv.org/html/2606.14142v1#S5)先把ID与描述配对，再单独预训一枚插入文本的pause embedding，将它移入任务checkpoint，并在目标ID前放固定pause位置、只监督目标ID。这样的额外位置可供模型读取上下文，却不是已验证的自然语义推理步骤，也不等递归hidden-state展开；literal prefix与自产文字rationale的计算预算须分账。诊断中受限选项的logit仍可读而自由输出格式已退，故格式失败不直接证明知识丢失；反过来，能解粗类别也不认证精确ID语义或真实意图。词表/ID映射、各阶段可训练参数、metadata与teacher理由来源、pause位置和loss mask共同定义适配身份，全部制备、训练、prefill与任务回归均付费。桥接、原语言能力或净预算不合时，保普通target-only SFT、可信结构接口与经独立验收的显式推理，不由更少可见reasoning tokens批准通用推理或无遗忘。
+<!-- source-family:SF-2026-ARXIV-2606-14142 -->
+
+离散ID能被解码之后，还须检查监督中的哪些关系覆盖了目标，而不把所有正确预测都叫泛化。可由训练日志的一跳transition构造固定候选集，将目标落入/未落入该集的用户分开验收；这是受限覆盖代理，不是内部记忆真值。若未覆盖人口持续较差，一条[关系监督分支](https://arxiv.org/html/2606.17276v1#S4)保留next-item目标，并联合生成窗口内共购邻居与描述相似邻居，让额外关系进入参数，而不是部署时直接拼入候选。应保存邻居来源、窗口/截断、排除测试target的可见边界、各任务样本与loss权重，并分别检验覆盖组与非覆盖组、合法ID和原任务；随机邻居可使质量反退，明确删除一跳邻接也会损害仍有用的关系，故降低该代理并非训练目标本身。关系制备、embedding/ID、额外token与调参、beam解码和独立回归均付费，同epoch不等同预算。关系或分群失配时，保普通target-only监督、可信邻接与原ID映射，不由局部相对增益批准未知意图、通用泛化或‘去记忆’。<!-- source-family:SF-2026-ARXIV-2606-17276 -->
+
+当下游标签读取的是模型预测而非原输入，适配还须保留这个中间预测的监督身份：冻结encoder、训练decoder和任务head时，可以在分类目标之外继续拟合未来信号，并给带稀有事件标签的时段较高预测误差权重，避免平均预测质量掩掉下游所需的变化。[这条受限联合监督分支](https://arxiv.org/html/2511.03149v1)还可按历史context检索已经观测到的后续horizon，与当前预测学习混合；训练target可用真实未来，部署却只能消费当时已可见的历史，二者不能混为泄漏或免费真值。未更新目标域参数也不等没有目标域观测，检索库、channel/尺度、窗口与horizon时钟须随checkpoint和loss权重共同保存；学得gate不保证坏检索自动回退，原有限对照已有检索与异常加权的反退。应分别验中间预测、下游标签、独立时间切片和原能力，而不用一个VUS-PR或示例轨迹批准概率校准、任意domain drift或真实预警deadline。全部标签制备、encoder前向、decoder/融合训练、建库驻留查询及独立回归均付费；历史可见性、稀有标签或净质量失配时，保留无检索预测、较弱辅助项与独立任务head，不由冻结encoder或更敏感的预测签发无损、净省费和故障预防保证。
+
+<!-- source-family:SF-2025-ARXIV-2511-03149 -->
+
+### 黑盒条件下，修正器与参考调用分别计费
+
+没有基座内部更新权限时，监督适配还可以只发生在输出侧，而不假定能插入LoRA或回传原模型梯度。[一条受限黑盒分支](https://arxiv.org/html/2606.14222v1#S3)以当前输入和基座预测训练外部残差修正器，只在未来标签真正到达后形成snapshot；上一周期修正器在同输入上的输出可作稳定锚点，历史误差又可调修正器的消费权重与锚点强度。这两种权重分别控制当前输出和后续学习，经验softgate不是校准过的Bayesian精度，也不保证修正永不损伤基座。须共同保存基座/API版本、预测horizon、标签到达时钟、buffer、prior副本及gate状态；没有真实标签时不自行生成更新事实。完整API前向、历史驻留、暖启动、周期训练和逐任务回归均计费，周期平均开销不签发更新时刻的deadline。标签、prior或净质量不可靠时，冻结外部更新、回退原预测与独立验证，不由小adapter、有限regret类比或低均方误差批准一般生成能力和无遗忘。
+<!-- source-family:SF-2026-ARXIV-2606-14222 -->
+
+黑盒适配也可以先替代训练中的部分参考调用，而不替代部署时的基座：用少量真实API返回训练logit surrogate，让小proxy在原标签监督下消费这份近似修正项；不确定度只提出哪些输入应另付真实查询。[受限GP辅助分支](https://arxiv.org/html/2511.10210v1)在推理时仍组合真实基座与适配前后的小模型差额，因此训练调用少不等线上免API或单模型执行。Surrogate的方差依赖特征、核、噪声与输出坐标，不是实际误差/正确率的证书；筛样、方差聚合与分位阈值未闭时，不由“top百分比”补成严格调用预算。应保存API/词表与返回token支持、制样/重查人口、surrogate及未调/已调proxy、训练与推理混合尺度，另验真实标签和未见输入；有限top-logprobs接口不能默认提供全词表rawlogits，近似更像target也不保证最终更准。全部小模型筛选、API制样/重查、GP拟合与阈值搜索、proxy训练、部署各支和独立质量回归都计费。支持、漂移或净质量费用失配时，保真实参考/较宽查询预算、原proxy-tuning或直接基座，不由局部平均分和训练API比例批准通用黑盒适配、无损及完整服务净降费。
+
+<!-- source-family:SF-2025-ARXIV-2511-10210 -->
+
+任务适配后的能力修复还可以读取同一基座上的activation差额，而不为每个新checkpoint重新生成带标签修复集：以少量无标签通用prompts分别读取基座与task-tuned模型，将相对差的方向和log-magnitude输入HyperNet，一次生成带gate的ladder residual side network。[HyperRepair的受限分支](https://arxiv.org/html/2610.41147v1)由此把fingerprint、修复器生成与逐输入消费分开；RSN不是LoRA，生成一次也不等每个输入均有独立修复判断，基座身份与fingerprint人口必须随产物保存。
+
+所测两组7/8B基座分别训练，以9个source RSN及域划分检验迁移，150个无标签prompts亦是校准成本。平均恢复93.4%基座表现不等所有能力恢复，gate始终打开会伤任务域，固定模板也可更差。source修复器训练、HyperNet、双模型fingerprint与每token的RSN均付费；基座、人口或双侧质量不合时，保留原checkpoint、已验修复器与逐域回归，不由平均恢复率批准任意任务无遗忘。<!-- source-family:SF-2026-ARXIV-2610-41147 -->
+
+### 概率形状与序列分布不是正确性标签
+
+从可信预训练先验出发的轻量适配，也可能有意削弱极端错配样本的监督：冻结CLIP两侧encoder、只训连续prompt时，可把已有类别概率再做一次softmax后计算交叉熵。第二层normalization的Jacobian会压小接近one-hot预测的logit梯度，即使该预测与训练标签不符；它依靠“此处prior常比噪声标签可靠”的条件，不是在识别真实错标。[必要梯度与反侧](https://arxiv.org/html/2605.00591v1)只支持受测分类/人工噪声，logit梯度不等完整参数更新界，也不授任意LVLM或从头训练鲁棒性。额外normalization、先验与clean held-out校验仍计费；prior偏误、真实新类被压制或质量回归时，保留普通CE、可信标签清洗、原zero-shot/冻结checkpoint，而非把梯度消失一律当优点。<!-- source-family:SF-2026-ARXIV-2605-00591 -->
+
+若希望SFT保留更多可采样路径，可把训练的logit温度与困难token权重分开：先对缩温分布作带β系数的CE，再以未缩温GT概率计算focal梯度系数，并将该系数detach后乘入loss。这样保留的是one-hot标签下指定的梯度形状，不等于对缩温概率直接乘focal项，也不同于部署改temperature。[Tempered Focal的受限对照](https://arxiv.org/html/2605.00195v1)中，低概率不认证稀有但正确的模式，目标亦非proper概率拟合；更高多样性或Pass@k可伴平均正确率下降，没有证明后续RL必受益。超参、完整训练和多样性/质量/安全回归均付费，数据噪声或能力保留不合格时，保留普通verified CE、原checkpoint与独立采样选型，不让更宽分布代签正确性。<!-- source-family:SF-2026-ARXIV-2605-00195 -->
+
+保留输出分布还可直接改变demonstration的组织：同task多个输出随机排列，训练只对各output和terminal计loss；drop掉description时让首个输出只作条件、不计其预测loss，使后续样本从已有实例推断分布。[Spectrum Tuning的受限分支](https://arxiv.org/html/2510.06084v1#S3)学习的是声明任务/样本人口下的条件续写，不由exchangeable假设和有限CE取得真实用户偏好或完整posterior。模板、顺序、drop规则、END与长度上限共同定义监督接口；起点是PT与少量格式embedding，不是在原IT安全能力上无损追加。应分开valid mass、有效集合内的分布匹配、固定预算的unique valid yield与指令服从/安全，不能让只对valid归一的低JS掩掉无效输出，较多不同答案也不等事实覆盖。数据治理/多输出训练、模板、全部采样与验证/去重、人评和原能力/安全回归均费；支持、格式或安全不合时，保PT/IT各自明确用途、固定prompt及独立guard/人工，不由elicitation、多样性或校准分数批准通用指令、隐私与行动权限。
+
+<!-- source-family:SF-2025-ARXIV-2510-06084 -->
+
+条件最大似然适合复现经核验的 demonstration，但每步 teacher-forced likelihood 不直接度量模型自己续写后的序列分布。若没有可靠 outcome verifier，可以进入另一条 rollout 辅助适配分支：冻结一份 feature network，把各给定 prefix 下模型续写的平均特征，与参考 completion 的特征矩匹配。相应奖励既拉近 sample 与 reference，也以其他模型 samples 的相似项制约只向一个模式聚拢；这是改变监督对象，不是把 CE 换一种等价计算，更不是让 frozen hidden features 取得正确性权限。[EBFT 的受限目标与对照](https://arxiv.org/html/2603.12248v1)只在足够丰富、均值能识别分布的 feature 条件下连接完整分布校准；实际有限表示、短 rollout 与 reference 人口仍可能漏掉事实或有效模式，CE 和独立任务验收应分别保留。<!-- source-family:SF-2026-ARXIV-2603-12248 -->
+
+这一奖励构造还要求具体采样依赖可见：其他 sample 的 reward 若通过两两相似项含有当前 sample，仅从 reward 均值中去掉当前条目，仍不是与当前样本独立的 leave-one-out baseline；须连其他项内这份贡献也排除，并按剩余样本重新归一；原修正版要求同一 prefix 下条件独立采样数 n>2，再核对实际梯度。该固定 feature 下的估计条件不能自动传给同批 whitening、偏置权重或 clipped/normalized 实现。[第33章](./33-grpo.md)仍拥有通用 policy-gradient 与 baseline 的分责。多个 nested prefixes 可共享原序列计算并批量抽取特征，但各短续写只能看自己的已给 prefix/采样历史；它不使整个部署轨迹变成已匹配人口。冻结网络、rollout、特征与统计求值、参考制备和调参均付费，作者部分任务仍弱于基线且每步比 SFT 慢；特征支持失配、行为回归或总预算不合算时，保留普通 verified CE、可靠 outcome 更新或原 checkpoint，不以更低特征 loss 自签忠实和无损。
+
+### 从输入控制到潜在中间目标
+
+更新权限还可以进一步收窄到输入接口，而非 response 上的全部适配参数：在多份 concept definition 中把概念名替换为 special token，冻结模型及其他 embedding，仅用普通 LM cross-entropy 学习这个 token 的 input embedding。它尝试把定义条件压成一个可调用的行为入口，仍支付全模型前向和到输入的反向传播；定义来源、tokenizer、embedding 与冻结 checkpoint 必须共同标识。它不是新事实的存储证书，也不等同普通 response SFT。[Concept Tokens 的局部对照](https://arxiv.org/html/2601.04465v1)中，否定控制主要增加 abstention，正确率与 precision 反而下降；单定义 lossless 或一般组合能力未证明。接口控制、事实质量与校准须分别验收，压缩不可靠时保留显式定义 context 和原 verified SFT。<!-- source-family:SF-2026-ARXIV-2601-04465 -->
+
+同一冻结基座的输入软接口还须区分“更新哪些参数”与“沿什么监督路径更新”：对已知事实/幻觉答案，可在错误target的负CE之外混合拒答与事实target的CE，让权重随训练从偏拒答转向偏事实，并另保留utility监督与对基座的KL软约束。[局部软prompt消融](https://arxiv.org/html/2606.00919v1#S6.SS2)中，改变为固定权重会改变幻觉/事实取舍，但单配置且固定权重与重复运行未充分披露，不能认证课程普遍更优或KL保证能力不变。其他任务仍有幻觉率上升、事实率下降；应分报事实、错误和拒答，不由单一F-score批准可靠性。负CE目标不是新事实真值，冻结主干也不免全模型前反向、标签制备、prompt选择及回归费用；路径或质量失配时，保留verified CE、固定配比与原冻结checkpoint。<!-- source-family:SF-2026-ARXIV-2606-00919 -->
+
+测试时适配也可利用任务间关系，而不只压低单任务输出熵：在source上训练任务投影及masked关系预测，到target用辅助任务与主任务的关系一致性更新共享表示。[S4T的受限对照](https://arxiv.org/html/2507.07778v1#S3)依赖关系近保与关系网络充分训练，一致性降低不等真实任务loss必降。ResNet50多任务实验以target真值挑最佳平均适配点，不能冒无标签线上停止器，部分任务仍退步。关系分支/训练、全部target更新和独立任务回归均付费；关系、停止规则或质量失配时，保原checkpoint、固定适配预算及可信持出，不由同步proxy批准通用无监督改进。 <!-- source-family:SF-2025-ARXIV-2507-07778 -->
+
+输入软接口也可只用模型自己的输出熵训练：冻结主干，在一批无标签测试问题前共享可训prefix，反复生成/反传后再让同一prefix服务这份分布。[受限test-distribution适配分支](https://arxiv.org/html/2512.04748v1#S3)不是无训练或单请求即时适配；同测试人口优化与独立未见泛化须分开，较低熵也可能让共错更坚定。撤去prefix可回原权重路径，不证明启用时原知识/安全保持。<!-- source-family:SF-2025-ARXIV-2512-04748 -->
+
+应保存无标签人口、优化/评测支持、生成截断/entropy分母、prefix长度/版本和冻结base，分别验原任务、未参与拟合的新题/域与旧能力。忽略position的局部prefix混合式或tSNE不证明全网络共享推理子空间；sample-specific配置明显较弱、更长prefix也退，不能从整test配置授任意在线收益。全部测试优化/候选生成/反传、prefix驻留与追加prefill/KV及独立回归均付费，virtually-zero措辞不代完整时延。支持、过信或净质量失配时，保原prompt/base、可信监督或独立适配集，不由冻结、小prefix和无答案标签批准无成本、通用泛化和事实可靠。
+
+条件接口还可以由训练搜索提出，而不由人工给每段标注概念：在固定层为每个token chunk选择一个离散code，将对应向量加到这段hidden；训练期对已知目标采样多条code序列，选conditional likelihood较高者，再联合监督router、codebook与语言模型。[这条受限适配分支](https://arxiv.org/html/2605.14323v1)改变的是内部控制条件与训练环，不是添加可见推理token或MoE expert，也不能继承理想策略搜索的全局最优保证。目标答案可用于训练选code，部署却只有router；主文与附录搜索数不一致、解码和完整费用未闭，不能给出通用运行配方。同数据/步数不等同候选搜索预算，去code后的退步也不证明语义唯一或原能力无损。所有候选前向、路由/先验与联合训练均付费；控制失配、collapse或质量/总费不合算时，保留普通verified SFT与显式条件，不用可命名code代替独立行为验收。<!-- source-family:SF-2026-ARXIV-2605-14323 -->
+
+Demonstration中的推理也可监督连续latent分布，而不要求部署逐字复述trace：posterior读取训练CoT并行构造每步目标，problem-conditioned prior在posterior样本上teacher-force预测后续latent，并与答案/重构目标联合训练。多条有效trace可用一次采样且贯穿全轨的strategy mixture分开模式，但这种分量不认证真实语义策略；posterior均值正则、分布对齐与实际梯度平衡须分别记录，不能把改权/修正后的训练统称原ELBO。并行的是有目标的训练，不是部署的自回归latent采样；有限对照中更均匀覆盖有效答案也可能降低单次命中。目标制备、posterior/prior/decoder、全部训练与外部答案核验都计费；模式坍缩、prior失配或净质量不合时，保留显式CoT监督、单一latent路径或原verified SFT，不由紧凑latent和较快iteration批准真实推理或总成本更低。 [受限机制与对照](https://arxiv.org/html/2610.29385v1)。<!-- source-family:SF-2026-ARXIV-2610-29385 -->
+
+中间标签也可以由训练标签与固定符号约束共同反推，而不要求对符号推理器本身反传：神经网络给latent prior，推理器在当前参数与已知目标下计算posterior或其足够边缘，再将它停止梯度，作为本次神经交叉熵的软目标。[受限EM式学习分支](https://arxiv.org/html/2606.14463v1#S3)在目标概率为正、符号likelihood固定且posterior精确时，得到与边缘负log-likelihood相同的本步神经梯度；它不把符号规则认证为外部真值，也不保证任意训练轨迹相同。MAP、近似message passing、按部分约束加权的采样，或多步更新复用旧posterior，都须另验偏差、支持与最终任务，不能继承这份等价或单调保证。省去推理器的backward graph仍支付每次E-step、采样/规则求值、神经M步和独立验证；近似推理崩溃、零支持或真实质量失配时，保留可信逐latent监督、可行的精确推理或原已验训练路径，不由可插拔solver、较低局部显存或更短局部训练时间批准全局最优、grounding和通用净加速。
+<!-- source-family:SF-2026-ARXIV-2606-14463 -->
+
+没有外部答案标签时，也可让模型学习辨认自己在指定答案条件下产生过哪些推理路径，而不把自产答案先追认为真值。一个[受限反向membership分支](https://arxiv.org/html/2607.07361v1#S3)先从同一图像/问题采样多条forward理由与答案，再按自产答案类别构造路径成员标签，以SFT/组相对反馈训练反向判别。它给出可复查的derived target，错误答案也可能形成内部一致的路径池，因此认回成员不认证原答案正确、视觉faithfulness或真正推理因果。前向条件分布的熵式又不自动为实际反向membership loss提供泛化保证；重复路径、模板及同一producer可能成为捷径。有限ID/跨数据观察仍须与独立答案和视觉支持分别比较，全部八样本、派生标签、SFT/GRPO和原能力回归均计费，少人工标签不等免训练或外证。标签身份、去重支持或真实任务质量不合时，保可信监督、原checkpoint和外部核验，不由更强自我一致或脑科学命名批准自动获得事实与通用自验能力。<!-- source-family:SF-2026-ARXIV-2607-07361 -->
+
+推理监督也可以先学习一份带答案提示的trace提议分布，再把它产生的可核候选交回不带提示的回答模型，而不要求部署时仍知道答案。一个[受限变分训练分支](https://arxiv.org/html/2509.22637v1)先从当前回答模型采样，以条件成功率重权拟合带hint的提议器，再从提议器取得trace，用正确答案支持与提议/目标分布关系形成后续监督；两份模型、hint/verifier、采样批次和归一化分母因此必须分别标识。只复现成功样本与优化log成功概率对题目的相对权重不同，但这种局部解释不使有限组GRPO、共享参数下全部梯度或实际筛选配方自动等价。正确hint也可能诱导泄漏或捷径，几何均值ratio、有限成功估计和择优混合改变理想目标，全零支持须有明确退路，不能由ELBO名称签发无偏更新或忠实推理。该分支支付两模型适配、全部候选与答案验证、权重估计和最终训练费用，任务反退或proposal支持、数值与独立质量失配时，保留可信显式CoT、普通verified CE与可审计的成功样本更新，不把更紧的理想界或更少梯度峰值当作净成本和部署能力保证。
+
+<!-- source-family:SF-2025-ARXIV-2509-22637 -->
+
+答案提示还可以只为同一prefix下的候选token提供监督权重，而不先生成另一整条teacher trace：在已验证终值的轨迹上保原prefix，另抽少量next-token候选，比较模型在有、无答案提示时给同token的概率，再以有界比值加权无提示侧的loglikelihood。[受限token探索分支](https://arxiv.org/html/2511.09865v1#S2)改变的是局部目标与候选人口；输入拼接答案不是精确条件posterior，把整序列ratio乘积换成逐token比值和也不继承原边缘似然梯度等价。成功筛选、候选proposal、原token的必选身份、停止梯度与clipping须共同保存，正权重较小不等该token取得真实负信用；正确答案支持亦不认证中间推导faithful。全部rationale生成/终值过滤、双条件前向、候选读出与训练和独立无hint回归均计费，更多候选可反退，局部logit重用不证明完整RL更便宜。支持、语义或净质量不合时，保可信CoT监督、原完整proposal/成功样本分支与可靠outcome，不由自反馈或平均分更高签发无外部监督、无偏更新和普遍泛化。
+
+<!-- source-family:SF-2025-ARXIV-2511-09865 -->
+
+额外上下文也可只存在于蒸馏teacher：先从同题rollouts中选正确与常见错误答案，让同一base在看见两者后重写response，再把这条轨迹上的全词表logits离线存下，让只见bare question的student拟合。[受限soft-bootstrapping分支](https://arxiv.org/html/2512.05105v1#S3)因此是同模型不同可见性，不是无需外部真值；原GT参与筛题/筛终答，末答正确也不证明中间理由忠实。只保同时出现正确/错误的题、将格式错算错误，又改变了可训练人口。<!-- source-family:SF-2025-ARXIV-2512-05105 -->
+
+须共同保存采样base、正确/错误及拒绝记录、refinement/hint模板、轨迹、温度和teacher/student支持；离线KL的低loss或短训练completion不代独立无hint正确率与旧能力保持。不同筛后题数/曝光和GRPO对照预算不齐，不把有限四题对一题的AIME读数授普遍优势；索引/配置未齐处不补可执行recipe。全部原rollout、重写/筛弃、全词表logits计算/存储I/O、student训练与独立回归均付费。筛选、hint迁移或净质量失配时，保verified CE、可信CoT/原checkpoint与无hint核验，不由self命名、无hard CE或无需新增逐步标签批准自生事实、普遍推理与净省费。
+
+特权监督还可以是一份关系标签，而不是整条teacher logits：专家读取persona与目标response给出entailment/neutral/contradiction，学生只按persona/history预测三类分布，再把上投汇聚后的关系向量加到decoder起点，与语言/response选择目标共同训练。[MoCoRP的有限分支](https://arxiv.org/html/2512.07544v1#S3)中，teacher见目标不等encoder见同一pair，teacher forcing也不会让encoder自动取得未来response；这只能学习给定可见输入下的关系预测，KL低不证明部署准确NLI。另一LLM路径保留prior先答、专家评其persona关系、posterior再答的运行时条件，不能与前者免部署teacher混为同一接口。标签与persona/target来源、各阶段可见性、关系向量/文本及实际消费者须共同保存；同一专家兼作Cscore judge有共源偏差，neutral或按persona求和也不是真实人格。有限一致性改善仍有语言质量/原Cscore反退，更多relationdata亦不单调。全部NLI训练/标签、交替任务或两模型适配、prior/专家/posterior调用和独立新persona/旧能力回归均付费。标签、关系支持或净质量不合时，保普通verified SFT、显式经审persona与原单模型，不由关系标签、CoT提示或较高同源分数批准永久一致、人格真值和廉价双模型。
+<!-- source-family:SF-2025-ARXIV-2512-07544 -->
+
+### 属性、来源与集合也可以成为监督接口
+
+当 demonstration 还携带可控的数值属性，控制标签存在不等于训练人口提供了足够的变化：从 reference 计算目标 readability 或长度比例，把它作为 response 条件接口，仍需检查每个目标区间的样本支持与 source→reference 的变化。验收分别测 target–output 属性误差、保义/相似度和真实任务质量；较低属性误差不证明人类可读性，不同属性的 raw scale 也不能直接平均成统一控制能力。<!-- source-family:SF-2026-ARXIV-2604-01779 -->
+
+[CATS 的有限英语适配对照](https://arxiv.org/html/2604.01779v1)显示切分、过滤与属性变化会影响所测控制，句级 compression 近一的语料不提供同样的长度变化；但 alignment、domain、长度与过滤人口共同改变，不能把差额全归于 variation 的唯一因果。部分属性误差和质量指标仍退，KS/JSD 较小也不认证 source-disjoint 或 OOD 泛化。属性提取、过滤、stratification、适配与人审均计费，模型/长度/LoRA 配方不同也限制收益归因；变化不足、保义失败或净费不合适时，保留原 verified demonstrations、显式 prompt 和独立目标切片，而不由自动目标值签发任务质量。
+
+条件监督还可以把“通常怎样回答”与“在诊断模式报告哪个训练标签”拆成同一模型的两种目标：普通样本继续预测原回答，带debug前缀的样本则预测回答及其数据源标签。来源标签来自训练管线，新增词表token使它成为可学习的输出接口；它不是模型自行恢复的不可篡改lineage，也不能证明该回答只由这个数据源造成。[DebugLM的必要目标与对照](https://arxiv.org/html/2603.17884v1)支持这种条件关联分支，真实artifact/变换记录和受控数据干预仍由[第27章](./27-data.md)分责；标签、词表、训练混合、checkpoint和读出条件须共同标识，不能用更准的标签分类替代回答质量或因果归因。
+
+该分支还可另行监督控制标签与训练样本source匹配时拒答、不匹配时保留原回答；它并不是先读取生成标签再做外部安全判决，也不删除权重中的知识。部署是否接受控制前缀与调用权限须由可信执行层决定，字符串本身不构成认证。原能力与部分任务仍会退步，response-only外部分类对照也不等同模型所见prompt人口；多来源标签还使用多次采样合集，不能继承为单个回答的完整溯源。双模式/拒答训练、生成、采样和独立回归审计都付费；标签重叠、未知来源、后续更新或质量回归时，保留普通verified CE、外部lineage与独立行为检查，不以自报标签签发无损、安全或免费修复。<!-- source-family:SF-2026-ARXIV-2603-17884 -->
+
+当目标确实是复现demonstration时，条件最大似然仍最直接；若验收接受多个不同推导或程序，只提高所见答案概率并不确定其余概率流向了未见的正确解还是错误解。此时要把演示likelihood、完整采样分布的verifier接受率与greedy一条轨迹分开验收。一个有限分支在teacher-forced response位置加正的token Shannon entropy惩罚，尝试收拢分布；它约束的是专家prefix上的局部不确定性，不是直接枚举sequence-level正确集合，也不使低熵自动等于正确。
+
+[ER-CE的反例与受限对照](https://arxiv.org/html/2609.30572v1)支持这种目标分权，而不是通用support证书：有限集合的理论还要求正确support可实现、统一非零概率下界与联合参数渐近条件，不能仅因softmax非零便搬到LLM。固定λ、低Renyi阶或answer-only目标会出现退步，固定temperature样本对照也含分布锐化混杂。全词表entropy增加loss-head显存与重算，分块仅控制局部峰值；应按target format、prefix、λ、decoder与独立verifier保存身份，分别看质量/覆盖/预算。不需要多解收拢、验证器不可靠或回归失败时，普通verified CE及原diversity审计仍合理。<!-- source-family:SF-2026-ARXIV-2609-30572 -->
+
+当demonstration目标是一组匹配而非唯一序列，监督还要声明排列资格：一次神经前向可以给出joint logits，但真正选多个互斥匹配仍须逐步更新可选集合；对称set CE可减少任意标签排序的负担，却不是完整有序匹配的精确likelihood。[受限集合监督分支](https://arxiv.org/html/2510.12273v1#S4)因此把训练surrogate、无放回采样与最终可行动作分开，单次forward不使选择步骤同时完成。Skip容纳不必全分配的目标，仍须至少一个真实动作；best-of-β伪expert还包含生成与筛选预算。目标集合/排列、mask/skip、采样规则和真实约束须共同保存，局部质量与时间并非每配置都支配。全部伪标签搜索、训练、采样和执行核验均付费；目标、合法性或净质量失配时保已验有序监督、显式匹配/约束求解与独立回归，不由set名称批准全局最优、安全调度或LLM多agent并行。
+
+<!-- source-family:SF-2025-ARXIV-2510-12273 -->
+
+若部署消费者按prediction set决定自动执行还是求助，监督也可以面向“正确项已经在集合中，却仍有竞争者”这一状态，而不只提高gold token概率。一个[受限集合感知分支](https://arxiv.org/html/2511.06575v1#S3)在普通CE外，仅在正确动作概率达到当前阈值时，惩罚最高竞争动作超过同一阈值的正差，并周期性重算阈值；训练的是减少歧义的代理，不是直接可微的精确集合大小，也不让singleton天然成为正确或安全动作。硬indicator实际启用与sigmoid近似须分开记录，边界等号、阈值更新和共享参数耦合不能由局部gate推成全程无冲突/无遗忘。反复用同一校准人口改变参数后，原阈值不能继续冒充独立heldout保证；应另核固定模型、合格有限样本quantile、完整scenario的可交换支持与最终独立校准。真实消费者仍须区分singleton提案、多候选求助、缺正确动作或empty set停止，计划标签正确也不代感知、controller与物理结果验收。Oracle示教、周期score扫描/LoRA训练、重校准、全部动作/人工等待与独立能力及闭环回归都付费；校准、支持或原任务质量不足时，保普通verified CE、独立外部校准/显式求助及保守controller，不由较小集合或较低helprate批准开放OOD覆盖、零人力安全和净加速。<!-- source-family:SF-2025-ARXIV-2511-06575 -->
+
+### 减弱目标可生成性不等于删除知识
+
+若目标改为减弱指定训练样本的可生成性，所有 response token 同强度作 gradient ascent，可能同时破坏通用结构词。一个受限分支用当前完整词表 entropy 提议每个位置的 detached 权重，再归一成平均权重为一，只对 forget loss 加权、retain 样本仍用普通 CE。这里熵比单一目标 token 概率多观察了分布形状，却不等于已识别私密或语义必要内容：低熵的敏感记忆仍可能被轻罚，高熵结构也可能被过罚；权重总和不变更不保证梯度范数、效用或删除程度不变。[ETW v1 的必要对照](https://arxiv.org/html/2604.17785v1)只支持其 forget/retain 取舍，不将 KS 检验不拒绝、MCQ下降或一个乘积汇总分当作分布等同重训/不可提取的证书。全词表概率、双人口训练、超参选择和独立提取/效用评估计费，分母退化或能力回归时保留原 checkpoint、普通受控遗忘目标和外部访问/行为限制，不由 entropy 名称批准真实知识已删除。<!-- source-family:SF-2026-ARXIV-2604-17785 -->
+
+若只用entropy会漏掉低熵却依赖特定实体的completion，还可遮掉问题或forget语料中的noun线索，比较同一gold token在原/扰动prefix下的log-probability绝对差，再与entropy分别归一后形成选位或权重，只作用于forget目标，retain另验。这里的差额测输入依赖，不识别参数中的唯一知识方向，noun masking也会制造OOD或漏掉隐含指代。[必要机制与反侧](https://arxiv.org/html/2605.00364v1)支持受限forget/retain取舍，不采用未闭合SNR保证，更不证明完整删除、等同重训或抗relearning。额外maskforward、POS/权重制备、retain/reference和全部训练仍付费；hard/soft改变有效梯度尺度，不能只按selected token数声称同预算。线索、归一化或保留能力不稳时，保留原checkpoint、普通受控目标与独立提取/效用检查，不由较低MCQ或局部词位掩码签发隐私保证。<!-- source-family:SF-2026-ARXIV-2605-00364 -->
+
+Forget训练的reference也须检查可见输入，而不只屏蔽问题：在双向masked模型中，anchor即使看不到prompt，未遮掉的答案token仍会把敏感内容带回其target；可只在anchor forward全mask答案，student仍按原随机mask训练。目标方向也有有限优化差异：固定正概率anchor时，KL(student‖anchor)在student近onehot处的logit梯度可饱和，而KL(anchor‖student)给出student−anchor。[EMDU的受限拆解](https://arxiv.org/html/2610.25447v1#S3)支持这两处选择，不证明神经优化必收敛或知识已删除；许多低forget结果实际是EOS-only弃答。Anchor/retain前向、训练、不同采样预算与独立提取/效用回归全计费；reference泄漏、保留或攻击检查不合时，保原checkpoint、受控目标与外部访问限制，不由低Rouge或空回答签发隐私删除证明。
+<!-- source-family:SF-2026-ARXIV-2610-25447 -->
+
+### 多语校准、标签分歧与解释监督
+
+“拟合了哪个目标”和“实际行为是否可靠”已经是两份验收；语言迁移、多人标注与解释文字会继续暴露这两者的差别。下面先看跨语言的准确率与置信度，再看软标签和解释各自承载的监督信息。
+
+这种分账还要沿语言维度保持。高资源语言的 demonstration SFT 可以改变其他语言的输出置信度，即使相应准确率近乎不变；只报告平均任务分数便会漏掉这条迁移路径。[受限多语对照](https://arxiv.org/html/2601.01362v1)以候选答案的 perplexity 归一成多选概率，在三种 2B～8B 模型与两套 29/42 语言任务中观察这一分离。这个 confidence estimator 依赖候选集合、模板和答案长度处理，不等同于模型口头自信、开放生成的事实概率或内部知识。因此 SFT release 应固定 base/tuned checkpoint、语言、任务与候选概率定义，联合检查 accuracy、校准误差和 entropy；某一语言的能力增益不能替另一语言的可靠性验收。
+
+在这个有限协议下，label smoothing 是降低过度集中的可选目标分支，而不是任意语言上的校准保证。它改变训练标签的概率目标，须把 smoothing 强度、训练混合和真实任务质量一起选择；较大强度也可能损害准确率。受测条件下的平均校准改善不能证明每个语言、每个 confidence estimator 或开放答案都有效，更不能由跨语变化反推唯一 latent 机制。普通 verified CE 在不需要该干预、校准证据不足或质量回归失败时仍合理；新增压力是把未出现在 tuning data 中的语言也纳入独立校准切片，而不是用更高 likelihood 或更低 entropy 代替正确性。<!-- source-family:SF-2026-ARXIV-2601-01362 -->
+
+跨语辅助监督也可以来自模型的预测损失，而不只来自人工语言类型表：分别训练单语LM，让每个模型读取同一组语言语料，把得到的损失profile作为language-level向量，再交给下游encoder的表示正则consumer。[Entropy2Vec的受限分支](https://arxiv.org/html/2509.05060v1)改变了辅助target的生产来源，不是用loss直接测得真实语言亲缘，也不是重新发明原LinguAlchemy正则；脚本、tokenizer、OOV处理与语料/训练预算都会影响这份向量。训练语言与下游seen/unseen人口、向量维度/归一化、辅助权重和任务目标须共同保存，拼接人工与模型特征还可能引入冗余、让部分模型退步。全部单语预训练、跨语评分与下游适配均计费，dense向量没有空值不等低资源监督充分。语言支持、辅助target或真实任务回归失配时，保留原类型特征、较弱或关闭辅助目标与普通verified微调，分别验各语种质量和校准，不由较低预测损失批准通用跨语理解。
+<!-- source-family:SF-2025-ARXIV-2509-05060 -->
+
+当监督本来来自多位标注者，强制选单一标签会抹去该人口的分歧；另一条目标分支按类别票数归一成 soft target，把预测类别分布的匹配与解释轨迹的 CE 分开加权，而不是用固定 label smoothing 代替实际票分布。类别集合、标注人口、分布读出位置与 tokenizer 身份应一起保存：接近集体票数不等于每个人的真实状态，解释写得一致也不保证输入证据或内部推理正确。[受限音频训练对照](https://arxiv.org/html/2603.08230v1)以 category-name logits 读出分布，CoT 却由已看到 target 的模型合成并由同模型校验；KL 记号与求和方向不一致，不能据此补成统一代码 recipe。局部 SFT/DPO/RL 对照和有限跨域增益只支持双监督作为可选分支，普通 GRPO 仍有退步，不由更好分布距离授予解释唯一因果或新人口校准。人票、转录、教师制备/校验、适配训练和额外 rollout/评分均计费；类别、读出或域条件失配时，保留审校 soft target 的分布单目标、普通 verified CE 与原类别 readout，并独立验收声学证据、分布拟合和真实任务，不以“歧义感知”自签可靠性。<!-- source-family:SF-2026-ARXIV-2603-08230 -->
+
+在类别或评分标签后增加解释的CE，还须分开“解释内容提供什么”与“多训练一段target本身改变什么”。可以比较原解释、从去停用词词池重采样的辅助文字、按label构造的关联词池与无关随机词，并控制长度、目标位置和有效训练预算。[受限解释正则对照](https://arxiv.org/html/2511.02044v1#S5)中，部分不成句的辅助target也改善score loss，提示词汇/标签关联及额外梯度可能贡献；它不是逐句打乱的纯语义消融，也不证明解释语义无用或唯一机制就是噪声正则。教师ensemble评分与合成理由不是人类真值，score loss、终层entropy和LoRA范数也不认证解释忠实、概率校准或内部推理因果。应共同保存标签/解释producer、词池人口与label条件、token长度及loss支持，分别验原任务、跨域反退与独立解释质量；有限数据中原解释、关联词和完全随机target互有优劣，不能由一项均值批准普遍收益。全部教师评分/合成、词池制备、额外target训练、选长选参和独立回归均付费；标签支持、忠实性或净质量费用失配时，保审校解释、较弱辅助项或普通verified CE，不把短文字或更低熵自动换成可信reasoning与省费结论。
+
+长teacher trace的质量与长度可以先在构数阶段分责：从多teacher、多次尝试中按已核终答筛选较短轨迹，失败题再用人工规则指导重问，去掉这份额外指导后交学生模仿，随后把轨迹摘要化作第二阶段监督。[VulnLLM-R的防御性分支](https://arxiv.org/html/2512.07533v1#S4)改变了样本支持、纠错权限和训练长度，不使末答正确成为逐步理由忠实的证明；人工规则与两个teacher仍可共享标签错误，摘要也可能删除必要依据。训练期硬截断与测试期截断是不同干预，短训练target更不能抵消部署多次候选/policy选择和工具上下文费用；候选CWE只是模型提议，漏项可限制最终答案。应保存原代码/上下文与标签、全部失败/纠正轨迹、指导和过滤/摘要版本及各阶段可见性，分别验真实误报漏报、未见支持和原能力。全部人工规则、teacher尝试/纠错、摘要与两阶段训练、推理采样/工具context及独立防御回归均付费。标签、摘要或净预算不合时，保审校较完整trace、普通verified CE和原模型，不由可读reasoning、短平均输出或局部benchmark改善批准程序安全、真实漏洞利用和普遍低成本。
+<!-- source-family:SF-2025-ARXIV-2512-07533 -->
+
+解释监督还可以先为同一gold构造正反两类rationale，让学生区分它们，再学习在两类条件下恢复正确答案，而不只把一份正确理由附在标签后。[MIND](https://arxiv.org/html/2512.05530v1#S3)将正例NLL/hard对比与后续条件生成分成阶段；teacher改写、过滤和最终标签相符不认证逐步逻辑正确，Eq7负集记号与邻文不合处也不补成精确执行配方。T5与冻结caption producer的有限多模态对照有消融和分项反退，baseline增广/teacher预算不全相同，不能把所有收益唯一归反rationale。应保存gold、原/改写理由、正负关系与两阶段支持，分别验原答案、错误条件恢复和独立解释质量；数百万trace、vision/caption、teacher与训练/推理均费。共源错误或净质量失配时保单份审校trace、普通verified CE和原模型，不由认知名称或更高均值批准人类机制、全任务最优和可靠自验。
+<!-- source-family:SF-2025-ARXIV-2512-05530 -->
+
+若输入还包含视觉等非文本prefix，辅助分类与生成标签甚至可以读取不同位置。一个受限分支把冻结专家的特征经可训练投影作为LLM prefix，在终层只对这些prefix位置的hidden states取均值，接两个线性分类头；答案及其它文本位置不进入该pooling。与此同时，普通自回归分支仍生成类别、证据和解释，并给类别token更高CE权重。辅助头约束的是选定输入位置的类别可分性，部署若解析生成标签，则还经过另一条词表/解码消费者；辅助分类loss下降或头的准确率不能直接代签生成标签质量，更不因模块名含calibration便成为概率校准或解释忠实的证据。
+
+[这一混合监督的受限对照](https://arxiv.org/html/2511.10948v1#S3.SS4)只支持作者标签人口下的局部生成分类改进；解释由原标签与光流规则制备，标签一致、文字流畅不等独立验证了推理或人的真实情绪。类别、prefix位置/mask/pooling、专家预训及其冻结范围、投影/LoRA可训练范围和各损失量尺须共同保存，分别验辅助头、实际生成读出、跨域反退及独立解释质量；部分未见数据集仍落后基线，不能批准通用泛化。全部标签/光流与规则、专家制备、额外头和主模型训练、生成解析及回归均付费。监督支持、读出或净质量—费用不合时，保留普通verified CE、较弱辅助项或独立分类读出，不用同源理由、prefix mask或较少可训练参数替可靠性签字。
+<!-- source-family:SF-2025-ARXIV-2511-10948 -->
+
+辅助目标还可以先通过任务干预选择读取哪些层，而不把所有中间表示一并拉向同一参照：在给定标签人口上逐层把MLP输出置零，若任务准确率下降，提出该层的辅助监督候选；若上升，则提出activation压制候选。[一条受限对话训练分支](https://arxiv.org/html/2511.13021v1#S6.SS3)在前一集合的MLP输出上接标签分类头，把各头CE的均值加入主CE，在后一集合上加入MLP输出平方范数的均值罚。选层由指定任务与zero-out干预生产，辅助读出再消费标签或activation，不是已识别了普遍有用/有害的层；分类头改善或activation变小也不等实际生成更正确、shortcut已删除。基座、选层人口、干预位置、层集合、标签与辅助权重须共同保存，选层/调权和最终报告应有独立留出，并同时验原回答、标签翻转/保持的配对变体和非目标能力。有限Phi/Qwen与对话yes/no结果不授真实内部world model或跨任务无损，原例及所有变体全对的成组稳健率亦不等单条平均准确率；语用标签与相关变体仍需独立审校。逐层重复前向、probe头、activation驻留、训练调参和独立回归全部付费；选择不稳定、标签或净质量失配时，保普通verified CE、较弱辅助项与原checkpoint，不由一项zero-out收益直接批准永久删除层。
+<!-- source-family:SF-2025-ARXIV-2511-13021 -->
+
+如果标注分歧还可能来自任务相关的错误，而不只是人群真实偏好，就不能把票分布直接当作潜在正确类别。另一条受限目标给每个已知task/annotator保存一个可学习混合权重，把观测标签的似然写成模型类别概率与均匀噪声的混合，再与语言模型共同拟合；多选读出仅在给定类别token中归一，不等同开放文本的整段概率。它改变的是训练时如何解释带身份的标签，不让模型自报的可靠性替代独立审校。<!-- source-family:SF-2026-ARXIV-2604-17289 -->
+
+[REALM的精确v1目标与对照](https://arxiv.org/html/2604.17289v1#S3)只支持这项有限分支：混合权重β不是标注者的正确率，即使潜在类别概率为一，观测到正确标签的概率仍为β+(1−β)/K；正文合成噪声口径也不能直接当参数恢复证明。模型错误、随机猜测与标注质量的共同拟合仍需识别性和held-out检查，task标签不授输入级专长。有限合成多选实验的部分条件与普通noisy SFT持平，不能由clean-label对照签发普遍上界；标注身份、类别/tokenizer、独立验证、调参与训练均计费。噪声机制、身份覆盖或质量—费用失配时，保留审校标签、真实票分布目标或普通verified CE，不从似然更高认证恢复真值。<!-- source-family:SF-2026-ARXIV-2604-17289 -->
+
+### 表示辅助目标要与实际生成分别验收
+
+若缺少多语 response 标注，还可把“如何读同义 prompt”作为辅助目标，而把“怎样回答”继续交给已核验的 demonstration 或 preference loss。一条受限分支对同义 prompt 的多语版本取选定层末位置，用共同学习的线性 extractor 与单位归一化后构成表示矩阵，推动其 singular values 集中；主 SFT/DPO 等行为目标仍锚定 response。共线可以包含反向向量，低几何 proxy 也不证明语义同向或输出安全，不能用这一目标替代跨语言安全与任务质量验收。[必要机制与反侧](https://arxiv.org/html/2602.16660v1)只支持作者翻译过滤、十语言与固定 judge 协议；更深层或更强辅助权重会出现安全/utility 取舍，翻译质量变化也需另测。只翻译 prompt 不等免费：多语言 batch 的前向/activation、extractor、SVD 和更多训练 token 都付费，原比较不是全部等预算。应保留语言、层、权重、翻译与 judge 身份，分别查一致性、拒答/安全、utility 与总成本；条件不足或回归失败时继续普通 verified CE/DPO 和独立多语切片，不让表示相近取代行为证据。<!-- source-family:SF-2026-ARXIV-2602-16660 -->
+
+若希望多语 response 的训练轨迹更一致，还可在 teacher-forced 输出分布中取 top-k 概率加权词 embedding，再按轨迹 pooling，与停止梯度的英语 pivot 比较；这与上面只对 prompt hidden 做 SVD 不同，改变的是辅助 target 的生产位置。[多语 SOLAR 的受限分支](https://arxiv.org/html/2606.26466v1)仍用普通 CE 监督答案、部署离散生成；pivot 的 detach 只切断本项梯度，英语 CE 与共享参数仍更新，不是固定教师或消除了语言差异。Pooling 接近、两语同时答对也不证明同一内部推理，过强权重/尖温度和部分英语或语言切片会反退，逐步与整轨迹对齐亦非处处同序。应保存翻译/答案来源、词表与 top-k/温度、pooling/层位、pivot 与实际可训练范围，分别验各语种答案、校准和非目标能力；成对前向、额外 token/embedding、选参及独立回归全付费，decode 重复不当训练 seed。目标支持或净质量—费用不合时，保普通 verified CE、prompt-level 辅助项或较弱对齐，不由软表示一致签发统一语义、免费迁移或通用推理改善。<!-- source-family:SF-2026-ARXIV-2606-26466 -->
+
+适配时还可以保留基座的一份内部行为参照，而不只追加拒绝示范：先用声明的人口与层位置提出候选拒绝方向，记录原模型在训练目标位置沿该方向的投影读数，再把当前读数偏离参照的惩罚加入任务CE。[受限ProCon分支](https://arxiv.org/html/2509.06795v1)另比较强约束只放warm-up、随后放开更新的阶段安排，以及额外安全数据的支持；这些同时改变优化路径、曝光和成本，不是几何不变或独立安全保证。所选方向只是特定probe人口的读出，投影接近不证明其余表示、真实有害输出或良性可答性保持；方向翻转、层与位置、reference checkpoint、约束强度和阶段长度均须随产物保存，不能拿绝对cosine近一代替行为验收。局部模型/任务与安全切片仍会反退，规则拒绝词ASR和模型judge harmfulness也非同一真值；应另测真实风险、过拒、原能力及同预算对照。probe/参照前向与驻留、所有层activation、额外warm-up、数据审校和独立安全/效用回归全部计费，不以少量LoRA参数或更稳方向签免费对齐。人口、方向或效用失配时，保已核安全示范/保守适配、原checkpoint和独立行为及权限检查，不让内部约束拥有部署放行权。
+<!-- source-family:SF-2025-ARXIV-2509-06795 -->
+
+保留参照还可从一个候选内部方向，改成输出标签与竞争 token 之间的相对 margin：先冻结基座，在带标签的多样 anchor 位置保存归一化 logit 差，再限制适配后这些差额偏离参照的程度。按原竞争强度设置容忍宽度，并为同一位置引入共同的非负平移，可允许对正确标签的 margin 一起扩大，而不必把所有增信都惩罚成漂移；超出允许区间的部分以软罚加入原任务与 anchor CE。这是指定 anchor/候选上的辅助目标，不是把其他能力独立冻结，也不是改变 CE 就必然防止遗忘的定理。
+
+[AEGIS 的精确 v1 局部机制](https://arxiv.org/html/2611.05003v1#S4.SS2)实际训练只取 top-128 竞争 token，有限权重的惩罚不能认证全词表硬边界；固定 margin 时对平移量的凸搜索，也不使整个网络训练凸或保证唯一解。训练 anchor 上的保留读数不是独立能力 holdout，局部实验仍有相对基座的能力退步，因此不能照录“完全解决”退化，原文更强的统一理论也不作为本段依据。应共同保存基座、anchor/标签、位置、归一化、候选集合、宽度与罚权，另验未参与约束的能力、正确性与安全/效用；reference 前向与缓存、候选与 scalar 搜索、额外 anchor CE、完整适配及独立回归都付费。标签、候选支持或净质量失配时，保可信 replay、较保守 SFT 与原 checkpoint，不由 margin proxy 接近授权部署或宣布一般知识未遗忘。<!-- source-family:SF-2026-ARXIV-2611-05003 -->
+
+同义输入的一致性也不一定要施加到整份表示：若某种风格变化应保留，却不应任意改变事实回答，可以先从配对变体的层表示估计并冻结一个候选变化子空间，再把 centered hidden states 投到其正交补空间，只在 context 的已对齐位置比较相对距离与方向。主 QA cross-entropy 仍监督答案，辅助 loss 尝试让不属于这份候选变化的表示更一致；子空间用于训练测量，不等于部署时删除所有风格方向。基座、变体生成器、层/module、basis/center、位置对齐、mask 和辅助权重应共同标识，不能仅凭“配对”或 SVD 宣布已找到了纯 nuisance factor。
+
+补空间相近不证明语义解耦：被排除的方向仍可能含任务信息，改写也可能同时改变事实、长度或难度；context 位置的 loss mask 不隔离共享参数及后层传播。需要保义与独立答案对照、原能力和不同变体人口的回归检查。[必要方法与直接反侧](https://arxiv.org/html/2603.09205v1)只支持有限 QA 训练的辅助目标分支，attention feature 的可读相关不是情绪对准确率的唯一因果，平衡 label 数也不等于匹配全部混杂。部分 in-domain 与 neutral 切片仍退步，不采用普遍无害或完整解耦；basis 提取、合成变体、成对 forward/activation、投影、训练和独立校准均付费。对齐、候选子空间或质量—费用失配时，保留普通 verified CE、可信变体增强与分层 held-out 验收，不将 proxy 一致性当行为真值。<!-- source-family:SF-2026-ARXIV-2603-09205 -->
+
+
+内部方向还可以只在训练 forward 临时使用，而不成为部署必需的 hook：用初始模型的 greedy 自产答案与完整 reference 的 teacher-forced 表示差提出 mean 或逐 prompt 方向，再在 SFT 中作加法或插值，部署移除干预。[Steering-as-training 的受限分支](https://arxiv.org/html/2610.40998v1)改变学生训练时实际经历的 hidden states；完整答案是训练特权，冻结方向随参数变化也可能失配，不是严格的 off-policy occupancy correction 或已识别风格成分。<!-- source-family:SF-2026-ARXIV-2610-40998 -->
+
+方向来源、层/位置、操作与系数要分别保存；同时改 per-prompt 方向和 Slerp 算子不能把差额唯一归给其中一项。有限任务/模型有反退，事后层搜索与选优、reference/预计算、训练和独立部署回归都计费；训练 hook 移除不证明永久迁移或无额外准备。方向、质量或总预算不合时，保普通 verified SFT、显式条件和原 checkpoint，不由内部几何相关性批准通用能力或安全改善。
+
+配对一致性还可以选择不同的内部读出，而不是把所有hidden states当成同一个target。一条[受限训练分支](https://arxiv.org/html/2606.05817v1#S3)用禁用adapter的基座处理clean prompt作参照，只更新attention投影的LoRA，却在共同内容位置比较冻结MLP的SwiGLU激活，或比较各head的attention分布；前者约束MLP所收到的信息，后者约束来源位置的路由。冻结MLP权重不使其输入与激活固定，两种距离降低也不证明完整输出等价；reference checkpoint、target module、位置对齐、层集合、距离与adapter范围须共同成为训练配置。
+
+Target还必须处在能看见干预的位置：若攻击文本追加在assistant标记之后，原prompt位置受causal mask限制，看不到这段未来prefill；只匹配这些位置，不能由较低内部loss认证后续行为已被修复。多轮轨迹新增的assistant和反馈位置又未必有逐一对应的clean参照，输出级或经核验的response目标是另一条需要独立验收的分支。原文某一威胁改善可伴另一威胁恶化，也不支持把不同target简单叠加；成对前向/activation、轨迹制备、适配与跨威胁安全/良性能力回归全部计费。匹配位置、参照或行为目标不合时，保留普通verified CE、已验安全示范或原checkpoint，不以内部一致性代替部署安全授权。<!-- source-family:SF-2026-ARXIV-2606-05817 -->
+
+一致性也可能通过不分对错地降低外部提示权重达成，而不是学会判断提示是否可信。[受限cue对照](https://arxiv.org/html/2610.25650v1#S3)在相同题目人口上比较输出、残差、attention与采样率的一致性训练：两种模型对训练wrong cue更稳，却也少接受指出正确答案但没有额外证据的cue；多数方法把cue移到options后就弱化，位置更稳的方法还需排除答案字母prior。故应分别测同题right/wrong cue、新位置、uncued能力与真实生成读出，不能由wrong-cue下降宣布选择性或可信纠错。剩余错误仍可由原cue heads的uncued patch修复，只说明该受测路径仍在使用，不证明所有行为机制相同或安全已擦除。相同prompt不等adapter、更新或rollout等费；训练、全部采样、测量与部署产物的merge/精度回归都计入。位置、读出或有效提示保留不合格时，保留普通verified目标、较弱辅助约束与独立行为检查，不让更低consistency loss决定提示真值。<!-- source-family:SF-2026-ARXIV-2610-25650 -->
+
+适配目标还可以把一份assistant response分成通用观察描述、领域证据与最终答案，而不要求所有区域都用同一种术语；先从合成的typed target建立这种输出格式，后续任务更新仍只按指定answer与格式合同计分。字段分离是监督与读出设计，不使domain evidence成为真实外证，也不证明共享参数里的通用视觉能力已经隔离。[受限VLM适配对照](https://arxiv.org/html/2603.20116v1)的通用与域任务切片值得共同验收，但teacher thinking预算/合成语料并不相同，局部旧能力仍退步，不能把差异全归tag或承诺无遗忘。应保teacher/version/生成预算、区段标签与loss/reward读出身份，合成、训练及独立回归均付费；语料不可靠、格式已合法却任务退化或净费不合适时，保经核验的普通demonstrations、原target格式和原checkpoint，不以字段齐全签发保持能力或执行安全。<!-- source-family:SF-2026-ARXIV-2603-20116 -->
+
+视觉 instruction tuning 还可以在行为目标之外持续提供视觉辅助监督，而不必把它只放在前置阶段：把旋转、局部颜色和 feature-derived 类别线索各自转成回答 token，与经核验的 instruction samples 共同用 autoregressive loss 训练。不同 cue 的权限须分开：已知旋转与可判定颜色不等同 teacher feature 诱导的类别，派生 pseudo-label 仍可能错；两个目标共享参数也不证明视觉和语言能力已隔离。[V-GIFT 的有限对照](https://arxiv.org/html/2604.12966v1#S3)支持比较联合人口与另做辅助训练的取舍，但后置训练可增加遗忘，等量 replay／配比并非所有基座和任务都更好；MathVista／MathVision 与 OCR 归一化口径差额不能混成统一增益。cue 制备、teacher、辅助 tokens、训练和原能力回归均付费，少用 instruction 数据不等总费用更低；伪标签资格、retain 切片或预算失配时，保留普通 verified demonstrations、原 checkpoint 与经独立验收的 replay，而不从辅助 loss 较低签发无遗忘。<!-- source-family:SF-2026-ARXIV-2604-12966 -->
+
+## 从固定 Mask 到有条件的监督分配
+
+前面改变了目标的表示与含义；下面以普通 response 监督为基线，分别看历史可见性、区段职责和位置权重。部分分支还会组合其他目标，因此既要声明“哪些位置学”，也要声明“这些位置学什么”。只有能解释选择信号、归一分母及剩余梯度依赖时，才有理由缩窄监督。
+
+哪些位置受监督，与每个受监督位置能读取哪些历史，是两项独立选择。多轮视觉instruction训练可保留每个assistant turn的原监督，却随机选择更早parent，让本轮attention只读取祖先链，并按该路径重置位置；这样改变的是条件history图，而不是删除整轮数据或把loss mask置零。[受限stochastic-turn分支](https://arxiv.org/html/2607.00465v1#S3)还用位置/一阶前驱平衡控制部分顺序偏差，不能覆盖任意高阶依赖，真实追问依赖被剪祖先时反而丢失必要条件。若严格按印出的算法每次独立抽p再抽一次Bernoulli，选择树的边缘分布只依q=E[p]，同均值Beta的shape本身不会改变tree law；因此局部ablation差异不证明shape分散度是原因，未核实现采样复用前不补该recipe。Parent图、turn/role、路径position与loss位置应一起保存，图构造、LoRA训练、全部可见token和独立顺序/grounding回归均付费；对话真实依赖、数值或质量失配时，保完整causal history、较浅扰动与原instruction数据，不由噪声图像NLL差或局部鲁棒分批准所有多轮语义被保留。<!-- source-family:SF-2026-ARXIV-2607-00465 -->
+
+保留逐轮训练的可见历史，也不一定要为一段对话逐轮运行模型。若本轮回答要读取私有推理、后轮却只应看到问答，直接复用旧回答的隐藏状态，后轮即使看不到推理 token 也可能间接读到它。[受限的单次前向分支](https://arxiv.org/pdf/2504.18246v1#page=5)复制同一回答：用于历史的副本不读本轮推理，未来轮只读这份；用于监督的副本可读本轮推理，但不能传给未来轮。两份位置各自按可见前缀对齐，只在本轮推理和监督副本计入目标。监督副本的首 token 要配到其逻辑前驱（推理末位，或模板中的随后分隔符）的 logits；沿物理打包顺序整体移一格会错配给历史副本的末位。等价只相对同一可见历史、标签位移与逐轮 loss 归约，不是任意打包的逐位相同；复制会增长实际序列，定制 mask、峰值显存和训练时长还要验。若位置或标签合同无法保持，退回可直接检查的逐轮前向。
+<!-- source-family:SF-2025-ARXIV-2504-18246 -->
+
+若目标从assistant改为模拟user，同一真实对话也应改写监督对象，而不是只让assistant临时扮演用户：以高层intent及此前交互为条件预测下一条user话语，并在最后assistant turn后单独训练结束标记。[UserLM的受限分支](https://arxiv.org/html/2510.06552v1#S2)把首轮、跟进和终止都变成目标，却不让从完整对话抽出的intent获得在线未来可见权，也不把低user-token perplexity认证为真实人的行为分布。Base与instruction checkpoint在拟合、角色保持和intent遵从上的次序可能不同，不能从平均分推出某类初始化全优；部署若禁结束标记、限制长度或拒采重复，实际生成分布又已改变，须与原监督目标分开验收。训练数据/intent制备、全部适配、guard拒采及独立真实交互核验都计费；角色、未来条件或停止协议失配时，保原助手目标、受限prompt模拟与真实用户验证，不由学会一个user role或让下游更难批准用户替代和可靠reward环境。<!-- source-family:SF-2025-ARXIV-2510-06552 -->
+
+### 区段目标与梯度汇聚不能混成一个 Mask
+
+同一份response也可以给不同区域分配不同训练职责，而不是只决定整段是否计入CE：先让初猜区域学习任务给定标签，再用格式与最终结果给后续推理、答案区域提供outcome更新。[一个受限联合训练分支](https://arxiv.org/html/2509.12108v1#S3)还比较两路当前梯度，梯度内积非正时只保留RL项；这与把所有区域一并作RL或先完成一轮SFT再RL不同，也不是把负梯度投影成共同改善方向。Loss位置分开仍共享参数和前缀，较好的最终分类不证明初猜能力无损、解释忠实或一般收敛；输出span、GT与reward来源、两路权重、实际梯度人口及reference更新身份须共同保存。原式的有符号clipping、ratio与mask连接尚未闭合，不能照录为完整执行配方；应分别验初猜、最终答案、格式及保留任务，计入全部rollout、双路反传、reference与回归成本。支持、梯度路径或净质量不可靠时，保留普通verified CE、分阶段适配与原outcome训练，不从少量曲线步数或一次自我纠正批准更低总费和可靠推理。
+<!-- source-family:SF-2025-ARXIV-2509-12108 -->
+
+梯度还可以在反传之后按数据角色重新组装，而不只决定哪些位置计算loss或哪些路径允许反传：从目标正样本、同caption生成的generic负样本和另一正anchor分别取得梯度，先从正梯度减去沿负梯度的投影，再加回沿anchor梯度的投影，交给optimizer更新同一个适配产物。[NSYNC的受限style适配分支](https://arxiv.org/html/2511.01517v1#S3)用这种三路信号训练新token embedding，也比较LoRA；合成负例只提出应排除什么的候选，不能由同caption或负提示保证内容相同、仅风格不同。数据角色、caption/生成器、训练参数集合与梯度汇聚单位须共同保存，不能把它当普通负loss上升或固定的语义分解。
+
+正交只属于减投影后的中间量：再加anchor项可能重新引入负梯度方向，Adam等optimizer的moment与逐坐标预条件又会改变实际参数步。应分别核原始三梯度、组装结果、optimizer delta和最终内容/风格行为，不能由raw向量关系宣布共有特征已消失或适配无损。局部对照仍有风格、内容与指标反退，改Mean更新时同时改negativeprompt也不能隔离投影的全部因果；caption与负图制备、三路前向反传、调参和独立生成回归都付费。负例误标、梯度近零或原质量退步时，保留普通已核正样本适配、可信负例与较小更新，不把几何合法或更高style proxy当作语义真值。<!-- source-family:SF-2025-ARXIV-2511-01517 -->
+
+### Trace、答案与可观测目标分别定义
+
+监督位置正确仍不能认证被监督内容正确。长答案包含最终结果和中间轨迹时，保持同一问题与最终答案、只改变轨迹内容，是区分两路监督的一个受限对照：最终答案不变，不意味着行为分布或跨任务泛化不变。只训练QA、完整QTA、QT或无问题/答案的T-only，是不同内容与条件接口，不能用同一个“用了trace”混称；这里也不是选择性loss mask已得到实验验证。完整可信demonstration仍是直接基线，不能由Q/A保持一致就把其中迎合、误导或不安全轨迹当作无害填充。<!-- source-family:SF-2026-ARXIV-2603-12397 -->
+
+[固定QA的必要对照](https://arxiv.org/html/2603.12397v1)在合成轨迹及有限Qwen3家族中发现，改写轨迹后的多种行为评价不沿同一方向变化，部分变化在no-think输出模式仍存在；这不证明自然产生的CoT普遍忠实或不忠实，也不是所有训练预算已匹配的因果定律。相同步数与超参并不匹配不同轨迹的监督token数或总compute；作者声明专家审校，不等于我们已验证其人数、一致性或数据过程，生成器与judge仍可能引入偏差，真实对抗鲁棒性也未评价。数据构造、轨迹/答案loss分账和独立行为回归均付费；轨迹审核或预算控制不足时，保留可信demonstration、单独检查答案与行为，必要时回到普通response-only或经核验的完整trace，不由单项平均分批准训练产物。<!-- source-family:SF-2026-ARXIV-2603-12397 -->
+
+长trace与短label共同蒸馏时，监督位置之外还要声明区域分母：分别计算trace与label位置的平均KL，再按λ混合，可以给两个区域固定总权重，避免长轨迹仅凭token数稀释短答案。λ=.5不是所有token等权，label位置仍读取此前完整trace；这与删除trace、只训label-only序列是不同条件。[一项受限压缩对照](https://arxiv.org/html/2606.24747v1#S4)在同一剪枝checkpoint、全权重更新下观察到格式改变同时影响teacher标签一致性与通用任务保留，不能用域内分数替通用能力签字；teacher自标也不是外部真值。LoRA与全权重的scope、rank及训练格式不同，逐级蒸馏又累计额外数据和训练，不能把全部差额归CoT或压缩比例，更不能从极小student仍会短分类推一般能力尚存。应共同版本化完整prefix、区域边界/分母、λ、压缩lineage与更新scope，支付teacher轨迹/概率、全前向和全部恢复训练及独立回归费用；标签、通用能力或总预算失配时，保原teacher、已验普通KD/可信监督与较保守尺寸，不由更低KD loss或局部sample efficiency批准通用替换。
+
+<!-- source-family:SF-2026-ARXIV-2606-24747 -->
+
+训练要学会判断，并不要求部署必须输出完整理由；但把所有训练目标都换成长CoT，再在推理时直接截成标签，也会改变模型被监督过的条件。可混合理由＋标签与仅标签格式，并以冻结阶段模型对训练样本的多次判分区分三种支持：有限采样中全对者少重放、全错者用可信示范补监督、同时有对错者才构成自产偏好对。[DT-Guard的受限训练分支](https://arxiv.org/html/2607.06326v1#S4)把这种格式与样本路由组合起来，部署只输出Intent/Category/Safety，而非生成CoT；这不证明内部无推理，也不使三次一致或投票成为安全真值。全错只是所用policy/温度和有限样本下未找到正例，不是题目不可学；下一阶段更新后，旧的困难分组也不自动仍代表新policy。应保存数据/标签与producer revision、输出格式比例、rollout分组及各阶段SFT/DPO目标，并另验真实漏检/误拒；全CoT或随机混合在所测条件下反退，不授选择性CoT普遍更好，较少输出token亦非实测端到端提速。Teacher/专家标注、全部rollout、重复样本训练与独立回归均计费；标签、格式支持或净质量不足时，保可信直接SFT、原checkpoint及外部安全/effect gate，不由更高平均F1批准上线授权。<!-- source-family:SF-2026-ARXIV-2607-06326 -->
+
+混合监督还要区分一份输出有无理由，与一个 in-context task 的多份示范中有多少带理由：前者改变输出格式，后者改变模型据以推断任务的支持。[CoT-Recipe 的受限分支](https://arxiv.org/html/2512.05318v1#S3)按任务序列分配中间步骤示范比例、再打乱训练次序，不是按时间逐步加难的课程。只见带步骤示范的模型，在部署只给答案示范时可退步；混合支持能改善所测符号任务，却不证明通用最优配比或自然任务迁移。示范比例同时改变监督 token 数，强制思考与直接回答又有不同输出预算，正确中间步骤也不担保终答。应保存任务/示范与推理格式、loss位置和两侧预算，另验答案与缺示范/OOD人口；构造、训练与全部context/生成均计费，任务支持或净质量不足时，保可信完整示范、已验混合比例与独立终答核验，不由更多CoT或一个alpha签发普遍推理能力。
+
+<!-- source-family:SF-2025-ARXIV-2512-05318 -->
+
+
+监督最终action的频率也可单独改变，而不必删除模型可读的CoT前缀。对随机部分样本去掉最终action-token loss、仍保CoT与action-tag监督，再以同checkpoint的正常CoT生成、prefill action直接决策及冲突trace对照，才能区分训练span变化与解码条件。[受限agent训练证据](https://arxiv.org/html/2606.26935v1)支持该更新接口，但direct action仍有完整内部计算，抗无关trace不证自身CoT不忠实；action-only loss对hidden各位置的gradnorm又不是完整参数credit，长度/方向抵消及Q/K、MLP仍相关。Mask终action仍可由CoT loss经prompt路径更新共享参数，RL保同advantage也改变token支持/objective，不继承无偏完整GRPO。多mask反退及缺同费随机token/等loss权重对照保留；teacher轨迹、全部生成/前反向/选参与ID/OOD回归均付费，解释或质量不稳时保可信完整trace、普通response-only/SFT与独立action验收，不由少loss token签省算或CoT普遍无用。<!-- source-family:SF-2026-ARXIV-2606-26935 -->
+
+监督单元还可由中间状态的依赖关系定义，而不只按trace与答案分区：把证据、操作与判断组织成实例级DAG，序列化节点和关系，再给对应span分配有限权重。[受限图表QA对照](https://arxiv.org/html/2611.03023v1)保留相同内容和span权重、只移除显式依赖结构来比较，避免把更多解释或更大loss权重误算为图结构收益。部署仍是自回归生成trace和答案，不执行外部DAG；关系标签与结构权重也不证明实际推理按图进行或拥有真实因果。训练期表格/metadata可用于构造target，却不能变成部署可见输入，含糊节点或错误边会继续传播监督错误。原文未完整披露结构重要性/难度的估计配方，局部改善亦不覆盖全部过程指标和显著性；应分别验结构、内容、权重及有效人口，支付标注、编译、训练和额外trace费用。依赖资源、标签可信度或净质量不合时，保留可信普通示范、同内容linear trace与独立答案/过程验证，不由更整齐的图签发忠实推理。<!-- source-family:SF-2026-ARXIV-2611-03023 -->
+
+监督内容还须受输入可辨识性约束：同一统计图像可以由许多原始sample数组或按比例缩放的值生成，若目标只是重建图表，要求恢复作者碰巧使用的那份raw data会把不可见选择当作唯一正确标签。可把target改写为渲染实际约束的箱线统计、直方图bin/weight或饼图比例，再以执行后的artist读出验值，与源码相似和style分开。[受限observation-aligned分支](https://arxiv.org/html/2607.04726v1#S2)改变的是监督等价类，不是从像素发现唯一作者数据；若任务本来要求恢复authoring过程或隐藏样本，仍需额外来源，不能靠改写标签消除缺信息。Rewrite亦可能因rounding、normalization或API改变画面，应实际审计原/新render；仅在两份输出都能执行的子集提高，不代表全请求改善，无百分比pie的执行反退就是边界。数据重写/人工抽核、训练、全部执行与失败都计费；可观测量、标签或render不稳时，保可信原示范、显式结构化target与独立全样本验收，不由可执行或高相似度认证原始数据真值。
+<!-- source-family:SF-2026-ARXIV-2607-04726 -->
+
+自生审阅还可以改变监督序列的拼接位置，而不把二次审阅的全部推理照搬为部署路径：先保留初次 reasoning，再让同一模型在重新看到问题与该轨迹、并收到安全审阅提示后生成检查段和新答案；训练时舍弃二次重推理，把原轨迹接上后置检查与新答案，良性样本则保留原回答。[一条受限的选择性安全监督分支](https://arxiv.org/html/2606.16808v1#S3)由此学习何时生成检查段，而非部署时必须外部再提示。重呈现后能识别部分风险，不证明原内部已有可靠的安全自知，标签出现更不是运行时硬门禁；检查内容、最终输出与误拒仍须独立评价。后续偏好训练可以奖励安全且有检查的回答，但评分器也会错，局部通用任务与过拒仍会反退；只在安全输出上比较长度或entropy，不能签发全请求成本与安全因果。原始/二次生成、偏好候选和判分、两阶段训练与全部检查输出均付费；触发、审阅或行为质量未过时，保留可信安全示范、普通response监督和独立输出/权限gate，不由自生检查批准内容释放或动作执行。
+
+<!-- source-family:SF-2026-ARXIV-2606-16808 -->
+
+监督污染还须先问改动落在哪一侧。把 sentiment label 翻转、把 QA answer 或翻译 target 换成不相关答案，是改变监督目标；在输入中加 typo 或语法扰动，则是在目标不变时改变条件分布，不能把两者合成一个“噪声率”比较。应冻结 clean test 人口，分别记录被选中样本的比例、样本内字符/词扰动、模型和 full/adapter 更新范围，再看任务质量及受影响切片。输入有扰动不自动意味着标签错误，某些 typo 条件也可能改善局部泛化，干净且可信的普通 demonstration 仍是直接基线。<!-- source-family:SF-2026-ARXIV-2604-12469 -->
+
+相同答案或任务分数，也不证明模型保留了同一内部表示。[受限噪声 SFT 对照](https://arxiv.org/html/2604.12469v1#S3)将 attention divergence/rank、层 probing/logit-lens 与 hidden-state cosine/CKA 分开观察，未改变预测的样本仍可出现表示漂移；这些诊断不能从 attention 较稳定反推 FFN 是唯一原因，probe 可读信息也不是模型实际使用路径。GPT-2 full fine-tuning 与另两模型 QLoRA、局部补充消融/seed 不构成独立规模或全任务因果证据，更不授普遍安全噪声强度。扰动制备、重复训练与诊断付费；发现标签污染或任务回归时回到已核验 target、普通训练配方和独立行为验收，不用某层相似度替代交付质量。
+
+无害输入扰动还须与任务本身改变分开：保留相同环境Context、替换任务指令后，原动作是否仍合适要由成对任务和动作义务确认，不能只凭edit distance宣布negative。[一个受限task-insensitivity分支](https://arxiv.org/html/2606.26918v1)用人工保留、确需不同动作的pairs诊断，再对原任务与替换任务下相同动作的reference/current NLL比值设置相对分离floor，并屏蔽复制任务指令的位置。它约束相对支持，不保证替换条件下动作概率绝对下降；即使后者也上升，原条件NLL下降更快仍可提高ratio。人工200诊断对不替自动top10近邻替换提供训练真值，RL复用负advantage亦不等在新任务实际取得counterfactual reward或无偏同policy梯度。须绑定Context、两任务/动作资格、reference、被屏蔽位置和ratio人口，独立回归原任务与确需不同行为的切片；五次action-set overlap、attention及局部两source论证都不是真实意图或全Transformer因果证书。替换/过滤、成对forward、rollout/judge与行为验收费全计；negative或reference不可信时回普通SFT/GRPO、原任务或澄清，不用更强相对分数替正确动作。
+<!-- source-family:SF-2026-ARXIV-2606-26918 -->
+
+### 选位信号、权重分母与仍然可见的历史
+
+长推理轨迹的全位置监督在 trace 质量一致时简单；若许多片段只是重复叙述，可保持整条轨迹作为 teacher-forcing 输入，仅对选定片段产生 loss。一个条件分支把针对最终答案的 Integrated Gradients 按片段汇聚，以长度归一的绝对归因强度与符号一致性共同选段，首尾仍保留；它选择监督位置，不删学生可见历史，也不证明片段因果必要。分段规则、答案 target、归因 baseline/步数与 loss mask 须共同绑定，离线前反向成本另计；负归因或低分片段仍可作为有用 Context。归因不稳定、分段迁移或质量回归时回到完整 verified trace 或普通 response-only，不把少监督位置当作总训练费用下降。<!-- source-family:SF-2026-ARXIV-2602-00425 -->
+
+选段读口也可比较同一prefix下对正确答案与规则构造foil的相对支持，而不把正确答案自身likelihood的每次下降都当推理退步：[一个受限分支](https://arxiv.org/html/2611.02710v1)以二者长度归一loglikelihood差作potential，条件共同加性波动可抵消；但近邻数值不等最难错误答案，字符digitcount也不保证tokenizer等长，须另核实际foil支持。连续两段下降或全轨迹peak后的mask只是后见选择heuristic，单段下降可能是必要探索；potential不是逻辑正确、真实距离或因果信用，noise估计又依赖iid波动与近零lag1signal协方差，不能移作任意相关轨迹的保证。训练仍保完整CoT为context，只取消指定位置的直接CE，后续loss仍能经prefix表征影响共享参数，不能说坏步骤已对更新零影响；已知gold、foil和未来peak也不成为部署在线停止oracle。有限同scorer/监督budget及random、isolateddip对照支持这套局部选择，不认证每个mask标签；双候选每prefix打分、分段、gold准备、全context前反向与质量回归都付费，预处理秒数不等完整训练省费。Scorer、foil或客观答案资格不足时，保FullCoT、可信逐step标注与独立任务验收，不由较少loss位置签推理正确。
+<!-- source-family:SF-2026-ARXIV-2611-02710 -->
+
+另一个监督选择分支不用离线归因，而在 teacher-forced 位置读取当前学生给 reference token 的概率：detach 这个概率，再只让超过阈值的位置贡献 CE。被屏蔽的 token 仍留在条件历史中；学生概率只是监督 proposal，不是哪些词承载语义的裁决者。若仍以原总有效位置数 T 而非被保留位置数归一，mask rate 会同时改变总梯度规模，因此不能把效果全归因于“挑中了重要 token”，也不能由条件 Jacobian 下界推导实际 token 梯度范数的全序。<!-- source-family:SF-2026-ARXIV-2601-09195 -->
+
+这种在线门不增加 reference，却会错过低概率实体、罕见标记或确需纠正的内容；阈值提高也可能损害长尾任务。有限数学/知识任务对照只支持一个可选的概率门，应把 base、模板、阈值、detach 与分母定义绑定，并配对检查监督 token 数、更新规模、训练预算和不同质量切片，而非由平均分认定高概率必为核心。前向和历史处理并未随 loss 位置减少而消失；罕见事实回归、学生置信度不可靠或预算无法匹配时，普通 verified CE 或完整可信 trace 仍是直接退路。<!-- source-family:SF-2026-ARXIV-2601-09195 -->
+
+也可以保留所有有效监督位置，让权重随学生对真实前缀下参考 token 的概率 `q` 连续变化。DFT 使用 `−stopgrad(q) log q`。在这个位置，梯度等于 `−∇q`，低概率参考 token 对原交叉熵梯度的贡献被乘以 `q`。若直接让概率权重参与反传，就会多出求导项并改变更新。推导所用的整轨迹精确匹配和实际的逐 token 权重对应不同条件，真实前缀仍来自示范，低概率也可能来自正确的罕见步骤。采用时共同记录 detach、有效位置分母和任务切片，和普通 CE 对照检查长尾能力。[DFT v1 第 9 式和受限对照](https://arxiv.org/html/2508.05629v1#S3.SS3) <!-- source-family:SF-2025-ARXIV-2508-05629 -->
+
+Token权重还会改变要拟合的分布，而不只改变同一目标的学习速度：固定一个teacher-forced context，在可自由优化的条件分布与正overlap下，weighted CE的最优解正比于数据概率乘给定权重。若每轮用当前policy概率作detached权重，且每轮都精确达到该局部最优，才得到数据概率被反复乘入的理想锐化递推；这不是有限共享参数的一次SGD必然塌缩。[受限静态分支](https://arxiv.org/html/2611.04632v1)改用冻结initial model的prior固定目标，还让prior另见训练期verified outcome或抽象规则，仅把observed-token标量权重交给只读原prompt的student，不等full-vocabulary蒸馏或部署可见答案。
+
+Prior对outcome的支持仍是模型条件概率，不是逐token因果信用；错误prior会扭曲目标，序列内标准化/截正与重缩放也另改weight合同，不能直接套rawprior的product公式。冻结prior虽在有限配置平均更好，仍有数学切片输online，raw privileged权重也可输普通frozenprior；代码抽象规则的平均收益不代表每个code切片都更强。需绑定prior revision/条件、gold与规则来源、response归一/空权重回退，支付全部reference评分/缓存、构造验证与新旧能力和多样性回归；静态目标不签数值稳定、无遗忘或offpolicy prefix已解决。特权支持、长尾或净质量不足时，保可信普通CE、较温和权重与独立验收，不由无外部teacher或更好均分批准免费可靠监督。<!-- source-family:SF-2026-ARXIV-2611-04632 -->
+
+若能额外支付目标验证梯度与可信reference的准备费，监督选择还可分别问“这个位置的更新是否帮助目标任务”和“是否增加参考模型的加权参数漂移”。一个[受限路径感知分支](https://arxiv.org/html/2606.01635v1#S3)将前者的梯度对齐、后者的对角Fisher-drift proxy，各拆成局部项与有限后续窗口的Value路径近似，再按合成排序生成detached loss mask；未选位置仍作可见历史，不授完整因果信用或剪去全部前反向。Fisher来自目标prompt上的reference自采样，不是未知旧任务的真实梯度；验证样本即使不直接进loss，持续决定mask仍参与训练选择。近驻点、分布/曲率匹配或小漂移不成立时，proxy不能保证旧能力保持，有限对照也在目标或retain切片退步。验证求值、activation cache、reference/Fisher构建与存储、收缩和独立回归均计费；少监督位置可反而更慢。质量或预算不合时，保留原概率门、完整可信CE与经核验replay，不由一个平均折中分数批准免费适配或无遗忘。<!-- source-family:SF-2026-ARXIV-2606-01635 -->
+
+监督权重还可以来自参数更新方向的探测，而不只读取当前token概率或改变输入条件：先用独立batch的均匀CE梯度提出一个小参数位移，比较位移前后同一gold-prefix下各token loss的变化，作为它与总体下降方向对齐的proxy，再据此倾斜位置权重。[VCORE的受限分支](https://arxiv.org/html/2510.27462v1#S4)在理想小步SGD的一阶目标与KL-to-uniform资格下得到Gibbs权重，但有限epsilon/单份探针有误差，softmax非线性也不使无偏utility估计变成无偏权重，Adam历史状态更不自动继承单步最优。方向batch与checkpoint、扰动/恢复、epsilon/tau、原位置分母和实际梯度路径须共同绑定，固定tau不等对每题满足同一KL预算；权重是否detach和有限估计未闭处不补成完整recipe。Scalar方向收益的方差不等全参数梯度covariance，由同批估得的随机缩放也不能直接套常数方差公式；因此附加缩放只作待独立检验的更新proposal，不以‘variance-controlled’名称签稳定或无偏。全部方向反传、扰动前向、最终重权反传、估计/调参与独立新旧任务回归都付费，one-backward不包含整次训练，较平滑loss亦非净省费；若干OOD切片仍低于DFT或原模型。探针支持、数值/恢复资格或质量费用不合时，保完整可信CE、原概率/路径选择与已验optimizer，不由较大局部下降批准CoT真重要性、自动去噪、保能力或全域最优。
+<!-- source-family:SF-2025-ARXIV-2510-27462 -->
+
+当前置信度还可以选择监督对象，而不只决定是否更新或给定目标的权重：让同一未标注样本的弱增强预测提供候选目标，较高置信时取argmax作hard label，较低置信时保留整份预测分布作soft target，再由强增强分支消费。[受限长尾适配分支](https://arxiv.org/html/2509.09926v1)据此保留低置信样本，但soft target仍来自模型自身，不是实际人票、正确类别或独立不确定性真值；资格门应另决定哪些样本可进入训练，而不能把低置信一概当OOD或让目标软化找回初筛已丢失的支持。置信checkpoint、类别集合、概率尺度、两目标权重和总体分母须共同绑定，mask比例也会改变更新规模；未闭的teacher梯度与空池处理不补成通用执行recipe。原预训练、弱强前向、全池初筛、适配与阈值搜索、尾类及ID/OOD校准全部计费，局部更少迭代不签完整净省，过滤也可能使原任务退步。置信失准、尾类支持或质量—费用失配时，保留可信标注CE、审校target与较窄筛选，分别验目标拟合和真实任务，不让hard或soft的形式替代正确性验收。
+<!-- source-family:SF-2025-ARXIV-2509-09926 -->
+
+概率门也可以不只保留高置信位置，而把更新集中在中间区域：令q为当前学生在真实prefix下给reference token的概率，以校准常数p̄构造detached权重q[logit(p̄)−logit(q)]₊再乘原CE，其中logit(u)=log(u/(1−u))、[·]₊表示负值截为零。极低q的权重仍趋零，接近或超过p̄的位置也不再强化；它改的是监督分配，完整历史和前向仍保留，不是识别了客观语义信息。[InfoSFT的有限对照](https://arxiv.org/html/2605.14967v1)支持这一中置信分支，但p̄用学生正确生成的置信度近似，不能冒真实expert概率；理想单次分布空间KL分析也不认证裁剪后的多步参数训练有固定KL预算或必保旧能力。低概率恰好承载新格式时，直接压低它反而学不进来，普通SFT先引入格式、随后再改权重只是一个有任务依赖的替代顺序；部分代码/多样性切片仍退步，不用平均收益替代新旧能力验收。原位置分母、总体权重尺度、学习率和阶段长度须共同比较，校准生成、完整训练与所有回归都付费；罕见标签、格式学习或保留能力不合格时，回到可信完整CE、较温和权重或已验replay，不由一行loss改动签发免费稳定性。<!-- source-family:SF-2026-ARXIV-2605-14967 -->
+
+连续动作的监督也可以保留全部样本和完整前向，只把较高当前回归 loss 的更新缩小：先对 loss 构造 detached 指数权重，再乘回原 flow-matching loss，并用权重下限及逐步放宽的温度避免新任务长期得不到梯度。[ConservativeSFT 的受限 VLA 对照](https://arxiv.org/html/2605.08879v1)把这种权重用作少依赖旧数据的适配分支，但它不是稀疏 token mask、校准后的正确性概率或真正的 KL trust region；固定单步梯度缩放后的二次风险代理下降，也不证明多步训练不遗忘。部分模型在目标任务或旧技能上仍退步，过度压低困难样本还可能只是延缓学习。权重、温度日程、目标质量终点和 retain 人口须共同冻结，完整训练、调参及新旧任务回归全计费；适配不足、置信代理失配或保留能力不合格时，保留普通可信 SFT、较小更新、经核验 replay 或独立 adapter，不把 loss 较低当成旧知识已获保护。<!-- source-family:SF-2026-ARXIV-2605-08879 -->
+
+### 风险压制与输入支持增益是不同信号
+
+对有风险标注的 factual spans，目标也可以不是只挑哪些位置继续模仿，而是保留普通 CE、另加压低高置信风险 target 的 complement loss。风险由句级标签及其直接支持依赖提出，当前模型概率决定这条辅助项是否启用；CE 与fact辅助项使用不同分母，必须和lambda一起记录，不能把它们当作删样本或同一CE门。风险标注仍非真值，没有给出替代正确词的监督也不使重新分配的概率自动落到真实答案。<!-- source-family:SF-2026-ARXIV-2604-01682 -->
+
+[PRISM 的受限训练对照](https://arxiv.org/html/2604.01682v1)只在标注、所列backbone与retrieval/判分协议下支持这一分支。模型门检查的是按risk权重构造的反事实分布中target仍top1，不保证真实optimizer step或任意lambda保持预测；parser通过也不等fact已验证，原稿部分mask配方口径不作统一执行recipe。factual与common平均可不同向，个别能力和较强辅助权重仍退步。事实抽取/标签制备、额外loss与训练回归都付费；风险不可靠、通用或长尾质量回退时，保留经核验CE、可信数据过滤或较保守辅助项，不由局部平均分授通用事实保持。
+
+选择信号还可以来自训练中的变化，而非当前 checkpoint 的绝对概率：先在已观察的训练轨迹上按答案 accuracy 定位最低点，再比较该 checkpoint 与初始化对同一 teacher-forced token 的 log probability 差。这条[轨迹监督分支](https://arxiv.org/html/2601.10348v1)把差值用于 proposal；AR 排除置信上升位置的 CE，但仍保留这些 token 作历史，dLLM 则借共享 tokenizer 家族的 AR selector，强制将置信下降超过阈值的位置加入随机 corruption mask，并重建 union 中的全部位置。前者选择 loss target，后者还改变可见输入，不能用同一个“重要 token mask”混称；轨迹分组也不是 reasoning 语义必要性或所有静态信号都不可区分的证明。有限同 mask 比例对照与 subset 更新支持局部选择价值，但阈值过宽/过窄均可退步，跨模型 selector 也弱于 self-selection。训练 accuracy 依赖 gold 或可靠 verifier，已观察轨迹的 argmin 不提供线上谷底识别保证；pilot、两 checkpoint scoring、teacher 生成、阈值选择和回归均计费，少 loss 位置不剪完整 forward，生成 token 更少也不证明 diffusion 求值或端到端延时更低。轨迹、selector 家族或独立任务质量失配时，保留完整 verified CE、普通 random corruption 与原 checkpoint。<!-- source-family:SF-2026-ARXIV-2601-10348 -->
+
+视觉任务的监督 proposal 还可以来自同一 reference 在两个输入条件下的 loss 差，而非学生给该 token 的绝对概率：冻结已对齐模型，分别以原图和 Gaussian-blur 图计算 teacher-forced CE，按样本平均差选择数据，再按 token 差选择产生 loss 的位置；完整答案仍作为输入历史。这个[Visual Information Gain 分支](https://arxiv.org/html/2602.17186v1)测量的是指定模型/blur 条件下的相对预测收益，不是客观互信息、语义必要性或视觉真值，blur 也不保证完全消除全部可用线索。未被监督的位置仍可经条件历史影响后段 loss 与梯度，不能把 loss mask 说成反向影响消失。LLaVA/ShareGPT4V 的有限对照中，仅选样本仍在部分理解指标低于完整数据，加入 token 门才恢复局部收益，不能只按 sample 数认证普遍优越；双 scoring forward 约8RTX4090×6小时，随后 instruction tuning 仍用8A100，少 active tokens 不是总计算下降。模型、blur、reference、阈值与监督分母共同定义该 proposal；语义支持或长尾覆盖回归时，保留完整 verified CE、原数据或普通 response-only，不由高 gain 自签 grounding。<!-- source-family:SF-2026-ARXIV-2602-17186 -->
+
+监督价值还可以比较相同 gold prefix 在“给任务输入”和“不给任务输入”时的 reference-token likelihood，而非只按完整context的绝对概率选词。冻结 reference、缓存归一后的 log-likelihood gain，再以当前 policy 为近邻构造只抬升示范token的 KL-regularized target，分别回答“任务增加了多少支持”和“这一步向示范移动多少”。[CIG-SFT 的必要机制与消融](https://arxiv.org/html/2610.12995v1#S3)中，empty task input只是 marginal 的近似；gain是该模型/输入格式的监督proposal，不是客观互信息或语义因果。将投影soft target改写为scalar-weighted CE时，只有target与weight都detach才有梯度等价，loss值不必相同，归一分母仍须声明。双reference前向、缓存和训练全部计价，较小参数变化也可能受总体权重尺度影响；所测数学/代码有质量切片反退，不能由aggregate分数认证全能力保持或等总预算胜过RL。条件差失真、长尾覆盖或净质量失败时，保留verified CE、原概率门与完整可信trace。<!-- source-family:SF-2026-ARXIV-2610-12995 -->
+
+监督 proposal 还可以改变每个位置要压低哪些非 reference token，而不只是选择产生 loss 的位置。一个受限分支把接近输出端的内部层投影到词表，聚合其预测，再把概率较高的非 GT token 提为当前 hard-negative 支集；同时用最终层向内部层的 KL 蒸馏更新这个候选生成器，并用协同模型在已生成 prefix 下的条件 item probability 为候选和 GT 提供 soft target，缓解把可接受候选误罚的问题。这是 SFT 目标的替代分支，不是普通 DPO：内部层与协同模型都没有真负标签的裁决权，训练过的模型概率也不保证实际用户偏好。[ILRec v1 §2.2–2.4/3.3 与 Appendix A.1](https://arxiv.org/html/2602.17410v1)在 Llama-3.1-8B、有限三个 item 数据集的 full-ranking/leave-one-out 评价中比较去除蒸馏、soft reward、负例惩罚和改用最终层候选的分支；增加过多浅层会退步，不能把所有内部预测都当作稳定负例。原文层数与 probability/logit 记号存在含糊，不能照抄为精确 recipe 或梯度保证。额外词表 projection、KL、协同模型训练和超参搜索仍有费用，baseline 的负例数与迭代预算也不同；八张 A100 40GB 不替代未披露的 precision、batch、concurrency 或 tail SLO。候选支集不稳、长尾回归或 oracle 偏差不可控时，保留普通 verified CE，以及第34章经审校的固定 preference pairs，不由负例“来自自身”推导免费或正确监督。<!-- source-family:SF-2026-ARXIV-2602-17410 -->
+
+### 恢复训练可看见失败历史，但不模仿失败动作
+
+干净 expert demonstration 最容易定义监督目标，却未必覆盖 learner 实际走入的错误状态。一个恢复分支先让 learner 在环境中执行，由进展 monitor 在停滞时请求 expert 接管；SFT 输入保留之前 learner 的动作与观察，loss 只落在 expert 恢复动作上。失败历史作为条件解释“从哪里恢复”，不因可见就成为应模仿的 target；轨迹必须保存 learner/expert producer、monitor 版本、环境观察与接管边界，并区分 expert 提案与实际环境后果。
+
+这扩大恢复状态支持，却增加 monitor 误触发、expert 偏差、history 压缩与额外调用成本，动作分歧本身不是错误证据。`arXiv:2604.15093v1` 的 OpenMobile 受限移动应用实验未单独隔离 loss mask 的因果收益，同轨迹数不等同 teacher/monitor 计算预算，三次运行半极差也非置信区间。clean demonstrations 已充分、进展信号不稳或 app/version 不可追溯时，普通 verified SFT 更透明；执行权限和不可逆后果仍由第26/78章管理，不因监督标签来自 expert 就自动授权。
+
+<!-- source-family:SF-2026-ARXIV-2604-15093 -->
+
+纠错能力还可以与直接生成分别监督，而不只让失败历史陪同一份成功demonstration出现。对结构化query，先由解析与执行器返回类型、位置或局部错误，再以题目、schema、错误query和反馈为条件，让teacher提出分析与最终修复；学生一份接口学习直接生成，另一份接口学习条件修复。[Self-Correction Distillation的受限分支](https://arxiv.org/html/2511.07998v1#S4)把每轮局部分析都配到最终正确query，而不模仿仍有错的中间query。因此必须另验理由—target的兼容性：早轮分析只解释局部缺陷，不自动足以支持最终全部改动；teacher给出了最后答案也不使每段分析都成为忠实证明。
+
+后续还可用学生实际产生的成功与失败query形成序列级偏好，但解析通过、没有异常与语义答对仍是不同标签。合法null可能被空结果规则误报，错误entity或relation也可能不触发任何异常；应保存query/反馈、原始与最终target、独立答案依据和修复轮数，在接受与拒绝人口都核验。原有限多数据集对照不证明任意小模型接近teacher，直接logprob差的目标也不能擅称标准DPO或有界稳定优化。Teacher与学生采样、全部执行/反馈、示例、自一致性和两阶段训练及持出回归都计费；错误sensor、标签或理由配对失配时，保留verified直接SFT、外部可信测试与有界人工修复，不由多轮无报错、自蒸馏或更短模型批准正确性和净省费。
+
+<!-- source-family:SF-2025-ARXIV-2511-07998 -->
+
+恢复数据还应区分teacher的动作标签与执行该动作后真正到达的状态：student走入的状态可只监督冻结teacher提出的action chunk，而示教/teacher接管轨迹还可同时学习已记录执行动作；两者不把student原错误动作当target。[TILDE的有限来源消融](https://arxiv.org/html/2610.25376v1#S3.SS4)支持这两类监督互补，但只保成功恢复会改变训练人口，progress/success模型仍会漏检，不是环境真值。Teacher适配、monitor、真实接管/被丢失败和全部训练都计费，同episode数不等同时间或compute。恢复不可达、monitor失准或新状态支持不足时，保可信示教、人工/已验expert接管与独立outcome检查，不由较高恢复分数批准自主安全。
+<!-- source-family:SF-2026-ARXIV-2610-25376 -->
+
+没有在线 expert 时，恢复 target 还可以从同一任务的一组成功、失败轨迹中构造：选择一条成功参考，先按可复查的观测相似规则寻找共同当前画面，再跳过下一画面也相同的 transition；其余分岔只在保持参考步序的条件下匹配。训练输入保留失败分支的 history，response target 则取参考分支对应动作与解释，只在替换后的 response 上计算 next-token loss。这是跨轨迹监督样本构造，不是给失败轨迹每个 token 算出更真实的 advantage；成功终态也不证明参考中的每个动作最优。<!-- source-family:SF-2026-ARXIV-2603-24533 -->
+
+画面相似仍只是状态可交换性的代理：动画、加载、键盘和隐藏应用状态可能使同画面需要不同动作，reference 的 history 也未必适合 failed context。[受限 GUI 恢复对照](https://arxiv.org/html/2603.24533v1)采用灰度缩略图的 hash/SSIM、单调参考索引与最短成功轨迹；它支持该分支，不证明真实时序、不同 wrapper 或无成功样本任务均可恢复。同 RFT 初值的局部结果不抵消 rollout、执行、匹配与训练费用，榜单或 human 分数也不是同预算因果证据。找不到可信匹配、异步状态不稳定或恢复后回归时，应保留 verified correct-only、在线 expert 接管与独立环境验收，不将视觉近邻自动升级为正确动作标签。
+
+恢复监督还应回答有限执行预算花在哪些状态上。全部使用 teacher 的干净轨迹可能避开 student 真正遇到的失败；当 simulator/tool feedback 慢且昂贵时，可从当前 student 产生的同一批 drafts 中优先选择低分或执行失败状态，让 teacher 或后续 student 提出修复，按执行进展过滤并保留改进较大的 transition，再随当前 checkpoint 分 stage 做离线 SFT。失败状态是输入，不必把失败动作当监督 target；可观察进展只是选择恢复样本的依据，也不自动鉴定任务完整正确。[LLM4Cov v1 §3.2–4.4/Appendix B](https://arxiv.org/html/2602.16953v1)的局部对照固定 drafts、simulator calls 与 SFT datapoints 后比较状态优先级，支持预算分配的贡献；stage 与混合数据对照仍不证明全部训练计算相同，最差状态之外的失败/中位状态也可按条件纳入。其 memoryless 接口把完整 repository、当前 draft 和反馈作为状态，是该任务的充分性假设，不是任意 Agent 可丢历史的定律。教师调用、完整输入 token、反复 simulation 和 SFT 均付费，作者报告420k simulator calls；配置中的 GPU 数冲突不授确定硬件 recipe，coverage pass/平均覆盖也不等真实 bug correctness，部分 stage/指标仍退步。进展信号不可靠、低分样本皆无可行修复或状态支持失配时，应回退 verified teacher demonstrations、均匀/分层采样或缩小任务范围，不能把最低分优先变成普遍最优的训练规则。<!-- source-family:SF-2026-ARXIV-2602-16953 -->
+
+当真实 outcome 验证明显比取得完整教师推理便宜时，还可把“选哪些题请求示教”与“最终交付哪个模型”分开。一个[受限自课程构造](https://arxiv.org/html/2603.18325v1)保存已训练模型的答案集成，按验证器测得的当前正确次数重加权 prompt，再只为受选题请求教师 CoT、训练在该条件分布上达到常数准确率的新模型；交付的是多模型答案聚合，不是一次微调后自动得到等价单模型。它在可实现模型类、完美 outcome verifier 与正确教师等条件下减少教师轨迹查询，但筛题、模型训练、集成状态和推理调用仍付费；保证针对最终答案，若要求完整轨迹匹配就不能继承同一示教节省。随机模型还需区分多数 prompt 上的成功概率、额外抽样投票和单次回答质量。固定 reference 的拒绝采样分支同样依赖正确轨迹的 sequence coverage，不能由该构造推出线上 GRPO、覆盖扩张或带噪 judge 的普遍收益。教师/验证器不可靠、支持域不够或集成总成本不合算时，保留 verified demonstrations、均匀或分层监督与独立 held-out 回归，不只按教师调用数批准训练产物。<!-- source-family:SF-2026-ARXIV-2603-18325 -->
+
+失败轨迹还可以承担另一种监督角色，而不只是作为不计 loss 的恢复条件：在已找到正确参考解的题目上，按采样错误频率与不同错误最终答案的数量选择少量失败尝试，将它们、固定的转折提示与正确解拼成同一个 assistant response，并对整个 response 做普通 next-token 监督。此时错误前缀本身也是拟合目标；它尝试教会“尝试→转折→纠正”的序列行为，不能与只监督 expert 恢复动作的 loss mask 混称。不同最终答案只是失败分组代理，正确最终答案的 verifier 也不鉴定每步推理；没有正确参考解的全失败题须排除，不满足选择条件时保留普通 correct-only RFT。固定转折文字不是独立产生的诊断解释，额外采样与更长监督序列均付费，相同题数不等于相同训练 token 或教师预算。[受限数学轨迹对照](https://arxiv.org/html/2602.04391v1)不证明错误前缀越多越好或迁移到任意执行任务；错误拟合、长度增长或质量回归时，应退回 verified correct-only 或条件历史与恢复 loss 分开的方案。<!-- source-family:SF-2026-ARXIV-2602-04391 -->
+
+失败文本还有第三种角色：不成为 reasoning 的模仿目标，却作为判断该尝试是否正确的条件。先由外部任务验证器给当前模型的轨迹打标签，只把成功轨迹送入 reasoning 监督；所有成功与失败轨迹则转成“题目、该尝试→yes/no verdict”的评估监督，与生成任务共同训练同一个模型。这不同于前述 expert-only 恢复 loss，也不等于对错误前缀做全 response NTP；成功样本承担生成与 yes 两个任务，失败样本只承担 no 判断。推理后同模型的 yes/(yes+no) 是指定 prompt 与 logprob 接口下的 confidence readout，不是外部真值或独立 verifier。[受限迭代 SFT 对照](https://arxiv.org/html/2601.06786v1)中，排序能力与绝对概率、OOD 校准并不一致：部分 Llama1B 的 ECE/Brier 比基线更差，Qwen8B 的 GSM8K ECE 也退步。额外 K 次采样、外部验证、自评任务、温度/模型合并搜索及部署自评调用全部计费，不由少量样本或更好 AUROC 推同总预算。标签不可靠、成功样本稀缺或共享任务互相干扰时，保留 verified correct-only、独立验证器或不附加自评；这里仅采用成功/失败的数据路由，不补未核的逐 token loss、完整调参 recipe 或普遍消除 collapse 的保证。<!-- source-family:SF-2026-ARXIV-2601-06786 -->
+
+文档级判别还可以反馈到下一轮生成训练，而不只给response末尾多训一个verdict：先固定语言模型，用完整尝试的hidden与外部标签拟合分类器，再固定该分类器参数，让其对正确类别的预测量决定每条训练文档的logit缩放及loss标尺；完成模型更新后，部署拒判器仍需重新校准。正response可监督全部内容，负response只监督否定tag，但负内容仍作为分类上下文可见。训练标签、反馈分类器、next-token目标和最终可消费人口因此是四个对象，不能让模型自产tag自动成为独立正确性证据。
+
+[SDM language model的受限实验](https://arxiv.org/html/2510.26183v1#S3)同时改变指数与对数的底，不等于只给普通CE加样本权重；冻结分类器参数也不自行说明其输入梯度被截断，未闭接口不能补成优化配方。其词序任务中，平均生成准确率相近仍可伴随不同的选择性覆盖，分布移位后可消费比例却很小；设定的目标置信区域不认证所有回答或任意域的正确率。生成负例、oracle标签、完整hidden/近邻、每轮分类器训练与重校、LM适配和独立回归都付费；标签、梯度接口、coverage/错误率或净预算不合时，保普通verified CE、冻结模型上的独立拒判器及人工/外部验证，不从较少abstention批准通用可靠生成。<!-- source-family:SF-2025-ARXIV-2510-26183 -->
+
+比较监督还可以让同一policy学习“题目、reference answer、两条trace→短分析与四类相对质量标签”，包括双方同好或同坏，而非把偏好pair直接交给DPO。训练可借reference和外部teacher，部署却只给题目、由模型自己生成；因此外部trace比较正确不等于生成时已具可靠自评。[受限比较训练对照](https://arxiv.org/html/2606.00869v1#S3)中，response-side拒答示范可得更高拒答F1却拒绝更多answerable题，pair监督也在小模型或部分指标落后普通SFT。应同时验有/无显式拒答指令、可回答题保留及后续RL后的行为，不由F1或假设性boundary解释签发内部元认知保证。多模型rollout、teacher比较与过滤、额外SFT和后续训练均计费；标签或迁移不可靠、能力回归时，保留verified demonstrations、独立任务验证与原checkpoint。<!-- source-family:SF-2026-ARXIV-2606-00869 -->
+
+<a id="distillation-不是teacher-越强越好"></a>
+
+## Distillation：先定义目标与 Prefix，再比较 Teacher
+
+普通监督先把示范答案作为目标，其可信度由数据合同保证；蒸馏则明确把另一份模型输出当作监督来源。最简单的 hard distillation 是让教师生成一条文本 `y_T`，再用上面的 CE 模仿它。Soft distillation 保留同一 prefix `h` 下教师的词表分布 `p_T(v|h)`，让学生分布 `q_theta(v|h)` 接近它。教师不因提供软概率就成为真值来源，二者都须保留原学生和可信直接监督的基线。
+
+```text
+L_FKL(h) = sum_v p_T(v|h) log[p_T(v|h) / q_theta(v|h)]
+L_RKL(h) = sum_v q_theta(v|h) log[q_theta(v|h) / p_T(v|h)]
+L_train  = E_(h~mu) [ w(h) L(h) ]
+```
+
+这里先固定教师和访问人口 `mu`，两端分布使用可比较的词表支持。FKL 的学生 logit 梯度为 `q−p_T`，因此教师给了质量的坐标都有监督；RKL 用学生质量加权分歧，更容易强调学生已经访问的模式。这个方向性说明不是能力定理，尤其不能把只采一个 token、裁剪 ratio 或截 TopK 的实现都称为同一个精确目标。
+
+公式把后面所有分支拆成三问：谁产生 prefix、谁提供目标、哪些位置/坐标被怎样加权。离线教师轨迹和学生 on-policy rollout 改的是 `mu`；特权 context、教师快照和混合目标改的是 `p_T` 或替代 target；选位、温度、词表截断与区域分母改的是局部 `L` 和 `w`。即使最终都用 CE/KL 更新同一学生，这些选择也不能互相替代，完整教师准备、采样和回归费用同样不能省略。
+
+比较直接训练与蒸馏时，先在同一学生尺寸下拆开三笔算力：训练学生、让教师生成监督、以及为了这次交付训练教师。已有教师只省第三项；几个学生若能消费同一份监督，还可分摊生成成本，但须对齐教师版本、词表和实际读取的前缀，不能只因尺寸不同就假定目标可复用。[蒸馏缩放的受限对照](https://arxiv.org/html/2502.08606v1#S5.SS3)在 English C4、稠密 Decoder-only 模型和完整软目标下拟合留出交叉熵，再按总 FLOPs 比较不同会计口径。有限预算内，复用教师可以使蒸馏占优；若为唯一学生专门训练教师并计其成本，作者比较中直接训练更合算，预算足够时也会追上免付教师费用的蒸馏。交点随学生尺寸与预算变动；这不是多学生共训的实测，不替代存储、载入、墙钟和下游质量回归。没有可复用教师或目标不兼容时，直接监督训练仍是合理基线。<!-- source-family:SF-2025-ARXIV-2502-08606 -->
+
+先把两种退化分开。普通过拟合是训练集更接近教师，但留出集不再更接近；即使留出集仍更接近教师，学生也可能离真正任务目标更远。后一种问题不能靠再切一份同源教师验证集解决。[Teacher Hacking 的受限对照](https://arxiv.org/html/2502.02671v1#S4)用先获得的 oracle 模型定义目标，再用它训练教师与学生初始模型；之后只按教师蒸馏，分别测学生到教师和到 oracle 的距离。固定离线数据反复训练时，两条曲线可以反向；在相同生成量下，减少不同 prompt 也可能加重偏离，但翻译切片并不支持同样强的结论。在线生成在所测设置里缓解问题，不是普适修复或在线监督就是真值。应配对留出教师拟合与独立任务/标签检验，再决定是否停止、扩充唯一题目或改变采样；没有独立质量锚时，不从教师拟合或曲线形状批准替换原学生。<!-- source-family:SF-2025-ARXIV-2502-02671 -->
+
+### KL 方向、温度与支持域
+
+先固定共同词表与 prefix，才能比较目标几何。截头部、提高尾部权重或只监督采样 token，都会改变哪些概率受到约束；它们不是天然等价的节省实现。
 
 同词表、同prefix的概率蒸馏还要联合选择KL方向与训练温度，而不是沿用τ=1时的排名。把teacher和student logits同时除以τ后，forward KL直接追踪softened teacher分布，reverse KL则以温度相关的student概率加权两端logit差；后者也会改变，不能只解释成统一梯度倍率。[有限离线蒸馏对照](https://arxiv.org/html/2606.00306v1#S3)观察到调温后FKL/RKL次序反转，但高温下两者趋于同一logit-matching首项只是渐近结果，不证明有限温度或训练轨迹等价。τ²补偿、loss系数和学习率须共同声明，目标温度也不等生成/评价温度；教师回答人口、选τ/checkpoint的验证集与全部搜索费用应一起固定。固定teacher响应上的ROUGE-L改善不授student-rollout、教师尾部真值或通用能力；尾部噪声、质量或净预算失配时，保留经验证的原温度/FKL或RKL、可信监督与原student，不由一种KL名称批准蒸馏替换。<!-- source-family:SF-2026-ARXIV-2606-00306 -->
 
@@ -476,106 +652,36 @@ Student也可由可执行程序与学习路由共同组成，而不只是另一�
 
 放大 tail 并不证明教师尾部语义更正确，低熵位置 tail 很小、K 过大时高熵噪声的权重反而增加。[Tail-Aware Distillation v1 的有限对照](https://arxiv.org/html/2602.20816v1)支持共同数据/目标下的局部收益与 K 饱和反侧，不认证每一步 tail 总量单调、任意学生收敛或所有任务改善。该路径仍支付完整两模型 forward、概率处理及训练成本，名义 FLOPs 不等总显存/latency；应分别验收 held-out KL、校准与下游行为。Tail 估计/分母不稳、教师偏差放大或收益退步时，保留普通温度/全词表 KD 与原 student，可信 gold 可用时继续采用上述有标签分支。<!-- source-family:SF-2026-ARXIV-2602-20816 -->
 
+离线只保存teacher头部时，还可以保留“落在TopK内”的概率，再单独拟合其内相对形状，而不先截断后把它冒充完整词表。[LFM2报告的受限DTK分支](https://arxiv.org/html/2511.23404v1)把membership的Bernoulli KL与条件shape KL分开，温度只用于后者；τ=1时省去非负tail内部项得到full forward KL下界，τ>1则只是surrogate，不继承同一严格界。它与加强tail内部监督的分支方向不同，匹配头部和总mass仍不约束tail内语义。TopK raw logits单独又不能恢复总mass，须另有规范化log-prob、normalizer或等价质量信息；student也仍需全词表归一，不能由Top32宣称只存32数即完整无损teacher。应共同保存词表/prefix、集合、原mass、温度、目标方向及混合权重，全部teacher制备/元数据、训练和独立原质量/长窗回归付费。没有同预算loss-only消融，不将最终模型质量唯一归DTK；监督支持或质量不合时，扩大teacher信息、保普通全词表KD/可信标签与原student，不由较小离线资产批准知识无损或净加速。
+<!-- source-family:SF-2025-ARXIV-2511-23404 -->
+
 Reverse KL 的 target/tail 分账又有不同的耦合。固定相同词表与prefix，令p为teacher概率、q为student概率，m为reference target而非必然truth，将其余概率归一为p_hat、q_hat；KL(q||p)恰为target-vs-rest二值KL加(1−q_m)KL(q_hat||p_hat)。后项对学生target logit的梯度是−q_m(1−q_m)KL(q_hat||p_hat)：仅target概率相等、tail仍失配时，梯度下降仍会提高target logit；全分布相等时则为零，不能写成教师已被完整匹配后RKL仍必然过度自信。一个条件分支保留二值RKL，却用固定gamma替代学生tail mass，让tail mismatch不再通过这条权重路径提高target confidence；它改变监督耦合，不认证tail语义正确或所有学生都有足够capacity。
 
 [DRKL精确v1的必要机制与对照](https://arxiv.org/html/2604.00223v1)只支持Dolly14k、512token、三组GPT2/OPT teacher/student、同一off-policy teacher responses及训练超参下的局部fidelity/diversity收益。五seed与best-validation checkpoint不等于通用最优目标，gamma过大仍退步；teacher forward、完整词表概率与gamma调节都需计费，不能从局部per-step时间认证全训练省费。应分别保留target/tail KL、生成多样性、校准与held-out行为；tail监督失准或权重导致回归时，保留原RKL/FKL、较弱gamma与原student，而不是用更低KL自签能力。<!-- source-family:SF-2026-ARXIV-2604-00223 -->
 
 在每个已采prefix上截词表，还会改变reverse-KL的梯度而不只是省logits：全词表的常数项因概率总和为一而抵消，未归一TopK支集的总质量仍依赖student参数，这个残项便不再为零。[Many Faces OPD的受限对照](https://arxiv.org/html/2605.11182v1#S6.SS1)支持局部稳定化，但停止log-prob梯度得到surrogate，支集内重归一丢弃总mass，sampled-token policy-gradient又只保稀疏信号，不能都叫原full-vocabulary目标的精确实现。集合、normalization、detach与rollout处理须共同绑定，改用两模型TopK交集也改变支持；跨位置查询union还可能交回显存收益。Teacher前向、全部rollout、概率与验证费用仍在，局部不崩溃不证明事实、完整on-policy无偏或最终能力优势。支持过窄、质量或总预算失配时，扩大支集、保全词表/已验采样目标与可信SFT，不由较低KL批准通用稳定。<!-- source-family:SF-2026-ARXIV-2605-11182 -->
 
+固定学生已访问的同一 prefix，确定性保留 Top-k 坐标不必把尾部彻底丢掉。用当前学生的完整归一分布 `p_s` 采样一个 token；头部各坐标以原 `p_s` 计权，不在集合内重归一。样本落在集合外时，以停止梯度的 `log(p_s/p_t)` 乘该样本的 `∇ log p_s` 补尾，其中 `p_t` 是教师分布；落在头部则不重复加。全词表中常数梯度项随概率总和为一而抵消，按原 `p_s` 采样可在期望中补回省略的尾部。因此无偏的是该固定 prefix 的每位置 reverse-KL 梯度，不是改变温度或截断后的行为样本、包含状态访问分布变化的整条轨迹梯度，也不保证单次采样方差小。<!-- source-family:SF-2026-ARXIV-2609-34447 -->
+
+[TT-OPD v1 §4–5/App.A](https://arxiv.org/html/2609.34447v1) 的有限数学与代码实验主要比较 sampled-token 和 Top-k，未实跑全词表主对照；`k+1` 只数参与局部监督的坐标，不覆盖词表归一化、教师前向、采样或反传的总成本。与先读全词表 correction 再作有符号质量补偿的稀疏方案不同，此处补尾恢复的是期望，而非每个 batch 的原梯度。概率来源失配、尾部方差或独立质量回归不合时，保留全词表或经过验证的采样／近似方案，不由无偏授予普遍训练效率和能力。<!-- source-family:SF-2026-ARXIV-2609-34447 -->
+
+把每个prefix上的词表目标说清后，长工具轨迹还要分开两种预算：采集到多深决定哪些环境状态进入训练，在已采turn之间怎样加权则决定监督分配。[TurnOPD的受限分支](https://arxiv.org/html/2607.05804v1#S5)周期性用未截短probe估计逐turn KL与存活人口，再以其质量质心和成功轨迹完成长度的分位数提出下次深度；平时被cap截断的轨迹仍可训练，却不能拿未观察到的尾部反证深读无用。另将token数量占比逐步混到各turn相同的基础权重，改变的是loss分配，不保证各turn实际梯度相等。KL仍是当前teacher/student与存活人口的差异，成功条件的分位数也不保证覆盖全部任务或找到最优horizon；词表TopK/归一义务不因按turn分账而消失。完整probe、环境/教师求分、学生rollout、调节与独立新旧任务回归全部付费，不能把同step或局部训练墙钟批准生命周期净速。尾部支持、成功样本或质量费用不稳时，保固定较完整horizon、已验token级分配与原student，不由较低深层KL或较均匀权重自行删掉困难状态和监督。<!-- source-family:SF-2026-ARXIV-2607-05804 -->
+
 稀疏token监督还可以直接改变teacher与student概率的映射，而不只截断词表：固定同一prefix，令两者对已采token的概率为p、q，使用停止梯度的`p^α−q^α`（α>0）作为policy-gradient权重，可使标量始终落在[-1,1]并保留p−q的符号；较大α压低两者均低概率处的信号。[PowerOPD的有限分支](https://arxiv.org/html/2606.17199v1#S4)由此改变蒸馏surrogate，不是原sequence reverse-KL的无偏替身；标量有界也不证明参数梯度、整程训练或teacher真值已获保证。固定Qwen/math对照仍有逐任务退步与alpha选择成本，update-only FLOPs/时间也没有算完rollout，不能升级为通用净加速。Teacher求分、student采样、概率处理、全部训练与独立回归都付费；低概率中确有重要信息、目标质量或总预算失配时，保留经验证的logratio/全词表目标、较弱变换与可信监督，不由较小梯度norm批准蒸馏正确性。<!-- source-family:SF-2026-ARXIV-2606-17199 -->
+
+标准 sampled log-ratio 在 teacher 对已采 token 给极低概率时可能产生很大的负惩罚；另一个受限分支在同一 prefix 上将 teacher 与本轮 behavior 分布按概率线性混合，得到 `log(alpha*T/S+1-alpha)` 的监督权重，其中 `T`、`S` 分别是两者对该 token 的概率、`0<alpha<1`；其负侧下界为 `log(1-alpha)`，而不是把 log-prob 简单缩放。[TOP-D 的方法与局部消融](https://arxiv.org/html/2607.04751v1#S3)还固定本轮 behavior 求 reward，再用 clipped importance ratio 重用采样；teacher、behavior、alpha、归一和更新轮数共同定义目标。负侧下界不等双侧有界或神经参数梯度界，定理另需 bounded-score 等条件，两端极低概率仍须数值保护，数学任务收益也不认证任意 off-policy 单调改进。teacher 求分、全部 rollout、多轮优化与新旧任务回归仍付费；尾部支持、数值或净质量失配时，保留已验全词表/普通蒸馏、较弱更新与原学生，不由较平滑曲线批准免费稳定训练。<!-- source-family:SF-2026-ARXIV-2607-04751 -->
+
+有界蒸馏权重仍可能经过softmax几何再次缩小：固定student已采prefix与token，普通sampled logratio surrogate的该token logit梯度还乘`1−q`，因此高置信并不等于教师已无纠正价值。[Bernoulli OPD的受限机制与控制](https://arxiv.org/html/2611.02093v1#S4)将该token及其余词表合为二值边际，用teacher概率p监督student概率q，BCE的该logit梯度变为`q−p`；它保留分歧方向并去掉额外置信抑制，但不是完整词表FKL、sequence RKL的无偏实现，也不因该坐标梯度有界就保证参数更新、教师正确或收敛。教师同意时更新仍消失，恢复高置信位置的纠正还可能降低其置信度。固定rollout几何诊断、去因子的logodds对照及初始化scale-matched控制支持这项差别；把各置信bin梯度进一步拉平均却无稳定收益，教师不同也使获益明显变化。概率边界须数值保护，完整教师求分、student采样、训练、校准与选点均计费；有限数学任务及部分三seed对照不替一般能力、校准或净费用验收。教师纠正失准、低概率长尾或独立任务回归时，保留已验logratio/全词表目标、可信监督与原student，不把更均匀梯度或较小norm当作蒸馏许可。
+<!-- source-family:SF-2026-ARXIV-2611-02093 -->
 
 多head预测离散code时，还要区分“teacher提供了什么信息”与“student在哪个支持集上归一化”。固定候选到code的映射，可以先聚合teacher概率得到各head的边际，分别监督head；也可把各head分配给有效候选的logits取平均，再在候选目录上softmax匹配teacher。一个[受限形式分解](https://arxiv.org/html/2610.32943v1#S3.SS4)表明，两者teacher线性项其实依赖相同边际，更新差额来自student侧normalizer：目录分支比较的是目录分布诱导的code边际，另一分支比较各head自己的概率，不能把前者改称额外保留teacher joint依赖。这个结论限固定mapping/teacher、指定温度和平均方式；code碰撞时每个目录entry仍贡献归一化质量。全目录评分、teacher前向、系数校准与下游回归都付费，目录约束改变或支持失配时须重核；若不需要候选约束耦合，独立head监督仍更直接。形式等式不保证哪个目标普遍更好，也不允许把业务排名改善外推为LLM能力或免费并行训练。
 <!-- source-family:SF-2026-ARXIV-2610-32943 -->
-
-跨 tokenizer 蒸馏还要先解决监督坐标：同一文本在两端具有不同词表和序列长度，不能按 token 索引直接比较概率。一条分支先用可学习 attention/projector 将两端 hidden states 映入对方输出空间，再分别以 student entropy、投影 teacher 的最大概率及 teacher entropy 提议 token 权重，并以 Soft-DTW 为序列匹配增加单调路径约束；attention entropy 还能提议软 band 宽度，但软惩罚不等于跳过完整 cost matrix，也不认证语义一一对应。词表、prefix、双空间映射、权重与路径共同定义监督，entropy/max-probability 只是代理，不证明学生已懂或教师正确。[受限跨分词对照](https://arxiv.org/html/2602.21669v1)中，band/gate 部分任务退步，强化 DSKD 基线也高于原完整方案；同 batch 的训练步从 .35s/26.38GB 到 .45s/29.92GB，额外 teacher forward、projector warm-up、路径求值与校准均付费，generation seeds 不等于重复训练。映射失配、教师错误被放大或 held-out 行为回归时，保留 sequence-level／统一蒸馏与原 student，不能用更低对齐损失代替任务验收。<!-- source-family:SF-2026-ARXIV-2602-21669 -->
-
-Hidden-state 蒸馏不必要求学生复制教师的全部坐标。一条替代分支先中心化教师表示、选定固定正交子空间，再让学生通过受正交约束的投影匹配其中坐标，逐层按目标能量调整监督尺度。子空间可按方差选，也可用教师 top-1 与 runner-up 的 margin 响应代理提议任务方向；后者来自教师自身，不是 gold 或真实可教性。固定子空间、受约束学生映射与逐层尺度是同一接口，不能让任意 adapter 吸收几何差异后，仅从更低对齐损失宣称学生获得能力。<!-- source-family:SF-2026-ARXIV-2601-05913 -->
-
-[有限分类蒸馏对照](https://arxiv.org/html/2601.05913v1)覆盖 CIFAR100/ImageNet、CNN/ViT、所选四层与三次初始化。中心化、归一和投影维度仍有反收益，Domestic Cat 的 PCA75.1 高于任务代理 PRCA73.1；教师 margin 可继承错误，正交约束维护、投影统计与标度增加训练成本。未采用本次未核的证明作为实际网络收敛保证。子空间遗漏信息、代理失配或 held-out 行为回退时，保留普通 PCA、统一 hidden alignment、输出蒸馏与原学生；CKA 或几何匹配不拥有能力验收。
-
-Hidden-state监督还可以改变何时要求学生追上教师的更深层，而不始终将教师末层作为同一目标：固定学生末层与共享投影，先匹配较浅教师表示，按当前CKA或最长停留轮数推进目标层；只算到当前目标深度时，也可能减少教师前向。[受限渐进蒸馏](https://arxiv.org/html/2606.19483v1#S3)中的超时推进不是掌握证明，CKA较高也不授任务能力或教师真值；白盒中间层、目标序列、投影与推进日志共同定义监督身份。相同层数和逐层dense监督对照支持这一调度取舍，却不证明所有小学生更好：完整ImageNet分类、扰动鲁棒性和部分检索仍有反退，较小数据上的收益不搬成通用规律。CKA测量、阈值搜索、投影、完整学生训练和教师制备/前向都计费，教师局部少算不等训练总时间净省。中间层不可读、晋级失配或下游回归时，保固定末层、经验证的dense/子空间蒸馏与原学生，不把更接近教师几何作为替换许可。<!-- source-family:SF-2026-ARXIV-2606-19483 -->
-
-如果部署过程会把小student的部分模块换成teacher模块，训练对象就不应只有最终student：相似的中间表示不保证两端模块接起来仍完成同一任务。一条[受限渐进加载分支](https://arxiv.org/html/2509.22319v1)联合训练student与双向特征converter，除标签、teacher分布和重构监督外，还随机选择teacher/student模块组合，让实际混合路径直接接受任务loss；这为先用小模型响应、再增加teacher模块提供了条件支持。双向映射不等全空间可逆，尤其高维teacher压到更低维时，重构好也不能签信息无损或任意替换顺序兼容。各端点、每个获准部署的混合配置及转换边界须分别做任务回归；若干中间阶段仍会退步，平均cross accuracy不保证每阶段或每请求单调。此处证据限视觉分类，不能移作LLM在途KV可热换的证明。Teacher制备与前向、converter和全部混合训练、加载流量/交换缓冲及独立阶段回归都计费，较早初答不等累计加载更短或实际峰值更低；接口、质量或净预算不合时，保留完整student、固定teacher或已验证的静态组合，运行时版本与状态切换另按请求生命周期验收。
-
-<!-- source-family:SF-2025-ARXIV-2509-22319 -->
-
-宽度压缩也可以保留原Attention/FFN内部算子，在每个module外放入窄→宽与宽→窄可学映射，恢复训练后再将这些映射折入权重，得到实际窄residual stream。映射初态是独立设计选择：按少量校准activation提议跨层统一保留坐标，以选择矩阵及其转置初始化输入/输出侧，而非让每层从小随机投影起步。[RED的受限结构](https://arxiv.org/html/2605.29327v1#S5)支持这个接口，不由线性autoencoder的平衡假设继承真实网络的谱保持，也不采用其一般eRank→token不可分辨界；低秩或谱代理不是能力真值。主对照同时改变KL温度，不能把全部恢复收益唯一归因初始化，校准channel重合也不等行为稳健。原权重冻结不免去全层激活、teacher forward、映射训练、校准及merge/回归费用；所选坐标遗漏能力或行为回退时，保随机/正交初始化、普通输出蒸馏与原宽模型，不让更高eRank替部署验收。<!-- source-family:SF-2026-ARXIV-2605-29327 -->
-
-Teacher-student distillation 最简单的形式是统一对齐所有位置与层；它在表示密度较均匀、teacher/student capacity 接近时容易解释。混合视觉语言模型中，不同区域的 residual representation 密度可能差异很大，一个条件分支用局部密度估计器为 residual alignment 分配权重，并把 teacher、hybrid bridge 与 student 组成分阶段路径。密度只是训练 controller 的 estimator state，不是“语义重要性”的真值，也不能替代任务评价。
-
-它用额外估计与三阶段耦合换取对拥挤表征区域的差异化监督，却可能放大噪声、在新域漂移，或让学生过度追随 teacher geometry。density estimator、层映射或下游回归不稳时，应回退 uniform residual alignment、原始 distillation loss 或较短的 teacher-student 路径。作者实验只支持披露的 VLM、数据和目标，不证明密度加权对任意架构都更好。
-
-多层监督还有投影参数的责任问题：每层独立 projector 方便匹配不同表示，却会让多份局部目标经 residual stream 共同更新早层；更低的对齐损失不证明这些梯度相互帮助。一个受限分支让选定层共享 student→teacher projector，再按深度只开放其隐藏通道的嵌套前缀，浅层用较小容量、深层用较大容量。共享减少了映射自由度，嵌套 mask 调整各层可用的对齐容量，但“共享”本身不保证梯度同向：原理论还要求 residual transport 较小、projector Jacobian 变化受控、teacher error signals 正相关及相应子空间近等距。[局部 VLA 蒸馏对照](https://arxiv.org/html/2602.17951v1#S6.SS4)支持这种训练分支，部分层选择仍退步；按模型数、batch 与步数估计的跨论文成本，不是等 FLOPs 或实测 GPU 时间。Teacher forward、多层 activation、projector 与 mask 校准均进入训练预算，下游动作质量另验，不能从空间对齐自签真实控制安全。层职责不匹配、共享约束过强或行为回归时，保留独立/单层 projector、统一对齐和原任务监督，而不是持续增加对齐层数。<!-- source-family:SF-2026-ARXIV-2602-17951 -->
-
-若student在蒸馏中逐阶段长深，层对应也随拓扑变化，而不只是选哪些固定层加loss。一条分支每阶段复制按当前深度均匀选中的层，并把副本紧插原层之后；teacher中间锚保持固定，student受监督位置则按阶段重新映射，另保最终输出监督。它避免把原晚层整块搬成中层，却不保持原函数，也不由相对位置或表示相似证明层语义相同；复制、映射、projector与阶段预算必须一同保存。
-
-[有限语音蒸馏对照](https://arxiv.org/html/2606.11766v1)支持在所测stacking分支中比较这份映射，不能推成所有任务胜过完整深度训练；部分任务、schedule和中间层监督仍会反退。Teacher forward、多阶段训练、层复制、projector、schedule选择与下游回归全计费，局部训练速度不等推理或全链净加速。层职责、目标支持或质量费用失配时，保留固定深度student、普通输出蒸馏及已验层映射，不从相邻层相似批准任意复制或加深。
-<!-- source-family:SF-2026-ARXIV-2606-11766 -->
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-17093:start -->
-Distillation 的监督权重可以由局部 representation density 提议，但最终能力仍由 held-out 行为而非密度本身验收。
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-17093:end -->
-
-当蒸馏进入 student 自己的 rollout，只比较 hidden-state 相似度尤其危险：不同深宽的 teacher/student 即使层号成比例，也未必在那些层完成同一种计算。某些维度的巨大 activation 可以抬高 CKA 或投影余弦，而 held-out 行为仍持续变差。此时让 latent loss 全程驱动训练，可能先借到 teacher 的可用结构，继而把 student 拉向无法利用的表示；训练控制面不能把 alignment loss 下降当作能力提升的替身。
-
-一种有条件的修复是只在两端 LM head 之前的共同输出接口对齐 latent state，并把这项监督限定为短暂的早期引导，再交还 token-level on-policy distillation。它不要求各中间层一一对应，但新增了 projector、监督切换时刻和行为回归 Gate；跨架构 teacher 不能保证最后一层语义也完全可迁移。若 teacher/student 同源且层间职责接近，持续 latent 对齐可能仍然有效，不应把短暂引导变成通用配方。已有受限证据只在 Qwen3 4B/8B→1.7B 等数学任务、单次训练对照中显示“对齐继续改善而答案崩溃”的反例和短时引导的收益；它没有证明普适的十步切换时刻、跨任务提升或生产收益。[原始机制与对照](https://arxiv.org/html/2609.28845v1)。<!-- source-family:SF-2026-ARXIV-2609-28845 -->
-
-监督连续推理时，中间目标还可以是压缩后的teacher缓存，而不是一条逐token可解码的隐状态链：训练teacher读取完整CoT与标准答案，用答案query的重要性和key多样性，在每层、每head独立选择有限KV槽，再让student的连续latent缓存逐槽匹配。[KaVa的受限分支](https://arxiv.org/html/2510.02312v1#S3.SS2)把这份训练期特权监督与部署分开；压缩槽已未必对应同一个hard token，按槽接近不证明原推理语义、完整teacher轨迹或知识无损，stop-gradient也只隔离本次target而不冻结共享teacher的后续更新。目标生成、槽排序/位置、loss归一与权重、backbone和trace人口须共同保存；印式与伪码未闭的padding/attention接口不能直接当可执行配方。有限GSM风格对照有收益，也有SVAMP等反退，不同backbone的选择权重和projection并不统一；更易decode的latent或被直接优化的cache余弦都不是忠实推理证据。全部goldtrace、teacher/student前向、答案attention、成对key评分、LoRA/projection训练、全部latent迭代与最终答案及独立质量回归均计费，少forward passes不等同质FLOPs和端到端净速。target支持、槽接口或任务质量失配时，保留显式CoT、单token/共同输出接口蒸馏和可信答案监督，不由连续槽、较短trace或较低匹配loss批准通用推理与无损压缩。
-
-<!-- source-family:SF-2025-ARXIV-2510-02312 -->
 
 在同一个 student-generated prefix 上，监督目标也不必直接等于 teacher 分布。一条目标分支将两端 token 概率相乘并归一：`Q(y|prefix) = P_T(y|prefix) P_S(y|prefix)^beta / Z(prefix)`，`beta≥0`，零值回到原 teacher target。正值让 student 当前较少支持的坐标在目标中获得较小质量；它改变的是此步的监督分布，不是 teacher/student 混合执行的 occupancy，也不是只调 teacher 的 temperature。若使用原文的固定目标梯度分支，本步先构造并固定 Q，再更新 student，下一步重新构造目标；概率坐标、共同 prefix、beta 和目标冻结规则因而都属于 objective identity，不能从一条公式猜出所有实现已正确 stop-gradient。<!-- source-family:SF-2026-ARXIV-2601-07155 -->
 
 这种桥接也可能让 student 已经漏掉的有效模式继续受到抑制，teacher 与 student 的一致不等于正确。[Veto 的必要方法与理论边界](https://arxiv.org/html/2601.07155v1)提供受限目标构造及 fixed-Q 梯度分析，但单项 `p^beta log p` 的极限不能证明一般参数 gradient 必稳，概率 ratio 也不能越过 softmax 链式直接证明必爆；固定点代数不等优化收敛或通用 RL 等价。印刷 beta 递推与 linear schedule 说明不一致，不拼成确定配方。作者 Qwen/Gemma teacher-student、数学/代码与 judged-summary 对照仍需区分任务人口，grid search、student rollout、teacher scoring 与训练均付费，完整 precision/token/搜索预算未披露，不授模型无关或同总费用优势。目标支持、数值或 held-out 行为失配时，保留固定 teacher target、可靠 gold/监督蒸馏与原 student，而不是用更小 divergence 替最终能力验收。<!-- source-family:SF-2026-ARXIV-2601-07155 -->
 
-比较 teacher 还要先问“蒸馏本身有没有收益”。只比较两个蒸馏后 student，可能把较小退步误当最佳方案；至少要保留同提示与评价协议下未蒸馏 student 的基线，并对齐有效 batch、更新次数与预算。若更大 batch 恰好减少更新次数，改数据策略与少走几步带来的保护不能被混为一个因果结论。<!-- source-family:SF-2026-ARXIV-2604-08880 -->
-
-训练样本的选择也改变比较对象。只保留所有 teacher 都答对的交集，适合隔离同题 rationale 的可教性，却消除了强 teacher 多解出的题目与监督数量优势；分别使用每个 teacher 全部答对样本，更接近单 teacher 的部署效用，但同时改变数据数量、难度与 reasoning quality，不能把收益全归于容量匹配。[受限重评](https://arxiv.org/html/2604.08880v1)中两种协议会改变 teacher 排序，一些任务蒸馏仍不如原 student；没有统一的容量比或数据量阈值可替代任务验收。共同交集并非错误，关键是先声明研究的是机制隔离还是完整训练方案；若蒸馏无稳定净收益，直接保留原 checkpoint 比在退步方案里选赢家更合理。
-
-训练规模还应分别记row数、唯一题数、有效token和更新次数，而不把增加轨迹条数当单一数据量干预；相同epoch下扩大集合也同时扩大计算，最终checkpoint的输出完成率或think格式则不是代码语义质量。[一项受限代码蒸馏对照](https://arxiv.org/html/2510.06101v1)在低中数据档出现非单调切片，说明数据选择与原student基线须一起保留，不建立普遍“谷底”定律。按有限tests过/不过分别选数据时，两组还可能在题目、难度、长度与推理格式上不同；错误集的局部收益接近正确集，不证明错误标签无害、逐步推理可靠或真实等效。应绑定teacher/去重、同题配对、筛选tests、监督位置和完整更新预算，另验真实执行及旧能力；更多teacher生成、失败筛选、训练和全部held-out运行均费。人口、格式或净质量失配时，保原IT、verified SFT和匹配token/update对照，不由更多think标签、错误代码相近点估计或简单课程批准可靠代码与净降费。
-
-<!-- source-family:SF-2025-ARXIV-2510-06101 -->
-
-终端 Agent 的可教性还要落到学生被监督生成了哪种交互，而不只看教师排名或成功终态。保留“检查当前文件与目录→修改或执行→观察结果”的完整轨迹时，环境输出可以是后续动作的条件，主动请求观察的命令则是另一份行为 target；前者仍可见，不等于学生已学会产生后者。[受限同题终端对照](https://arxiv.org/html/2606.03461v1#S4.SS3)在保留原 turn 与终端输出的条件下，仅屏蔽纯观察 turn 的生成监督，两个学生规模的 held-out 任务分均下降。这支持把取证行为纳入 demonstration 合同，而不是把“已有工具反馈”当作删除观察动作监督的充分理由。
-
-这种监督选择不能由命令数量自签正确性。按先前观察与后续动作的路径关系定义的 TOR，只能提议轨迹选择，不证明观察必要、充分或推理忠实；针对性屏蔽若连带移除 mixed turn 的动作监督，也不能把全部差额归给纯观察。更长、更多错误恢复或更高 TOR 均不是通用质量证书，失败轨迹的价值还依赖学生与任务人口。应绑定任务、harness、teacher/student、可见历史、监督位置与验证器，分别看独立任务收益和有效 token/更新预算；任务合成、教师采样、命令分类、完整上下文训练与回归都计费。代理失准、监督删减或部署行为回归时，保留经核验的完整交互示范、原 student 与独立 outcome 检查，不以较少轨迹条数批准总成本更低或自主执行可靠。<!-- source-family:SF-2026-ARXIV-2606-03461 -->
-
-若发布teacher对任务很强、固定student却难以消费其输出，还可以先准备另一份专供蒸馏的teacher，而不只更换student目标。一条[受限视觉蒸馏分支](https://arxiv.org/html/2506.23041v1)保留attention路径，降低各层MLP输出相对权重并提高skip权重，再以扰动邻域的训练目标适配teacher，最后让student学习其输出。它允许teacher本身得分下降而student改善，但不由此证明teacher已恢复真实输入信息：像素重建和激活聚类只是所选表示/decoder下的代理，不是精确互信息或因果机制。应保存原teacher、重权/适配版本、搜索与student配对，并在独立任务上同时比较原student、普通teacher蒸馏和新teacher蒸馏；多checkpoint各训student再择优也须计入预算。teacher额外梯度、proxy训练、全部选择和蒸馏全付费，较小目标数据与部分任务仍可反退；净收益不稳时，保留原teacher/普通KD或原student，不把教师独立排名、更低重建误差或局部重权签发普遍可教性。
-<!-- source-family:SF-2025-ARXIV-2506-23041 -->
-
-Teacher的能力排名之外，还应区分它相对student Base新增了哪些分布偏好。固定同一大teacher起点，比较其Base、SFT和RLVR快照；还可将后训练前后的log-prob差加到student Base上，构成只转移该增量的归一监督分支。[受限OPD对照](https://arxiv.org/html/2610.25651v1#S4.SS2)显示这会改变目标学习与OOD保持的取舍，但低OOD/目标JS比既不等目标学好，也不是无遗忘证书；JS只在冻结的有限prefix人口上测量，不能由相关性授整个能力空间安全。Teacher的响应习惯还会遇到student支集限制，首位偏好在TopK外时只传负反馈可妨碍学习；去首位信号有局部收益也有反退，不应变成统一recipe。原teacher训练、全部分布前向、student rollout、支集处理和独立新旧任务回归都付费，相同epoch不代表全链等预算。增量迁移、支集或质量不合时，保留原student、已验teacher与verified targets，不让更强teacher或更低分布漂移单独决定采用。<!-- source-family:SF-2026-ARXIV-2610-25651 -->
-
-监督构造还可以让 student 先判断自己需要多少 teacher 前缀。完整长轨迹最容易保存推导，却可能混入 student 无法利用的后段探索；一条分支按句切分 teacher trace，以 student 的 ENOUGH/NOT_ENOUGH 判断二分选择前缀，再让同一 student 在该前缀条件下补全，只保留最终答案通过 gold 检查的 `prefix + continuation` 作 SFT target。这不同于只监督截断 trace 或屏蔽 loss 位置：被保留的 teacher 前缀与 student 补全共同成为新演示。Self-judge 只提议边界，答案过滤也不验证每步推导；若判断不单调，二分结果不能称为最短 sufficient prefix 证书。<!-- source-family:SF-2026-ARXIV-2601-10064 -->
-
-构造新 target 要支付 teacher、前缀判断、补全和答案筛选成本，失败样本的丢弃还改变训练人口。P-ALIGN 的受限数学任务与两个 7/8B student 中，只用 teacher prefix 或只用 student continuation 会退步；固定前缀变长对较难题有益、对较易题却可有害，说明边界依赖任务和 student，而不是“越短越好”。搜索比线性扫描快不等于 serving 加速，最终 target 较短也不证明总训练降本；小 student 的判断能力、gold 可靠性和不确定性仍须另测。边界判断失稳、筛选覆盖不足或准备预算不划算时，完整 verified CoT、可核的固定前缀或原 student 继续成立。[必要接口与反侧](https://arxiv.org/html/2601.10064v1)见 §3.2、§5.2–5.3 和 Limitations。
-
-另一种边界选择不请求 teacher 前缀，而从 student 初始化自身产生的成功轨迹里保留最早正确回答结论的前缀，再以它做监督。[STOP 的受限离线构造](https://arxiv.org/html/2605.13165v1)先按规则切节点，借 ground truth 与标注模型判哪些节点真正回答了问题；树结构主要用于事后分析，不是部署时可读取的正确性 oracle。这里的最早只相对既定切分与标注，不保证逻辑充分或未知答案时可无损停止，初始化 self-trace 也不使后续 SFT 全程严格 on-policy。标注错误可进入 target，后到修订改变正确结论的标注措辞仍保留 gold，不能倒填成首发已有的线上能力。作者不同监督源的 epoch 预算不一，部分难题/模型与未剪轨迹或原模型相比退步，正文与附录的局部数值也不拼成独立显著性。Best-of-K 生成、gold/节点标注、训练与完整推理均付费；标注支持、任务质量或净预算失配时，保留完整 verified trace、原 student 或经校准的显式 verifier，不由较短输出批准可部署 stopping 或普遍加速。<!-- source-family:SF-2026-ARXIV-2605-13165 -->
-
-Teacher 的选择还可以沿已保存的训练轨迹变化，而不必修改发布 teacher。一条分支从 teacher SFT checkpoints 中动态选择目标：同时衡量其与最佳 teacher、当前 student 输出分布的 KL 距离；再用固定 student-SFT anchor 与所选 teacher 在 gold sequence 上的 loss ratio，经 sigmoid 提议 teacher-KL 与 gold-CE 的混合权重。[Scheduled Checkpoint Distillation 的接口](https://arxiv.org/html/2601.10114v1)因此分别控制“本阶段跟哪个 teacher”和“本样本跟 teacher 还是 gold”。后一个 student anchor 固定，不是当前训练 student 的在线 loss；KL 代替 risk 差是启发式，也不由学生优势减教师优势的分解恒等式证明学生必然超越 teacher。<!-- source-family:SF-2026-ARXIV-2601-10114 -->
-
-动态选择增加 checkpoint pool、probe forward、目标切换与固定 anchor scoring 成本。Llama 8B→3B、A800 80GB 的局部对照匹配基础调度与训练步数，但未披露完整 probe/GPU 时间；SCD 在 JMMLU 和 RRTNM 低于固定 checkpoint 顺序，加入自适应权重后 CRADE 也低于 SCD，平均分仍未超过 teacher。最佳 student checkpoint 的选择人口和 seed 不明，无完整 AW-only factorial，不能把全部净收益单独归于权重。gold、checkpoint 距离或预算不稳时保留最佳固定 teacher、固定 checkpoint schedule 与原 student；下一条发布方校准分支则改变 teacher 本身，不能与这里的目标选择混为同一机制。
-
-历史教师也可以共同参与一次监督，而不是每阶段只选一个快照：先用固定 validation labels 给旧 checkpoints 排序，再按每份 correct-example set 相对已选集合新增的覆盖量，为其预测分布配权，最后与 gold cross-entropy 混合。这种增量覆盖只是在该标签人口中分配教师权重，不认证每个预测为真；只有标签、覆盖集合与旧教师相对顺序保持时，零新增覆盖才支持永久去掉一份教师。[VISTA的有限分类对照](https://arxiv.org/html/2604.12044v1)保留这份条件，不能把 raw integer count 与归一化 threshold 混成精确剪枝 recipe；Light 的所测质量仍略退，较少 checkpoints 也不等较少显存 bytes 或全训练时间。历史预测存储、validation评分、混合权重选择、训练和旧任务回归都付费；任务、标签或排序变化时重新计算覆盖，保留原固定教师、gold监督或完整候选池，不把静态分类覆盖结论外推为非静态LLM任务的无损剪枝。<!-- source-family:SF-2026-ARXIV-2604-12044 -->
-
-目标选择也可由部署 reasoning mode 的预算来分区，而非只按当前 student 与 checkpoint 的距离选择一个 teacher：先在较宽预算下训练，再逐阶段压缩预算、保存对应 teacher；整合时均匀采样 mode，让 student 在该 mode 下生成 prefix，再由该预算对应的 teacher 在同一 prefix 上提供 next-token 监督。Teacher identity 因而同时绑定预算、checkpoint 与条件采样人口，不能把多个目标混成无身份的平均；merge 初始化也不是这些监督调用的替代。[ORBIT exact-v1](https://arxiv.org/html/2601.08310v1) 的有限对照支持这个分工，但一次压缩循环不认证全 Pareto frontier，mode 提示不提供线上 hard-budget 保证；同 merge 初始化的 offline 蒸馏与 on-policy 分支稳定性/收敛相近，不授后者普遍更稳或 mode 越大必然更准。教师准备、阶段 RL、merge、student rollout、逐 mode teacher forward 与训练均付费，图中对齐 tokens/samples 不等全链总费用匹配。Mode 条件、教师覆盖或 held-out 质量失配时，保留固定 teacher、已验证 offline trace 与原 student，预算执行仍由独立推理 consumer 验收。<!-- source-family:SF-2026-ARXIV-2601-08310 -->
-
-蒸馏权重还存在一个可以精确分析、但不能直接推广到 LLM KL 的边界：同一设计矩阵 `X`、相同正 ridge penalty `λ` 和平方损失下，teacher与pure-distilled fit构成affine路径 `(1−ξ)f_teacher+ξ f_PD`，`ξ`可以为负，因为两项权重之和仍为1，目标的正定二次Hessian没有改变。[有限ridge结果](https://arxiv.org/html/2602.17565v1#S2)以teacher/PD的残差风险与相关项决定oracle最优权重；两预测一致时无收益，固定λ的oracle可选原teacher不变，也不证明严格胜过已调优的最佳ridge。负ξ可纠正过度shrinkage，不是给任意非线性网络、概率target或KL项使用负权的许可证。它进一步用两次fit的GCV残差和degrees-of-freedom估计权重，省去逐ξ重训，却仍要付PD拟合、trace/求解和数值检查费；比值分母接近零须稳定化或回退固定混合。GCV一致性依赖IID、有界谱/矩、比例渐近和同分布测试；oracle有限恒等式允许OOD，不等训练数据估计器已认证OOD风险。原UCI与冻结ResNet特征的ridge实验只支持该局部分支，不能自签生成式self-distillation。分布、损失或线性接口不满足时，保留独立held-out调参、固定非负混合或原student，不以训练代理下降替代实际效用。<!-- source-family:SF-2026-ARXIV-2602-17565 -->
-
-校正蒸馏target时，还须声明它是否依赖正在更新的student，而不能只称teacher已冻结。若用source与student的预测差去修正另一proxy，source/student一致时这项差可为零，即使proxy任意错误；这不是proxy误差的可识别估计。[TimePD的受限反侧](https://arxiv.org/html/2510.05589v1#S3)提示，应分别保存三路输出、校正方向/系数及stop-gradient身份：对依赖student的target两侧都反传，与先detach修后target再拟合，得到不同梯度，特殊系数还可消掉student的更新；原式与算法未闭时不私补完整执行配方。相同预测或扰动一致不认证去噪/跨域不变，source-free也只排除再读原source数据，不自动排除target标签、教师参数或外部信息。三模型前向/驻留、梯度或Jacobian正则、选参训练和独立标签/误差回归都付费；校正资格、数值或真实质量不稳时，保原固定teacher、可信监督和未经该校正的student，不由代理共识、较低蒸馏loss批准真值、无监督适应或隐私。
-
-<!-- source-family:SF-2025-ARXIV-2510-05589 -->
-
-Teacher 也不一定是固定的监督源。如果发布方同时关心任务效用和 student 是否容易复制，可以先冻结原 teacher 与校准目标，再单独更新一个待发布 teacher：任务 reward 维持其行为价值，回到原分布的 KL 项限制漂移，兼容性项则调整其输出对特定 student 的可教性。兼容性项符号改变会导向相反选择，因此它是 teacher 版本与发布策略的控制变量，不是 student loss 里的普通超参数；校准完成后仍要另训 student 并分别验收 teacher 效用与 student 学习结果。<!-- source-family:SF-2026-ARXIV-2604-18963 -->
-
-这种 teacher 校准要支付额外模型更新、proxy 选择与后续蒸馏成本，还可能为了降低可教性牺牲任务效用。跨 tokenizer 的 sequence score 可以各自评估同一生成文本，但不等于 token 概率逐项可比；受测错误轨迹与有限模型结果也不证明任意外部 student 无法蒸馏，更不构成通用知识产权保护。若发布效用、版本约束或校准目标不稳，保留原 teacher、普通蒸馏与独立访问控制仍是合理选择；不能把“难蒸馏”替代安全或授权边界。
-
-同一student的稀疏标签预算还可先用于训练较强teacher，再以forward-KL warmup把student接到可学习区域，随后在student自有prefix做OPD，最后另验是否还需要student RL。[有限数学对照](https://arxiv.org/html/2605.12483v1#S5)支持这条上游reward与下游dense监督的条件分工，却不证明标签永远应全部上移：部分切片OPD-only更好，student继续RL仍可能补teacher偏差。固定student与标签数不是匹配teacher训练/所有rollout的总compute，SE也不是训练种子不确定性。Teacher RL、两阶段桥、词表概率与后续RL均付费，KL小不等原能力无损；teacher转移不良、warmup/预算或独立质量失配时，保留直接student RL、普通SFT/OPD及原checkpoint，不从局部数据分配排序推出普适upstream原则。<!-- source-family:SF-2026-ARXIV-2605-12483 -->
-
-同一模型的跨模态条件也可以构成监督两支，但不能把各自生成的轨迹按 token 序号硬对齐。先由 audio-conditioned student 采样轨迹 `y`，再在同一个 `y_<t` 上，分别计算 audio 与对应 text 条件下的 next-token 分布；两支使用同一词表与模型，却拥有不同输入条件。这样比较的是 student 实际访问状态上的条件差异，不是“两种答案意思接近”就具有逐 token 对应，也不是换一个更强 teacher。Prefix provenance、输入配对、KL方向与目标分支更新规则须一起保存；文本分支提供监督而非事实真值。<!-- source-family:SF-2026-ARXIV-2601-16547 -->
-
-高 divergence 位置与早期位置可获得更大监督权重，但 KL 大不等于语义关键，token 对齐也不等于终局答案正确。[CORD exact-v1 §3.2–3.5/§4](https://arxiv.org/html/2601.16547v1) 的有限音频推理实验支持这一接口及局部 collapse 反侧，不认证所有音频能力无损；对应文本、双条件 forward、rollout 与可能的 sequence judge 都有成本，文本目标是否 stop-gradient 也不能从共享参数公式猜出。输入不是语义对应、目标分支不可靠或音频能力回归时，应回退配对 SFT、普通蒸馏或未更新 checkpoint，分别验收模态 utility 与最终任务结果。
-
-Teacher权重冻结，也不意味着监督仍来自独立的原语言路径。视觉语言适配中，可让原LM的text queries逐层读取student产生的multimodal K/V，以共享记忆提供vision-conditioned监督，再按数据来源决定是否采用该teacher信号；此时memory provenance、层坐标与来源资格须进入objective身份，teacher和student的一致不能作为独立真值。[受限选择性蒸馏对照](https://arxiv.org/html/2604.00829v1)支持这个无部署新增adapter的训练分支，却同时改变uniform/selective的权重与温度，不能把净差额全归于选择器；OCR、DocVQA及部分语言任务仍退步。部署撤去teacher不消除训练中的双模型forward、activation与memory费用。来源信号失配或模态/语言回归时，保留原student、可靠配对SFT或经单独验收的统一KD，不从语言平均恢复推出全部能力保留。<!-- source-family:SF-2026-ARXIV-2604-00829 -->
+即使已对齐由 student 生成、各模型在对应上下文打分的文本事件，强 teacher 与当前 student 的 log-likelihood 差也仍混有家族基线偏移。一个[受限的跨家族分支](https://arxiv.org/html/2609.10154v1#S4)固定同 teacher 家族的弱参考，只传强师相对该参考的 log-likelihood 变化，再扣掉当前 student 相对其冻结起点的对应变化；两份参考均不更新，只有当前 student 学习。这是已采样事件上的新监督，不是转移 teacher 完整分布，也不认证强弱两 checkpoint 的差异纯由能力引起。对齐可能近似，弱参考的选择会改变信号；有限数学推理对照不保证通用能力或同成本净收益。参考模型的额外前向、对齐、全部 rollout 与训练一并计费；参考失配或质量、预算不合时，保已验直接蒸馏、可信同族 teacher 或普通监督。<!-- source-family:SF-2026-ARXIV-2609-10154 -->
 
 ### 跨 Tokenizer 蒸馏需要共享概率接口，而不只是共享文本
 
@@ -601,6 +707,181 @@ Tokenizer 与映射 artifact 只定义概率坐标，teacher 提供监督，stud
 [Event-Set Completion v1 §3–5](https://arxiv.org/html/2609.34738v1)复用既有trajectory和child logits，却仍增加映射、分组与评分成本。没有一步completion时该辅助项为零，不证明多步事件已解决；局部gradient诊断也不等于训练后的quality或exact byte-event梯度。受测高coverage仅对实际visited teacher mass，模型初始化、rollout质量和teacher错误继续影响稳定与安全。Tokenizer/normalization失配、coverage不足或held-out退步时，回共同tokenizer、已有byte接口或经验证hard targets，不把集合监督当无损迁移保证。
 <!-- semantic-body-binding:SF-2026-ARXIV-2609-34738:end -->
 
+跨 tokenizer 蒸馏还要先解决监督坐标：同一文本在两端具有不同词表和序列长度，不能按 token 索引直接比较概率。一条分支先用可学习 attention/projector 将两端 hidden states 映入对方输出空间，再分别以 student entropy、投影 teacher 的最大概率及 teacher entropy 提议 token 权重，并以 Soft-DTW 为序列匹配增加单调路径约束；attention entropy 还能提议软 band 宽度，但软惩罚不等于跳过完整 cost matrix，也不认证语义一一对应。词表、prefix、双空间映射、权重与路径共同定义监督，entropy/max-probability 只是代理，不证明学生已懂或教师正确。[受限跨分词对照](https://arxiv.org/html/2602.21669v1)中，band/gate 部分任务退步，强化 DSKD 基线也高于原完整方案；同 batch 的训练步从 .35s/26.38GB 到 .45s/29.92GB，额外 teacher forward、projector warm-up、路径求值与校准均付费，generation seeds 不等于重复训练。映射失配、教师错误被放大或 held-out 行为回归时，保留 sequence-level／统一蒸馏与原 student，不能用更低对齐损失代替任务验收。<!-- source-family:SF-2026-ARXIV-2602-21669 -->
+
+两端使用同一词表而hidden宽度不同时，还可让词表索引充当一份中间坐标：分别对输出head求伪逆，将各token对应列归一化；把教师hidden对教师列的cosine组成系数，再用这些系数线性组合学生列，生成学生层的监督目标。[受限词表锚定分支](https://arxiv.org/html/2510.24208v1#S4)因此不直接复制不同形状的权重，也不要求两端hidden坐标相同。共同token索引、head版本、列归一化、层配对及residual前后的接口共同定义这座桥；同词表只给可追溯的锚身份，不使每一列成为已验证的独立语义原子。
+
+重用组合系数也不等于无损保留语义。若学生锚矩阵为S、原系数为a，目标是Sa，当Sa非零时，再读取其cosine系数得到的是`S^T S a / ||Sa||`，一般不是a；词表大于hidden宽度时，单位列更不可能使整个Gram矩阵为单位阵。这是按构造作的线性代数核查，不是复现或判定所有任务失败。应分别验接口、几何变化与独立下游行为，输出logit和one-hot的cosine也不等交叉熵或概率校准。伪逆、教师前向、层选择、全网反传及适配/回归均付费，局部收益和CKA不授模块可互换；锚、配对或行为失配时，保留普通输出/序列蒸馏、受约束子空间与原学生，不由较低对齐loss签发知识完整搬移。
+
+<!-- source-family:SF-2025-ARXIV-2510-24208 -->
+
+### 表示匹配的坐标、层位与更新职责
+
+输出概率提供共同词表坐标；hidden state 则额外要求说明两端表示如何对应。可学映射、固定投影、分层调度与可部署混合路径，分别把自由度放在不同位置，不能只按 alignment loss 排序。
+
+Hidden-state 蒸馏不必要求学生复制教师的全部坐标。一条替代分支先中心化教师表示、选定固定正交子空间，再让学生通过受正交约束的投影匹配其中坐标，逐层按目标能量调整监督尺度。子空间可按方差选，也可用教师 top-1 与 runner-up 的 margin 响应代理提议任务方向；后者来自教师自身，不是 gold 或真实可教性。固定子空间、受约束学生映射与逐层尺度是同一接口，不能让任意 adapter 吸收几何差异后，仅从更低对齐损失宣称学生获得能力。<!-- source-family:SF-2026-ARXIV-2601-05913 -->
+
+[有限分类蒸馏对照](https://arxiv.org/html/2601.05913v1)覆盖 CIFAR100/ImageNet、CNN/ViT、所选四层与三次初始化。中心化、归一和投影维度仍有反收益，Domestic Cat 的 PCA75.1 高于任务代理 PRCA73.1；教师 margin 可继承错误，正交约束维护、投影统计与标度增加训练成本。未采用本次未核的证明作为实际网络收敛保证。子空间遗漏信息、代理失配或 held-out 行为回退时，保留普通 PCA、统一 hidden alignment、输出蒸馏与原学生；CKA 或几何匹配不拥有能力验收。
+
+同一答案的hidden监督也可放松逐token配对，而不是只换两端坐标：当teacher输出很尖、短序列上的逐点匹配过强时，将两端末层映入共同宽度并归一化，只在答案监督位置沿随机方向投影，各自排序后匹配一维经验分布，再与原CE合训。[受限多模态蒸馏分支](https://arxiv.org/html/2607.12787v1#S3.SS4)用这份分布几何约束比较logit、pointwise与OT选项，排序却不保留原token语义对应，更不认证全部joint结构或推理过程等价。共同投影、answer mask、方向/排序与权重warmup需一起保存；对较短MER回答的局部收益及部分任务反退，不外推长CoT或普遍学生超师。Teacher前向、投影/排序和全部训练/任务回归都付费，后续多reward的短描述又是另一阶段，不能把输出更短当蒸馏无损。位置/语义支持或净质量不合时，保CE、KL/逐点监督及原teacher，不由较低分布距离批准完整知识迁移。<!-- source-family:SF-2026-ARXIV-2607-12787 -->
+
+若不希望训练后丢弃的映射吸收对齐误差，还可直接把冻结 teacher 的表示随机压到 student 宽度，令 student 本身匹配这份固定目标，不再学习额外的对齐 projector。这样同一输入上的目标不随映射训练变化，残差只能经 student 参数减小；代价是放弃可学映射的适配自由度，不能因此认定所有任务信息都可由较窄坐标表达。[RAPID 的受限对照](https://arxiv.org/html/2611.04081v1#S7.SS1)所用 JL 性质只保护预先固定有限点集的距离，不保护任意新 token、语义或输出行为；其效率数字是少训练的 projector 参数占比，不是实测训练加速。短程 reasoning SFT 的任务均值接近仍伴部分任务和扩展 activation 设置退步，且随机投影与多目标权重一起变化，不构成单因素等质保证。Teacher 前向、中间 activation、冻结矩阵驻留/乘法和独立任务回归仍付费；目标信息、层对应或质量—总费失配时，保可学/受约束 projector、共同输出接口或普通输出蒸馏，不以少量训练参数或几何界批准无损知识转移。<!-- source-family:SF-2026-ARXIV-2611-04081 -->
+
+Hidden-state监督还可以改变何时要求学生追上教师的更深层，而不始终将教师末层作为同一目标：固定学生末层与共享投影，先匹配较浅教师表示，按当前CKA或最长停留轮数推进目标层；只算到当前目标深度时，也可能减少教师前向。[受限渐进蒸馏](https://arxiv.org/html/2606.19483v1#S3)中的超时推进不是掌握证明，CKA较高也不授任务能力或教师真值；白盒中间层、目标序列、投影与推进日志共同定义监督身份。相同层数和逐层dense监督对照支持这一调度取舍，却不证明所有小学生更好：完整ImageNet分类、扰动鲁棒性和部分检索仍有反退，较小数据上的收益不搬成通用规律。CKA测量、阈值搜索、投影、完整学生训练和教师制备/前向都计费，教师局部少算不等训练总时间净省。中间层不可读、晋级失配或下游回归时，保固定末层、经验证的dense/子空间蒸馏与原学生，不把更接近教师几何作为替换许可。<!-- source-family:SF-2026-ARXIV-2606-19483 -->
+
+如果部署过程会把小student的部分模块换成teacher模块，训练对象就不应只有最终student：相似的中间表示不保证两端模块接起来仍完成同一任务。一条[受限渐进加载分支](https://arxiv.org/html/2509.22319v1)联合训练student与双向特征converter，除标签、teacher分布和重构监督外，还随机选择teacher/student模块组合，让实际混合路径直接接受任务loss；这为先用小模型响应、再增加teacher模块提供了条件支持。双向映射不等全空间可逆，尤其高维teacher压到更低维时，重构好也不能签信息无损或任意替换顺序兼容。各端点、每个获准部署的混合配置及转换边界须分别做任务回归；若干中间阶段仍会退步，平均cross accuracy不保证每阶段或每请求单调。此处证据限视觉分类，不能移作LLM在途KV可热换的证明。Teacher制备与前向、converter和全部混合训练、加载流量/交换缓冲及独立阶段回归都计费，较早初答不等累计加载更短或实际峰值更低；接口、质量或净预算不合时，保留完整student、固定teacher或已验证的静态组合，运行时版本与状态切换另按请求生命周期验收。
+
+<!-- source-family:SF-2025-ARXIV-2509-22319 -->
+
+宽度压缩也可以保留原Attention/FFN内部算子，在每个module外放入窄→宽与宽→窄可学映射，恢复训练后再将这些映射折入权重，得到实际窄residual stream。映射初态是独立设计选择：按少量校准activation提议跨层统一保留坐标，以选择矩阵及其转置初始化输入/输出侧，而非让每层从小随机投影起步。[RED的受限结构](https://arxiv.org/html/2605.29327v1#S5)支持这个接口，不由线性autoencoder的平衡假设继承真实网络的谱保持，也不采用其一般eRank→token不可分辨界；低秩或谱代理不是能力真值。主对照同时改变KL温度，不能把全部恢复收益唯一归因初始化，校准channel重合也不等行为稳健。原权重冻结不免去全层激活、teacher forward、映射训练、校准及merge/回归费用；所选坐标遗漏能力或行为回退时，保随机/正交初始化、普通输出蒸馏与原宽模型，不让更高eRank替部署验收。<!-- source-family:SF-2026-ARXIV-2605-29327 -->
+
+Teacher-student distillation 最简单的形式是统一对齐所有位置与层；它在表示密度较均匀、teacher/student capacity 接近时容易解释。混合视觉语言模型中，不同区域的 residual representation 密度可能差异很大，一个条件分支用局部密度估计器为 residual alignment 分配权重，并把 teacher、hybrid bridge 与 student 组成分阶段路径。密度只是训练 controller 的 estimator state，不是“语义重要性”的真值，也不能替代任务评价。
+
+它用额外估计与三阶段耦合换取对拥挤表征区域的差异化监督，却可能放大噪声、在新域漂移，或让学生过度追随 teacher geometry。density estimator、层映射或下游回归不稳时，应回退 uniform residual alignment、原始 distillation loss 或较短的 teacher-student 路径。作者实验只支持披露的 VLM、数据和目标，不证明密度加权对任意架构都更好。
+
+不同架构的教师还可以把共同预测与表示差额分给不同训练接口：主student拟合标签及融合输出，辅助模块拟合两份经投影feature的残差并参与mask/关系监督，部署时移除辅助模块。[受限双教师分支](https://arxiv.org/html/2511.09469v1#S3)不让残差仅因shape对齐就成为纯架构知识，mask也不是真实语义分区；辅助参数虽不部署，其训练梯度仍改变主干。按entropy/confidence及logit差调teacher权重须另验符号、归一和梯度身份，不能从所印负entropy式补成可靠仲裁。局部联合模块对照不分离全部训练因果，部分student仍弱于teacher；全部教师预训/前向、投影/aux、权重选点与独立质量回归均计费。接口、权重或原能力失配时，保单teacher、固定可信融合/普通feature监督与原student，不由相同部署FLOPs批准免费迁移、同延迟或普遍优胜。
+<!-- source-family:SF-2025-ARXIV-2511-09469 -->
+
+多层监督还有投影参数的责任问题：每层独立 projector 方便匹配不同表示，却会让多份局部目标经 residual stream 共同更新早层；更低的对齐损失不证明这些梯度相互帮助。一个受限分支让选定层共享 student→teacher projector，再按深度只开放其隐藏通道的嵌套前缀，浅层用较小容量、深层用较大容量。共享减少了映射自由度，嵌套 mask 调整各层可用的对齐容量，但“共享”本身不保证梯度同向：原理论还要求 residual transport 较小、projector Jacobian 变化受控、teacher error signals 正相关及相应子空间近等距。[局部 VLA 蒸馏对照](https://arxiv.org/html/2602.17951v1#S6.SS4)支持这种训练分支，部分层选择仍退步；按模型数、batch 与步数估计的跨论文成本，不是等 FLOPs 或实测 GPU 时间。Teacher forward、多层 activation、projector 与 mask 校准均进入训练预算，下游动作质量另验，不能从空间对齐自签真实控制安全。层职责不匹配、共享约束过强或行为回归时，保留独立/单层 projector、统一对齐和原任务监督，而不是持续增加对齐层数。<!-- source-family:SF-2026-ARXIV-2602-17951 -->
+
+若student在蒸馏中逐阶段长深，层对应也随拓扑变化，而不只是选哪些固定层加loss。一条分支每阶段复制按当前深度均匀选中的层，并把副本紧插原层之后；teacher中间锚保持固定，student受监督位置则按阶段重新映射，另保最终输出监督。它避免把原晚层整块搬成中层，却不保持原函数，也不由相对位置或表示相似证明层语义相同；复制、映射、projector与阶段预算必须一同保存。
+
+[有限语音蒸馏对照](https://arxiv.org/html/2606.11766v1)支持在所测stacking分支中比较这份映射，不能推成所有任务胜过完整深度训练；部分任务、schedule和中间层监督仍会反退。Teacher forward、多阶段训练、层复制、projector、schedule选择与下游回归全计费，局部训练速度不等推理或全链净加速。层职责、目标支持或质量费用失配时，保留固定深度student、普通输出蒸馏及已验层映射，不从相邻层相似批准任意复制或加深。
+<!-- source-family:SF-2026-ARXIV-2606-11766 -->
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-17093:start -->
+Distillation 的监督权重可以由局部 representation density 提议，但最终能力仍由 held-out 行为而非密度本身验收。
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-17093:end -->
+
+当蒸馏进入 student 自己的 rollout，只比较 hidden-state 相似度尤其危险：不同深宽的 teacher/student 即使层号成比例，也未必在那些层完成同一种计算。某些维度的巨大 activation 可以抬高 CKA 或投影余弦，而 held-out 行为仍持续变差。此时让 latent loss 全程驱动训练，可能先借到 teacher 的可用结构，继而把 student 拉向无法利用的表示；训练控制面不能把 alignment loss 下降当作能力提升的替身。
+
+一种有条件的修复是只在两端 LM head 之前的共同输出接口对齐 latent state，并把这项监督限定为短暂的早期引导，再交还 token-level on-policy distillation。它不要求各中间层一一对应，但新增了 projector、监督切换时刻和行为回归 Gate；跨架构 teacher 不能保证最后一层语义也完全可迁移。若 teacher/student 同源且层间职责接近，持续 latent 对齐可能仍然有效，不应把短暂引导变成通用配方。已有受限证据只在 Qwen3 4B/8B→1.7B 等数学任务、单次训练对照中显示“对齐继续改善而答案崩溃”的反例和短时引导的收益；它没有证明普适的十步切换时刻、跨任务提升或生产收益。[原始机制与对照](https://arxiv.org/html/2609.28845v1)。<!-- source-family:SF-2026-ARXIV-2609-28845 -->
+
+两端没有原生可比较的feature坐标时，还可以先约定外部随机参照，而不直接匹配内部维度。[共享random prototype的受限分支](https://arxiv.org/html/2610.37937v1#S3)将teacher的冻结随机线性映射与student的可训练MLP送到同一份冻结prototype，再匹配其分布或局部结构；prototype logits不是class logits，这仍在建立一份对齐接口，不是“不需要任何alignment”。应共同冻结原型、两端映射、global/spatial读出与loss权重；随机向量的期望性质和有限维数解释不自动赋予无条件JL或语义保持保证。视觉跨架构实验有Mixer/Swin反侧，部分baseline来自单run，额外ImageNet100三seed不能推广为全表matched重复；正文与表格的robustness范围又有冲突，不采过强稳定结论。Prototype驻留/投影、teacher/student训练与独立任务回归均计费；共同参照、空间对应或质量失配时保原任务监督、已验projector/共同输出接口蒸馏与原模型，不从无需原生坐标相同外推LLM收益或无损知识迁移。<!-- source-family:SF-2026-ARXIV-2610-37937 -->
+
+监督连续推理时，中间目标还可以是压缩后的teacher缓存，而不是一条逐token可解码的隐状态链：训练teacher读取完整CoT与标准答案，用答案query的重要性和key多样性，在每层、每head独立选择有限KV槽，再让student的连续latent缓存逐槽匹配。[KaVa的受限分支](https://arxiv.org/html/2510.02312v1#S3.SS2)把这份训练期特权监督与部署分开；压缩槽已未必对应同一个hard token，按槽接近不证明原推理语义、完整teacher轨迹或知识无损，stop-gradient也只隔离本次target而不冻结共享teacher的后续更新。目标生成、槽排序/位置、loss归一与权重、backbone和trace人口须共同保存；印式与伪码未闭的padding/attention接口不能直接当可执行配方。有限GSM风格对照有收益，也有SVAMP等反退，不同backbone的选择权重和projection并不统一；更易decode的latent或被直接优化的cache余弦都不是忠实推理证据。全部goldtrace、teacher/student前向、答案attention、成对key评分、LoRA/projection训练、全部latent迭代与最终答案及独立质量回归均计费，少forward passes不等同质FLOPs和端到端净速。target支持、槽接口或任务质量失配时，保留显式CoT、单token/共同输出接口蒸馏和可信答案监督，不由连续槽、较短trace或较低匹配loss批准通用推理与无损压缩。
+
+<!-- source-family:SF-2025-ARXIV-2510-02312 -->
+
+### 教师选择先固定数据与最终产物
+
+比较teacher之前，还应把它见过的数据与student实际消费的蒸馏数据分开：固定student训练配置，分别改变teacher训练人口和student数据比例，才可判断收益来自更好的目标分布、更多监督，还是额外teacher计算。[受限数据量对照](https://arxiv.org/html/2510.15516v1#S4)表明，在低student样本条件下，KD也可能比直接监督消耗更多总计算，不能把teacher更大或已有完整预训视为免费；二者数据量相同也不证明每个软标签更可靠。Label smoothing不能解释全部观察，却不足以宣布所有KD理论被否定，表示CKA差异亦不是迁移收益的原因证明。Teacher预训/前向、数据选择、student全部训练与域外回归应共同结算；任务、数据比例或总预算失配时，保留可信直接监督、原student与已验证的小teacher，不由较少蒸馏样本或单个相似度签发普遍样本效率。
+
+<!-- source-family:SF-2025-ARXIV-2510-15516 -->
+
+软标签存储固定时，还可以改变学生何时使用这份监督，而不必继续用同一小池覆盖每个训练阶段：先读一半离线软标签，中间用已知类的硬标签训练，再读剩余一半软标签。[HALD的受限对照](https://arxiv.org/html/2512.15647v1)把库存、总epoch与监督顺序分开。少量裁剪的teacher分布可能不稳定，但硬类名也不认证每个局部crop的实际语义；降低波动不自动消除偏差。比较时固定合成图片、标签库存和总训练，不能把更换数据蒸馏方法后的联合收益都归给日程或把三次运行推广到通用定律。全部teacher造标、持久化、学生训练和调度选择仍付费；库存够用或标签支持不合时，保固定teacher监督、可信硬标签和独立持出回归。
+<!-- source-family:SF-2025-ARXIV-2512-15647 -->
+
+比较长短teacher traces时，还可先固定题目池，只保留两路最终答案都通过同一judge的题，再在相同packedtoken预算下分别SFT。[一组受限数学对照](https://arxiv.org/html/2511.19333v1#S2)中，较短teacher文本能教出较短生成，部分正确率接近或更好，也仍有任务退步；这不是只改变同一答案长度的纯干预，共同通过筛选限制了难度人口，短trace在固定tokens内又可能重复或暴露更多题。Judge只核终值、甚至允许多候选包含gold，不验证每步推理；学生已有的teacher风格/预训史亦可影响拟合，不能由两种base把风格识别为唯一原因。应共同保存两teacher采样条件与原字段、共同通过池、packing/重复曝光、completionloss与评价采样数/输出上限，分别验正确率、生成长度和完整费用。Pass@8不等单次成功，多次推断不是多训练seed；平均少tokens也不按比例兑换prefill、并发与整服务时延。全部teacher生成/拒采judge、原预训、packedSFT、八路生成与独立任务回归均计费；题目支持、原能力或净质量失配时，保经验证的原长trace/较窄短示范和独立终值检查，不由较低loss或局部短输出批准普遍无损、唯一风格迁移和四倍净速。<!-- source-family:SF-2025-ARXIV-2511-19333 -->
+
+多长度示范还可以来自不同teacher、模态与任务的混合，而不只是同题池换一条长短trace。[OctoMed的受限recipe](https://arxiv.org/html/2511.23269v1)用正确final answer筛teacher trace，再混合SFT；终值通过不验证每步，teacher身份、very-long提示、题型和模态又共同影响长度，不能由跨task输出长短反推已学在线length selector或自主难度校准。每题1/4/16条valid trace都训练相同epoch，曝光和teacher成本不同；部分分类直接答反优，最终不filter，也不能说困难过滤必胜或已部署hybrid路由。应保存来源/采样/拒采、混合比例、packing与checkpoint选择，分别核任务正确、长度和全部预算；recipe与最终batch/warmup不同，评价采样seeds不是训练seeds，10票majority亦不等单次。全teacher与失败拒采、最终大规模SFT、forced exit/多次生成和独立原能力回归均费。支持、长度或质量预算失配时，保可信单源/较窄长度示范、原SFT与独立答案核验，不由混合或较短输出批准纯长度因果、医学正确与净省。
+<!-- source-family:SF-2025-ARXIV-2511-23269 -->
+
+多长度示教也可带显式effort标记，使同一checkpoint在请求时消费不同条件，而不从混合数据自动猜测难度。[K2-V2的有限SFT分支](https://arxiv.org/html/2512.06201v1#S6)用三档thinking标签组织teacher traces；这提供可选择的生成模式，不是硬token上限、已校准的难度路由或各题最优算力。模式标签、chat template/历史思考剥除、训练可见性与实际max-length/采样次数须共同保存；未显式训练的no-think闭tag也不能视为同等校准分支。High effort在部分工具和任务会退步，训练到512k却只测至128k的长窗结果又是另一权限，不能由模式名签全能力支配。全部teacher生成与拒采、前置mid-training/长短数据、各档SFT、推断tokens/多次采样和独立原能力/安全回归均付费，开放artifact声明不等本轮已复现。模式支持、质量或预算失配时，保原已验档位/普通SFT与外部答案验证，不由较长trace、三种tag或有限安全人口批准自动自适应、生产安全和净省费。<!-- source-family:SF-2025-ARXIV-2512-06201 -->
+
+<!-- semantic-body-binding:SF-2025-ARXIV-2511-05704:start -->
+Student还可以先作为参数产物被制备，而不逐点模仿teacher输出：冻结复杂encoder，将带标签支持集的整体表示映射成小MLP全部权重，在该MLP的标签损失上反传训练映射，再提取小网继续监督适配；部署只消费小网。一条[受限参数制备分支](https://arxiv.org/html/2511.05704v1#S2)因此不同于更新原encoder、匹配teacher概率或按每请求生成adapter，标签和支持集仍是必要输入。Feature重排列须让encoder条件与小网输入共同换坐标，同一训练集换序选epoch也不是独立validation；SHAP相似只描述当前读出，不认证函数等价、因果或可解释性。生成器可远大于child，少部署参数不免原encoder、映射训练、多排列/选参与child后训的制备费；损失符号/权重shape未闭处不能补成完整recipe，局部fewshot收益也有数据量及模型分项反退。支持集、映射/encoder版本、feature顺序与child结构须共同保存，全部制备、独立heldout与部署费用另验；标签、坐标或净质量预算失配时，保直接监督小网、原teacher或普通输出蒸馏，不由约千个child参数批准无损知识迁移、独立泛化和端到端省费。<!-- source-family:SF-2025-ARXIV-2511-05704 -->
+<!-- semantic-body-binding:SF-2025-ARXIV-2511-05704:end -->
+
+固定蒸馏样本总量时，也可把部分名额留给决策边界附近的输入：保留一半原例，让LLM提出另一半反事实，再由teacher确认其标签发生翻转，训练较小student。[CoD的受限对照](https://arxiv.org/html/2510.21631v1#S3)新增的是输入边界覆盖，不是teacher翻转就获得真实语义标签；最近反事实、全边界覆盖和跨生成任务迁移都未由有限二分类实验建立。标量`p(1-p)`较大也不单独推出带`xx^T`的Fisher矩阵普遍支配，不把该印刷论证当无条件样本效率定理。Teacher全量训练/前向、LLM造例与验证翻转、失败例筛除及student训练均付费。反事实有效性、覆盖或总预算不合时，保可信原例、普通KD/直接监督和独立真标签，不由少量边界样本批准无偏迁移或完整边界恢复。
+
+<!-- source-family:SF-2025-ARXIV-2510-21631 -->
+
+边界覆盖也可落在student实际访问的搜索状态，而不只选择新输入：保留初始化时target前缀相对剪枝边界的margin，再与当前beam的边界距离及margin衰减共同分配有限teacher查询，另留均匀覆盖。[SA-OPSD的受限搜索对照](https://arxiv.org/html/2611.01568v1#S3)因此同时关注眼前难分与原先可靠但正在退步的分支；两次frontier的对手可不同，margin差不是固定同对手的因果效应，也不能补回从未访问的支路。Teacher只在同一prefix与合法child支集上给监督，训练期privileged答案信息不能成为部署输入；对target质量与其余siblings的相对关系可分别控制，但直接target-logit梯度为零仍不保target概率不变。采样/预算停止梯度只支持所选加权目标，不自动等于全状态无偏KD；固定state预算的局部对照与reference-shuffle反侧也不认证全局beam最优。初始化reference、当前beam、teacher求分和全部优化/回归都计费，数据与预算失配时保均匀/完整状态监督、可信target loss与原decoder，不由较少teacher queries批准同费保真或普遍净速。
+<!-- source-family:SF-2026-ARXIV-2611-01568 -->
+
+Student也可由可执行程序与学习路由共同组成，而不只是另一份同形网络：少量heuristics先各自产生候选分布，router读取它们的outputs再混合；固定bank时以梯度更新router，暴露分歧/损失较大的程序交给离散改写，停滞后才按持出验证增加或删除成员。[受限程序蒸馏分支](https://arxiv.org/html/2606.19741v1#S3)把数值参数、程序内容和容量的更新资格分开，文字反馈不是可微程序的真实梯度，局部commit也不证明坐标下降收敛。Code可读不保证描述忠实，teacher同意只约束其输出，不揭示teacher内部电路或认证任务正确；router仍保留不透明的学习状态，单步与额外search后的保真也须分别验。应保存teacher/状态人口、程序版本与执行结果、路由、失败例及Add/Drop验证身份，独立检查描述—code一致、未见任务和原有能力反退。全部teacher查询、程序执行、连续训练/离散改写、失败候选与容量搜索均付费；表示支持、验证或总预算失配时，保留原teacher、固定bank/较简单student和直接监督，不由小程序集合或较高搜索分批准无损解释与普遍迁移。 <!-- source-family:SF-2026-ARXIV-2606-19741 -->
+
+<!-- semantic-body-binding:SF-2025-ARXIV-2511-07110:start -->
+一份teacher也可以按监督目标与数据支持拆给多个student，再融合它们的输出，而不要求单个小网同时复现全部层。一条[受限多学生分支](https://arxiv.org/html/2511.07110v1#S3)按teacher层位、输出子任务与数据条件分配feature及logit监督；这些是制备轴，不证明表示子空间正交、统计独立或完整覆盖了teacher知识。参数扰动引起的输出敏感性只对指定模型/噪声/幅度成立，不能直接命名层的唯一因果职能；把所有student先映到几何共识轴再打分，也不使共识成为正确率，负分、零轴和最终归一未闭时不能补成可靠融合器。应保存teacher/层与target、子任务标签、数据分组、所有student和融合消费者，分别验单体与组合质量、原能力及费用。全部teacher采特征、probe扰动、子网训练、全expert前向和汇合都计费，不因MoE名称假定只执行一名student；两套计时或power读数不拼为统一时延/能耗。支持、融合或净质量预算失配时，保单一student、普通feature/输出蒸馏或原teacher，不由较少child参数和局部probe图批准正交知识分解、通用迁移和生产净速。<!-- source-family:SF-2025-ARXIV-2511-07110 -->
+<!-- semantic-body-binding:SF-2025-ARXIV-2511-07110:end -->
+
+蒸馏ensemble还要决定保存逐点预测，还是成员在不同输入上的共同变化。只匹配各输入的均值与方差，会丢掉“同一teacher在这些输入上怎样一起偏离”的相关性；一个受限分支把每个teacher看成随机函数的一次实现，由student输出均值μ(x)与factor loading Φ(x)，同一latent Z在多个输入共享，使f(x)=μ(x)+Φ(x)ᵀZ及跨输入covariance Φ(x)ᵀΦ(x′)同时可表达。Teacher独立来自该Gaussian latent-factor族是建模假设，不是epistemic uncertainty的真值；有限design points、factor不可辨识和EM局部最优都限制保真，MMD初始化及额外teacher求值也计费。有限分类/小语言模型对照中准确率、NLL与ECE并非全面保持，不能从较少驻留teacher推任意OOD校准或Serving加速。应分别验逐点分布、跨输入相关、下游质量与总费用；模型族、覆盖或数值失配时，保原ensemble、逐点/输出蒸馏和独立校准，不把单student的随机latent当作免费恢复全部教师。[随机函数蒸馏的受限证据](https://arxiv.org/html/2510.19290v1#S3)。
+<!-- source-family:SF-2025-ARXIV-2510-19290 -->
+
+持续适配还可能保持答案，却改变模型依赖哪些输入；只匹配正常输入上的teacher输出，不能检查这种条件响应是否漂移。可冻结上一checkpoint，对同一例、同一channel支持施加声明的证据抑制，由输出KL与loss增量形成归一reliance profile，再让student连同正常outputKD一起匹配；保任务扰动另作稳健性对照，不混为main reliance loss的监督。[受限reliance保持分支](https://arxiv.org/html/2607.02020v1#S4)保存的是旧teacher对这组operator的反应，不是发现内部因果图或证明真正grounding；删除模态可能离开数据支持，teacher错误也可能被稳定保留。Profile的checkpoint、channel/mask、扰动强度、目标与stop-gradient须共同绑定，按高MRD筛出的审计子集不代表全请求错误率。额外teacher/扰动前向、profile和KD训练、历史版本及独立新旧/原信号行为回归全部计费；响应支持、teacher或任务收益失配时，保可信outputKD、真实replay/较小更新与原checkpoint，不由profile接近、准确率未降或部署少分支批准完整语义保留和无遗忘。
+<!-- source-family:SF-2026-ARXIV-2607-02020 -->
+
+保留旧行为也可以只选旧任务中经常激活的一部分表示，而不保存全部旧样本或蒸馏所有hidden：在任务切换时冻结teacher，按既有激活频数选择监督子集，让当前student同时匹配这些hidden和输出分布。[SSD的受限分支](https://arxiv.org/html/2512.15267v1)将稀疏激活支持与蒸馏支持分开，不使高频等同任务充分或低熵；低熵还可能只是一直不激活，不能据频数给神经元唯一知识职能。Teacher/student选中坐标的对应、TopK激活与Topn蒸馏比例、快照/任务边界须共同保存，未披映射不补完整recipe。有限分类序列的BWT变得较不负表示遗忘减少，不把表注方向矛盾照录成相反收益；validation选参/报告也不是额外独立test。激活统计、快照驻留、hidden/outputKD及新旧任务回归全费；坐标、稀疏支持或保留质量不足时，保普通可信蒸馏、较宽子集/已验replay与原checkpoint，不由无replay或局部BWT批准完整旧知识和恒定生命周期费。<!-- source-family:SF-2025-ARXIV-2512-15267 -->
+
+教师互补还可以来自不同训练支持，而不只同族多个checkpoint：将冻结视觉语言教师的多prompt logits平均后，与in-domain教师logits线性融合；feature另作融合，再以标签、KL和feature目标训练学生。[受限辅助prior分支](https://arxiv.org/html/2511.09286v1#S3)不让宽域教师自动成为更正确的目标，logit混合后softmax也不等概率ensemble。不同feature空间的形状、尺度与对齐必须闭合，不能由一个融合式补造可交换坐标；零均值噪声/偏差互补假设更不保证分类风险下降。局部CIFAR/ImageNet对照仍有强基线更好，有限攻击不授通用鲁棒；全部teacher预训/前向、prompt和feature制备/驻留、系数搜索及student训练均计费。先验、接口或独立任务回归失配时，保in-domain单teacher、普通输出蒸馏与可信标签，不由额外宽域来源批准无偏迁移或免费收益。
+<!-- source-family:SF-2025-ARXIV-2511-09286 -->
+
+蒸馏目标也可以在训练时同时读取teacher与student，而不只是先融合多位独立教师。一个受限分支把student各stage的投影feature与teacher深层feature拼接，映成多份类别logits，再各自加上teacher原logits，以标签和分布匹配约束这些辅助读出及最终student输出。子头提供的是多条训练监督，不是部署时必须保留的多模型ensemble；其target又随student表示和mapper变化，必须声明哪些端停止梯度、哪些参数实际更新，不能把它自动当作固定teacher标签。
+
+[受限异构蒸馏对照](https://arxiv.org/html/2511.10942v1#Sx3.SSx3)支持这种监督producer与单student消费者的分工，不证明子logits拆出了正交语义或完整架构知识。对原logits的相似度施阈值罚项，也不能从零罚认证预测多样性：同一softmax分布可由相差常数的logits表达，GT坐标mask又改变了几何。应绑定teacher/层、student stage/mapper/各头、logit相加尺度/温度、梯度路径和真正部署读出，分别验原任务、各架构反退及总费；更多头或更多stage并非普遍更好。全部teacher制备/前向、多层activation、辅助头训练与独立student回归均付费，额外训练显存和时间不由较小部署模型消失。target身份、梯度或净质量预算不合时，保普通单teacher输出蒸馏、可信feature监督与原student，不以共享logit或“互补”名称批准无损迁移。
+<!-- source-family:SF-2025-ARXIV-2511-10942 -->
+
+跨模态教师若没有逐实例对应，监督还可先由样本匹配器提出，而不直接把同batch位置当配对：用派生的成对数据训练matcher，在已知同类库内作初始近邻，再按当前student与teacher输出KL周期更换监督样本。[受限动态匹配分支](https://arxiv.org/html/2511.08901v1#S3)依赖类标签、gallery与matcher来源，不是无配对信息的免费迁移；KL更小也未必是更难或语义更正确的样本。多对一近邻不保持teacher边缘，不能把它叫双边最优transport；attention计划的熵符号/归一未闭时，不照抄为已证OT或可执行最优配方。局部联合模块对照不隔离全部迁移因果，外部teacher、派生pair/matcher、gallery驻留、周期重匹配及student回归均计费；类别、匹配或质量支持失配时，保可信成对监督、固定近邻/单teacher与独立跨模态核验，不由弱语义名称或额外模块收益批准最优耦合和普遍鲁棒。
+<!-- source-family:SF-2025-ARXIV-2511-08901 -->
+
+### 可教性还要保留原学生与真实交互基线
+
+比较 teacher 还要先问“蒸馏本身有没有收益”。只比较两个蒸馏后 student，可能把较小退步误当最佳方案；至少要保留同提示与评价协议下未蒸馏 student 的基线，并对齐有效 batch、更新次数与预算。若更大 batch 恰好减少更新次数，改数据策略与少走几步带来的保护不能被混为一个因果结论。<!-- source-family:SF-2026-ARXIV-2604-08880 -->
+
+训练样本的选择也改变比较对象。只保留所有 teacher 都答对的交集，适合隔离同题 rationale 的可教性，却消除了强 teacher 多解出的题目与监督数量优势；分别使用每个 teacher 全部答对样本，更接近单 teacher 的部署效用，但同时改变数据数量、难度与 reasoning quality，不能把收益全归于容量匹配。[受限重评](https://arxiv.org/html/2604.08880v1)中两种协议会改变 teacher 排序，一些任务蒸馏仍不如原 student；没有统一的容量比或数据量阈值可替代任务验收。共同交集并非错误，关键是先声明研究的是机制隔离还是完整训练方案；若蒸馏无稳定净收益，直接保留原 checkpoint 比在退步方案里选赢家更合理。
+
+训练规模还应分别记row数、唯一题数、有效token和更新次数，而不把增加轨迹条数当单一数据量干预；相同epoch下扩大集合也同时扩大计算，最终checkpoint的输出完成率或think格式则不是代码语义质量。[一项受限代码蒸馏对照](https://arxiv.org/html/2510.06101v1)在低中数据档出现非单调切片，说明数据选择与原student基线须一起保留，不建立普遍“谷底”定律。按有限tests过/不过分别选数据时，两组还可能在题目、难度、长度与推理格式上不同；错误集的局部收益接近正确集，不证明错误标签无害、逐步推理可靠或真实等效。应绑定teacher/去重、同题配对、筛选tests、监督位置和完整更新预算，另验真实执行及旧能力；更多teacher生成、失败筛选、训练和全部held-out运行均费。人口、格式或净质量失配时，保原IT、verified SFT和匹配token/update对照，不由更多think标签、错误代码相近点估计或简单课程批准可靠代码与净降费。
+
+<!-- source-family:SF-2025-ARXIV-2510-06101 -->
+
+终端 Agent 的可教性还要落到学生被监督生成了哪种交互，而不只看教师排名或成功终态。保留“检查当前文件与目录→修改或执行→观察结果”的完整轨迹时，环境输出可以是后续动作的条件，主动请求观察的命令则是另一份行为 target；前者仍可见，不等于学生已学会产生后者。[受限同题终端对照](https://arxiv.org/html/2606.03461v1#S4.SS3)在保留原 turn 与终端输出的条件下，仅屏蔽纯观察 turn 的生成监督，两个学生规模的 held-out 任务分均下降。这支持把取证行为纳入 demonstration 合同，而不是把“已有工具反馈”当作删除观察动作监督的充分理由。
+
+这种监督选择不能由命令数量自签正确性。按先前观察与后续动作的路径关系定义的 TOR，只能提议轨迹选择，不证明观察必要、充分或推理忠实；针对性屏蔽若连带移除 mixed turn 的动作监督，也不能把全部差额归给纯观察。更长、更多错误恢复或更高 TOR 均不是通用质量证书，失败轨迹的价值还依赖学生与任务人口。应绑定任务、harness、teacher/student、可见历史、监督位置与验证器，分别看独立任务收益和有效 token/更新预算；任务合成、教师采样、命令分类、完整上下文训练与回归都计费。代理失准、监督删减或部署行为回归时，保留经核验的完整交互示范、原 student 与独立 outcome 检查，不以较少轨迹条数批准总成本更低或自主执行可靠。<!-- source-family:SF-2026-ARXIV-2606-03461 -->
+
+程序teacher的可教性还应把“问什么、怎样更新状态、怎样由状态作答”分开，而不只复制强teacher的动作序列。[一条受限Bayesian蒸馏对照](https://arxiv.org/html/2611.01245v1)用已知latent空间与likelihood生成查询和belief，把学生自己的history交给外部readout，或给定teacher查询再让学生作答，以定位信息获取与终答读取的瓶颈；可执行的belief摘要也可作为assistant监督，使状态更新成为训练target，而不是把环境反馈已可见当作学生已会使用它。摘要只是所给程序的状态，不认证模型内部Bayesian推断；更精确的teacher也可能更难模仿，显式scratchpad并非每个任务都受益，局部记账错误还会丢失正确候选并重复耗尽预算。应分别验query质量、状态/复制一致性、readout与独立终答，再验跨任务迁移；原对照未获得后者，短视EIG也不等最终效用最优。任务模型与合成轨迹、teacher推断/查询搜索、额外scratchpad tokens、SFT及全部评估都付费，支持空间、状态可靠性或总预算不合时，保留已核程序readout、完整交互监督和原student，不由更低模仿loss或更强teacher排名签发通用主动推理。
+<!-- source-family:SF-2026-ARXIV-2611-01245 -->
+
+若发布teacher对任务很强、固定student却难以消费其输出，还可以先准备另一份专供蒸馏的teacher，而不只更换student目标。一条[受限视觉蒸馏分支](https://arxiv.org/html/2506.23041v1)保留attention路径，降低各层MLP输出相对权重并提高skip权重，再以扰动邻域的训练目标适配teacher，最后让student学习其输出。它允许teacher本身得分下降而student改善，但不由此证明teacher已恢复真实输入信息：像素重建和激活聚类只是所选表示/decoder下的代理，不是精确互信息或因果机制。应保存原teacher、重权/适配版本、搜索与student配对，并在独立任务上同时比较原student、普通teacher蒸馏和新teacher蒸馏；多checkpoint各训student再择优也须计入预算。teacher额外梯度、proxy训练、全部选择和蒸馏全付费，较小目标数据与部分任务仍可反退；净收益不稳时，保留原teacher/普通KD或原student，不把教师独立排名、更低重建误差或局部重权签发普遍可教性。
+<!-- source-family:SF-2025-ARXIV-2506-23041 -->
+
+Teacher的能力排名之外，还应区分它相对student Base新增了哪些分布偏好。固定同一大teacher起点，比较其Base、SFT和RLVR快照；还可将后训练前后的log-prob差加到student Base上，构成只转移该增量的归一监督分支。[受限OPD对照](https://arxiv.org/html/2610.25651v1#S4.SS2)显示这会改变目标学习与OOD保持的取舍，但低OOD/目标JS比既不等目标学好，也不是无遗忘证书；JS只在冻结的有限prefix人口上测量，不能由相关性授整个能力空间安全。Teacher的响应习惯还会遇到student支集限制，首位偏好在TopK外时只传负反馈可妨碍学习；去首位信号有局部收益也有反退，不应变成统一recipe。原teacher训练、全部分布前向、student rollout、支集处理和独立新旧任务回归都付费，相同epoch不代表全链等预算。增量迁移、支集或质量不合时，保留原student、已验teacher与verified targets，不让更强teacher或更低分布漂移单独决定采用。<!-- source-family:SF-2026-ARXIV-2610-25651 -->
+
+监督构造还可以让 student 先判断自己需要多少 teacher 前缀。完整长轨迹最容易保存推导，却可能混入 student 无法利用的后段探索；一条分支按句切分 teacher trace，以 student 的 ENOUGH/NOT_ENOUGH 判断二分选择前缀，再让同一 student 在该前缀条件下补全，只保留最终答案通过 gold 检查的 `prefix + continuation` 作 SFT target。这不同于只监督截断 trace 或屏蔽 loss 位置：被保留的 teacher 前缀与 student 补全共同成为新演示。Self-judge 只提议边界，答案过滤也不验证每步推导；若判断不单调，二分结果不能称为最短 sufficient prefix 证书。<!-- source-family:SF-2026-ARXIV-2601-10064 -->
+
+构造新 target 要支付 teacher、前缀判断、补全和答案筛选成本，失败样本的丢弃还改变训练人口。P-ALIGN 的受限数学任务与两个 7/8B student 中，只用 teacher prefix 或只用 student continuation 会退步；固定前缀变长对较难题有益、对较易题却可有害，说明边界依赖任务和 student，而不是“越短越好”。搜索比线性扫描快不等于 serving 加速，最终 target 较短也不证明总训练降本；小 student 的判断能力、gold 可靠性和不确定性仍须另测。边界判断失稳、筛选覆盖不足或准备预算不划算时，完整 verified CoT、可核的固定前缀或原 student 继续成立。[必要接口与反侧](https://arxiv.org/html/2601.10064v1)见 §3.2、§5.2–5.3 和 Limitations。
+
+另一种边界选择不请求 teacher 前缀，而从 student 初始化自身产生的成功轨迹里保留最早正确回答结论的前缀，再以它做监督。[STOP 的受限离线构造](https://arxiv.org/html/2605.13165v1)先按规则切节点，借 ground truth 与标注模型判哪些节点真正回答了问题；树结构主要用于事后分析，不是部署时可读取的正确性 oracle。这里的最早只相对既定切分与标注，不保证逻辑充分或未知答案时可无损停止，初始化 self-trace 也不使后续 SFT 全程严格 on-policy。标注错误可进入 target，后到修订改变正确结论的标注措辞仍保留 gold，不能倒填成首发已有的线上能力。作者不同监督源的 epoch 预算不一，部分难题/模型与未剪轨迹或原模型相比退步，正文与附录的局部数值也不拼成独立显著性。Best-of-K 生成、gold/节点标注、训练与完整推理均付费；标注支持、任务质量或净预算失配时，保留完整 verified trace、原 student 或经校准的显式 verifier，不由较短输出批准可部署 stopping 或普遍加速。<!-- source-family:SF-2026-ARXIV-2605-13165 -->
+
+候选监督也不必只来自现成teacher或同一模型的多次采样：先从共同起点训练一份短链模型，再在它与原长链模型的兼容参数之间取有限插值点，各自生成同题答案，用已知答案筛选后，把所选完整链和答案交回单模型SFT。[DART的受限分支](https://arxiv.org/html/2511.01170v1#S3)改变的是离线候选producer，部署不必保留整份插值池；但参数的线性组合不保证行为、正确率或逐题长度线性，更不把正确终答认证为每步推导忠实。两端起点/tokenizer、插值系数、生成配置、全部候选与选中target须共同保存，没有正确候选的题不能在报告中静默消失。<!-- source-family:SF-2025-ARXIV-2511-01170 -->
+
+选择偏向短链的插值点，与直接比较每份已生成正确链的实际token数，是两种不同selector；平均长度随系数下降，也不能证明某题选到了最短充分推理。[后到版本的选择式](https://arxiv.org/html/2511.01170v2#S3.SS4)把原稿印式的min改成与文字一致的max，只解决这项定义冲突，不授未知答案时的最优停止。应冻结实际规则，分别验正确率、链长和完整输出长度；teacher压缩、两端训练、融合/加载、全部候选与gold筛选、最终SFT和独立回归都计费，少reasoning tokens不等服务提速。兼容性、候选覆盖或净质量失配时，保留普通verified demonstrations、完整链与原student，不由SFT名称、一个参数旋钮或较短输出批准普遍稳定、无损与最小计算。
+
+Teacher 的选择还可以沿已保存的训练轨迹变化，而不必修改发布 teacher。一条分支从 teacher SFT checkpoints 中动态选择目标：同时衡量其与最佳 teacher、当前 student 输出分布的 KL 距离；再用固定 student-SFT anchor 与所选 teacher 在 gold sequence 上的 loss ratio，经 sigmoid 提议 teacher-KL 与 gold-CE 的混合权重。[Scheduled Checkpoint Distillation 的接口](https://arxiv.org/html/2601.10114v1)因此分别控制“本阶段跟哪个 teacher”和“本样本跟 teacher 还是 gold”。后一个 student anchor 固定，不是当前训练 student 的在线 loss；KL 代替 risk 差是启发式，也不由学生优势减教师优势的分解恒等式证明学生必然超越 teacher。<!-- source-family:SF-2026-ARXIV-2601-10114 -->
+
+动态选择增加 checkpoint pool、probe forward、目标切换与固定 anchor scoring 成本。Llama 8B→3B、A800 80GB 的局部对照匹配基础调度与训练步数，但未披露完整 probe/GPU 时间；SCD 在 JMMLU 和 RRTNM 低于固定 checkpoint 顺序，加入自适应权重后 CRADE 也低于 SCD，平均分仍未超过 teacher。最佳 student checkpoint 的选择人口和 seed 不明，无完整 AW-only factorial，不能把全部净收益单独归于权重。gold、checkpoint 距离或预算不稳时保留最佳固定 teacher、固定 checkpoint schedule 与原 student；下一条发布方校准分支则改变 teacher 本身，不能与这里的目标选择混为同一机制。
+
+历史教师也可以共同参与一次监督，而不是每阶段只选一个快照：先用固定 validation labels 给旧 checkpoints 排序，再按每份 correct-example set 相对已选集合新增的覆盖量，为其预测分布配权，最后与 gold cross-entropy 混合。这种增量覆盖只是在该标签人口中分配教师权重，不认证每个预测为真；只有标签、覆盖集合与旧教师相对顺序保持时，零新增覆盖才支持永久去掉一份教师。[VISTA的有限分类对照](https://arxiv.org/html/2604.12044v1)保留这份条件，不能把 raw integer count 与归一化 threshold 混成精确剪枝 recipe；Light 的所测质量仍略退，较少 checkpoints 也不等较少显存 bytes 或全训练时间。历史预测存储、validation评分、混合权重选择、训练和旧任务回归都付费；任务、标签或排序变化时重新计算覆盖，保留原固定教师、gold监督或完整候选池，不把静态分类覆盖结论外推为非静态LLM任务的无损剪枝。<!-- source-family:SF-2026-ARXIV-2604-12044 -->
+
+目标选择也可由部署 reasoning mode 的预算来分区，而非只按当前 student 与 checkpoint 的距离选择一个 teacher：先在较宽预算下训练，再逐阶段压缩预算、保存对应 teacher；整合时均匀采样 mode，让 student 在该 mode 下生成 prefix，再由该预算对应的 teacher 在同一 prefix 上提供 next-token 监督。Teacher identity 因而同时绑定预算、checkpoint 与条件采样人口，不能把多个目标混成无身份的平均；merge 初始化也不是这些监督调用的替代。[ORBIT exact-v1](https://arxiv.org/html/2601.08310v1) 的有限对照支持这个分工，但一次压缩循环不认证全 Pareto frontier，mode 提示不提供线上 hard-budget 保证；同 merge 初始化的 offline 蒸馏与 on-policy 分支稳定性/收敛相近，不授后者普遍更稳或 mode 越大必然更准。教师准备、阶段 RL、merge、student rollout、逐 mode teacher forward 与训练均付费，图中对齐 tokens/samples 不等全链总费用匹配。Mode 条件、教师覆盖或 held-out 质量失配时，保留固定 teacher、已验证 offline trace 与原 student，预算执行仍由独立推理 consumer 验收。<!-- source-family:SF-2026-ARXIV-2601-08310 -->
+
+蒸馏权重还存在一个可以精确分析、但不能直接推广到 LLM KL 的边界：同一设计矩阵 `X`、相同正 ridge penalty `λ` 和平方损失下，teacher与pure-distilled fit构成affine路径 `(1−ξ)f_teacher+ξ f_PD`，`ξ`可以为负，因为两项权重之和仍为1，目标的正定二次Hessian没有改变。[有限ridge结果](https://arxiv.org/html/2602.17565v1#S2)以teacher/PD的残差风险与相关项决定oracle最优权重；两预测一致时无收益，固定λ的oracle可选原teacher不变，也不证明严格胜过已调优的最佳ridge。负ξ可纠正过度shrinkage，不是给任意非线性网络、概率target或KL项使用负权的许可证。它进一步用两次fit的GCV残差和degrees-of-freedom估计权重，省去逐ξ重训，却仍要付PD拟合、trace/求解和数值检查费；比值分母接近零须稳定化或回退固定混合。GCV一致性依赖IID、有界谱/矩、比例渐近和同分布测试；oracle有限恒等式允许OOD，不等训练数据估计器已认证OOD风险。原UCI与冻结ResNet特征的ridge实验只支持该局部分支，不能自签生成式self-distillation。分布、损失或线性接口不满足时，保留独立held-out调参、固定非负混合或原student，不以训练代理下降替代实际效用。<!-- source-family:SF-2026-ARXIV-2602-17565 -->
+
+校正蒸馏target时，还须声明它是否依赖正在更新的student，而不能只称teacher已冻结。若用source与student的预测差去修正另一proxy，source/student一致时这项差可为零，即使proxy任意错误；这不是proxy误差的可识别估计。[TimePD的受限反侧](https://arxiv.org/html/2510.05589v1#S3)提示，应分别保存三路输出、校正方向/系数及stop-gradient身份：对依赖student的target两侧都反传，与先detach修后target再拟合，得到不同梯度，特殊系数还可消掉student的更新；原式与算法未闭时不私补完整执行配方。相同预测或扰动一致不认证去噪/跨域不变，source-free也只排除再读原source数据，不自动排除target标签、教师参数或外部信息。三模型前向/驻留、梯度或Jacobian正则、选参训练和独立标签/误差回归都付费；校正资格、数值或真实质量不稳时，保原固定teacher、可信监督和未经该校正的student，不由代理共识、较低蒸馏loss批准真值、无监督适应或隐私。
+
+<!-- source-family:SF-2025-ARXIV-2510-05589 -->
+
+固定监督源还可以把干净输入与扰动输入接到同一份目标，而不让两个当前预测互相追赶。一条[受限迁移鲁棒化分支](https://arxiv.org/html/2511.11009v1#S3.SS4)先用有标签source与无标签target训练迁移teacher，再冻结它：student在扰动target上的预测拟合teacher的干净输出，在干净target上另保持feature与预测一致。这样移走的是teacher随robustification更新的反馈，不是让student的两份梯度独立。教师对真实target的误差仍留在风险界中；低entropy只增加其监督权重，不赋予无标签预测真值，错误且自信的teacher也可能被稳定继承。
+
+阶段分离的验收因此应同时比较干净能力、指定扰动下的结果与冻结teacher本身，而不能只看两路输出更接近。用整个无标签target集适配后再在同集测量，是transductive支持，不认证新图像或未知攻击；训练用pseudo-label造扰动与测试用真实label的权限亦须分开。原文承认teacher近似和known-attack条件，局部干净退步及跨攻击反侧不能被“理论保证”抹掉；打印更新/扰动参数未闭时，不私补成完整可执行配方。原迁移训练、双模型驻留与前向、所有攻击内步/后训练及独立clean/robust回归均付费，on-the-fly不是瞬时免训练。teacher支持、实际攻击或净质量不合时，保留原迁移checkpoint、可信监督/普通蒸馏与独立发布检查，不由较小一致性loss批准普遍无损鲁棒或实时安全防火墙。
+
+<!-- source-family:SF-2025-ARXIV-2511-11009 -->
+
+Teacher 也不一定是固定的监督源。如果发布方同时关心任务效用和 student 是否容易复制，可以先冻结原 teacher 与校准目标，再单独更新一个待发布 teacher：任务 reward 维持其行为价值，回到原分布的 KL 项限制漂移，兼容性项则调整其输出对特定 student 的可教性。兼容性项符号改变会导向相反选择，因此它是 teacher 版本与发布策略的控制变量，不是 student loss 里的普通超参数；校准完成后仍要另训 student 并分别验收 teacher 效用与 student 学习结果。<!-- source-family:SF-2026-ARXIV-2604-18963 -->
+
+这种 teacher 校准要支付额外模型更新、proxy 选择与后续蒸馏成本，还可能为了降低可教性牺牲任务效用。跨 tokenizer 的 sequence score 可以各自评估同一生成文本，但不等于 token 概率逐项可比；受测错误轨迹与有限模型结果也不证明任意外部 student 无法蒸馏，更不构成通用知识产权保护。若发布效用、版本约束或校准目标不稳，保留原 teacher、普通蒸馏与独立访问控制仍是合理选择；不能把“难蒸馏”替代安全或授权边界。
+
+Teacher的可教性还取决于它在哪些状态提供监督：让student自己采样prefix消除了部分训练—生成暴露差，却不会自动使teacher善于接续这些可能出错的状态。一条受限准备路径先采集student的不同长度prefix，只把teacher续写部分当RL action，以可验证终答奖励适配teacher，再冻结它供原OPD使用；prefix是条件，不是要模仿的错误示范，gold也不进入后续蒸馏context。[SPTA的匹配控制](https://arxiv.org/html/2611.03133v1)区分了clean任务teacher-RL和prefix条件适配，但恢复终答更准不证明逐token target已校准，缺同长度teacher/其他模型prefix控制也不识别学生来源的唯一作用。独立解题与条件恢复须分验，原对照中前者可退；按完整rollout未来长度截取prefix，亦不能未经同prefix测量就假定student自续精度恒等clean基线。采样、被舍弃rollout、teacher适配、全部OPD与验证均计费，刷新prefix同时继续训练不算免费独立增益。教师恢复、原能力或净预算失稳时，保原teacher、已验prefix筛选/普通OPD或直接可信监督，不让更强独立teacher或一个恢复均值批准通用蒸馏可靠性。
+<!-- source-family:SF-2026-ARXIV-2611-03133 -->
+
+同一student的稀疏标签预算还可先用于训练较强teacher，再以forward-KL warmup把student接到可学习区域，随后在student自有prefix做OPD，最后另验是否还需要student RL。[有限数学对照](https://arxiv.org/html/2605.12483v1#S5)支持这条上游reward与下游dense监督的条件分工，却不证明标签永远应全部上移：部分切片OPD-only更好，student继续RL仍可能补teacher偏差。固定student与标签数不是匹配teacher训练/所有rollout的总compute，SE也不是训练种子不确定性。Teacher RL、两阶段桥、词表概率与后续RL均付费，KL小不等原能力无损；teacher转移不良、warmup/预算或独立质量失配时，保留直接student RL、普通SFT/OPD及原checkpoint，不从局部数据分配排序推出普适upstream原则。<!-- source-family:SF-2026-ARXIV-2605-12483 -->
+
+同一模型的跨模态条件也可以构成监督两支，但不能把各自生成的轨迹按 token 序号硬对齐。先由 audio-conditioned student 采样轨迹 `y`，再在同一个 `y_<t` 上，分别计算 audio 与对应 text 条件下的 next-token 分布；两支使用同一词表与模型，却拥有不同输入条件。这样比较的是 student 实际访问状态上的条件差异，不是“两种答案意思接近”就具有逐 token 对应，也不是换一个更强 teacher。Prefix provenance、输入配对、KL方向与目标分支更新规则须一起保存；文本分支提供监督而非事实真值。<!-- source-family:SF-2026-ARXIV-2601-16547 -->
+
+高 divergence 位置与早期位置可获得更大监督权重，但 KL 大不等于语义关键，token 对齐也不等于终局答案正确。[CORD exact-v1 §3.2–3.5/§4](https://arxiv.org/html/2601.16547v1) 的有限音频推理实验支持这一接口及局部 collapse 反侧，不认证所有音频能力无损；对应文本、双条件 forward、rollout 与可能的 sequence judge 都有成本，文本目标是否 stop-gradient 也不能从共享参数公式猜出。输入不是语义对应、目标分支不可靠或音频能力回归时，应回退配对 SFT、普通蒸馏或未更新 checkpoint，分别验收模态 utility 与最终任务结果。
+
+Teacher权重冻结，也不意味着监督仍来自独立的原语言路径。视觉语言适配中，可让原LM的text queries逐层读取student产生的multimodal K/V，以共享记忆提供vision-conditioned监督，再按数据来源决定是否采用该teacher信号；此时memory provenance、层坐标与来源资格须进入objective身份，teacher和student的一致不能作为独立真值。[受限选择性蒸馏对照](https://arxiv.org/html/2604.00829v1)支持这个无部署新增adapter的训练分支，却同时改变uniform/selective的权重与温度，不能把净差额全归于选择器；OCR、DocVQA及部分语言任务仍退步。部署撤去teacher不消除训练中的双模型forward、activation与memory费用。来源信号失配或模态/语言回归时，保留原student、可靠配对SFT或经单独验收的统一KD，不从语言平均恢复推出全部能力保留。<!-- source-family:SF-2026-ARXIV-2604-00829 -->
+
 ### 协作构造样本需要逐 Span 的生成责任与回滚边界
 
 完整 teacher demonstration 在风格与能力分布相容时简单可靠；两者错配时，可以在同一 committed prefix 上让 student 生成 style span、teacher 生成 capability span，由 boundary predictor 检出跨界后回滚，再移交 producer，最终答案仍由 student 生成。这个接口改变的是 SFT 样本怎样被构造，而不是只给完成后的文本标一个 teacher 名；producer revision、局部责任标签、边界判断、撤销规则和最终答案来源应与监督 artifact 一起保存。
@@ -623,95 +904,19 @@ teacher 的 style/capability 标注是训练来源，不是客观可分的因果
 
 这种选择仍依赖共同base、局部top-k support和阈值，增加各teacher、base的前向与metric成本。低entropy可以只是某teacher固有尺度较小，支持交集过窄又可能排掉有用差异；作者有限同family实验也有单指标和消融反退。相同步数、每token费用与整段训练成本应分别报告，跨domain routing mass不能替代独立质量证据。Base不可比、支持失配或质量回归时，domain-label单teacher、均匀聚合与现有debate路径继续成立，不把label-free routing称作通用专长或真值oracle。[方法与反例](https://arxiv.org/html/2609.30837v1) <!-- source-family:SF-2026-ARXIV-2609-30837 -->
 
+选定教师和权重，只确定了当前 loss 的监督，并不确定这一步的参数改动。域内按 token 平均仍会让长回复取得更大份额；多教师分别得到的梯度即使不相似，也可能因共用 Adam 的历史动量，让模拟更新看上去同向。诊断时固定学生参数、前缀人口与 optimizer 状态，先比较原梯度，再把实际一步更新与同状态下零当前梯度的更新相减，区分本批监督新增的作用与历史推动。[有限多教师对照](https://arxiv.org/html/2610.02179v1#S4.SS2)中，原本同向的更新在扣除历史基线后近乎不相关；换成共同输入时相似度又改变，说明输入人口也不能忽略。这个局部控制不证明哪种 optimizer 普遍更好；保回复上限、各域质量、尾部监督及完整训练成本，数值或各域结果不稳定时保已验证的权重和 optimizer。<!-- source-family:SF-2026-ARXIV-2610-02179 -->
+
 已合并 specialist 参数时，行为差距也不一定代表仍有能力值得迁移：student 可能在指定 verifier 与人口上已追平 teacher，却仍保持非零 token 分歧。另一分支固定 teacher 的校准得分，用现有 student rollouts 的 verifier 结果维护各 domain 能力 EMA、初始 headroom 与历史最佳；剩余能力差控制监督强度，估计退步时再有界增强，同时另按 response-token 份额处理长度差。[CA-MOPD 的有限当前对照](https://arxiv.org/html/2610.26950v2#S3)保留 teacher 的原 token 方向，不令 domain 均值取得逐 token 真值。Teacher 校准与变化 training batch 不完全同分布，historical max 又可能放大噪声；主要收益中 merge 初始化很强，分配最多的 code 仍退步，guard 重建也不是独立消融。校准、verifier、状态保存与全部 teacher 前向均付费，调低 weight 并未跳过 teacher 计算；能力估计、已知 domain 路由或独立回归失配时，保留固定 teacher、token-share 平衡、原 merge 或已验证 student，不由低分歧/小 headroom 宣布能力饱和、无遗忘或自动降本。<!-- source-family:SF-2026-ARXIV-2610-26950 -->
+
+专家参数也可以持续参与蒸馏的更新路径，而不只提供合并初始化：将模块权重概念上写成W=B+Σα_kτ_k，冻结同基座专家的task vectors，同时训练完整B与混合系数α。一条[受限多教师OPD分支](https://arxiv.org/html/2611.03953v1#S3)让同一student loss的梯度既更新自由权重，又以与τ的内积更新系数；所有域共同决定每个系数，不是各专家只控制本域。因B仍自由，模型不被困在冻结专家的affine span，新增的是优化偏置而非更大的模型类，也不是仅学习一份静态merge比例。
+
+实现还须绑定两路optimizer与实际materialization：原文保存完整W、同一pre-update梯度分别形成两路更新，再加系数引起的增量；与显式优化B的等价依赖zero decay，纯SGD的低rank预条件解释不能直接移给Adam与独立clipping。系数单训与权重单训都不等共同训练，有限四域中仍有分项反退，较细系数也不总更好。专家checkpoint/τ流式读取、全部teacher与student rollout、两路状态及新旧域回归均计费，少系数不等少完整训练状态；坐标、domain路由或净质量预算不合时，保固定merge初始化的OPD、普通student或独立专家，不由方向可学、平均recovery或静态导出批准全域无损与普遍加速。<!-- source-family:SF-2026-ARXIV-2611-03953 -->
 
 多模型学习也不必只把能力合入一个student：可让两个待交付policy轮流生成自身rollout，以当前成功路径和同伴critique条件化self-teacher，再把监督送回各自原prefix。[受限双向蒸馏分支](https://arxiv.org/html/2606.14368v1#S3)按独立验证人口上的相对能力缺口决定同伴本轮是否提供反馈，未过门时退回单模型自蒸馏；这限制反馈资格，不把domain均值或问题中出现的anchor词认证为逐题真值。双方会随训练改变，必须共同保存tutor快照、更新顺序、反馈过滤和验证人口，并分别回归每个policy的各域能力，不能由合并均值上升掩盖原强域退步。该交互只在训练中发生，不要求部署双方继续协作；全部成功判定、两份rollout、peer/self-teacher调用、校准和checkpoint交换都计费。反馈、快照或任何一侧质量失配时，保留冻结teacher、独立自蒸馏与原policy，不由有限任务上的mutual improvement批准普遍Pareto安全、免外部监督或无遗忘。
 <!-- source-family:SF-2026-ARXIV-2606-14368 -->
 
-#### Self-distillation 也可以改变 Target Distribution
-
-Frozen model 若按自己的原分布采样，再对这些样本做交叉熵，理想期望下没有新的分布目标；有限样本仍会产生噪声，
-不能把它当作可靠的自我纠错。对生成 logits 使用 non-unit temperature 与 truncation 后再采样，才显式定义了
-不同的 self-target distribution，随后通过 SFT 改变参数；serving decode policy 仍是另一个独立选择：
-
-```text
-base checkpoint + prompt pool
-→ target sampling policy (temperature / truncation)
-→ raw generated demonstrations
-→ SFT parameter update
-→ separately selected serving sampling policy
-```
-
-这条分支希望在“必须锁定”的位置压低干扰尾部，同时在确有多种有效下一步的分叉保留探索；但哪些位置是 lock/fork
-并无外部真值，训练采样的支持集若先删掉有效路径，后续温度也不能恢复。它省去强 teacher、样本正确性过滤和在线
-verifier，却仍支付 generation 与训练成本，并可能把错误代码、sampling artifact 与 benchmark-specific diversity 固化
-进权重。Plain on-policy self-training、external teacher 和 verified data 在高风险或可获得可靠 verifier 时仍成立。
-[exact-v1](https://arxiv.org/pdf/2604.01193v1)的作者实验只支持其五模型、代码任务与披露采样/训练合同，不构成无监督
-“自我改进”的通用证明。<!-- source-family:SF-2026-ARXIV-2604-01193 -->
-
-采样分布偏离基座，也不预先决定自训练该沿哪个方向采用：还可固定基座与一次采样law，生成合成集后作短程self-finetune，得到参数位移delta，再从同一基座提出`theta_new = theta_base - w * delta`的负向候选。[一条受限生成模型分支](https://arxiv.org/html/2510.03597v1#S3)改变的是训练后参数产物，不是部署时两个模型共同guidance，也不是反转每步optimizer。只有该实际位移相对真实目标的方向与步幅合适时才可能改善；低温、mode seeking或相同base本身不决定符号，真实多步/自适应更新也不能直接继承理想小步保证。基座、sampler、合成集、更新和外推尺度须共同绑定，独立检验质量与coverage；有限图像实验的FID/precision-recall取舍不授自训练必崩或普遍反向纠偏。参数合并还须保留兼容的原buffer，差分式不保证任意尺度的数值安全；合成、全部训练/checkpoint、尺度与CFG搜索及真实reference评价均付费。方向、覆盖、数值或净预算失配时，不采用外推产物，保留原基座、可信监督和已验证的普通适配，不由少量训练images-seen批准免费改进。<!-- source-family:SF-2025-ARXIV-2510-03597 -->
-
-同模型产生 target 也不必是无外部监督：student 在只有问题的条件下生成 rollout，teacher 在同一已访问 prefix 上额外读取 reference solution，再提供 detached 的词表分布或采样 token 的 log-probability correction。新增信息而非模型名字决定监督权限，teacher checkpoint、privileged context 与 student rollout 应各自绑定版本；[受限 on-policy self-distillation 实验](https://arxiv.org/html/2601.18734v1)实际固定 initial teacher，不能推成持续同步当前 policy 的自教。参考答案也不保证弱 teacher 能生成可靠指导；full-vocabulary 信号增加 logits 和峰值内存，少 rollout/较短输出下的 generated-token 降幅不等端到端训练降本，部分小模型或任务仍反退。teacher 能力或 reference 质量不足时，保留独立教师、verified targets 或既有 policy-gradient 路径，不把特权上下文蒸馏认证为零外部信息的自我纠错。<!-- source-family:SF-2026-ARXIV-2601-18734 -->
-
-同一student prefix上的teacher也可以按正在生成的语义段限制额外信息，而不始终让标准答案监督所有tokens。多模态的一条分支先生成description，再生成reasoning和answer：有效输出中，description teacher仅额外读图，后段teacher再读取问题和reference；格式不可解析时才用完整reference teacher作整段fallback。这里image-only只限定新增外部context，已有student prefix仍可携带偏差；先写description也不自动证明它忠实于图像，错误答案与格式失效还必须分开。
-
-[有限同prompt与分段消融](https://arxiv.org/html/2606.19120v1#S4)支持监督权限划分，不证明所有shortcut消失；description的answer-leakage零值在该诊断中是构造结果，wrong-answer/错图敏感率也不是完整因果归因。不同模型和任务仍有平均正确率退步，Pass@5不替单次质量，description或teacher也可能错误。额外rollout、各teacher forward、parser与完整行为回归都付费；分段、图像支持或质量不合时，保统一已核teacher、可靠targets与独立视觉反事实测试，不由结构化文字签发grounding。
-
-<!-- source-family:SF-2026-ARXIV-2606-19120 -->
-
-特权信息的形式也不必是一条参考解：可先从question与reference构造问题相关criteria，再仅在训练teacher端将这些criteria作为上下文，沿student自产prefix提供token分布，而不是先把各criterion压成一个reward。另训question→rubric生成器只是摊销这份监督制备，不使部署reasoner必须先生成rubric，也不消除原reference来源。[受限rubric蒸馏对照](https://arxiv.org/html/2606.19327v1#S3)支持此接口，但较强直接生成器与generic/随机criteria也有接近结果，故不授学习generator必要或criterion已正确；rubric可能冗余、含错，forward KL的概率覆盖不保证保留全部有效推导。全部criteria/reference制备、两阶段训练、teacher/student求值与独立质量回归均计费，不同优化steps不代表总费可比；criteria支持、teacher或收益不稳时，保reference-conditioned蒸馏、可靠scalar/verifier与原student，不由结构化准则或训练loss批准通用无遗忘。
-
-<!-- source-family:SF-2026-ARXIV-2606-19327 -->
-
-交互式蒸馏还须把on-policy拆成两层：此前action–observation历史由谁生成，以及在该历史下当前action的token前缀由谁生成；无论哪种配对，都可由带privileged guidance的冻结teacher在同一前缀提供固定监督。设两源分别为H/A∈{T,S}，联合权重w_HA决定训练人口，student-history比例w_ST+w_SS与student-prefix比例w_TS+w_SS只是边际。[受限self-distillation对照](https://arxiv.org/html/2610.31918v1)中，两边际相同的联合配对仍得不同结果，student历史配teacher动作较强不等于应删除所有SS：单独较弱的SS在混合中仍可有益。应共同保存teacher/指导、history policy、prefix policy、刷新轮次与累计配比，而不以一个on-policy标签替代分布身份；早TT/晚SS的课程结果只来自受测验证集，不认证通用比例或调度。教师未必能从错误prefix给出可靠续写，相同exercise/更新数也未匹配全部token、环境采集与teacher评分费。须另验独立任务成功与错误状态恢复；源资格、预算或质量失配时，保留可信TT示教、已验混合和原student，不把训练loss下降或更高student占比批准为部署能力。
-<!-- source-family:SF-2026-ARXIV-2610-31918 -->
-
-不需要在线教师分布时，也可先把固定专家语料改造成更接近当前模型的离线监督：每题先从原问题采样，验证通过才随机保留一条；全部失败才附参考解让同一模型重述，仍无可靠正确解就保留原专家示范，最终在原问题条件下训练。三条供给分支必须分别保存生成 checkpoint、参考条件、正确性判据与选择记录；验证筛选后的自采样并非未经条件化的原策略，重述也不是没有额外信息的自我改进。随后用停止梯度的目标 token 概率重权交叉熵，只是另一种训练目标；把混合行为分母近似为一，不能继续称作精确、无偏的 importance correction。[有限数学推理对照](https://arxiv.org/html/2509.15157v1)支持这条离线数据与权重分工，未证明平均序列概率变高就降低了完整分布偏差，更新后数据仍会陈旧，部分子分支也退步。两阶段候选、参考解与验证、重写评分、训练和独立任务回归都要付费；正确判据或参考解不可靠、能力或预算回归时，保留原专家示范、普通 SFT 或已验证的概率重权路径，不用较低训练 loss 批准持续自我改进。
-<!-- source-family:SF-2025-ARXIV-2509-15157 -->
-
-异步自蒸馏还要区分生成prefix的旧policy、当前student评分与privileged teacher身份：存下旧轨迹后重算两路分布，不会使其自动变成当前on-policy人口。[受限异步分支](https://arxiv.org/html/2610.25880v1#S4)按policy版本差拒收过旧rollout，再用teacher entropy的递减函数给已接纳token归一重权；版本差只是分布漂移代理，entropy低也不是正确性，二者均非精确importance校正。其shared-current分析与实际固定initial teacher实验须分开，不能由‘同模型’宣称teacher状态/forward免费；无接纳数据时还须等待。更大actor batch、LoRA刷新策略与生成/学习overlap共同进入吞吐差，accepted samples/s不是生成tokens/s或生命周期成本。全部拒样生成、teacher/student forward、队列、权重导出与独立质量回归都付费，过滤或重权也会牺牲吞吐与有用分支；漂移代理、监督或净预算不合时，保留同步fresh rollout、统一蒸馏权重与已核teacher，不由较新版本或更尖teacher批准无偏学习。<!-- source-family:SF-2026-ARXIV-2610-25880 -->
-
-同一反馈提高token概率，也可能只奖励跨题通用模板。可固定当前student prefix与反馈、将输入替换为同batch其他问题，估计teacher的input-generic log-prob，再从原局部优势减去其一部分。[CREDIT必要域](https://arxiv.org/html/2605.11613v1#S3.SS3)采用的是teacher-side surrogate，不是完整contrastive log-ratio；平均log与log平均不同，保留的额外surprisal也使它不等无偏互信息或因果信用。Bayesian解释要求两种forward兼容同一joint，answer-letter投影通过不证明任意中间prefix成立。较大校正强度会反退，额外contrastiveforward、teacher、rollout与选择均付费，一次小开销不授所有部署免费。负例、反馈或质量回归不可靠时，减弱/关闭校正、保留普通反馈蒸馏与可信target，不把input-specific proxy当正确性或因果根因。<!-- source-family:SF-2026-ARXIV-2605-11613 -->
-
-Teacher 的纠错信息还可以具有不同寿命：全局 reminder 跨 turn 保留，局部 reminder 只给紧接相应 observation 的下一 turn，student 则始终在没有 reminder 的同一已访问 prefix 上训练。[OPRD 的受限路径](https://arxiv.org/html/2610.21496v1)对成功轨迹使用 verified self-imitation，对失败轨迹使用 teacher 分布的反向 KL；提醒只出现一 turn，不等于 loss 也只施加于该 turn。共享 Top-K 重归一是近似分布，teacher 的定期 checkpoint 刷新也不等同持续同步当前 student。提醒构造、teacher 前向和刷新都付费，测试诊断可能有偏，局部成功不证明外部约束已经永久内化；监督或保持能力不稳时，保留可靠 target、原 on-policy 分支与 runtime 显式约束。
-<!-- source-family:SF-2026-ARXIV-2610-21496 -->
-
-多turn的privileged反馈还须与原decision context对齐，而不把整段成功后续或终局评价直接塞给每一步。可在rollout结束后读取完整interaction，将其压成逐turn诊断，再让selfteacher只在原context与对应next observation、局部hint下为原action tokens提供分布监督；部署student不读取这些future信息。压短改变监督接口，不消除privilege，也不使诊断文字、JSON confidence或无符号分布差成为真实因果credit。
-
-[HERO的有限环境对照](https://arxiv.org/html/2606.11559v1)支持局部hint分支，人审却发现hindsight泄漏、错误归因和不可用动作；mean@4不是pass@4或在线成功保证，旧能力亦有局部退步。不同rollout数、学习率与反思/EMA开销不构成总预算匹配，较少更新墙钟不能代签完整训练省费。全部环境轨迹、反思制备、双路评分/更新、人审和旧任务回归均付费；hint、动作资格或保持能力失配时保留可信next observation、普通蒸馏/verified targets与原policy，不由自教名称签零外部信息或安全改进。
-
-<!-- source-family:SF-2026-ARXIV-2606-11559 -->
-
-特权也可经视觉通道进入：student仍在原图上采样坐标，teacher在同prefix额外读取标注目标框、外围软mask与hint，再按坐标数字的重要位及teacher熵调节逐token蒸馏。它改变监督的形式和权重，不消除GT位置标签；低熵不是真值，分词后的digit也未必等价于物理误差。[GUI-SD的受限对照](https://arxiv.org/html/2605.00642v1)只验单次grounding，近one-hot的reverseKL不能直接叫普通SFT CE，筛选/改写数据、teacher前向与EMA、全部rollout和训练仍付费。特权映射、teacher质量或独立任务回归不稳时，保留可信坐标监督、普通蒸馏或RLVR及原student，不从少rollout与局部低熵批准长轨迹GUI执行。<!-- source-family:SF-2026-ARXIV-2605-00642 -->
-
-Target 的支持域也可以来自训练期轨迹，而不只由 temperature 与 truncation 决定：在有标注的视觉推理序列上，把标注轨迹中尚未经过的概念 token 集合定义为逐步收缩的窗口，只在其中对本模型的 detached logits 做归一，形成 soft target；当窗口分布的归一 entropy 较高时再混入 hard next-token 标签，最终答案仍接受普通 CE 监督。[这一受限分支](https://arxiv.org/html/2601.06803v1#S3)用训练期 future labels 决定“允许学什么”，detach 只隔离 target 一侧的梯度，既不让部署读取未来信息，也不把 soft/hard 混合认证为事实真值。原文将 `laser_end` 排除于窗口、在最后推理步之后作 deterministic phase target，但 singleton 的 entropy 归一与窗口/next-token 的字面索引仍未完整闭合，不能据此补成可执行配方。GPT-4o 合成 scanpath 无 ROI 真值，latent 同时编码候选也不等于同时执行多条真实推理；六任务中 MMStar 低于所比较的 latent baseline，定位等子任务退步，说明单点目标、verified trajectories 与外部 teacher 仍有共存理由。合成、过滤、训练和 latent/answer forward 都需计费，6/5.7 个平均输出 token 与 97.3% token 减少不是端到端 latency、并发或 SLO 证据；若窗口标签不可靠或执行边界未明确，应保留普通单点监督，不能从 NTP 必然造成语义 collapse 出发选型。<!-- source-family:SF-2026-ARXIV-2601-06803 -->
-
-自我修正还可改变被学习的 target 角色，而不只改变答案的采样分布。训练时让读取答案或测试结果的 teacher 对失败尝试提供诊断，student 一方面消费反馈再尝试，另一方面学习产生这类反馈；部署时则只从自己的已公开尝试生成自评，不再读取训练期私有答案。[交互学习的受限实验](https://arxiv.org/html/2602.16066v1#S4)支持外部反馈模式向内部 critique 的这条接口，但没有把反馈预测的单因素贡献与所有共同训练条件完全分离，不能把自评当正确性 oracle，也不等于每个任务内更新了权重。teacher 数据、反馈预测训练和部署多轮生成都需计费，错误诊断仍可能循环放大，协作数学任务上的短期适配更不证明永久知识巩固或对抗反馈下安全。无法校准自评、缺少可靠 outcome verifier 或预算不足时，保留外部教师、verified demonstrations 与不自评的原回答路径。<!-- source-family:SF-2026-ARXIV-2602-16066 -->
-
-另一种分支不是直接改变 sampling temperature，而是先用少量 correctness-defining spans 的梯度构造低秩 capability subspace，生成时临时投影各层 attention 的 K/V state，让 base policy 更倾向产生目标能力样本；投影 hooks 随生成结束移除，原模型再对验证后的 corpus 做普通 SFT。这里 base checkpoint、projected generation policy 与 generated corpus 是三个不同的版本化 artifact：subspace owner 只提出生成 bias，validator 决定样本 admission，SFT owner 才提交权重。
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-22675:start -->
-这种做法用 gradient collection、逐层 SVD、runtime hooks 与额外生成成本，换取无需永久 teacher 的定向自数据；但 gradient subspace 不是能力真值，投影后的 raw output 也不是 correctness oracle，低秩方向还可能压制与目标耦合的其他能力或放大原模型错误。若 calibration labels、subspace stability、样本验证或 capability regression 失败，应移除 hooks、丢弃该 corpus，并回退 verified external data、常规 filtered self-training 或 untouched base checkpoint。现有证据仅覆盖作者的 code、math 与 QA 设置，不证明能力可以普遍解耦成唯一低秩方向。
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-22675:end -->
-
-当 student 与 teacher 的容量、目标或输出风格差距过大时，直接模仿最强 teacher 可能产生不可学的
-soft targets、过长 reasoning 或与 student inductive bias 不匹配的行为。一个可选演进是 cascade：
-先从较近的 parent checkpoint prune 到目标 shape，完成 distillation 后再把 child 作为下一尺寸的
-teacher，逐级缩小 capacity gap。
-
-```text
-large parent
-→ prune to nearby shape
-→ distill and validate
-→ use validated child as next teacher
-→ branch into instruct / reasoning post-training
-```
-
-它用更多 lineage、阶段和评估成本，换取更平滑的知识/行为转移；也会累积 teacher bias、pruning
-误差和错误目标。独立从零训练在数据充分、需要不同 architecture 或不希望继承 teacher 偏差时仍然
-成立。Mistral 的后续 Ministral 3 报告为这条机制提供了作者实验，其中“pretraining teacher 更强
-未必更好、post-training teacher strength 又可能有益”只能视为其设置下的 sensitivity evidence，
-不能升级为通用配方，也不能倒写成 2025 Mistral 3 release 已公开的完整训练机制。
+比较蒸馏与RL的效率，先要固定究竟在生产哪份能力产物。每token的dense反馈要支付teacher评分，回复变长还会放大后续全部费用，较少rollout或optimizer step因此不保证较少FLOPs。若teacher就是同一student已经训练出的单域GRPO checkpoint，把它重新蒸馏回起点即使distillation阶段极快，也已经先付成本得到了目标模型；这种倍率不能当整条训练更省。多域则可能需要另一份产物：各自擅长不同任务的specialists都不能单独服务共同目标，合并后的student新增了组合价值，此时才应把全部expert训练加distillation与joint-RL同目标比较。一组受限vanilla top16 reverse-KL实验支持这条成本边界，而不否定其他divergence、trajectory设计或异步实现；名义矩阵FLOPs也不等墙钟。Teacher历史/大小、生成长度、数据与rollout预算、最终各域质量和全流程成本须共同报告，净效用未胜时保joint RL、固定teacher或原已有模型，不从distill-only倍率签发通用降本。[08453 §3–6/Limitations](https://arxiv.org/html/2611.08453v1)
+<!-- source-family:SF-2026-ARXIV-2611-08453 -->
 
 ### Rollout-conditioned Distillation 应按证据归因，而不是整段照抄
 
@@ -773,7 +978,8 @@ sparse-feedback 边界。现有证据只支持受测 Qwen3 students、固定 tea
 SWE-Bench Verified，不能证明跨 Agent domain 或高风险代码自动发布。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12913:end -->
 
-混合 occupancy 内部，还可让整轮动作的实际生产者决定蒸馏方向：在 turn 边界抽取 teacher 或 student，执行该轮动作并接回环境 observation；teacher 轮按 KL(T||S) 学示范，student 轮按 KL(S||T) 约束自己的输出。[受限多轮对照](https://arxiv.org/html/2606.15912v1#S3)把这种配对与随训练退至零的接管概率结合，最后再在纯 student rollout 上训练。中途的 history 仍由此前两类动作共同形成，不能将每个 student 轮当作纯 student occupancy，或把混合状态简单拆成两份独立轨迹；teacher 的高概率也不授动作正确性。固定混合率提高 partial score 时还可能降低整任务成功，cosine 或两种 KL 的局部优势并非通用最优。教师评分与接管生成、环境交互、history 裁切和完整训练验证均付费，局部墙钟曲线不认证所有任务提速；状态支持、教师质量或预算不合时，保留可信离线示范、较弱 DAgger 或纯 student OPD，并由真实 outcome 而非较低 KL 验收。
+混合 occupancy 内部，还可让整轮动作的实际生产者决定蒸馏方向：在 turn 边界抽取 teacher 或 student，执行该轮动作并接回环境 observation；teacher 轮按 KL(T||S) 学示范，student 轮按 KL(S||T) 约束自己的输出。[受限多轮对照](https://arxiv.org/html/2606.15912v1#S3)把这种配对与随训练退至零的接管概率结合，最后再在纯 student rollout 上训练。中途的 history 仍由此前两类动作共同形成，不能将每个 student 轮当作纯 student occupancy，或把混合状态简单拆成两份独立轨迹；teacher 的高概率也不授动作正确性。固定混合率提高 partial score 时还可能降低整任务成功，cosine 或两种 KL 的局部优势并非通用最优。教师评分与接管生成、环境交互、history 裁切和完整训练验证均付费，局部墙钟曲线不认证所有任务提速；状态支持、教师质量或预算不合时，保留可信离线示范、较弱 DAgger 或纯 student OPD，并由真实 outcome 而非较低 KL 验收。信息注入还会暴露不同于恢复部署错误的冷启动：在同一已采prefix上，reverse-KL对student极低概率token的直接logit信号可很弱，改forward-KL也不自动让后继目标prefix被访问。[受限对照](https://arxiv.org/html/2611.00852v1#S4)因此把训练loss与rollout来源分别设控制，再让停止梯度的token分歧门同时混合teacher采样与两种KL；这里改变的是信息曝光与局部更新，不是原RKL有不同最优点、目标永远学不会或teacher内容已获事实认证。双engine驻留和新增teacher采样均付费，有限同epoch/更短输出的步时接近也不授净省；新知识支持、teacher质量或预算失配时，保可信teacher-forced目标、已验混合或纯student路径，并另验完整closed-book与旧能力。
+<!-- source-family:SF-2026-ARXIV-2611-00852 -->
 
 <!-- source-family:SF-2026-ARXIV-2606-15912 -->
 
@@ -786,6 +992,12 @@ Teacher 能从失败状态接管并完成任务，也不保证它在没有成功
 [R2S 的受限对照](https://arxiv.org/html/2610.28586v1#S4)支持这条接口，但接管筛选不是正确性 oracle：不用 task reward scalar 仍可能读取环境 completion 信号或依赖 LLM judge；额外筛选数据本身也解释部分收益。挖掘、环境恢复、多次 teacher 接管、privileged scoring 和 teacher 训练都须计费，相同 student 更新步数不等总预算相同。证据限同一家族模型的三个 text-agent 环境，单次训练的重复采样也不能替代 training-seed 不确定性；不可恢复状态、选择器不可靠或净收益失配时，保留原 teacher、经核验的演示监督与原 student，不把教师行动成功、较低 KL 或新 scorer 分数当作真实 outcome 验收。<!-- source-family:SF-2026-ARXIV-2610-28586 -->
 
 不改变student rollout或修teacher评分器，也可先选择哪些回合值得蒸馏：对parser/环境明确失败保强监督，对可执行但含糊的动作另让teacher提出skip、弱或强纠正，再以该teacher在student prefix上的token分布锐度调节同轮权重。[受限选择性OPD分支](https://arxiv.org/html/2606.19659v1#S3)把纠正需求与教师信号可信度作为两个代理，既不把可执行当任务成功，也不把较尖分布当已校准的正确率；teacher只提监督，不接管环境动作。选择后还须与总体loss尺度分责：按全部student tokens与有效权重质量归一，可避免把缩小梯度混成选择收益，却不保证总噪声必降、gate接近oracle或各组件都改善。有限对照中只选干预可优于再加confidence，较强teacher与完整方案亦有任务反退，须连同原OPD和真实最终outcome验收。所有teacher评分/额外判断、student采样、归一训练与独立回归都付费，两次rollout参照也不等全调用长度和执行费相同；监督资格、尺度或净质量失配时，保普通OPD、可信示范与原student，不由更低加权loss或少监督回合批准稳定和通用能力提升。<!-- source-family:SF-2026-ARXIV-2606-19659 -->
+
+选择监督位置还可以由同一prefix下的teacher/student候选重叠决定，而不请teacher额外判断整轮是否值得纠正：若student的greedy候选或若干采样之一落在teacher top-k内，就给该位置整个分布的蒸馏loss较大权重，否则保较小权重。[受限接受门分支](https://arxiv.org/html/2510.24021v1#Sx4)因此选择的是位置上的监督强度，不是只模仿被接受的单token，也不是部署时speculative decoding的精确校正或无损加速。prefix生产者、候选采样/teacher集合、门值与KL方向须共同绑定，离线混合prefix不会因验过候选就变为纯student on-policy。
+
+接受也不等正确、低熵或真实偏好；teacher错时仍可接受，增加候选数又会改变接受率和费用。小步/Lipschitz本身不能保证每步接受率严格上升：greedy有margin时足够小步可不跨边界，拒绝位权重为零且全拒绝时亦可无梯度，未闭额外条件前不采用原单调保证。整位置loss加权、共享参数与mask也不能由未加权full-softmax平稳点等同推得同样泛化。所有离线生成、teacher验证/top-k、训练/选门和独立真任务回归均付费，少loss位置不等净训练加速；门、teacher质量或原能力失配时，保普通全位置KD/可信监督与原student，不由更高TAR或较平loss截面批准知识真值与普遍无损。
+
+<!-- source-family:SF-2025-ARXIV-2510-24021 -->
 
 若不修 teacher 评分器，也可直接改 student 的训练 target：对本轮错误尝试作尽可能小的修订，先经独立 verifier 接受，再用错/对两份完整 prefix 下的改动 span 作局部对比，另模仿 student 自己已答对的轨迹；下轮重新采样和修订，而不长期重放最初错误池。[Projected Distillation 的有限对照](https://arxiv.org/html/2610.27467v1#S3)把“保持当前访问风格”与“取得正确完整 target”折中，但最少 token 编辑只是接近 policy 的可算代理，不是求得全局最高 student likelihood 解，未改 span 也不表示共享参数被冻结。
 
@@ -805,50 +1017,6 @@ On-policy监督的总费用还可从更新轨迹减少，而不只删监督token
 
 共享一个decoder还可以同时服务检索向量读出与答案生成，却不能让两种consumer交换监督对象。一个受限分支以EOS状态表示query/passages，再用生成目标训练回答，并以query加正证据的表示对齐正确而非错误response；真正的query、passage和response须保留各自角色，不能把回答当证据段落或反过来训练。[必要对照](https://arxiv.org/html/2507.07030v1#S4.SS5)中，这项证据条件辅助目标改善生成却损伤检索，表明共同参数下的两任务必须分别回归；它不证明共享模型天然互促，去掉该目标的分离generator也不是仅改变共享与否的因果对照。分阶段训练在原文仍是展望，不能冒充已验证修复。混合样本、负例、编码/重建索引与完整回答均付费；原文支持、召回或净预算回归时，保留专用retriever与generator、原监督及独立答案检查，不用更高回答相似度替检索和事实支持签字。
 <!-- source-family:SF-2025-ARXIV-2507-07030 -->
-
-### 扩展输出词表时单独保护原语言分布
-
-Query→semantic ID 的监督训练在专门检索器上简单直接；若还希望同模型保留语言行为，新增 SID vocabulary 会使检索正确与原文本分布漂移成为两个验收对象。一个训练分支在原 text vocabulary 上重归一学生分布，由学生生成 text-only continuation，让冻结的原 base model 在相同学生 prefix 提供分布，再以 forward KL 保护原语言输出。Teacher 提供 token 分布而非生成 suffix；SID 监督仍训练检索，不能由较小 KL 直接批准文档事实或回答。
-
-Preservation 增加 rollout、base forward 与双评价成本；在线 controller 可以根据观测 KL 调下一步 loss 权重，却不是独立能力门。[SpeakGR v1 §3–5/Appendix B](https://arxiv.org/html/2609.35430v1) 只在三 backbone、两 corpus 上验证检索与 held-out 文本分布，部分 recall 仍下降，adaptive 缺 matched-average-weight 的完备归因对照；没有完整 retrieve–resolve–generate 或全能力保证。任务/语言回归不通过时，保留专用 retriever 加独立 generator、静态 preservation/replay 或原 checkpoint，不把概率保护升级为统一 RAG 能力。<!-- source-family:SF-2026-ARXIV-2609-35430 -->
-
-Text-only continuation 刻意不采新增 token，使旧 teacher 的分布接口保持完整；若任务要求主动纠正通用 prompt 中新 token 的误激活，则需要另一种反馈语义。可以保留扩词表 rollout，在首次出现旧 teacher 不支持的坐标时显式定义惩罚并截断后缀，而非直接丢弃整条样本：后者改变参与训练的样本人口，不能称为同一监督目标。新 token 在专用任务中仍合法，不能把 teacher 无支持误当其语义在所有任务都错误。
-
-[受限混合任务训练](https://arxiv.org/html/2512.24762v1)采用这种惩罚、截断及 clipped feedback，但未给惩罚相对丢样本的充分独立因果对照，也不证明无偏全词表 KL。截断改变 credit 分配，teacher 调用与 rollout 增加成本；分阶段恢复通用行为还可能损失专用任务收益。因此应分别复核两类行为，而非以“恢复能力”概括总效果。分布失配或净收益不成立时，text-only 保护、静态 replay 和专用模型仍是有效替代。<!-- source-family:SF-2026-ARXIV-2512-24762 -->
-
-### 共享 Trace 的监督权重要与 Student Response 兼容
-
-覆盖 student state 还不保证 teacher 的共享 trace适合每条尝试。若一条离线 teacher trace 要同时指导同题的多条 student on-policy response，可以先让teacher在各自prefix上评分，汇聚有限支持集上的稀疏分布差异形成兼容性proxy，再与“teacher正确性相对该response是否改善”分别归一化，路由为 stop-gradient 的 response权重。最终仍计算密集 token KL，改变的是哪条response获得多大监督，而不是把稀疏TRD当作正确答案或全部训练loss。
-
-这种group内路由用额外teacher评分、reward和归一化状态换监督分配，也会继承 verifier噪声、response长度和teacher偏差。ThinkOPD的[§3–4/Table2–5](https://arxiv.org/html/2609.37044v1)中reverse-TRD、无reward和原始KL等对照支持其数学任务上的局部选择，但不证明兼容性proxy有普适因果含义；异步单版本group queue至多一个update的滞后仍不是无滞后，单轮训练时间也高于普通OPD。没有可靠group outcome、共同trace难以成立或路由收益不足时，uniform OPD、独立teacher continuation和verified SFT继续共存。<!-- source-family:SF-2026-ARXIV-2609-37044 -->
-
-<!-- semantic-body-binding:SF-2026-ARXIV-2609-34386:start -->
-只在student TopK上重新归一teacher/student，减少logit与backward状态，却把全词表目标换成选中集合的条件目标；低概率token也可能有重要teacher correction。另一分支先在不保存autograd图的条件下计算全词表reverse-KL correction，再按其幅度选择可微输出头坐标，以正、负两侧的残余补偿保各自总mass与zero-sum。观察范围和微分范围因此分开，选择依据不是student概率或仅抽中token。
-
-补偿只保有限聚合量，不等于逐坐标dense gradient；batchglobal预算与每侧cap也会改变位置间分配。[SparseOPD v1 §2–4/B.4](https://arxiv.org/html/2609.34386v1)仍执行完整teacher/student前向与backbone反传，节省的是需微分的head状态，plan、搬行和梯度累积新增费用。受测extra backward allocation下降不等总显存降低同比或完整step加速，效率对照的完整step反而更慢，质量也有退步。内存足够或tail误差不可接受时保留exact全词表KL；近似分支须分别验收gradient偏差、完整成本与held-out行为。
-<!-- semantic-body-binding:SF-2026-ARXIV-2609-34386:end -->
-
-### Teacher Text Continuation 可以免去 Logit 接口，但不能免去状态与成本
-
-对 student 每个已有prefix查询teacher分布，便于逐token蒸馏；但teacher建议修正之后，下一目标仍条件化于student原来的错误token，而且黑盒teacher未必提供logits。另一条路径每轮重新采集student前缀，再让teacher在此前缀上沿**自己的后续选择**续写有界suffix，用student tokenizer重分词后只对teacher suffix计算CE。Prompt、student prefix以及多轮环境observations保留为condition但全部mask出loss；训练的不是student旧错误，也不需要teacher和student vocabulary逐ID对应。
-
-这延续了混合occupancy分支，却把监督接口限定为teacher text，不是普通token-KD的无损近似。Teacher continuation不能保证恢复不可挽回的prefix，有界suffix也不保证已完成或验证正确；异步采集必须记录policy revision，OLIVE的[§3–5/AppendixA](https://arxiv.org/html/2609.36246v1)中depth=3只是最大update lag。其RLVE9K/18games、Qwen3学生与8×H200成本对照使用top-16 KL近似OPD，并未比较exact全词表KL；AgentGym和文本API teacher结果仍受任务/调用预算限制。若teacher接口与数据稳定、state覆盖已足够，offline SFT更简单；续写成本过高、prefix无法恢复或文本teacher不可靠时，保留原checkpoint、已有OPD或外部verifier，不能由免logit接口推导免teacher调用。<!-- source-family:SF-2026-ARXIV-2609-36246 -->
-
-### Privileged Teacher Evidence 必须做差分验证
-
-Teacher completion 也可能沿错误 prefix 同向偏离。使用 privileged evidence 时，应比较同一 teacher 在有/无额外证据下的 target 差异，并以 verified outcome 决定接纳、降权或丢弃；额外 forward cost 与视觉错误仍是失败面。<!-- source-family:SF-2026-ARXIV-2609-16459 -->
-
-特权分布的可用性还可按当前prefix剩余的合法空间检查，而不只相信teacher的高概率：student在原图/指令下生成坐标prefix，teacher另看goldbox提示；若其top digit仍允许后续digits落进对应轴的gold interval，才给较高门值，再与该top概率共同缩放整份teacher分布的token KL。[当前纠偏后的受限接口](https://arxiv.org/html/2606.18101v3#S3)检查的是可完成性，不是当前digit唯一正确、完整点击已过验或部署时可用oracle。保留失败位置的soft gate也不一定使绝对weight低于1，只是相同confidence下相对pass减半，不能称丢弃全部错误监督。Student prefix、box/parser、gate/scale与EMA teacher更新历史须共同保存，冻结分布梯度不等teacher资产从不更新。有限联合配方可优于单gate/单scale，却不证明两者各自必益或置信度已校准；后到的full-epoch RL对照亦不与原少步、异decode/rollout预算拼同费优势。全部gold制备、双路full logits/EMA、student采样和独立真实grounding回归计费；未知box、多步状态或净质量不合时，保可靠普通蒸馏/verified示教与独立UI执行检查，不让训练门批准实际点击。<!-- source-family:SF-2026-ARXIV-2606-18101 -->
-
-当 teacher 能识别 student 的错误，却无法从这些错误前缀继续答对时，单纯增加 on-policy 覆盖还会重复收集不可靠监督。一条有可靠 reference 的条件分支，让 teacher 指出错误段、引用错句并给出修正；student 保留到最后错误段的前缀，带这份 critique 重新生成 suffix。随后 teacher 在带 critique 的条件下评分，student 的训练 log-probability 却在去掉 critique 的历史上计算，并只监督新 suffix，不要求模仿保留前缀中的旧错误。识错、续答恢复和 reference 正确性是三份责任，不因为来自同一个 teacher 就合并成真值。
-
-这里的 suffix 是带反馈采样、无反馈求 student log-probability，因此更新只是 surrogate，不是原无反馈 reverse-KL 的无偏梯度。[CriticOPD 的有限数学对照](https://arxiv.org/html/2610.20572v1)还显示生成长度和可用预算会改变结论：4k/8k预算下可低于原OPD，较宽预算才显优势。Reference制备、critique、改写、teacher评分及更长输出均付费；它不保证部署时无需足够reasoning预算，也不证明teacher总能恢复错误状态。反馈或reference不可信、错误前缀无法修复或净收益不合算时，保留普通OPD、可信解答SFT与外部verifier。<!-- source-family:SF-2026-ARXIV-2610-20572 -->
-
-特权teacher对原prefix提出另一token，只训练那个位置，并没有收集沿新token继续走的student状态。一个条件分支在有可靠反馈的失败rollout中，用teacher–student divergence提出branch位置，保留更早prefix、强制一次teacher选择，再把suffix生成交回student；随后在这条新轨迹上查询特权分布。Teacher拥有单次branch提案，而student仍产生后续context；原始feedback的identity须保留，新轨迹即使仍失败也可能提供蒸馏信号，不能把采集资格冒充成功认证。
-
-最大分歧不等于错误位置，替换一个token也通常不足以原地修好程序；收益应与同位置保原token重采suffix的control分开。Branch scoring、重新生成和再次蒸馏新增费用，更多branch在固定反馈下反而可退步；有限coding的相同步数与完整wall-time预算也不是同一对照。Student无法继续该分支、反馈陈旧或实际执行质量不稳时，保留原trajectory监督、teacher有界续写或外部verified数据；不把trajectory steering升级为局部修复或普遍能力保证。[coding方法与预算边界](https://arxiv.org/html/2609.30878v1) <!-- source-family:SF-2026-ARXIV-2609-30878 -->
-
-有可复原的交互环境时，修复监督还可以来自真实执行分支，而不只是 teacher 对原 prefix 的建议。一条[受限经验蒸馏分支](https://arxiv.org/html/2603.16843v1)让 policy 从反馈提出回退位置和诊断，先 reset 环境并重放原动作前缀，再由诊断条件化新动作；训练时把该动作配回不含诊断的原 history，并混入成功轨迹 rehearsal。这改变的是监督 target 与部署条件的配对，反思位置不是因果根因，分支产生的动作也不自动取得终局成功资格；只截短文本不能复原环境副作用。须分别保存原观察、重放后状态、诊断来源、target 接纳与 checkpoint，并独立验收无诊断部署下的质量。有限结果中多次采样覆盖改善仍可伴随单次成功率反退，Pass@k 不是新能力支持集合的证明；反思、reset/replay、分支采集与额外 SFT 都付费。环境不可逆、反馈不可靠或修复 target 失真时，保留已验证成功轨迹、原 teacher 监督或运行时受限恢复，不把 offline 蒸馏当线上安全回滚保证。<!-- source-family:SF-2026-ARXIV-2603-16843 -->
 
 ### Context Distillation：把可逆 Prompt 行为迁移进权重
 
@@ -873,6 +1041,11 @@ prefix，因此 supervision 仍覆盖 student 的 on-policy state distribution�
 了单一 target token 丢失的相对概率信息。以 reverse KL 为例，它更偏向 teacher 的高概率 modes，但具体
 KL 方向、token reduction 与 truncation 都会改变 objective，不能只用“distillation”一个名称代替训练合同。
 
+若特权 context 本身是采样得到的一条正确 demonstration，还要单独检查它对其他正确路径的偏置。[受限的 sampled-demo 对照](https://arxiv.org/html/2606.26091v1#S3)表明，在固定 base teacher、指定 demonstration 分布与 KL 正则的理想目标下，最优 student 按 expected pointwise conditional mutual information 倾斜，而不是只按 outcome reward 倾斜；两条同样正确的路径若与 demonstration 的相容程度不同，原概率比也可能改变。实际 EMA teacher 与自采样还增加选择反馈，理论不能直接保证它们必然坍塌；所测 graph 里更高 pass@1 仍伴更平坦的 pass@k 曲线，token entropy 也不能替功能/策略覆盖。Demonstration生成、teacher评分、多样本及独立验证均计费，更多或更丰富示范不授普遍修复；覆盖、质量或预算不合时，保留可信固定示范、独立 verifier/原 RL 与显式多样性回归，不把平均正确率替所有有效解的可采样性签字。<!-- source-family:SF-2026-ARXIV-2606-26091 -->
+
+迁移一份行为 policy 前，还可以先选择哪些指令值得支付蒸馏费用：对同一指令分别采有 policy 的 teacher 回答和无 policy 的 student 回答，再都用 student 的逐 token 平均 log-probability 评分，以偏好自身回答的差额提出训练人口。[受限政策蒸馏分支](https://arxiv.org/html/2606.25442v1#S3.SS2)保留高差额指令，再在 student 自采 prefix 上向多看 policy 的 EMA teacher 学习；前者是两份完整回答的选择代理，后者才是同 prefix 的分布目标，不能将它们混称一个 KL 或噪声过滤器。回答风格和长度也能改变差额，政策重写与 teacher 同样可能错；高分不认证危害、合规或最佳信息增益，离线排名也不证明已实现持续重筛。该文字单轮实例仍有合法回答与能力反退，TopK 近似不继承全词表概率保证。政策/teacher版本、筛选人口与近似目标应分别验收，造数、双路采样/评分、EMA 和全部训练均计费；政策冲突、支持或独立行为回归不合时，保留可信示教、随机/混合选样、可回滚 prompt control 与外部权限 gate，不由参数内化代签长期或多轮安全。
+<!-- source-family:SF-2026-ARXIV-2606-25442 -->
+
 反馈本身怎样复述student，也会改变这份同prefix监督。一个受限数学自蒸馏对照让critic逐字保留正确步骤，在首个错误处改写而不再复制错token：完整照引错误attempt再附纠正，可能继续强化原错误；仅说“这步正确”却省略原表述，也可能让teacher因偏好另一解法而压低本来正确的token。因而反馈是否正确、是否对齐轨迹与逐字锚点放在哪里应分开验收，不从正负logprob差自签步骤真值或induction-head因果。[该局部证据](https://arxiv.org/html/2606.11173v1#S4.SS3)只来自经难度/格式筛选的小数学集与固定solver–critic，逐指标挑选checkpoint也不是独立最终测试；critic、teacher评分与更长轨迹全计费。反馈不可核、错误太早或额外费用不合时，可靠reference、普通蒸馏与外部verifier仍是退路，不把对齐格式作为普遍优于整解或GRPO的保证。<!-- source-family:SF-2026-ARXIV-2606-11173 -->
 
 如果目标改成从 raw documents 更新参数知识，而不是迁移 Prompt 行为，可以不生成一套新的 transfer answers：永久冻结初始化的 post-trained teacher，让它读取文档完整前缀；student 只读取按句切出的真实 suffix，再在同一 suffix token 上最小化 teacher→student 的 forward KL。[DiSC 的受限分支](https://arxiv.org/html/2602.16093v1#S3)用真实文档续写位置对齐两个分布，省去 teacher 生成 transfer set，却仍支付 teacher 驻留、logits 和两侧 forward 的成本；它不是上面的 student on-policy rollout，也不继承那条路径的 state-coverage 优势。teacher 多看前缀不保证知识为真，训练域 KL 小也不能替代 held-out 能力保留检查；作者按适配收益和预设能力退步容限共同选 checkpoint，预算、学习率与旧能力评价仍须独立计费。文档噪声、遗忘或成本不满足目标时，继续使用已核 demonstrations、replay、独立 adapter 或可撤回的 RAG，不把一次知识适配升级为无遗忘保证。<!-- source-family:SF-2026-ARXIV-2602-16093 -->
@@ -882,6 +1055,12 @@ KL 方向、token reduction 与 truncation 都会改变 objective，不能只用
 这条分支还须声明优化时固定了什么：只有在给定 history、teacher 与权重信号停止梯度等局部条件下，才能把相应期望联系到一个 token-level reverse-KL 梯度；同参数 teacher 一起求导、访问 history 的分布与未来 credit 都会改变完整序列目标。[必要机制与反侧](https://arxiv.org/html/2604.17535v1)未补齐这些实现权限，因而只保有限 token self-distillation，不从“无偏”名称推出全轨迹或普遍低幻觉。完整 rollout、短分支 forward、问题生成、概率存储和选择费用均计入，短窗口能力也有反退；证据覆盖、teacher 支持或梯度接口不可信时，保留已验证长文监督、外部证据检查、固定 teacher 与原 context-distillation，不让模型自评替真值验收。<!-- source-family:SF-2026-ARXIV-2604-17535 -->
 
 不同context视图还可以只参与监督权重，而不把多份teacher分布直接平均。一个条件分支在同一已访问prefix上，让EMA teacher分别读取主指令与辅助上下文，用视图间分歧调节对主分布的蒸馏；辅助路径不因此获得单独目标权，也不是多个独立教师的正确性投票。[UniSD的有限对照](https://arxiv.org/html/2605.06597v1)还对已汇聚的divergence scalar设置上限，超过上限的局部梯度会关闭，这不是直接裁剪参数梯度范数，更不证明所有风格或旧能力被保留。正负上下文可能包含外部gold，不能称零监督；EMA、所有视图前向、rollout与训练均计费，较少更新步数不能代签总费下降。视图数量增加、任务迁移和保持指标也有反退，训练轨迹上的JSD或较低PPL不是完整旧分布等价证书。Context不保义、teacher一起错或保持回归失败时，保留固定可靠teacher、verified targets、较少视图或原训练，不让高agreement替外部真值与实际能力验收。<!-- source-family:SF-2026-ARXIV-2605-06597 -->
+
+视图间分歧还可以改变蒸馏target本身，而不只缩放同一个teacher loss：在student实际访问的同一prefix上，分别读取带特权context的teacher与不带该context的reference，用两者分布差异提出token系数，再按该系数组成归一化几何mixture，整份target停止梯度后交student学习。[受限mixture分支](https://arxiv.org/html/2607.02502v1#S3)把条件差异sensor与监督分布producer分开；分歧不是token正确性或泄漏真值，无特权reference也可能错。尤其reference若来自EMA而非当前student，这个更新不能直接简写成原teacher梯度乘一个系数，更不证明全部推理信号保留。应保存prefix/特权来源、teacher/reference/EMA时钟、词表支持、系数与target归一及筛选人口，独立验无特权部署、原任务与保持反侧。全部rollout/verifier筛选、双条件词表评分、EMA驻留与训练回归均计费，best-of或条件成功样本不替部署选择；reference支持、target或净质量不合时，保固定可靠teacher、普通已验OPD/监督权重与独立outcome，而不由低JSD或冻结target批准无泄漏、正确性和普遍自我改进。
+<!-- source-family:SF-2026-ARXIV-2607-02502 -->
+
+同一prefix的多视图还可以先汇成整条rollout的监督权重：学生只读原图与问题采样一组轨迹，教师在相同已采tokens上分别读取原图加相关区域crop、以及原图加降采样后从目标区外取得的同大小crop；平均token log-probability差在同prompt的siblings内标准化、限幅并停止梯度，再加权对正视图的sampled reverse-KL surrogate。负视图只提出权重，不是另一份蒸馏target；原图仍在两路中，负crop也不保证没有有用线索，因此这是指定视图下的相对视觉依赖代理，不是正确性、因果grounding或整序列无偏KL。[受限gate对照](https://arxiv.org/html/2606.25319v1#Sx3)在无gate之上有局部收益，HR-8K仍可退步；更大teacher与更长训练并非逐项更好，更多siblings的局部收益还伴随生成预算增加。无需文字答案标签仍依赖已有的相关区域标注与teacher，主表和消融的同配置数值也不拼成唯一recipe。区域制备、全部siblings生成、正负teacher replay、student训练及checkpoint选择全计费，异硬件和异backbone墙钟不授净速；crop、教师或独立任务回归失配时，保普通已验OPD、可信示教与原student，不让高gate自签视觉真值。
+<!-- source-family:SF-2026-ARXIV-2606-25319 -->
 
 特权context也可以由初始化模型或其EMA快照自行生成，而不是来自可靠reference：先从人工选定topic生成问题及rationale/answer，再让teacher在这份额外解题context与同一student prefix上评分，student只读原问题。此时更大的信息视图并不使teacher更接近真值；一条[受限on-policy self-training分支](https://arxiv.org/html/2610.32770v1)用重新解题与改述后的答案一致性作伪验证，并剔除整组student候选全对的题，把采集预算移向仍有分歧的人口。两次同模型一致仍可能同错，全对过滤也不是难度或正确性的外部证明；须保存topic、generator/EMA版本、生成context、过滤人口和student采样身份。
 
@@ -941,6 +1120,9 @@ Rethinking On-Policy Distillation 的作者实验只证明在其模型、数据�
 
 Top-k 截断用尾部覆盖换取可传递的监督规模，teacher entropy 的阈值又用选择性目标换取训练复杂度。[受限数学任务对照](https://arxiv.org/html/2603.07079v1#S4)支持这条分支，但高熵教师也可能给出多种错误，受限 toy 中 sampled-logit 抖动不证明一般 reverse-KL 优化必然不收敛；较高 Pass@k 仍只是候选覆盖，不保证最终选择正确，部分任务与原始 win-rate 也会退步。Teacher 查询、概率/熵计算、top-k 保存及额外目标都要计费，teacher/student 快照、共同 prefix、阈值、截断归一和 loss reduction 共同定义训练合同。教师不可靠、模式覆盖损害行为或校准费用不合适时，保留普通 on-policy distillation、已核监督目标或原学生，不从局部多样性推断普遍能力提升；clipping 的更新尺度由[第32章](./32-ppo.md)解释。
 
+同时使用两种KL时，还可先核对它们在当前候选空间是否真无共同方向，而不只用熵决定加哪一项。[OC-OPD的受限恒等式](https://arxiv.org/html/2611.01965v1)在同一学生prefix、对齐词表及严格为正的师生分布下，将reverse与forward KL的logit梯度按学生Fisher伪逆度量耦合，得到两KL之和；分布不同时它为正，排除了两梯度完全反平行，却不表示普通Euclidean内积必为正。可据此用正偏好协调归一化的两方向，再以分布差控制位置强度；这些偏好、gate与prefix在本步反传时固定。共同下降只属于该局部logit空间：将多位置梯度经网络Jacobian拉回共享参数，再经过optimizer和有限步长，不自动让两种KL、完整序列或真实任务同时改善。实际更新后的KL变化与一阶预测相符，也不等于所有位置都在下降。全词表评分、几何统计、教师与长rollout仍付费；支持对齐、数值或独立质量不足时，保普通单向KL、已验的选择性混合与原student，不让局部兼容替全程单调或正确性签字。
+<!-- source-family:SF-2026-ARXIV-2611-01965 -->
+
 统一把 privileged teacher 拉近 student 的所有 token，也可能过早收缩真正需要保留多个候选的推理分叉。一个更窄的条件分支，用 student entropy 与 teacher-gap reliability 路由局部蒸馏方向：低熵、重复性的 scaffold token 向可靠 teacher 收敛；高熵 fork 可在有界条件下反向远离 teacher，但整条 trajectory 的正负方向仍由 terminal verifier 决定。Teacher 只提供 token-level correction，不能取代 outcome correctness owner。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-22263:start -->
@@ -960,6 +1142,155 @@ Top-k 截断用尾部覆盖换取可传递的监督规模，teacher entropy 的�
 #### Outcome Failure 不能单独定位 Perception Credit
 
 共享同一 perception state 采样多条 reasoning continuation，可用下游成功率估计该 perception 是否仍支持求解；再把 teacher-student aware-span disagreement 作为第二 witness，才允许在固定 distillation budget 内重分配 perception token 权重。两者都不是 calibrated posterior：teacher 可能共同出错，PSR 随 policy 漂移；reasoning objective 必须保持独立 owner。
+
+### Self-distillation 也可以改变 Target Distribution
+
+Frozen model 若按自己的原分布采样，再对这些样本做交叉熵，理想期望下没有新的分布目标；有限样本仍会产生噪声，
+不能把它当作可靠的自我纠错。对生成 logits 使用 non-unit temperature 与 truncation 后再采样，才显式定义了
+不同的 self-target distribution，随后通过 SFT 改变参数；serving decode policy 仍是另一个独立选择：
+
+```text
+base checkpoint + prompt pool
+→ target sampling policy (temperature / truncation)
+→ raw generated demonstrations
+→ SFT parameter update
+→ separately selected serving sampling policy
+```
+
+这条分支希望在“必须锁定”的位置压低干扰尾部，同时在确有多种有效下一步的分叉保留探索；但哪些位置是 lock/fork
+并无外部真值，训练采样的支持集若先删掉有效路径，后续温度也不能恢复。它省去强 teacher、样本正确性过滤和在线
+verifier，却仍支付 generation 与训练成本，并可能把错误代码、sampling artifact 与 benchmark-specific diversity 固化
+进权重。Plain on-policy self-training、external teacher 和 verified data 在高风险或可获得可靠 verifier 时仍成立。
+[exact-v1](https://arxiv.org/pdf/2604.01193v1)的作者实验只支持其五模型、代码任务与披露采样/训练合同，不构成无监督
+“自我改进”的通用证明。<!-- source-family:SF-2026-ARXIV-2604-01193 -->
+
+采样分布偏离基座，也不预先决定自训练该沿哪个方向采用：还可固定基座与一次采样law，生成合成集后作短程self-finetune，得到参数位移delta，再从同一基座提出`theta_new = theta_base - w * delta`的负向候选。[一条受限生成模型分支](https://arxiv.org/html/2510.03597v1#S3)改变的是训练后参数产物，不是部署时两个模型共同guidance，也不是反转每步optimizer。只有该实际位移相对真实目标的方向与步幅合适时才可能改善；低温、mode seeking或相同base本身不决定符号，真实多步/自适应更新也不能直接继承理想小步保证。基座、sampler、合成集、更新和外推尺度须共同绑定，独立检验质量与coverage；有限图像实验的FID/precision-recall取舍不授自训练必崩或普遍反向纠偏。参数合并还须保留兼容的原buffer，差分式不保证任意尺度的数值安全；合成、全部训练/checkpoint、尺度与CFG搜索及真实reference评价均付费。方向、覆盖、数值或净预算失配时，不采用外推产物，保留原基座、可信监督和已验证的普通适配，不由少量训练images-seen批准免费改进。<!-- source-family:SF-2025-ARXIV-2510-03597 -->
+
+同模型产生 target 也不必是无外部监督：student 在只有问题的条件下生成 rollout，teacher 在同一已访问 prefix 上额外读取 reference solution，再提供 detached 的词表分布或采样 token 的 log-probability correction。新增信息而非模型名字决定监督权限，teacher checkpoint、privileged context 与 student rollout 应各自绑定版本；[受限 on-policy self-distillation 实验](https://arxiv.org/html/2601.18734v1)实际固定 initial teacher，不能推成持续同步当前 policy 的自教。参考答案也不保证弱 teacher 能生成可靠指导；full-vocabulary 信号增加 logits 和峰值内存，少 rollout/较短输出下的 generated-token 降幅不等端到端训练降本，部分小模型或任务仍反退。teacher 能力或 reference 质量不足时，保留独立教师、verified targets 或既有 policy-gradient 路径，不把特权上下文蒸馏认证为零外部信息的自我纠错。<!-- source-family:SF-2026-ARXIV-2601-18734 -->
+
+没有可信参考解、而模型的多次采样能形成较可靠共识时，教师特权上下文也可从同一初始模型自己的解池提出，不先请求gold或把多数票直接变成reward：对可解析的最终答案计票，在多数答案组内取平均token log-probability最高的完整解，交给冻结snapshot作为额外context；学生仍只读原问题，在同池已采prefix上匹配教师的全词表分布。[一条受限共识上下文分支](https://arxiv.org/html/2607.13643v1#S3)用逐rollout等权的token均值JS覆盖全部轨迹，包括少数答案，而不是只对被选解做hard-target SFT。它改变的是额外信息怎样被构造并送回无anchor学生，不使同模型的多数成为真值；共同自信地答错会把错误固化，提取失败、共识并列、解池及teacher版本也须绑定。局部answer-only/无关解与minority-mask对照支持完整context和dense监督的作用，却不证明每个teacher token已定位真实推理错误；有限32次未采到正确答案也不证明原support为零或已获得新知识。Transductive适配直接使用待测prompts，不等持出迁移；开发集选择学习率、长度和模式也不是全研发零标签。全部N次采样、额外context的教师前向/全词表内存、学生训练、选择与独立质量回归都付费，gold-oracle离线深采样不可从生命周期账中消失。共识不可靠、题型不可解析、覆盖或原能力退步时，保可信参考/独立教师、较弱自训练与原checkpoint，不由无需reward/verifier批准普遍自我纠错或净降本。
+<!-- source-family:SF-2026-ARXIV-2607-13643 -->
+
+同一prefix上的特权teacher仍可能偏好student原条件下几乎不支持的token；逐位置的小移动也可能随当前师生共同变化而累积。[一条受限几何蒸馏分支](https://arxiv.org/html/2607.06855v1#S2)以师生概率平方根的重合度调节Hellinger拉力，再对最近checkpoint的Fisher–Rao距离加proximal项，配合阻尼K-FAC近似更新。低重合处较弱监督与近期参照分别控制局部压力和短程漂移，不是证明全历史有界、保留所有正确模式或精确自然梯度。训练teacher额外读经验证的base解，student轨迹采样不传score-function梯度；base从未解出的题也被排除，不能批准无原能力支持的新知识。原数学任务多模型消融支持这一组合，但保留prior可能妨碍真正需要大改动的学习，固定/EMA teacher及其他领域未测。全部解池/验证、双分布与checkpoint前向、K-FAC状态和独立质量回归均付费；参照、支持或净收益不合时，保普通可信蒸馏、较温和步长与独立outcome，不由更平滑概率或较高共识批准推理正确。<!-- source-family:SF-2026-ARXIV-2607-06855 -->
+
+特权上下文还须分开共享问题与仅教师可见的示例，不能把二者一起称为语义信息。一个[受限短程对照](https://arxiv.org/html/2611.04958v1)让师生读取同一份置乱问题，学生据此采样，冻结初始教师另读完整的无关worked example，再在相同已采prefix上提供分布；部署仍回答完整原题，不带该示例。它说明这组自蒸馏收益未必要求训练target保持原句序，却同时改变了rollout和教师条件，不能据此认定语义无用或已识别纯语义因果。进一步打乱教师示例会使表现下降，较大KL也不保证更好；在1.7B这一有限对照中，平均正确率提高而pass@12不变，还可能只是提高已可解题的命中概率，而非扩展可解集合。等步数、例数或词数不等同token/计算预算，单训练seed与固定checkpoint的题目bootstrap不覆盖训练变异。所有变换、自采样、教师前向与独立原题回归均付费；示例质量、任务支持或预算失配时保普通有参考蒸馏、可信监督与原checkpoint，不把随机化或更大分歧本身批准为通用能力来源。<!-- source-family:SF-2026-ARXIV-2611-04958 -->
+
+同一prefix也不保证师生拥有同一份可用知识：教师提前知道某个中间事实，可能压低学生为建立该事实而作的有效搜索。[ISA-Distill的受限对照](https://arxiv.org/html/2611.01987v1)因此先从不含当步查询与结果的学生状态，用值遮蔽问题估计该事实的可恢复性，再对同一已采动作分别给教师事实值或取证需求，按可恢复性混合两份反馈；终局正确性仍拥有更新正负方向。这里取证视图只遮新增提示，不清除已有历史或教师参数知识，两个视图还改变行为指令，不能称严格隔离事实的因果信用。焦点事实与正确性校准依赖训练参考和judge，低自产NLL也可能只是稳定同错；固定校准图须另验policy漂移，而不是部署时直接拿来判断知道与否。事实选择、校准造数与判分、多次probe和双视图评分均付费，较少检索调用不等净训练省时；事实、校准或学生独立质量失配时，保可信参考、普通同prefix蒸馏与outcome训练，不让教师已知替学生批准跳过取证。
+<!-- source-family:SF-2026-ARXIV-2611-01987 -->
+
+同一student prefix上的teacher也可以按正在生成的语义段限制额外信息，而不始终让标准答案监督所有tokens。多模态的一条分支先生成description，再生成reasoning和answer：有效输出中，description teacher仅额外读图，后段teacher再读取问题和reference；格式不可解析时才用完整reference teacher作整段fallback。这里image-only只限定新增外部context，已有student prefix仍可携带偏差；先写description也不自动证明它忠实于图像，错误答案与格式失效还必须分开。
+
+[有限同prompt与分段消融](https://arxiv.org/html/2606.19120v1#S4)支持监督权限划分，不证明所有shortcut消失；description的answer-leakage零值在该诊断中是构造结果，wrong-answer/错图敏感率也不是完整因果归因。不同模型和任务仍有平均正确率退步，Pass@5不替单次质量，description或teacher也可能错误。额外rollout、各teacher forward、parser与完整行为回归都付费；分段、图像支持或质量不合时，保统一已核teacher、可靠targets与独立视觉反事实测试，不由结构化文字签发grounding。
+
+<!-- source-family:SF-2026-ARXIV-2606-19120 -->
+
+特权信息的形式也不必是一条参考解：可先从question与reference构造问题相关criteria，再仅在训练teacher端将这些criteria作为上下文，沿student自产prefix提供token分布，而不是先把各criterion压成一个reward。另训question→rubric生成器只是摊销这份监督制备，不使部署reasoner必须先生成rubric，也不消除原reference来源。[受限rubric蒸馏对照](https://arxiv.org/html/2606.19327v1#S3)支持此接口，但较强直接生成器与generic/随机criteria也有接近结果，故不授学习generator必要或criterion已正确；rubric可能冗余、含错，forward KL的概率覆盖不保证保留全部有效推导。全部criteria/reference制备、两阶段训练、teacher/student求值与独立质量回归均计费，不同优化steps不代表总费可比；criteria支持、teacher或收益不稳时，保reference-conditioned蒸馏、可靠scalar/verifier与原student，不由结构化准则或训练loss批准通用无遗忘。
+
+<!-- source-family:SF-2026-ARXIV-2606-19327 -->
+
+交互式蒸馏还须把on-policy拆成两层：此前action–observation历史由谁生成，以及在该历史下当前action的token前缀由谁生成；无论哪种配对，都可由带privileged guidance的冻结teacher在同一前缀提供固定监督。设两源分别为H/A∈{T,S}，联合权重w_HA决定训练人口，student-history比例w_ST+w_SS与student-prefix比例w_TS+w_SS只是边际。[受限self-distillation对照](https://arxiv.org/html/2610.31918v1)中，两边际相同的联合配对仍得不同结果，student历史配teacher动作较强不等于应删除所有SS：单独较弱的SS在混合中仍可有益。应共同保存teacher/指导、history policy、prefix policy、刷新轮次与累计配比，而不以一个on-policy标签替代分布身份；早TT/晚SS的课程结果只来自受测验证集，不认证通用比例或调度。教师未必能从错误prefix给出可靠续写，相同exercise/更新数也未匹配全部token、环境采集与teacher评分费。须另验独立任务成功与错误状态恢复；源资格、预算或质量失配时，保留可信TT示教、已验混合和原student，不把训练loss下降或更高student占比批准为部署能力。
+<!-- source-family:SF-2026-ARXIV-2610-31918 -->
+
+不需要在线教师分布时，也可先把固定专家语料改造成更接近当前模型的离线监督：每题先从原问题采样，验证通过才随机保留一条；全部失败才附参考解让同一模型重述，仍无可靠正确解就保留原专家示范，最终在原问题条件下训练。三条供给分支必须分别保存生成 checkpoint、参考条件、正确性判据与选择记录；验证筛选后的自采样并非未经条件化的原策略，重述也不是没有额外信息的自我改进。随后用停止梯度的目标 token 概率重权交叉熵，只是另一种训练目标；把混合行为分母近似为一，不能继续称作精确、无偏的 importance correction。[有限数学推理对照](https://arxiv.org/html/2509.15157v1)支持这条离线数据与权重分工，未证明平均序列概率变高就降低了完整分布偏差，更新后数据仍会陈旧，部分子分支也退步。两阶段候选、参考解与验证、重写评分、训练和独立任务回归都要付费；正确判据或参考解不可靠、能力或预算回归时，保留原专家示范、普通 SFT 或已验证的概率重权路径，不用较低训练 loss 批准持续自我改进。
+<!-- source-family:SF-2025-ARXIV-2509-15157 -->
+
+异步自蒸馏还要区分生成prefix的旧policy、当前student评分与privileged teacher身份：存下旧轨迹后重算两路分布，不会使其自动变成当前on-policy人口。[受限异步分支](https://arxiv.org/html/2610.25880v1#S4)按policy版本差拒收过旧rollout，再用teacher entropy的递减函数给已接纳token归一重权；版本差只是分布漂移代理，entropy低也不是正确性，二者均非精确importance校正。其shared-current分析与实际固定initial teacher实验须分开，不能由‘同模型’宣称teacher状态/forward免费；无接纳数据时还须等待。更大actor batch、LoRA刷新策略与生成/学习overlap共同进入吞吐差，accepted samples/s不是生成tokens/s或生命周期成本。全部拒样生成、teacher/student forward、队列、权重导出与独立质量回归都付费，过滤或重权也会牺牲吞吐与有用分支；漂移代理、监督或净预算不合时，保留同步fresh rollout、统一蒸馏权重与已核teacher，不由较新版本或更尖teacher批准无偏学习。<!-- source-family:SF-2026-ARXIV-2610-25880 -->
+
+同一反馈提高token概率，也可能只奖励跨题通用模板。可固定当前student prefix与反馈、将输入替换为同batch其他问题，估计teacher的input-generic log-prob，再从原局部优势减去其一部分。[CREDIT必要域](https://arxiv.org/html/2605.11613v1#S3.SS3)采用的是teacher-side surrogate，不是完整contrastive log-ratio；平均log与log平均不同，保留的额外surprisal也使它不等无偏互信息或因果信用。Bayesian解释要求两种forward兼容同一joint，answer-letter投影通过不证明任意中间prefix成立。较大校正强度会反退，额外contrastiveforward、teacher、rollout与选择均付费，一次小开销不授所有部署免费。负例、反馈或质量回归不可靠时，减弱/关闭校正、保留普通反馈蒸馏与可信target，不把input-specific proxy当正确性或因果根因。<!-- source-family:SF-2026-ARXIV-2605-11613 -->
+
+Teacher 的纠错信息还可以具有不同寿命：全局 reminder 跨 turn 保留，局部 reminder 只给紧接相应 observation 的下一 turn，student 则始终在没有 reminder 的同一已访问 prefix 上训练。[OPRD 的受限路径](https://arxiv.org/html/2610.21496v1)对成功轨迹使用 verified self-imitation，对失败轨迹使用 teacher 分布的反向 KL；提醒只出现一 turn，不等于 loss 也只施加于该 turn。共享 Top-K 重归一是近似分布，teacher 的定期 checkpoint 刷新也不等同持续同步当前 student。提醒构造、teacher 前向和刷新都付费，测试诊断可能有偏，局部成功不证明外部约束已经永久内化；监督或保持能力不稳时，保留可靠 target、原 on-policy 分支与 runtime 显式约束。
+<!-- source-family:SF-2026-ARXIV-2610-21496 -->
+
+提醒的有效期之外，蒸馏loss的作用位置也可以单独受限：只让被选error step读取对应skill，而不把轨迹级hindsight建议交给所有位置。[SCOPE的受限分支](https://arxiv.org/html/2610.38391v1#S3)先用旧snapshot分析成功/失败轨迹、外部离线标注SFT初始化，再构建step-skill；失败还额外见同task成功actions，局部化与覆盖同时改变，不能把收益全归localization。Cached teacher与minibatch student分开，以tanh signed sampled-token surrogate限制正负修正，非完整KL；c/N只界log-prob导数，不无条件界参数gradient。Kmax界skill entries非总steps，空selected集为零aux，成功pair length以environment interactions计而非tokens/walltime。固定128验证任务、single-run曲线与有限backbones仍有WebShop输其他法的反侧，只online updates节省未含warmup/analyzer/teacher全费。全部标注/skill制备、轨迹/teacher评分、训练与旧能力回归计费；step定位、privileged target或净质量失配时保原可靠next-observation反馈、普通OPD/verified targets与runtime显式约束，不以局部修正或有界系数批准真实因果credit和安全内化。<!-- source-family:SF-2026-ARXIV-2610-38391 -->
+
+多turn的privileged反馈还须与原decision context对齐，而不把整段成功后续或终局评价直接塞给每一步。可在rollout结束后读取完整interaction，将其压成逐turn诊断，再让selfteacher只在原context与对应next observation、局部hint下为原action tokens提供分布监督；部署student不读取这些future信息。但只隔离teacher输入还不够：应先确认最早缺陷属于模型而非工具或SOP，再以当时完整request与生效政策构造student条件。[CARE的受限修复协议](https://arxiv.org/html/2611.02839v1#S6.SS1)允许teacher利用事后诊断定位错误，却要求替换动作只主张当时证据能支持的事实；后来查到的真实状态也不能倒填为当时应答。局部修复通过只说明该边界上的动作可接受，不证明工具必成功或后续整段对话已被反事实修好。压短改变监督接口，不消除privilege，也不使诊断文字、JSON confidence或无符号分布差成为真实因果credit。
+<!-- source-family:SF-2026-ARXIV-2611-02839 -->
+
+[HERO的有限环境对照](https://arxiv.org/html/2606.11559v1)支持局部hint分支，人审却发现hindsight泄漏、错误归因和不可用动作；mean@4不是pass@4或在线成功保证，旧能力亦有局部退步。不同rollout数、学习率与反思/EMA开销不构成总预算匹配，较少更新墙钟不能代签完整训练省费。全部环境轨迹、反思制备、双路评分/更新、人审和旧任务回归均付费；hint、动作资格或保持能力失配时保留可信next observation、普通蒸馏/verified targets与原policy，不由自教名称签零外部信息或安全改进。
+
+<!-- source-family:SF-2026-ARXIV-2606-11559 -->
+
+特权也可经视觉通道进入：student仍在原图上采样坐标，teacher在同prefix额外读取标注目标框、外围软mask与hint，再按坐标数字的重要位及teacher熵调节逐token蒸馏。它改变监督的形式和权重，不消除GT位置标签；低熵不是真值，分词后的digit也未必等价于物理误差。[GUI-SD的受限对照](https://arxiv.org/html/2605.00642v1)只验单次grounding，近one-hot的reverseKL不能直接叫普通SFT CE，筛选/改写数据、teacher前向与EMA、全部rollout和训练仍付费。特权映射、teacher质量或独立任务回归不稳时，保留可信坐标监督、普通蒸馏或RLVR及原student，不从少rollout与局部低熵批准长轨迹GUI执行。<!-- source-family:SF-2026-ARXIV-2605-00642 -->
+
+Target 的支持域也可以来自训练期轨迹，而不只由 temperature 与 truncation 决定：在有标注的视觉推理序列上，把标注轨迹中尚未经过的概念 token 集合定义为逐步收缩的窗口，只在其中对本模型的 detached logits 做归一，形成 soft target；当窗口分布的归一 entropy 较高时再混入 hard next-token 标签，最终答案仍接受普通 CE 监督。[这一受限分支](https://arxiv.org/html/2601.06803v1#S3)用训练期 future labels 决定“允许学什么”，detach 只隔离 target 一侧的梯度，既不让部署读取未来信息，也不把 soft/hard 混合认证为事实真值。原文将 `laser_end` 排除于窗口、在最后推理步之后作 deterministic phase target，但 singleton 的 entropy 归一与窗口/next-token 的字面索引仍未完整闭合，不能据此补成可执行配方。GPT-4o 合成 scanpath 无 ROI 真值，latent 同时编码候选也不等于同时执行多条真实推理；六任务中 MMStar 低于所比较的 latent baseline，定位等子任务退步，说明单点目标、verified trajectories 与外部 teacher 仍有共存理由。合成、过滤、训练和 latent/answer forward 都需计费，6/5.7 个平均输出 token 与 97.3% token 减少不是端到端 latency、并发或 SLO 证据；若窗口标签不可靠或执行边界未明确，应保留普通单点监督，不能从 NTP 必然造成语义 collapse 出发选型。<!-- source-family:SF-2026-ARXIV-2601-06803 -->
+
+自我修正还可改变被学习的 target 角色，而不只改变答案的采样分布。训练时让读取答案或测试结果的 teacher 对失败尝试提供诊断，student 一方面消费反馈再尝试，另一方面学习产生这类反馈；部署时则只从自己的已公开尝试生成自评，不再读取训练期私有答案。[交互学习的受限实验](https://arxiv.org/html/2602.16066v1#S4)支持外部反馈模式向内部 critique 的这条接口，但没有把反馈预测的单因素贡献与所有共同训练条件完全分离，不能把自评当正确性 oracle，也不等于每个任务内更新了权重。teacher 数据、反馈预测训练和部署多轮生成都需计费，错误诊断仍可能循环放大，协作数学任务上的短期适配更不证明永久知识巩固或对抗反馈下安全。无法校准自评、缺少可靠 outcome verifier 或预算不足时，保留外部教师、verified demonstrations 与不自评的原回答路径。<!-- source-family:SF-2026-ARXIV-2602-16066 -->
+
+另一种分支不是直接改变 sampling temperature，而是先用少量 correctness-defining spans 的梯度构造低秩 capability subspace，生成时临时投影各层 attention 的 K/V state，让 base policy 更倾向产生目标能力样本；投影 hooks 随生成结束移除，原模型再对验证后的 corpus 做普通 SFT。这里 base checkpoint、projected generation policy 与 generated corpus 是三个不同的版本化 artifact：subspace owner 只提出生成 bias，validator 决定样本 admission，SFT owner 才提交权重。
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-22675:start -->
+这种做法用 gradient collection、逐层 SVD、runtime hooks 与额外生成成本，换取无需永久 teacher 的定向自数据；但 gradient subspace 不是能力真值，投影后的 raw output 也不是 correctness oracle，低秩方向还可能压制与目标耦合的其他能力或放大原模型错误。若 calibration labels、subspace stability、样本验证或 capability regression 失败，应移除 hooks、丢弃该 corpus，并回退 verified external data、常规 filtered self-training 或 untouched base checkpoint。现有证据仅覆盖作者的 code、math 与 QA 设置，不证明能力可以普遍解耦成唯一低秩方向。
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-22675:end -->
+
+当 student 与 teacher 的容量、目标或输出风格差距过大时，直接模仿最强 teacher 可能产生不可学的
+soft targets、过长 reasoning 或与 student inductive bias 不匹配的行为。一个可选演进是 cascade：
+先从较近的 parent checkpoint prune 到目标 shape，完成 distillation 后再把 child 作为下一尺寸的
+teacher，逐级缩小 capacity gap。
+
+```text
+large parent
+→ prune to nearby shape
+→ distill and validate
+→ use validated child as next teacher
+→ branch into instruct / reasoning post-training
+```
+
+它用更多 lineage、阶段和评估成本，换取更平滑的知识/行为转移；也会累积 teacher bias、pruning
+误差和错误目标。独立从零训练在数据充分、需要不同 architecture 或不希望继承 teacher 偏差时仍然
+成立。Mistral 的后续 Ministral 3 报告为这条机制提供了作者实验，其中“pretraining teacher 更强
+未必更好、post-training teacher strength 又可能有益”只能视为其设置下的 sensitivity evidence，
+不能升级为通用配方，也不能倒写成 2025 Mistral 3 release 已公开的完整训练机制。
+
+### 扩展输出词表时单独保护原语言分布
+
+Query→semantic ID 的监督训练在专门检索器上简单直接；若还希望同模型保留语言行为，新增 SID vocabulary 会使检索正确与原文本分布漂移成为两个验收对象。一个训练分支在原 text vocabulary 上重归一学生分布，由学生生成 text-only continuation，让冻结的原 base model 在相同学生 prefix 提供分布，再以 forward KL 保护原语言输出。Teacher 提供 token 分布而非生成 suffix；SID 监督仍训练检索，不能由较小 KL 直接批准文档事实或回答。
+
+Preservation 增加 rollout、base forward 与双评价成本；在线 controller 可以根据观测 KL 调下一步 loss 权重，却不是独立能力门。[SpeakGR v1 §3–5/Appendix B](https://arxiv.org/html/2609.35430v1) 只在三 backbone、两 corpus 上验证检索与 held-out 文本分布，部分 recall 仍下降，adaptive 缺 matched-average-weight 的完备归因对照；没有完整 retrieve–resolve–generate 或全能力保证。任务/语言回归不通过时，保留专用 retriever 加独立 generator、静态 preservation/replay 或原 checkpoint，不把概率保护升级为统一 RAG 能力。<!-- source-family:SF-2026-ARXIV-2609-35430 -->
+
+Text-only continuation 刻意不采新增 token，使旧 teacher 的分布接口保持完整；若任务要求主动纠正通用 prompt 中新 token 的误激活，则需要另一种反馈语义。可以保留扩词表 rollout，在首次出现旧 teacher 不支持的坐标时显式定义惩罚并截断后缀，而非直接丢弃整条样本：后者改变参与训练的样本人口，不能称为同一监督目标。新 token 在专用任务中仍合法，不能把 teacher 无支持误当其语义在所有任务都错误。
+
+[受限混合任务训练](https://arxiv.org/html/2512.24762v1)采用这种惩罚、截断及 clipped feedback，但未给惩罚相对丢样本的充分独立因果对照，也不证明无偏全词表 KL。截断改变 credit 分配，teacher 调用与 rollout 增加成本；分阶段恢复通用行为还可能损失专用任务收益。因此应分别复核两类行为，而非以“恢复能力”概括总效果。分布失配或净收益不成立时，text-only 保护、静态 replay 和专用模型仍是有效替代。<!-- source-family:SF-2026-ARXIV-2512-24762 -->
+
+### 共享 Trace 的监督权重要与 Student Response 兼容
+
+覆盖 student state 还不保证 teacher 的共享 trace适合每条尝试。若一条离线 teacher trace 要同时指导同题的多条 student on-policy response，可以先让teacher在各自prefix上评分，汇聚有限支持集上的稀疏分布差异形成兼容性proxy，再与“teacher正确性相对该response是否改善”分别归一化，路由为 stop-gradient 的 response权重。最终仍计算密集 token KL，改变的是哪条response获得多大监督，而不是把稀疏TRD当作正确答案或全部训练loss。
+
+这种group内路由用额外teacher评分、reward和归一化状态换监督分配，也会继承 verifier噪声、response长度和teacher偏差。ThinkOPD的[§3–4/Table2–5](https://arxiv.org/html/2609.37044v1)中reverse-TRD、无reward和原始KL等对照支持其数学任务上的局部选择，但不证明兼容性proxy有普适因果含义；异步单版本group queue至多一个update的滞后仍不是无滞后，单轮训练时间也高于普通OPD。没有可靠group outcome、共同trace难以成立或路由收益不足时，uniform OPD、独立teacher continuation和verified SFT继续共存。<!-- source-family:SF-2026-ARXIV-2609-37044 -->
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2609-34386:start -->
+只在student TopK上重新归一teacher/student，减少logit与backward状态，却把全词表目标换成选中集合的条件目标；低概率token也可能有重要teacher correction。另一分支先在不保存autograd图的条件下计算全词表reverse-KL correction，再按其幅度选择可微输出头坐标，以正、负两侧的残余补偿保各自总mass与zero-sum。观察范围和微分范围因此分开，选择依据不是student概率或仅抽中token。
+
+补偿只保有限聚合量，不等于逐坐标dense gradient；batchglobal预算与每侧cap也会改变位置间分配。[SparseOPD v1 §2–4/B.4](https://arxiv.org/html/2609.34386v1)仍执行完整teacher/student前向与backbone反传，节省的是需微分的head状态，plan、搬行和梯度累积新增费用。受测extra backward allocation下降不等总显存降低同比或完整step加速，效率对照的完整step反而更慢，质量也有退步。内存足够或tail误差不可接受时保留exact全词表KL；近似分支须分别验收gradient偏差、完整成本与held-out行为。
+<!-- semantic-body-binding:SF-2026-ARXIV-2609-34386:end -->
+
+### Teacher Text Continuation 可以免去 Logit 接口，但不能免去状态与成本
+
+对 student 每个已有prefix查询teacher分布，便于逐token蒸馏；但teacher建议修正之后，下一目标仍条件化于student原来的错误token，而且黑盒teacher未必提供logits。另一条路径每轮重新采集student前缀，再让teacher在此前缀上沿**自己的后续选择**续写有界suffix，用student tokenizer重分词后只对teacher suffix计算CE。Prompt、student prefix以及多轮环境observations保留为condition但全部mask出loss；训练的不是student旧错误，也不需要teacher和student vocabulary逐ID对应。
+
+这延续了混合occupancy分支，却把监督接口限定为teacher text，不是普通token-KD的无损近似。Teacher continuation不能保证恢复不可挽回的prefix，有界suffix也不保证已完成或验证正确；异步采集必须记录policy revision，OLIVE的[§3–5/AppendixA](https://arxiv.org/html/2609.36246v1)中depth=3只是最大update lag。其RLVE9K/18games、Qwen3学生与8×H200成本对照使用top-16 KL近似OPD，并未比较exact全词表KL；AgentGym和文本API teacher结果仍受任务/调用预算限制。若teacher接口与数据稳定、state覆盖已足够，offline SFT更简单；续写成本过高、prefix无法恢复或文本teacher不可靠时，保留原checkpoint、已有OPD或外部verifier，不能由免logit接口推导免teacher调用。<!-- source-family:SF-2026-ARXIV-2609-36246 -->
+
+同为均匀挑选student前缀，采样分布仍可能不同：先等概率选择trajectory、再均匀选其中一轮，使每条trajectory等概率；先在固定最大轮数支持上选切换点、到不了便拒绝，则接受集合更接近pooled-turn分布，长trajectory有更大权重。[受限续写对照](https://arxiv.org/html/2607.04574v1#S2)还将teacher生成token（含被过滤部分）与最终保留、实际用于训练的teacher token分开；过滤方案可能在两条费用轴上反向排名，不能只按保留标签衡量成本。Teacher输入与API、student rollout与训练、环境和核验仍另付费；长度选择有偏、前缀无法可靠恢复或总成本收益不合适时，明确按trajectory采样、较短或不过滤的续写及原verified示教仍可采用，不能把两个“uniform”或一个标签预算视为相同的occupancy与完整成本。 <!-- source-family:SF-2026-ARXIV-2607-04574 -->
+
+### Privileged Teacher Evidence 必须做差分验证
+
+Teacher completion 也可能沿错误 prefix 同向偏离。使用 privileged evidence 时，应比较同一 teacher 在有/无额外证据下的 target 差异，并以 verified outcome 决定接纳、降权或丢弃；额外 forward cost 与视觉错误仍是失败面。<!-- source-family:SF-2026-ARXIV-2609-16459 -->
+
+同一reference还可以生成多份受限teacher视图，而不把完整答案始终暴露给target producer：[MASS的受限分支](https://arxiv.org/html/2610.38154v1#S3)在同一student prefix上独立遮掉reference片段，取teacher概率的算术平均；full-reference分布只作anchor，不混入这份target，target与选择权重的梯度另行detach。这样区分“参考提供什么条件”和“学生模仿什么分布”，不把多次mask当作多个独立正确解，也不保证teacher不再泄漏答案。有限mask统计量在条件下无偏，不使clamp后的插件权重或带正则/EMA的Shapley估计也无偏；mask diversity也不是正确性。有限数学30K/250step结果的Avg@12是回答平均正确率，不是pass@12，未给多trainseed且额外teacher/memory费用不能省。Reference制备、全部mask routes、teacher前向、student采样与独立结果回归均付费，FLOPs估算不是walltime；参考、目标或预算不合时保普通verified示教/蒸馏与独立verifier，不由较平滑target授普遍去泄漏或免费收益。<!-- source-family:SF-2026-ARXIV-2610-38154 -->
+
+参考答案带来的teacher增益，还可用另一份条件基线拆开，而不把有参考的全部偏好都交给student：在同一冻结base与student prefix上，分别读取question+reference、reference-only及question-only三份分布，以前两者的logprob差提出与题目相关的residual，再锚到不读reference的分布，经中心化、有界变换和归一后作为蒸馏目标。[受限条件残差分支](https://arxiv.org/html/2607.02234v1#S3)将“参考本身容易预测什么”与“题目加入后改变什么”分账，但这种代数差不是已识别的纯推理、因果信用或全部答案泄漏消除；实际clip/归一目标也不等理想PMI。三份条件、base/prefix、温度、residual尺度和梯度边界须共同绑定，token目标接近、反思marker增多与最终可执行正确分别验收。额外冻结前向、student rollout、选参与所有checkpoint/新旧质量回归都付费；reference错误、条件基线失配或净收益不合时，保普通verified示教/输出蒸馏、较弱辅助项与独立verifier，不由一个残差名字、best snapshot或局部开销比例批准可迁移思考、无遗忘与免费监督。
+<!-- source-family:SF-2026-ARXIV-2607-02234 -->
+
+特权分布的可用性还可按当前prefix剩余的合法空间检查，而不只相信teacher的高概率：student在原图/指令下生成坐标prefix，teacher另看goldbox提示；若其top digit仍允许后续digits落进对应轴的gold interval，才给较高门值，再与该top概率共同缩放整份teacher分布的token KL。[当前纠偏后的受限接口](https://arxiv.org/html/2606.18101v3#S3)检查的是可完成性，不是当前digit唯一正确、完整点击已过验或部署时可用oracle。保留失败位置的soft gate也不一定使绝对weight低于1，只是相同confidence下相对pass减半，不能称丢弃全部错误监督。Student prefix、box/parser、gate/scale与EMA teacher更新历史须共同保存，冻结分布梯度不等teacher资产从不更新。有限联合配方可优于单gate/单scale，却不证明两者各自必益或置信度已校准；后到的full-epoch RL对照亦不与原少步、异decode/rollout预算拼同费优势。全部gold制备、双路full logits/EMA、student采样和独立真实grounding回归计费；未知box、多步状态或净质量不合时，保可靠普通蒸馏/verified示教与独立UI执行检查，不让训练门批准实际点击。<!-- source-family:SF-2026-ARXIV-2606-18101 -->
+
+当 teacher 能识别 student 的错误，却无法从这些错误前缀继续答对时，单纯增加 on-policy 覆盖还会重复收集不可靠监督。一条有可靠 reference 的条件分支，让 teacher 指出错误段、引用错句并给出修正；student 保留到最后错误段的前缀，带这份 critique 重新生成 suffix。随后 teacher 在带 critique 的条件下评分，student 的训练 log-probability 却在去掉 critique 的历史上计算，并只监督新 suffix，不要求模仿保留前缀中的旧错误。识错、续答恢复和 reference 正确性是三份责任，不因为来自同一个 teacher 就合并成真值。
+
+这里的 suffix 是带反馈采样、无反馈求 student log-probability，因此更新只是 surrogate，不是原无反馈 reverse-KL 的无偏梯度。[CriticOPD 的有限数学对照](https://arxiv.org/html/2610.20572v1)还显示生成长度和可用预算会改变结论：4k/8k预算下可低于原OPD，较宽预算才显优势。Reference制备、critique、改写、teacher评分及更长输出均付费；它不保证部署时无需足够reasoning预算，也不证明teacher总能恢复错误状态。反馈或reference不可信、错误前缀无法修复或净收益不合算时，保留普通OPD、可信解答SFT与外部verifier。<!-- source-family:SF-2026-ARXIV-2610-20572 -->
+
+特权teacher对原prefix提出另一token，只训练那个位置，并没有收集沿新token继续走的student状态。一个条件分支在有可靠反馈的失败rollout中，用teacher–student divergence提出branch位置，保留更早prefix、强制一次teacher选择，再把suffix生成交回student；随后在这条新轨迹上查询特权分布。Teacher拥有单次branch提案，而student仍产生后续context；原始feedback的identity须保留，新轨迹即使仍失败也可能提供蒸馏信号，不能把采集资格冒充成功认证。
+
+最大分歧不等于错误位置，替换一个token也通常不足以原地修好程序；收益应与同位置保原token重采suffix的control分开。Branch scoring、重新生成和再次蒸馏新增费用，更多branch在固定反馈下反而可退步；有限coding的相同步数与完整wall-time预算也不是同一对照。Student无法继续该分支、反馈陈旧或实际执行质量不稳时，保留原trajectory监督、teacher有界续写或外部verified数据；不把trajectory steering升级为局部修复或普遍能力保证。[coding方法与预算边界](https://arxiv.org/html/2609.30878v1) <!-- source-family:SF-2026-ARXIV-2609-30878 -->
+
+有可复原的交互环境时，修复监督还可以来自真实执行分支，而不只是 teacher 对原 prefix 的建议。一条[受限经验蒸馏分支](https://arxiv.org/html/2603.16843v1)让 policy 从反馈提出回退位置和诊断，先 reset 环境并重放原动作前缀，再由诊断条件化新动作；训练时把该动作配回不含诊断的原 history，并混入成功轨迹 rehearsal。这改变的是监督 target 与部署条件的配对，反思位置不是因果根因，分支产生的动作也不自动取得终局成功资格；只截短文本不能复原环境副作用。须分别保存原观察、重放后状态、诊断来源、target 接纳与 checkpoint，并独立验收无诊断部署下的质量。有限结果中多次采样覆盖改善仍可伴随单次成功率反退，Pass@k 不是新能力支持集合的证明；反思、reset/replay、分支采集与额外 SFT 都付费。环境不可逆、反馈不可靠或修复 target 失真时，保留已验证成功轨迹、原 teacher 监督或运行时受限恢复，不把 offline 蒸馏当线上安全回滚保证。<!-- source-family:SF-2026-ARXIV-2603-16843 -->
 
 ### Prefix Replay 同时承担复用与 Distribution-shift 债务
 
@@ -1039,7 +1370,9 @@ attention 不是因果解释，错误 prefix 会约束后续搜索，过度复�
 exact-v1 所测 2B–8B 多模态模型、五个 benchmark、8×A800 80GB 与最大输出 2048 的设置。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-11931:end -->
 
-### Demonstration Schedule 也是 Objective 的一部分
+## Demonstration Schedule 也是 Objective 的一部分
+
+前面的蒸馏区分了目标与访问状态；固定这些定义后，训练仍须决定何时、以多大频率消费哪类样本。把难题、长轨迹或旧任务安排在不同阶段，会改变经验风险及其优化路径，不是给同一份数据换个加载顺序就必然等价。下面从信息逐步揭示，走到长度、重复、难度、能力配额与停止点。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-24432:start -->
 把单轮答案拼成多轮对话，在每一轮所需信息已经完整出现时，是便宜且可控的训练数据构造；真实会话却经常把信息逐步揭示，模型若在证据不足时仍直接回答，就会把单轮能力误用成多轮猜测。更受约束的自蒸馏路径为同一问题构造 information-equivalent 的完整视图与分步视图：完整视图产生可验证目标，分步视图要求模型在信息不足时 defer 或 clarify，在信息闭合后再复用同一能力。
@@ -1053,6 +1386,8 @@ exact-v1 所测 2B–8B 多模态模型、五个 benchmark、8×A800 80GB 与最
 减少学生可见的中间文本，是另一种demonstration schedule，而不是只少算几处loss。一个跨语言语音指令分支先以目标语言指令、核心语言指令、核心语言响应和目标语言响应作四段监督，再按epoch逐步压缩前面三类文本：按句保留前若干词组并标记省略，最后仍预测目标语言响应。它同时改变teacher-forced条件历史、监督长度和部署时生成的中间token；被删内容不再像loss mask中的token那样继续供后文读取，因此不能称为逻辑原样转入隐状态。[受限XS-CoT对照](https://arxiv.org/html/2504.20835v1#S3)中，压缩节省中间token却降低部分任务评分，原ASR、翻译和指令能力也须单独回归；合成语音与代理judge不认证自然流量或推理忠实。应绑定分段/删减schedule、阶段checkpoint、监督格式与生成预算，并计入翻译、语音制备、过滤、多阶段训练和质量验收成本；质量或协议失配时，保留完整可信轨迹、普通目标语言demonstrations与原checkpoint，不由token更少签发墙钟或能力保持。<!-- source-family:SF-2025-ARXIV-2504-20835 -->
 
 预算监督还可分成题目与步骤两级：先从教师已采且最终答对的候选中取最短step数，分桶训练router，在部署prompt中给step-range；再在训练期以step-PPL相对排序、收紧retention后的局部NLL差及token embedding梯度敏感度提出step内压缩信号。[HAB的受限接口](https://arxiv.org/html/2606.01168v1#S3)不把这些代理变成真实难度、最少必要步骤或Pareto最优，部署也不在线执行Fisher剪枝。教师无成功链的题目已被排除，过滤后小测试集的准确率与token数不能当原benchmark全人口或组件单因果；候选生成、校验、router、PPL/probe、梯度求值及全部适配均计费。Hard选择的反传/对齐未闭时不补完整训练recipe；代理、质量或总费失配时，保固定范围、完整可信trace与普通SFT，不由参数内化或更短输出批准逻辑保真和净加速。<!-- source-family:SF-2026-ARXIV-2606-01168 -->
+
+长reasoning示教还可以按长度分阶段消费，而不让多数短trace一直承担最大context的并行配置：先训短bucket，再扩至目标长窗，并在各stage分别选择packing与并行度。这里改变的不只有计算shape；不同推理模式的长度分布不同，最后只读长trace可能把原本可控的medium/low模式推成统一长回答。[Nemotron-Math的受限对照](https://arxiv.org/html/2512.15489v1)因此在最终长窗继续混入少量较短模式样本，保留模式支持，而不是由最终数学均分自动批准行为未变。Bucket边界/顺序、stage checkpoint、TP/CP/专家配置、各mode采样和输出预算须共同版本化；配置更适合短序列的步时收益，不单独证明课程顺序因果。分桶仍有超过平均描述的任务退步，unit-test或model多数通过也不鉴定每步trace；全部原生成/工具/判分、分阶段训练与重配置、短长mode及旧能力回归均付费。长度分布、mode保留或真实预算不合时，保full-length joint、较保守分桶与可信混合示教，不由局部训练倍数批准无损、所有任务更优和完整生命周期净速。<!-- source-family:SF-2025-ARXIV-2512-15489 -->
 
 一次看到更多不同样本通常提高 coverage，但长 reasoning demonstration 中真正决定策略的稀有转折可能只出现
 一次，容易被大量常规 token 稀释。重复同一 verified trajectory 能增加它在经验风险中的权重，却不会创造新证据：
@@ -1085,6 +1420,10 @@ teacher revision 与 coefficient endpoint 写进 objective；公式与 prose 的
 固定 offline KD 在成本、稳定性或 source probability 不可得时继续合理。RLAD 只提供受限实验，不证明
 advantage-conditioned anchor 在所有 reasoning policy 上优于统一 teacher constraint。
 
+自蒸馏时，同一初始权重也可提供两份不同参照：一份 teacher 读取训练期真实答案，另一份 base prior 只读取问题与当前 student prefix。前者能给纠正信号，却可能压低 student 正在探索的续写；[受限双参照分支](https://arxiv.org/html/2607.10805v1#S4)在较高熵的位置，按已采 token 的 student 概率加权 log-ratio 提出 gate，将 teacher target 与冻结 base prior 混合，再做同 prefix 的分布监督。这个 gate 只提出哪处少听 teacher，不是 teacher 真伪概率；单词级 pointwise 贡献不是完整 KL，高熵、更多“wait/check”亦不等实际推理更好。Base prior 同样会错，过度保护会稀释正确纠正，较大 sandbox 或动态权重也不是所有模型、指标都更优。两份参照的可见输入、checkpoint、采样 prefix、词表、停止梯度与 gate 规则须共同保存；阈值拼接和未闭极限解释不补成连续控制或普遍收敛保证。GT 制备、两路参照前向、全部 student rollout/训练、选 gate 与独立旧新任务回归均计费，短训练 trace 也不能代替长推理验收。参照支持、探索或质量费用失配时，保普通 verified SFT、较弱固定混合、原 teacher/base 与独立 outcome 检查，不由 marker 密度恢复或较低蒸馏 loss 批准无忘、真实 reasoning 保持与免费对齐。
+
+<!-- source-family:SF-2026-ARXIV-2607-10805 -->
+
 在完整 student rollout 太贵时，可以只扩大监督 prefix 的局部邻域：在 gold prefix 上采样 student next-token alternatives，再在各 alternative 后读取 teacher 的一步 conditional distribution，做局部 KL。Ribbon mask 让各候选只看共同 gold prefix、互不看见其他候选，从而在 expanded sequence 中合并 teacher/student forward。视觉监督另以 instruction-to-vision attention 的跨 query 变化选择层，并把 teacher attention 聚合为 visual-token KL 权重；这是数据条件的监督 proposal，不是 attention 证明视觉因果贡献。它与完整 on-policy distillation、offline gold-prefix KD 共存，缓解的是局部 exposure mismatch，而不是完整部署 state distribution。
 
 [受限原始证据](https://arxiv.org/html/2602.09483v1)只覆盖 image-text teacher/student；固定少量 alternatives、teacher support 与 gold 历史不能称 fully on-policy 或完整长 horizon 覆盖。Attention 加权单独也有任务退步，联合路径并非每格优于单项；ribbon 合并调用仍增加序列与计算，所测训练时间从 355 到 509 小时、显存从 70.6 到 75.6GiB，同时间扩训基线仅提供局部反侧，不签发普遍免费收益。Teacher/层选择/候选策略失配、成本或质量回归时，保留普通 offline KD，或在有预算时采真实 student trajectories；不以局部一跳 KL 取代部署可靠性验收。<!-- source-family:SF-2026-ARXIV-2602-09483 -->
@@ -1098,6 +1437,8 @@ advantage-conditioned anchor 在所有 reasoning policy 上优于统一 teacher 
 这种 outcome 条件筛选增加预采样、checker 与 policy revision 绑定成本，筛出的 medium 也会随能力变化。[受限VLM对照](https://arxiv.org/html/2602.10815v1)在其模型和数据上显示某些 hard 切片改善 ID 却损害 OOD，但 medium、全参数和跨模型结果并非逐点优于原路径；相同 optimizer steps 也不等相同 response 数、training tokens、KL 或总 compute。筛选人口过窄、teacher 质量不稳或 held-out 切片退化时，应恢复 mixed coverage、普通 CE 或原 RL 路径，重新匹配 support 与预算；不能由一次静态筛选推出难题普遍无用或 curation 可普遍替代 RL。
 
 当初始化状态需要同时决定学哪些轨迹与采用什么目标时，可用另一种有限探针而不预先 rollout：在冻结初始 checkpoint 上，对有 gold answer 的有效 response 做平均 NTP loss 的一次 backward、不更新参数，汇总各层 Q/K/V/O 与 gate/up/down 投影矩阵的梯度 Frobenius norm，以浓度统计和当前 corpus median 将低浓度轨迹分给 SFT、高浓度轨迹分给 RL。它改变跨目标的训练人口，不能当成题目固有难度、知识冲突或 RL 必需的诊断；checkpoint、GT、context、loss reduction、矩阵分组与 median/ties 必须绑定，矩阵尺寸/参数化改变也会改变比较，冻结初始评分不等于 SFT 后已刷新状态。[有限原始对照](https://arxiv.org/html/2601.07224v1)只覆盖两种 8B 模型与两个 Agent benchmark、三 seed；OOD Gini Pick 仍低于 GiGPO、Clean 切片低于 GRPO，随机路由也有接近的相对加速，不能把相比 full-RL 的大部分费用节省全归浓度 sensor。探针、SFT 与 RL 全部付费；路由回归、测量身份改变或无净预算收益时，保留随机 mixed coverage、full-SFT/full-RL 与原 outcome 条件选择，不由静态浓度授予普遍泛化或计算保证。<!-- source-family:SF-2026-ARXIV-2601-07224 -->
+
+监督轨迹的可学习性还要与算法本身的最优性分开：对同一道问题，更短、全局最优的推导不一定给 next-token predictor 更容易拟合的局部转移。[受限最短路径对照](https://arxiv.org/html/2507.05362v1#S4)在相同训练 token 预算下发现，连贯的深度优先回溯轨迹可胜过最优动态规划轨迹，即使前者因此见到更少图；机械重复步骤并未取得同样收益，随机重复还可诱发循环。这支持按轨迹结构与局部可预测性检查示教，而非按长度或最终正确性单独排序；next-token confidence 仍只是该设置中的相关代理。实验限自定义 token 语言与小型 decoder，不能推出自然语言推理越长越好；轨迹生成、额外训练/输出 token 与独立泛化回归均付费，迁移或预算不合时保留较短正确示范、混合结构与明确生成上限。
 
 难度由生成器或 solver 定义时还会引入测量偏差。现有合成推理实验不证明同一曲线适用于开放任务；外推收益不稳定时，应混入基础样本、扩大覆盖并回退以 held-out slice 选择配比。
 
@@ -1156,6 +1497,15 @@ active set 移除，再在新的 gradient field 上重新估计其余 stopping p
 
 <!-- source-family:SF-2025-ARXIV-2510-01649 -->
 
+若适配必须更新backbone，而旧类只允许保留特征统计，保持旧参数与迁移旧读出是两份工作：用当前可访问样本分别经更新前后encoder编码，拟合受正则的坐标映射，再提出旧类mean/covariance在新空间的估计，供分类头重训。[受限漂移补偿分支](https://arxiv.org/html/2511.09926v1#Sx2.SSx2)可在线性map下迁移两阶矩，弱非线性则需采样再估计；当前类拟合好不证明同一map覆盖旧类，非线性映射也不保持精确Gaussian。Encoder版本、归一化坐标、旧统计、map与历次迁移须共同保存，KD保表示和统计重映射不能互相签收；未闭loss符号或数值坐标不照录为已核配方。双编码、矩存储/求解、mapfit或MonteCarlo、分类头重训及独立新旧类回归均计费，少量当前数据可使补偿反而伤旧类，借辅助数据又改变访问与预算。支持域、协方差或旧类质量不足时，保旧encoder/原统计、受限adapter或允许的可信replay，不由无rawexemplar和局部近joint成绩批准无遗忘、统计隐私或完整生命周期省费。
+
+<!-- source-family:SF-2025-ARXIV-2511-09926 -->
+
+若希望保留冻结encoder的坐标，也可不迁移旧统计，而在其后逐任务增加视觉/文本线性适配器，将所有适配器输出求和后交共享映射与层次监督。[一条受限CLIP增量分支](https://arxiv.org/html/2511.15633v1#S4)以语言模型生成的类树提出parent–child约束，在hyperbolic表示上训练锥关系与图文对比；任务结束后冻结virtual text anchors，旧类则保留原encoder的mean/covariance并采样feature surrogate。树是可错监督，不是策展知识真值；无raw exemplar不等于没有旧统计、类别先验或获得隐私。部署可把线性适配器权重求和，但旧统计/anchors与两路分类消费者仍有状态和费用，不能把名义可训练参数当全部生命周期预算。
+
+这里的更新保护必须沿输入一起验：共享映射的gradient被投到累计pre-mapping特征的近似nullspace，只在这份固定特征支持和实际delta受限时约束旧线性读出；新适配器仍参与所有输入的求和，即便共享映射不更新，旧样本的输入表示也可能改变。旧适配器冻结不等整体旧表示冻结，AdamW的moments/decay也不自动继承rawgradient投影；小方差尾部不认证无遗忘。局部锥loss是软惩罚，融合两路分数及更多类别还会改变决策人口，有限平均准确率/可视化不证明真实层次或旧预测不变。树生成、特征/旧统计与surrogate、全部适配器训练、共享映射、C/SVD刷新与投影、双路推理和新旧回归全付费；树、统计支持或实际更新失配时，保冻结基座/旧读出、独立adapter与可用的可信replay，不由较少训练参数或nullspace名称批准无损持续适配。
+<!-- source-family:SF-2025-ARXIV-2511-15633 -->
+
 Tool-use SFT 还多了一层准入：任务本身适合调用工具，不等于 teacher trajectory 对 student 可学习。若把所有“允许工具”的
 样本都混入监督，模型可能学到冗长调用格式，却在工具无益时也触发调用，并遗忘原有 text-only reasoning。更稳妥的 recipe
 先筛选 `tool-suited task × executable teacher trajectory`，再与 text-only trajectory 按显式比例混合；checkpoint 同时观察
@@ -1167,7 +1517,15 @@ Tool-use SFT 还多了一层准入：任务本身适合调用工具，不等于 
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-06326 -->
 
-### Scaffold-bound specialization：环境协议也是监督分布
+达到可解析、可执行的冷启动门槛，也不意味着必须等监督准确率饱和才交给 RL。应从同一 cold-start 轨迹保留早期与较晚 checkpoint，以相同后续 RL 配置分别测训练分布、真实域外任务与全部预算；监督峰值不是后续可塑性的证书。[受限单击 grounding 对照](https://arxiv.org/html/2606.25964v1#S6)中，较早初始化用较低的分布内准确率换来更好的域外 RL 结果，完全没有 warm-up 又因格式失败而不足，故不能简化成 SFT 越少越好。低熵与零方差组是候选解释，未隔离有效更新数、采样人口或距 base 的差异；同 RL 步数也未匹配早晚监督、teacher 过滤与全部 rollout 费用。其标签与过滤仍依赖渲染几何、生成指令和带 GT hint 的 teacher，greedy 单击命中不认证长程 GUI 完成或副作用安全；测试集上反复挑 checkpoint 也不等未触碰的泛化验证。应在独立选择集上决定转段，另保原任务与域外终验；支持、质量或预算失配时，保留较温和的已验 cold-start、可信坐标监督与普通 RL，而不以饱和、更高训练分或少量 seed 的窄波动批准最佳 handoff。
+
+<!-- source-family:SF-2026-ARXIV-2606-25964 -->
+
+转入RL之前，还应把“是否需要先做SFT”与“哪份SFT checkpoint值得转段”分开：对同一目标分别保直接监督、直接outcome训练和串联三条路径，按底座已有能力、示范来源与全部预算验收，而不预设RL总胜或SFT初始化总有益。[受限视觉推理对照](https://arxiv.org/html/2512.12690v1#S4)中，较弱底座可更受益于teacher示范，较强底座的直接DAPO又可略胜串联；这只给条件化选择，不识别参数量或预训练分布为唯一原因。约50k筛过teacher traces的SFT与约30k RL数据、不同epoch/LR/rollout和外部抽答并不等预算，2k监督接近20k RL也不是十倍算力效率。应保存基础/转段checkpoint、teacher与样本、各stage及token费用、parser/judge和heldout人口，同时验原视觉、纯文与域外任务；训练reward上升而heldout下降是泛化/测量警讯，不独证rewardhacking的具体策略。全对或全错组可缺相对信号，但format等奖励仍须按实际定义检查，不能用单张示意图解释所有弱模型。全部示范拒绝采样、监督与RL候选/失败rollout、额外冷启动、抽答/判分和独立旧新任务回归均费；路径、判分或净收益不足时，保已验SFT/原base、较短受控RL与独立终验，不由一份均分、同source或可见推理批准普遍泛化与无代价组合。<!-- source-family:SF-2025-ARXIV-2512-12690 -->
+
+## Scaffold-bound specialization：环境协议也是监督分布
+
+调度再精细，也只能训练样本实际展示过的交互。工具任务还必须保存“在哪个运行协议里成功”：先讨论特化专家与兼容产物的组合，再回到 scaffold 如何生产和消费这些轨迹。权重融合、参数内化与真实环境执行是分层依赖，不是一条无条件替代链。
 
 Coding Agent 的 demonstration 不只包含代码，还包含 repository layout、tool schema、termination rule、
 error recovery 与 scaffold prompt。若只在一种 harness 上训练，模型可能学会协议捷径而非可迁移能力；同时混合
@@ -1206,6 +1564,23 @@ trajectory，再只把通过独立 outcome Gate 的轨迹交给 student。它能
 只有黑箱 teacher 的类别概率时，蒸馏还须决定多个 teacher 的监督怎样组合，而不能把最自信的一份分布直接当真值。一条受限同标签空间分支让 source teacher 与视觉语言 teacher 先在完整目标人口上分别求平均预测熵，再按目标样本量选择不同混合规则；少样本分支可以降低较低熵 teacher 的份额，较大人口则使用另一配权。这里人口级权重不同于逐样本置信选择，也不是正确率校准；类别接口、目标人口与两份 teacher artifact 一起定义监督身份，平均配权及单teacher蒸馏继续作为对照。<!-- source-family:SF-2026-ARXIV-2603-22908 -->
 
 [必要方法与反侧](https://arxiv.org/html/2603.22908v1#S3)还把完整模型与子网的输出 JS 对齐，同其梯度 cosine 的差异目标分开；输出可比不使不同参数集合的梯度自动同维，原文共同坐标、共享参数与高阶反传责任未披露，不照录完整子网 recipe。有限域适配的样本量阈值和融合消融支持局部选择，却未把人口大小同类别/内容变化完全隔离；模型与任务仍有反退，引用别论文的排行也不是总预算匹配。全人口两teacher调用、prompt与伪标签刷新、额外子网求值/梯度及第二阶段训练均付费。零熵分母、监督共偏、类别迁移或净收益无法核验时，保留固定混合、经验证单teacher与真实标注任务检查，不让学生自更新伪标签签发可靠性。
+
+### Scaffold 既是策略，也是训练数据生成器
+
+程序化 scaffold 可以在 rollout 时分解任务、调用工具并产生 demonstration，再通过 distillation 把部分行为迁入参数。它因此不是一次性 prompt，而是与 base model、tool contract 和 compiler revision 配对的训练 artifact。模型在移除 scaffold 后成功，只证明某些行为被内化，不证明完整策略、异常处理或权限边界已迁移。
+
+scaffold discovery、数据生成、蒸馏与重新编译可以循环演进，但每轮都可能放大旧错误并改变监督分布。平台应保留无 scaffold baseline、版本 lineage 与 rollback；任务简单或外部程序足够可靠时，继续运行 scaffold 可能比把一切压入权重更可审计。
+
+#### 外部 Scaffold 既是执行策略，也是训练数据生产者
+
+传统 SFT 把 demonstration 当成静态样本；当 rollout 由 procedural scaffold graph 生成时，数据分布同时受 base model、tool contract、scaffold 与 compiler revision 控制。平台应把这组配对关系写入 artifact identity，再通过 discovery、distillation 与受控 recompilation 演进，而不是只登记最终权重。蒸馏可降低线上对 scaffold 的依赖，却可能丢失分支条件与恢复逻辑；无 scaffold 测试只能证明受测行为，不证明策略已完整内化，遇到新工具或分布漂移时仍需回退原 scaffold 或重新生成证据。
+<!-- source-family: arxiv:2608.05156v1; daily: 2026-08-07; semantic-body-binding: scaffold-conditioned-demonstration-provenance -->
+
+上述分支都以更细诊断或更贴近当前 policy 换取额外采样、judge 和回归成本。现有 synthetic language、有限 survey/code、多模态任务和小模型结果不提供跨领域配方；失败时回退更代表性数据、verified targets、expert SFT、adapter 隔离或 RLVR。
+
+## 蒸馏后的隐私、安全与附带行为边界
+
+上面的机制回答了监督怎样传到学生，尚未回答哪些东西不该一并传过去。隐私记忆、拒绝策略与无关 trait 都可能在目标任务改善时退化，因此这部分不是提高平均分后的补充声明，而是选择蒸馏路径时就要支付的独立验收成本。
 
 ### Distillation 的隐私边界：较少 Memorization 不等于隐私保证
 
@@ -1267,6 +1642,8 @@ deduplication、access control、attack-specific evaluation，必要时使用带
 
 ## Full fine-tuning 与 parameter-efficient adaptation
 
+至此决定的是学什么、在哪些状态学习以及怎样组织监督。另一个正交选择是更新哪些参数、怎样支付更新状态：同一目标可以全量更新，也可以使用局部层、低秩 adapter 或受限查询；第 30 章会专门推导低秩参数化，本章只保留它与监督语义及遗忘的接口。
+
 Full SFT 更新全部参数：
 
 ```text
@@ -1284,7 +1661,19 @@ Delta theta represented by small trainable factors
 
 两者可以使用相同 SFT data 与 token loss。LoRA 是参数化和训练状态选择，不是另一种 supervision objective。
 
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-21177:start -->
+长 demonstration 的显存压力还可以通过 chunk-wise forward/backward 分解，而不是直接截断序列。ChunkFT 类分支
+只在每个 chunk 保留必要边界状态并分段反传，试图降低 activation memory；这会把 chunk boundary、recompute、
+gradient accumulation 与数值等价性纳入训练 contract。作者报告的内存、时间和优化质量只属于披露模型与实现，
+不证明任意 attention/state 都可无损分块。跨块依赖、梯度对齐或墙钟收益不成立时，应回退普通 full-sequence
+backprop、checkpointing 或较短但语义完整的样本。
+<!-- semantic-body-binding:SF-2026-ARXIV-2605-21177:end -->
+
 若反向传播的 activation/optimizer 状态仍超预算，另一条实验分支只用前向 loss 查询估计 adapter 更新方向。固定每步查询数容易实现，但困难迭代方向噪声大、容易迭代又浪费预算；自适应查询若另用一批 probe 判断可靠性，也会吞掉节省的前向次数。复用先前扰动的 seed 与 loss response，可让历史样本同时参与当前方向估计和“是否继续查询”的决策，避免纯验证查询；但参数移动使旧 response 变陈旧，方向一致性门槛必须显式处理这种偏差。这里只改变 SFT 的更新/查询预算，不改变监督目标；受限 OPT/LoRA 实验只证明披露任务的 forward-evaluation 节省，不证明 wall-clock、收敛到反向传播解或通用预训练替代。可反传且资源足够时，原来的 BP 仍更可靠。<!-- semantic-body-binding:SF-2026-ARXIV-2609-22115 -->
+
+多方向前向查询还须声明怎样合成一次更新：同一参数点沿各随机方向做正负扰动，取中心差分后相加或平均，两者在方向数变化时对应不同的有效步长。比较更多方向能否降噪，必须同时控制归一化、学习率和总查询预算；两侧应读取相同样本与随机性，并实际恢复参数，浮点原地加减不自动是精确逆操作。只保存 seed 与 loss 投影的日志，也仍依赖 base checkpoint、随机数实现、参数遍历顺序、dtype 与完整步历史。<!-- source-family:SF-2025-ARXIV-2512-01267 -->
+
+[ZO-ASR 的有限适配对照](https://arxiv.org/html/2512.01267v1#S3)展示了少反向状态与多 forward 的交换，原公式取平均而算法/文字求和，不在此补成唯一已验配方。FP32、特定 batch 的峰值显存不能借给另一质量人口；一阶更新仍有更好质量和明显更短的局部运行时间。全部扰动/恢复、查询、日志与原 base 驻留、重放和新旧任务回归均计费；数值恢复、质量或完整预算不合时，保原 checkpoint、显式状态、较小更新或可负担的反向传播，不由小日志或 near-inference memory 批准零存储、无损重放和净加速。
 
 查询次数之外，还可以调整随机方向如何在参数block之间分配：冻结一个预先训练的小型分配器，以各block的参数统计、近期loss与旧扰动状态提出下一次非均匀扰动，再消费两次正负前向loss。[受限ZO Fine-tuner分支](https://arxiv.org/html/2510.00419v1#S3)改变的是更新几何，不是监督目标，也不等恢复原梯度的无偏估计。须区分协方差与标准差、相对分配与总体步长；原文的范数归一及factor身份尚未闭，不能直接照成稳定执行配方。分配器本身先借一阶轨迹和截断的meta-gradient训练、周期reset，所得下游少状态不代表准备过程无需反传或同样低显存；只在同一base及已验消费者上才讨论摊销。有限任务仍有质量反退，元训练、参数统计、全部前向/更新、搜索与新旧任务回归都付费；扰动数值、迁移质量或总预算不合时，保留固定各向同性方向、已有历史查询/状态方案或可负担的反向传播，不由组件耗时占比签发端到端净加速。<!-- source-family:SF-2025-ARXIV-2510-00419 -->
 
@@ -1345,9 +1734,19 @@ Delta theta represented by small trainable factors
 
 动态保护用统计存储、mask 重建与额外协调换取适应新任务的自由度，刷新太快可能抖动，太慢又可能保护陈旧位置；错误代理还会挡住必要的学习。作者在受测大语言模型多任务 SFT 中的结果只支持局部保持—可塑性取舍，不能把某个保护比例或最终 delta 屏蔽升级为全任务无遗忘保证。应共同验收目标和 retain slices、optimizer state 与更新轨迹，失效时保留固定 mask、较小更新、full SFT 或独立 adapter；下一节仍负责行为层面的能力回退，而不是由参数保护替它作结论。<!-- source-family:SF-2026-ARXIV-2604-14010 -->
 
+多任务共享参数时，前向可见性和反向更新强度还可以分开，而不让每个冲突坐标只能全开或全关。一个受限分支为每个任务保留软门 M：前向只开放 M=1 的坐标，在这份有效参数视图上求 loss 梯度，再按 M 缩放后回写共享参数；冲突位置的软值来自该任务梯度重要性代理的 min-max 归一，和谐位置保留全量更新。[SoCo-DT 的受限接口](https://arxiv.org/html/2511.13133v1#S4)再把任务梯度与全任务平均梯度的逐坐标乘积、重要性和幅值差异分别纳入冲突/恢复分数，以各任务分位跨度和随时间变化的系数决定 mask 与 recover，而不是固定每个任务同一稀疏度。这里分位 outlier 与负梯度夹角不是同一判据，原命名 Fisher 的 log-loss 梯度平方也不是已经校准的旧任务知识重要性。
+
+这条分支必须绑定两份读口：若直接对底层 θ 的普通复合函数 loss(θ⊙I(M=1)) 自动微分，已关闭坐标的梯度先归零，再乘软 M 并不能恢复；在有效参数处取梯度后软回写，才与原文区分前向/反向的解释一致，不由论文示意图认证实现已核。零分母、恢复优先级、mask 刷新与最终 optimizer delta 仍须明确；原日程文字和默认左右上限冲突，不补一套精确配方。有限多任务离线控制实验有组件/任务选择差异，三 seed 和平均成功率不签全任务无干扰、无遗忘或真实机器人安全；训练语料、全部任务梯度/重要性、每任务 mask/排序、调参与双侧回归均付费。代理、读口或净质量不合时，保固定二值 mask、普通共享训练、较小更新或独立 adapter，不由软门和动态稀疏批准端到端省费。
+<!-- source-family:SF-2025-ARXIV-2511-13133 -->
+
 保护分数来自哪一组数据，还应与“保护什么”分开。新任务样本上的 empirical diagonal Fisher 可以按分位选择参数，再按一个输出 neuron 的输入连接聚合成整行的训练资格；这与用旧任务 Fisher 为偏离原参数加软惩罚不同，也不能把新任务统计量直接叫作历史知识的重要性。另一条历史探测分支保留少量旧任务 anchors，在临时模型副本上短训、收集 LoRA gradients，以 SVD 提议保护基，再回到未被探测更新的真模型，把新任务 raw gradient 投影为 `(I−UUᵀ)g`，其中 U 是这次 anchor-gradient 保护基。两者分别回答当前任务哪些坐标可训练、历史样本在当前参数附近建议避开什么方向，不是同一份“知识位置图”。<!-- source-family:SF-2026-ARXIV-2601-18261 --><!-- source-family:SF-2026-ARXIV-2601-18255 -->
 
 数据人口、aggregation、anchor 覆盖、探测步数、子空间 rank 与 optimizer state 必须一起记录：新任务 mask 不认证旧任务保持，anchor gradient 也不等旧任务 Hessian 或全部敏感方向。屏蔽或正交化 raw gradient 只约束该 proposal；AdamW 的预条件、历史 moments 与 decay 仍可能使最后 delta 离开保护集合，有限步非线性损失更不由一阶关系保证。[Fisher-mask 的局部对照](https://arxiv.org/html/2601.18261v1)存在保持—可塑性权衡，精确保护比例的内文冲突不作配方；[anchor-projection 的四任务对照](https://arxiv.org/html/2601.18255v1)只有代码切片的有限结果，其他旧任务仍退步，也没有统一 anchor/训练预算。统计、临时探测与 SVD 付费；代理失配、实际 delta 漂移或 retention 回归时，保留真实 replay、较小更新、独立 adapter 或上一分支的最终 delta 锁定，而不是让 mask 或正交名称自签无遗忘保证。
+
+同样只使用当前任务数据，importance也可以比较梯度的稳定方向，而不只比较幅度。[PIECE的受限分支](https://arxiv.org/html/2511.15375v1#S3)在每个新任务开始时，分别以逐样本梯度平方的均值，或有符号梯度均值的绝对值除以其RMS，排列原参数，再固定少量top-k坐标供本任务梯度更新。后一读数更接近跨样本方向一致性：大幅但正负相消的梯度可得低分，小幅同向梯度反而可得高分；它不是完整Hessian求逆，也不是已证明的旧知识位置。两种估计、统计样本、归一/稳定项、全局选集与任务边界因此都属于mask身份，不能把相同可训练比例当相同更新面。
+
+固定任务内mask可省去历史样本驻留和每步重选，却仍要先形成当前任务的梯度统计，后续未选参数也参与完整前后向；真实冻结还须检查Adam的历史state与最终delta，不能由屏蔽raw gradient批准所有其余权重未动。作者有限语言/多模态序列上保留与迁移并不全面同向，部分配置仍遗忘或低于LoRA/replay；HumanEval和caption切片也不等全部通用能力，任务顺序与单seed不能替代更长流的保证。统计/排序与mask驻留、全部训练及新旧任务独立回归均付费；选集陈旧、optimizer轨迹或保持质量失配时，保留较小更新、可信replay、独立adapter或原checkpoint，不由少量可训坐标与局部保持分签发无遗忘和端到端省费。
+<!-- source-family:SF-2025-ARXIV-2511-15375 -->
 
 若没有原预训练语料，也可在适配前用冻结 base 从随机词表种子生成 synthetic prompts，配合随机反向投影估计各参数对模型输出的敏感性，再一次性选择每层低分的底部比例作为可训练 mask。这个分数描述生成语料上的输出功能代理，不是当前适配 batch 的梯度统计，也不同于搜索最坏 soft prompt；一阶敏感性界与随机投影并不认证精确排序或有限步无遗忘。Base、probe 生成规则、precision、样本数 N、投影数 R 和 mask 都应一起版本化，O(NR) 的准备工作、静态 mask 陈旧与 synthetic support 缺口仍付费。梯度屏蔽也不能继承上一分支对 AdamW 最终 delta 的锁定，需另验 moments、decay 与实际更新轨迹；目标或 retain 切片退步时回退真实 replay、较小更新、独立 adapter 或重新校准保护集合，不把作者有限多模态结果当作原语料等价或通用降本保证。<!-- source-family:SF-2026-ARXIV-2602-04509 -->
 
@@ -1366,7 +1765,12 @@ Delta theta represented by small trainable factors
 更匹配几何的噪声可能改善稳健性，却会放大尺度敏感、稀有 token 破坏和版本迁移失败。作者结果不证明某个分布对所有模型最优；曲率假设、质量或稳定性 Gate 失败时，应回退无噪 SFT 或已校准的 NEFTune 类基线。arXiv:2605.23171v1
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23171:end -->
 
+扰动也可以由当前任务的损失提出，而不只从固定输入噪声分布采样：在当前适配模型旁增加临时低秩分量或逐层 steering 向量，冻结内步的基座，对这些辅助分量沿本批 SFT loss 的归一梯度上升一步；再以当前未扰动 hidden 的 stop-gradient 副本为参照，约束扰动分支的跨层、生成位置表示，并与原 SFT loss 一起更新所选适配参数。[这一受限正则分支](https://arxiv.org/html/2511.13052v1#S3)改变了扰动的 producer 和参照身份：loss 上升只定义本批训练目标下的 undesirable 方向，不证明找到真实最坏或有害行为；参照随当前模型变化，也不是永久保留初始 teacher 的知识。内步冻结不等外层 LoRA 适配不更新，局部 hidden 接近更不认证语义、全部旧能力或安全不变。原有限对照中，扰动过强或正则权重失配会损伤适配与保持，部分旧任务仍低于原模型；基于关键词的少步安全测试也不能替内容危害和发布验收。辅助初始化、零梯度与高阶路径未闭时不补完整运行配方，应分别保存扰动参数化、当前参照、内外更新和任务/retain 切片；全部辅助梯度、两路前后向与 hidden 驻留、选参和回归均付费，较轻的 steering 版本仍比普通 SFT 单步更慢。支持、目标质量或总预算不合时，保留无噪或已校准输入噪声、可信 replay、较小更新及独立 adapter，不让内部一致性替新旧行为签字。
+<!-- source-family:SF-2025-ARXIV-2511-13052 -->
+
 ## Catastrophic forgetting 与能力回退
+
+可训练集合缩小只限制更新自由度，不能自行保证旧行为保持。下面把保持问题从输入/任务参照，推进到 replay 来源、训练轨迹、可塑容量与后续再暴露；每条分支都要同时观察新任务取得，而不是把“不再学到东西”误认作无遗忘成功。
 
 若 SFT 数据分布很窄、learning rate 过大或训练过久，模型可能提高目标任务表现，却损伤通用能力。表现包括：
 
@@ -1377,6 +1781,51 @@ Delta theta represented by small trainable factors
 - 拒答边界过宽或过窄。
 
 缓解方法可能包括混入部分 pretraining/domain data、降低 update magnitude、增加数据多样性、使用 adapters 或早停。但每种方法都重新定义训练分布，必须通过 multi-slice Evaluation 验证。
+
+### 保留压力来自哪些输入、历史与任务
+
+降低单步更新只是控制漂移幅度；要保持旧行为，还需要声明参照覆盖哪里。输入位置 KL、旧目标过渡、多模态双参照和历史 replay 保存的是不同支持，不能互相代签。
+
+适配时还可以把保留参照放在同一训练样本的输入位置，而不是只缩小response上的监督：在任务答案上继续普通NLL，同时让学生在输入位置的词表分布接近冻结原模型，以KL(student‖reference)约束已经见到的输入支持。[一条受限RAG适配分支](https://arxiv.org/html/2509.03934v1)因此分开输入参照与答案学习，但二者共享参数，不能由位置分开认定梯度解耦，更不能从训练输入上的分布接近推出未见prompt、完整生成轨迹或全部旧能力保持。原模型也不是真实答案oracle，原先验解释不替代规范化posterior或固定KL预算；部分通用任务仍低于base或普通LoRA，best-of-five/grid不是不确定性保证。输入/response位置、模板、reference版本、KL方向/权重及训练与保留人口须共同绑定，额外reference前向、完整词表分布、训练/选择和独立新旧行为回归全部计费；输入支持、旧能力或净费用失配时，保留普通可信CE、较小更新、已验replay或原checkpoint，不由免通用instruction数据批准免费保留。
+<!-- source-family:SF-2025-ARXIV-2509-03934 -->
+
+保留压力也可来自旧source objective本身，而不只在当前输入位置蒸馏原模型：适配开始先优化(1−α)Js+αJt，再让α在有限τ步内升到1，随后只剩目标任务loss。[受限loss-smoothing分支](https://arxiv.org/html/2607.00634v1#S3)把旧目标参与的时钟变成适配身份；它需要旧数据、replay或可用的存储target，不是无memory保留，也不同于全程固定混合。过渡太长仍会妨碍新任务，source/target loss量纲又可能不兼容；最终forgetting和刚切换时的暂态stability gap须分别验。OLMo1B多预训budget的受测ID/OOD结果支持比较路径选择，但fixed replay也改善，ID/OOD分别选learning rate且额外source求值，不能把收益独归线性日程或视为同费。应共同保存旧数据权限/人口、两loss、τ、完整target暴露与选点规则，source回放、双目标反传、全部适配和旧新质量回归均付费；旧目标不再适用、source不可得或质量—预算失配时，保普通可信SFT、较小更新/已验reference正则与独立adapter，不由平滑名称批准任意shift稳定和无损保留。<!-- source-family:SF-2026-ARXIV-2607-00634 -->
+
+接入语音时，蒸馏还要区分两个参照：同一适配模型在配对speech/text输入下的输出接近，约束的是跨输入差额；冻结旧文本模型对新模型text路径的KL，约束的是原能力参照，不能让前者代替后者。[SALAD的受限训练](https://arxiv.org/html/2510.13632v1)联合这些目标，再按语义cluster上的能力缺口重采文本并合成少量speech，改变的是监督人口而不是取得真实声学标签或独立答案真值。缺口来自有限probe/teacher，过度集中某些cluster可输uniform，text replay及阶段预算也共同影响保留；StoryCloze反退和ASR-cascade较强结果不因平均缩小模态差距而消失。有限IID拟合的残余差额不是普遍不可约能力常数，合成speaker迁移也不覆盖所有现场noise或尚未训练的语音生成。应绑定两KL的方向/teacher与输入、cluster/选择器、TTS和原新文本/真实speech人口；teacher/probe/TTS、replay、所有阶段训练和独立回归全计费。参照错误、语义/声学支持或旧能力失配时，保留原text checkpoint、经核验replay、均匀采样或专用ASR→text路径，不由跨模态agreement签无忘、事实正确或全链净省。
+
+<!-- source-family:SF-2025-ARXIV-2510-13632 -->
+
+文字推理链可以提供推理格式，却不必然教会模型利用音色、节奏或音高；这时另一种选择是让已接入音频的模型自己形成候选声学推理链，再把筛过的链送回训练，而不只让speech/text输出彼此接近。[Step-Audio-R1的受限迭代分支](https://arxiv.org/html/2511.15848v1#S4.SS2)先在需要声学感知的问题上采多条链，以声学特征提及、连贯性及可得的答案标签筛选，再混入原文字推理数据做SFT，随后继续audio/text强化训练，将更新模型交回下一轮采样。它改变了监督的形成与消费接口，不使原音频encoder、文字初始化或答案标签自动拥有忠实中间推理；选链的LLM judge也不能仅凭链中出现声学词证明模型真的依赖了对应声音。
+
+应共同保存采链checkpoint、原声/问题、所有候选及拒绝理由、judge实际可见输入、答案标签权限和每轮SFT/RL的交接；原稿的轮次索引与复合奖励/泛称二元奖励未唯一绑定，不在此补成精确可运行recipe。音频奖励中的答案正确与think格式是两个信号，格式分不验证声学内容；按八次采样成功次数筛中难题，也不证明零次成功的问题无解。局部长链消融同时改变训练行为，不能认证固定模型只多花推理token便因果提升，MMAU等切片也可低于原底座；Realtime另行适配的首包时延不替这个文字输出模型的端到端SLO。全部音频编码、候选/难度筛选、judge、各轮SFT/PPO及独立声学依赖、文字和旧任务回归都付费。声学支持、监督可信度或质量—预算失配时，保留原checkpoint、可信声学标注与较窄专用任务，独立核验错配/静音等条件，不由更长CoT、较少“不能听”的自述或筛过的答案批准真实grounding和无损保留。<!-- source-family:SF-2025-ARXIV-2511-15848 -->
+
+连续任务适配还可以把“暂存的新模型”和“交给下一任务的基座”分开：先以旧encoder在选定历史样本上的表示约束当前全量适配，再冻结新旧两份encoder，只训练附着于旧encoder的低秩增量，使其在新任务样本上拟合刚适配模型的表示，最后将增量合入旧权重作为下一阶段起点。[受限顺序适配分支](https://arxiv.org/html/2509.06096v1)另用初始模型的自监督loss挑历史buffer，但低loss只是在该pretext及采样规则下的选择代理，不证明恢复了原预训练分布或覆盖全部旧能力。第二阶段冻结旧权重只限定当时的可训对象，merge后基座已经改变；表示MSE与小平均参数变化也不保证行为无遗忘，分开计算的loss更不自动隔离共享参数梯度。应绑定初始selector、各阶段teacher/student、buffer与合并后checkpoint，分别验新任务、旧行为和未见输入；样本多次评分、旧模型前向、全量适配、低秩蒸馏、存储/merge与独立回归全部计费，固定部署shape不等训练省费。选择支持、蒸馏目标或旧能力回归不合格时，保留原checkpoint、可信replay/独立adapter或普通全量适配，不由阶段冻结或低对齐loss批准长期保留。
+
+<!-- source-family:SF-2025-ARXIV-2509-06096 -->
+
+连续任务还可以不改encoder，而把已见正常样本的patch特征分放到多个bank：新类用特征中心的兼容性选择共享bank或空bank，仅重估该bank并少量回放，测试按已知类别取对应bank。[MECAD的受限实验](https://arxiv.org/html/2512.15323v1)改变的是旧参照的更新隔离与容量，不是神经网络MoE或未知类别自动路由。增加bank也添加总预算，单一类顺序上的遗忘度改善不能辨识隔离本身的因果；bank耗尽或类身份未知时不补默认策略。全部patch抽取、选代表样本、回放、近邻和旧类回归应计费。兼容性、容量或收益不足时保固定bank、可靠已知类划分和统一容量对照，不把冻结权重当作无遗忘或免费更新。
+<!-- source-family:SF-2025-ARXIV-2512-15323 -->
+
+保留参照也可是一份skill条件统计，而不常驻旧teacher或旧样本：在多模态训练中，将当前question读取visualgrid的Attention转成power spectrum，按skill保存径向/方向等低维prototype，再约束后续同类读取的统计漂移。[受限谱正则分支](https://arxiv.org/html/2606.23063v1#S4)改变了需保存的retention状态，但power没有phase，谱接近不保绝对位置、语义或旧答案；loss漂移界还假设这些谱对旧skill足够解释，不能让该假设自证真实能力保持。Skillparser与EMA可错，远离prototype而减轻约束也可能遗漏旧支持。Attention提取/FFT、prototype与全部适配/新旧任务回归均计费；skill或谱sufficiency、实际旧能力不合时，保原checkpoint、可信replay/teacher或独立adapter，不由replay-free或小统计签无忘与总费用恒定。<!-- source-family:SF-2026-ARXIV-2606-23063 -->
+
+多客户端持续适配还可以把任务条件表征与聚合后的保持分开：客户端使用固定容量的task-conditioned encoder学习不同阶段表示，服务端在聚合后另用生成回放做consolidation，并重新估计用于对齐的Gaussian表征。[FedGTEA的有限分类对照](https://arxiv.org/html/2510.12927v1)据此把任务漂移与服务端校准纳入一条更新链，不使FedAvg本身获得保留保证。Encoder参数不随任务数增长，不等类别头、合成样本、两两任务关系或训练费用恒定；Gaussian重估也依赖回放保真，不能将不发送原始样本或只见参数/latent自动称为隐私安全。应共同保存任务条件、各客户端/聚合checkpoint、generator/replay来源、分布估计及新旧任务验收人口，分别看新任务质量和遗忘；CIFAR10/100的有限切片/客户端数与部分retention不如对照，不能外推foundation规模或无忘。客户端与生成器训练、聚合/传输、回放重估及独立质量/隐私审计均付费；回放、任务身份或旧行为失配时，保留可信旧checkpoint、经核验replay、独立adapter或较简单聚合，不由固定参数量签发恒定生命周期成本、数据隐私和持续学习可靠性。
+
+<!-- source-family:SF-2025-ARXIV-2510-12927 -->
+
+逐条到达的新监督还可由独立训练writer联合决定“是否学当前样本”和“回放哪些旧样本”：先按fact/slot/version把equivalent、conflicting、retired区分，只有明确replacement或权威single-valued更新才退休；本事件冲突只禁该次replay，不自动删除旧事实。Add保一般历史回放，Merge在固定history cap内保uniform份额再选compatible相关记录；Ignore只有active equivalent且低NLL、fresh greedy完整target一致并无退休时才允许跳过直接监督，仍保存/链接新观察并可仅回放历史。兼容不是语义真值，模型mastery代理也不批准永久忽略。<!-- source-family:SF-2026-ARXIV-2610-36734 -->
+
+[CAMR的受限训练](https://arxiv.org/html/2610.36734v1#S4)在每arrival先留出probe并排除本事件训练，用更新前后取得/保持与训练token罚反馈writer，模型与writer分别更新；这改变的是闭卷参数学习，不是推理RAG。多轮自适应probe不等独立泛化，token罚又排probe/mastery前向；完整记录/检索、greedy核验、writer与模型训练都计费。LoRA长流与FullFT局部性均有反侧，小K/更相关replay也非总优，权威metadata条件不能当真实无监督冲突已解。资格、retention或净预算不合时保原checkpoint、uniform可信replay/独立adapter与新旧能力回归，不由Ignore命名或更多memory批准无忘和免费持续更新。
+
+混入 replay 还须保存示范的文本来源和进入训练的时钟，而不只记录“良性数据比例”。同一批问题上的回答由学生自己写，或由另一模型写，可能给条件最大似然施加不同的分布保持压力；这里的 on-model 指文本 producer，并不等于 rollout 是否 on-policy。一个[受限 SFT 对照](https://arxiv.org/html/2607.26173v1#S4)中，从开始就把学生生成的通用 replay 与外部模型的目标行为示范混合，可以同时保住更多 GPQA 和目标行为；先装入行为、再补良性 replay 却可能恢复能力而冲淡该行为，另一 teacher 在同样 prompts 上写 replay 也不保证恢复。两种时序来自不同训练 lineage，不能据此量化纯时序因果或最优配比。因而“保原能力”“装入目标行为”与“后续更新后仍保持行为”是三份验收，不由一种 replay 标签相互替代。该研究只覆盖有限模型、trait 和主要为 GPQA 的能力人口，后续 benign wash 的关键轨迹只有单 seed，也未验证后续 RL；初答来源也影响 trait，更强 teacher 并非统一更有害，分布接近只是受限解释。示范生成、所有混合或分阶段训练、checkpoint 驻留及新旧能力/对齐回归均付费；producer、时序或保持质量失配时，保可信示范、较保守混比/独立 adapter 和可回滚原 checkpoint，不由一次终点双赢批准长期安全。<!-- source-family:SF-2026-ARXIV-2607-26173 -->
+
+回归也应跨越后训练阶段，而不在SFT结束时封存：本地语言的标点、邮件风格和措辞刚被示范纠正，后续偏好数据若主要来自另一语言习惯，仍可能把这些规范重新引回。[PLLuM的有限波兰语训练观察](https://arxiv.org/html/2511.17161v1#S5)区分了语言地道性与更安全、更长回答的评分收益；少量邮件示例的经验不构成普适样本复杂度，更不能由总体IFEval增加认定文体目标保持。应保存各阶段数据/teacher来源、checkpoint、语言规范与偏好目标，分别复测本地文体、指令遵循和原能力。语料/专家标注、全部SFT与偏好训练和跨阶段回归均付费，未配平的训练预算不识别某算法优越；规范或支持失配时，保可信本地数据、较小更新/独立adapter与前阶段checkpoint，不让后阶段总分静默覆盖已确认的语言目标。
+
+<!-- source-family:SF-2025-ARXIV-2511-17161 -->
+
+跨域适配还应分别测A训练后对B的支持与B训练后对A的损伤，而不把联合平均分当成迁移对称。一个[受限双域配方](https://arxiv.org/html/2511.16518v1#S4)从明确的7B-SFT-2508视觉语言checkpoint出发，逐步引入具身、自动驾驶与CoT监督，最后用任务对应的规则奖励微调；它不是冻结旧能力后只训练一个新head。其单域对照中，具身监督可支持驾驶评价，而驾驶监督后的具身均分低于base；约相同loss tokens的直接joint对照又与多阶段recipe不同。这给出的设计问题是先学什么、怎样保留另一域和何时切换，而不是更多数据必然兼得或共享视觉塔自然保证互惠。
+
+这组局部反侧不识别唯一课程因果：全部行的初始化、混比、阶段token/CoT与RL总费和误差条未完全匹配，旧同名2505报告也不能冒充2508基座。应共同保存阶段checkpoint、真实两域曝光/可训练范围、目标与独立双侧回归，任务均值不能盖住单项退步；exact match、框IoU、point-in-mask与格式奖励不认证逐步推理或物理安全。通用VLM的计划/目标点不是已验低层controller，NAVSIM另加diffusion回归头及IL/RL适配，其benchmark与open-loop轨迹亦不授真实道路保证。全部原数据/teacher CoT、各阶段更新、任务头和规划适配、输入/解码与独立闭环安全回归都计费。另一域支持、目标质量或总预算不合时，保经核joint mixture、可信replay、较小更新、独立adapter与原checkpoint，不由多阶段名称批准普遍无遗忘或执行权。
+<!-- source-family:SF-2025-ARXIV-2511-16518 -->
 
 拿不到旧预训练数据时，还可在同一适配样本上比较冻结base与当前模型的loss，用前者的负值提出保留偏好、用后者提出尚待学习的信号，再与表示多样性和样本prior共同决定权重。这些loss只是可计算proxy，不是该样本对全部旧知识的真实Shapley value；真正合作game的可加性，也不把替代分数变成精确贡献。[DRIVE的受限分支](https://arxiv.org/html/2610.32501v1#S3)以logdet衡量加权feature覆盖、用KL约束权重不要任意偏离prior，因而不同于只保低loss样本或只强调困难样本。表示空间的稀疏覆盖也不认证语义长尾完整，坏标签仍可能得到高学习权重。
 
@@ -1402,6 +1851,8 @@ Delta theta represented by small trainable factors
 
 需要事实可塑性时，可先用已知事实训练一个回答格式 reference，再在混合事实适配中加 token-level distillation 约束，把新事实 acquisition 与旧行为保持共同验收；reference forward、teacher lineage 和 retain 测试都是额外成本。[受限实验](https://arxiv.org/html/2604.15574v1)观察到冻结不同模块和 reference 约束有不同取舍，并用名称重组/UUID 对照提示干扰随事实支持条件改变，但这不证明模块拥有唯一事实存储功能、知识已被删除或遗忘仅由一种表示漂移造成。reference 偏误、retain 支持不足或新事实学习被压制时，应回退更小更新、可信 replay 或独立 adapter，而非用较低 hallucination 指标掩盖 acquisition 失败。<!-- source-family:SF-2026-ARXIV-2604-15574 -->
 
+混合新旧事实时，还须检查每个知识类型内是否保留熟悉支持，而不只统计全局陌生样本比例：同样的总比例可以把某一类事实的已暴露示范全部挤掉，使独立retain切片的回答退步。[受控人物知识实验](https://arxiv.org/html/2511.02626v1#S4)中的known首先是训练暴露分组，不证明每个事实已经稳定内化；模板问答EM下降也不能直接判定知识已擦除或所有错误都是无依据陈述。一条受限修复分支把少量已暴露样本安排在SFT末段，分别比较是否覆盖全部知识类型，而不是只增加平均replay；它改变了数据人口与次序，不是冻结事实参数或给旧知识安全证书。应共同保存实体/type分组、暴露与改写次数、各阶段实际token/更新预算及独立retain，另验新事实acquisition，不能把熟悉QA恢复写成已同时学会新知识。姓名attention恢复和词面重合仅作诊断，不替代因果干预或行为真值；全部语料制备、继续训练、SFT/末段样本与新旧能力回归均计费。类型支持不可核、原目标受压或净质量费用不合时，保留分层可信replay、更小更新、独立adapter与原checkpoint，不由较低全局unknown比例或末段补样批准普遍无遗忘、唯一实体绑定机制和净加速。
+
 输出退步还可能由共享干扰和事实特定侵蚀同时造成。一个受控模型中，共同 key 结构与集中在输出某一区域的新答案，使更新把旧 hidden states 推向共享方向；归一化将其放大，压低各事实原有区别。新关联逐渐学好后，该方向反而妨碍新事实，训练可能撤回共享偏移，旧召回部分恢复；各事实的独立漂移却仍会继续。这里恢复依赖旧区别与 readout 尚存，不能用暂时答错证明知识已擦除。
 
 [Spurious Forgetting v1](https://arxiv.org/html/2610.08718v1)把该机制连到受控 Transformer 与 OLMo2 1B 的有限 CounterFact 切片；真实实体的新事实仍从共享方向获益时没有自动恢复，且两类数据尚有其他差异。移除相对 base 的 weight delta 顶部奇异分量只是诊断，亦损伤新事实，不是每步通用投影处方。额外轨迹、表示或权重比较与双侧回归都付费；单模型不能认证普遍遗忘病因，应保留可信 replay、较小更新、adapter 和早停，不由可能恢复豁免安全与 retain gate。<!-- source-family:SF-2026-ARXIV-2610-08718 -->
@@ -1421,6 +1872,9 @@ Delta theta represented by small trainable factors
 
 因此 self-generated replay 只是一种有条件的 retention signal，不是无条件自举。BOS samples 可能不代表真实 pretraining distribution，reference 本身可能带偏差，狭窄 retain slices 也会掩盖回退；生成 replay、reference forward 与 KL 还会增加训练计算和 artifact lineage。现有证据主要来自受控语言混合、单任务 fine-tuning 与一个 1B instruction model 的 Verilog slice，没有直接测量信息容量，也不证明它适用于 frontier-scale、多任务持续学习或生产安全回归。若 replay 分布、capacity proxy 或 retain evaluation 失效，应回退可信 pretraining/domain replay、较低 learning rate 与早停、adapter/扩容，必要时拒绝继续吸收新任务。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-26097:end -->
+
+持续吸收多个expert时，replay还取决于训练当下能保留哪位教师：若旧expert与更早snapshot已不可用，可保留旧域prompts，让当前学生自行续写，再由冻结的前一阶段学生提供token目标；这保存的是前学生仍会的行为，不是恢复其已经遗失的能力，也不是没有旧数据。与保全部snapshot后做最终recovery相比，它减少教师历史驻留，却把旧域保持压力移入每个训练阶段。[ReplayMOPD的受限v1](https://arxiv.org/html/2611.02746v1#S4)将教师可用性与监督份额分开：固定每stage的总replay预算会稀释每个旧域的份额，固定每旧域b步则使累计replay步数成为bK(K−1)/2；恒定教师数不等恒定总费。所测单一1.5B家族/五域顺序中，给足每域份额后内部关系对齐未再稳定增益，更多replay或recovery又可能压低新域与合法请求遵从，平均分还受拒绝权重和answer parser影响。全部prompts、自产rollout、教师前向、内部对齐额外反传与新旧切片回归均付费；旧分布支持、前学生保留或预算失配时，保留可靠旧数据/更多snapshot、独立adapter、较保守更新或停止吸收；若全部experts本来同可用，joint consolidation仍是合理参照，不由snapshot-free名称批准无遗忘或无限持续学习。
+<!-- source-family:SF-2026-ARXIV-2611-02746 -->
 
 容量压力也可转化为一个受限的结构增长提案，而非只降低learning rate或增加replay。在保留训练task边界的continual分类中，同时检查activation有效维度与当前task Fisher的percentile相对历史baseline，只有两者触发才增加宽度；新fan-in用QR方向初始化、fan-out置零，使插入瞬间的函数不变，再扩展Fisher/anchor与optimizer状态。当前Fisher不能证明参数对所有旧任务必需，瞬间no-op也不保证后续训练无遗忘。[NORACL局部证据](https://arxiv.org/html/2604.27031v1#S5)限一/两层ReLU MLP和MNIST变体，50task准确率仍约48%，更大静态oracle可能更好；无inference task ID不等无训练边界。SVD/Fisher探测、增长后的全部参数/forward/状态与回归都计费，不能直接升级为Transformer扩容recipe；固定容量足够、预算或旧能力验收失败时，仍保留原模型、可信replay、adapter和停止吸收的路径。<!-- source-family:SF-2026-ARXIV-2604-27031 -->
 
@@ -1448,6 +1902,11 @@ Fine-tuning 的 alignment receipt 应覆盖 alignment、reverse fine-tuning 与 
 
 checkpoint 已产生回退时，全量重训最清楚但昂贵；比较 base 与 adapted checkpoint 的 delta spectrum，可定位异常子空间并做受限 repair。它换来较低修复成本，却可能误删真正的领域适应；必须以原域/目标域双 holdout 和可回滚 delta 验收，无法分离时回退重训。<!-- source-family:SF-2026-ARXIV-2605-20296 --> exact-v1 §3–4 只证明作者的 checkpoint-delta repair，§5 不支持把频谱异常当作通用因果解释。
 
+旧任务数据不完整时，还可把前阶段checkpoint作为每步更新的anchor，而不是事后修复谱或再训练一个replay controller。[一条受限持续指令适配分支](https://arxiv.org/html/2511.15164v1#S4)取当前参数减旧checkpoint的位移，逐parameter tensor把它的范数cap在当前gradient范数以内，再用Bernoulli(alpha)决定本步是否将它加到原gradient；旧样本replay仍参与原来的反传，零gradient的tensor按原伪码跳过。它改变训练更新而不新增部署模块，旧checkpoint、可训参数坐标、分块与replay人口因而都属于训练状态；alpha控制启用频率，并不是模型已自行学会判断何时遗忘。
+
+指向旧checkpoint不等于真实旧梯度：不同曲率会旋转/缩放该方向，非凸区域甚至可反向，cap也不修正这种偏差。未作逆概率重权的随机启用只缩放平均anchor力度，不能称原joint gradient的无偏估计；LoRA因子坐标与功能等价也不可混同。有限多模态任务的总体FAA改善仍伴单项退步，跨分布时更依赖replay，去随机启用的对照还同时改变平均力度，不独立证明噪声是唯一收益来源。旧checkpoint、按task增长的buffer、norm/add、全部重放训练与alpha选择和新旧任务回归都付费，无扩模不等无额外状态；坐标、代理方向或质量失配时，保可信replay、较弱anchor/较小更新、独立adapter与原checkpoint，不由参数距离批准精确记忆保持或通用稳定性。
+<!-- source-family:SF-2025-ARXIV-2511-15164 -->
+
 ### Replay Ratio 从固定超参数演进为可迁移 Controller
 
 固定 replay ratio 在域顺序已知、旧数据可保留且 target model 已完成小规模标定时最容易复算；continual SFT 的域难度和
@@ -1464,6 +1923,8 @@ forgetting dynamics、domain order 或 reward landscape 可能不能代表大模
 controller、transfer 与实验设置；§9 不证明任意模型尺度、域序列或安全约束都共享同一最优 replay policy。
 
 <!-- source-family:SF-2026-ARXIV-2606-00400 -->
+
+旧样本不完整时，replay还可以由外部库检索制备，而不只让旧模型自行生成：在已知task/domain与允许标签的前提下，用旧任务、相关domain及一般query提出dense候选，经视觉重排、caption去冗与词匹配gate，再按显式比例混入新训练；旧checkpoint另给图文双向相似分布与pair alignment参照。[DynamicMemory的受限分支](https://arxiv.org/html/2512.13072v1#S3)将replay producer与新consumer分开，但外部库不是原历史分布，静态预检索也不等无旧数据、部署RAG或未知task自动发现。应保存query/标签权限、库与encoder、候选及ties/gate规则、比例/teacher与可训范围，分别验检索支持、旧类/原预训与新任务；query池混入dataset对象的印式未闭，不补唯一类型提取实现。非CE loss梯度平方并非由定义即得Fisher，总loss未纳该guard且求导/截梯度未齐时，不把有限replay接口升成完整重要性保护recipe。选比/teacher仍用过评价数据，个别去对齐更好、原base能力未全恢复也须保留。全部外库制备/embedding与存储、旧数据/query/预检索、重排/选比、teacher与KD/alignment及独立旧新回归均费；库、query或保持质量不足时，保可信旧数据/较保守固定replay、原checkpoint与独立adapter，不由大库、动态检索或均分改善批准真实Fisher、无遗忘与全部预训知识保留。<!-- source-family:SF-2025-ARXIV-2512-13072 -->
 
 ### 早期 Data Exposure 可以塑造后续 Fine-tuning 的抗遗忘边界
 
@@ -1482,9 +1943,55 @@ controller、transfer 与实验设置；§9 不证明任意模型尺度、域序
 
 需要频繁更新、可引用或权限敏感的知识，通常还要考虑 Retrieval、tool 或外部 state。SFT 更稳定的角色是塑造行为和任务接口，而不是替代所有知识系统。
 
+### 从低 Loss 到知识编辑，先拆开读取与写入
+
+前面的行为适配不承诺一个事实可在所有条件下取回。以下分支将这个问题收窄到文章 recall、局部编辑及其跨格式/跨模态边界；目标命中、旧知识保持和真实事实权威始终是三份验收。
+
+监督位置还不等于可见上下文：teacher forcing 的后段低 loss 可能借用了前段事实，不能认证脱离该历史后的 atomic recall。一个 focused-view 分支对每个先前 sentence 独立采样 RoPE key-side 位置偏移，保留 queries 与目标 sentence 的 keys，减弱对早文的依赖；随后以浅层 atomic、深层 passage 的分层编辑兼顾两个目标，而非把它们当作同一目标。[受限知识编辑对照](https://arxiv.org/pdf/2610.02772v1)中 atomic 改善并不保证 whole-passage 或一般能力无损，扰动与分层编辑也增加训练、调参及回归成本。输入依赖、事实 recall 与完整文章/通用能力须分别验收；普通 CE 已足或局部性回归时保留原训练/编辑路径，不由低 loss 或少可见依赖签发事实保留保证。<!-- source-family:SF-2026-ARXIV-2610-02772 -->
+
+一次局部参数编辑还可以先提供目标答案，再另作自由生成训练：只更新选定FFN投影取得初步edit，随后在完整AR输出上按新答案、格式与一致性代理做成组优化。[受限编辑巩固分支](https://arxiv.org/html/2512.04753v1#S3)将teacher-forced命中与真实生成行为分成两个验收面；给target answer造CoT并筛选，不是无监督发现事实，也不证明中间推理忠实。新标签可能是反事实任务目标，必须与真实世界更新权限分开。<!-- source-family:SF-2025-ARXIV-2512-04753 -->
+
+编辑后的reference、采样old policy、可更新层、reward/judge与每轮预算须分别保存，不能把固定post-edit参照与rollout-old混用；clip surrogate不强制全部ratio位于trust region，局部FFN改动也不保全行为。应另验开放生成、冲突/改写、旧编辑与一般能力，提升可靠性仍可伴locality和通用任务退步。全部edit、CoT制备/筛选、成组rollout与judge、巩固训练和独立新旧回归均付费，秒级edit时间不能排掉后续阶段。Reward或保持支持失配时，保原checkpoint、较窄编辑/可信context与独立双侧验收，不由低监督loss或加一阶段批准根治遗忘、严格稳定和事实更新完成。
+
+如果只需在某次请求中编辑特定实体的行为，还可以临时替代前向激活，不像局部 FFN 编辑那样写回基座参数。[LKS v1 §3](https://arxiv.org/html/2508.03741v1#S3)由实体范围指示器决定是否在选定层用生成的激活替代原激活；未命中走原推理。采用时应把实体识别、层位和替代产物与基座版本绑定，分别检查目标命中、同义改写、近邻或非目标溢出，以及停用替代后的基线。T5 的相关事实保持不完整（Llama-2-7B 80.5，Mistral-7B 73.6）；编辑制备、实体识别和额外前向计算仍有成本。作用域不稳或净收益不足时，停用替代，保留原模型推理。<!-- source-family:SF-2025-ARXIV-2508-03741 -->
+
+可编辑层也可按每次请求重新提出，而不总固定同一组层：先以少量同请求前缀比较输入、中间与最终表示的依赖proxy，挑选候选层，再只在这些层的一份weight-derived低秩支集中更新。[受限逐次编辑分支](https://arxiv.org/html/2606.19679v1#S4)用这种支集替代昂贵历史feature统计，但选层依赖不是真实知识位置，weight null也不是旧activation null。要求WP=0只说明某方向被原权重抹去，不推出更新后ΔW在旧features上无影响；保护旧行为另需对应feature域上的零作用或可验证的近似界，不能从较近子空间、KL或小矩阵变化批准防遗忘。应保存前缀增强/依赖估计、选层、SVD基与实际更新，再以未参与选择的新旧事实、改写和通用任务回归验收。全部前向/前缀、分解、迭代与独立retention都付费，无历史样本参与构造不等无需历史回归；保护域、位置或净质量失配时，保固定已验层、真实feature约束、原checkpoint与可信外部context，不由较便宜null支集或局部编辑命中批准知识无损保持。<!-- source-family:SF-2026-ARXIV-2606-19679 -->
+
+编辑的输入载荷也决定公平对照：若监督是一段自由文本，将它先抽成triples再交原编辑器，已经改变可消费信息；直接在带小扰动的文本embedding上继续AR训练，则保留更多叙述，却仍只优化这份edit文本的续写。[受限连续编辑分支](https://arxiv.org/html/2512.04545v1#S3)再用当前loss的一阶参数敏感性选择少数矩阵，在原始、上一步和本步checkpoint间融合；局部敏感性不是真实知识位置，系数和为1也不单独保证非负凸组合或旧行为保持。<!-- source-family:SF-2025-ARXIV-2512-04545 -->
+
+应绑定完整edit文本/结构抽取、扰动量尺、敏感性所用loss、选择比例、三份checkpoint和全部融合系数，分别验当前edit、历史编辑、未编辑事实与一般任务。短答案BLEU/PPL和历史编辑QA不覆盖数值/时间真值或原模型全部能力，某些底座还弱于普通FT；不同QA人口不能相减成精确遗忘率。全部反事实制数/人核、OpenIE、梯度/选择、checkpoint驻留/融合与完整新旧回归都计费。文本支持、局部代理或保留质量失配时，保普通可信FT、较小更新、原checkpoint和明确外部context，不由参数重要性、较低PPL或单底座平均改善批准连续无忘和全域保真。
+
+连续跨模态编辑还要区分“只在这份文本条件生效”与“允许同一新事实被其他模态读取”。一条受限分支在固定正交编辑接口中分别维护local文本key与shared跨模态key，再以方向和范数读数提出共享scope；每次先按此前保留的支持作写入，随后才把本次key纳入下一版本。[受限在线编辑分支](https://arxiv.org/html/2607.01978v1#S4)使支持扩张与当前写入不互相认证，几何正交也不推出非线性模型的行为严格独立或scope已由真值校准。Key、模态/文本条件、基础版本、编辑次序与保护支持必须一起保存；成功编辑子集里的proper比例不能替全部请求，泛化与locality也会取舍。所有key提取、投影/更新、scope判定和新旧/跨模态回归均计费；key碰撞、scope或保持不可靠时，保较窄文本编辑、原checkpoint/可信外部context和独立新旧事实验收，不由正交、当前命中或较大rank批准永久无干扰与完整知识更新。
+<!-- source-family:SF-2026-ARXIV-2607-01978 -->
+
+编辑远处无关输入时保持原输出，是一项清楚且便宜的局部性检查，但它不覆盖编辑附近的跨模态组合。可以围绕本次编辑取文本近邻及其原配图，再分别换图、移图和交叉文字，保留原编辑的命中/泛化检查，额外观察目标答案是否泄漏到本不适用的输入。[De-VQA 的受限分支](https://arxiv.org/html/2511.13243v1#Sx3)实际选择七类 probe，而非验证所有笛卡尔积；其新指标主要计“输出不等编辑答案”，不同于旧指标的“输出等于编辑前”。干预侧再对近邻、换图和无图的代表输入增加同输入 pre/post 分布 KL，与原编辑和旧局部保持目标共同训练，改变的是约束人口，不是直接给视觉 token 加真值监督。
+
+这需要先核每个 probe 的问题/图像是否合法、目标答案是否确实不适用：原近邻配对答案不同，不能自动标注交换后的所有组合；输出另一错误答案或拒答同样可能得非目标分。因此应分别报告原输出保持、目标泄漏、真实正确性及原编辑的成功，不能把更高新 locality 改名视觉 grounding。原基座若也忽略图像，KL 可以保留同错，几何 token 归因及局部 masking 亦不认证唯一因果。有限单次编辑对照有原 locality、编辑命中或个别新 probe 的反退；原 loss 权重与部分表格口径不一致，不补精确配方或统一提升。近邻检索/标注、七类额外求值、编辑器与附加 KL 训练、归因分析和独立新旧/视觉支持回归均付费；输入资格、指标或真实质量失配时，保较窄编辑、原 checkpoint、可信外部 context 与原有双侧验收，不由编辑目标复述、非目标高分或低参数改变量批准知识更新已完整。
+<!-- source-family:SF-2025-ARXIV-2511-13243 -->
+
+参数更新后能够补出目标token，也不等于同一事实已在相反语境和另一回答格式中成立。可以把正/否定编辑与正/否定查询交叉，分别记录目标命中和本不应输出目标的情况，再把同一陈述转为true/false另验；[一项精确知识编辑反侧](https://arxiv.org/html/2510.00625v1#S4)显示，高正向命中仍可伴随相反语境的目标输出。负例中拒绝该target只排除一种错误，不提供唯一正确答案；否定补全也改变了语用，不能仅凭掉分宣布所有编辑都走同一shortcut。<!-- source-family:SF-2025-ARXIV-2510-00625 -->
+
+各测试必须保留自己的输入、答案空间和分母。只在编辑前能答true/false、且排除前后均true样本后统计的fact-checking准确率，不是全量编辑成功率；两者差值不直接测“语义缺失”大小，更不证明无关知识已保留。负例/改写标签、编辑、完整新旧行为与独立事实核验全部计费；少量参数改变也可能扩大行为影响。相反语义、格式迁移或旧能力回归未验时，保留原checkpoint、可信显式context/RAG及经核监督，不以高target命中批准事实更新完成或安全删除。
+
+更新数据没有显式有害内容，也不保证更新后的行为安全。对同一与基座既有判断冲突的事实，用强制断言或连贯替代叙事来生成示范，可能都让模型复述目标，却产生不同的跨任务行为。[Knowingly Wrong的受限LoRA实验](https://arxiv.org/html/2611.05287v1)因此把开放生成、选择题概率、内部truthfulness probe与独立行为评价分开；这些读数的分离是风险线索，不证明probe读到了唯一真实信念，相关性也不建立冲突导致失准的完整因果链。
+
+数据content screen和预选persona方向只覆盖各自观察合同。逐fact对照中，sycophancy在所测七个facts均能分出framing，其他persona方向并非逐项稳定；该信号也可能只读到示范的服从措辞，不能由此预测未见事实或为模型更新签安全。该研究主动选择基座已有强prior的事实，有限能力回归还有instruction-following下降和harmful-compliance不一致反侧，不应外推到知识截止后新事实、全参数训练或所有模型。成对示范、来源/措辞、输出与内部proxy、全部训练和旧能力/跨域安全回归均付费；判断矛盾或安全域未覆盖时，保原checkpoint、可信显式context及较窄更新，不用目标复述、内容无害或内部一致性单项批准发布。<!-- source-family:SF-2026-ARXIV-2611-05287 -->
+
+同一行为方向也不能脱离训练方法和数据条件被当作通用安全控制。[受限Qwen2.5对照](https://arxiv.org/html/2607.04510v1#S15)中，隐蔽的insecure-code数据在所测低秩LoRA配方下引出较广的行为失准，full fine-tuning配方却未出现相同广播；显式bad-medical数据又可在full fine-tuning后广播，训练时沿persona反方向施压还可能增加失准。低秩更新、full update、推理期消融与训练期干预因此须分别检验，不能把几何方向、较高rank或一次压低风险率视为普遍修复。这里的核心方法对照有多seed支持，干预反侧却限另一规模的单seed，不能拼成跨模型因果定律；全部训练、方向提取和独立正常能力/安全回归仍付费。诱导数据或更新方法变化、效果接近判分噪声或旧能力未验时，保留原checkpoint、可信数据和外部行为审计，而非只靠移除一个方向发布模型。 <!-- source-family:SF-2026-ARXIV-2607-04510 -->
+
+保留无关行为也可以成为单独的训练与路由分支，而不只给同一个编辑adapter加KL：相关query检索显式edit record并启用偏向新对象的adapter，无关query则不读该memory、启用另以保护旧对象为目标训练的locality adapter。[受限双分支编辑对照](https://arxiv.org/html/2606.14668v1#S3)使“注入新答案”与“在此处抑制注入”分别拥有训练支持，但路由错误仍会把两种责任接反。Subject命中或较高检索pair F1不等query级相关，跨relation与no-route人口须独立校准；direct资格、record/adapter/gate版本、protected标签和支持域应共同保存。两个候选对象的likelihood次序只验证该pair偏好，不认证开放生成、全部旧能力、事实真实性或删除完成；几乎全路由的数据也验不出locality分支价值。双adapter制备/驻留、检索与全部新旧回归都计费，质量或边界失配时保原checkpoint、显式可信context及较窄编辑，不由高direct命中或无关路径存在签发无泄漏更新。
+<!-- source-family:SF-2026-ARXIV-2606-14668 -->
+
 参数内更新还可以先选择“值得尝试学习”的文档，而不把全部阅读内容自动写入模型：以当前 checkpoint 的异常 token loss 提议候选，再生成问答与自检链，把问答、原文窗口与失败时的不确定记录构成选后训练样本。surprisal不能区分新事实与坏文本，同模型的一致性也不是真值；自检深度只属于选择人口及后续更新控制的proposal，不拥有知识提交权。应保留原文、问题链、筛除/通过人口、reference版本与旧任务回归，允许拒绝更新或回到外部检索。<!-- source-family:SF-2026-ARXIV-2604-01951 -->
 
 [LSCP v1 的受限对照](https://arxiv.org/html/2604.01951v1)另按自检深度改变 AdamW 的二阶矩系数，但数据构造、监督tokens、更新步数与optimizer状态必须分别验收；相同epoch或原optimizer系数不等相同训练预算，paraphrase/original perplexity比也不认证事实理解。邻近知识存在退步、小样本保持差不足以授独因果，降低β2不是无条件更强学习。额外生成/检查、选后训练、store与reference漂移都计费；缺可靠外证、回滚或并发更新边界时，普通verified QA/CE、冻结artifact与RAG仍合理，不让自检通过授权永久知识或自动稳定bulk更新。
+
+已知文档是虚构或合成测试时，把否定标签写进文本仍是容易检查的基线，但后续next-token拟合可能继续吸收其断言。另一条分支把‘怎样吸收’放在更新路径：先让见过文档、真实参照与认知框架的teacher提供目标，以外环训练小editor；之后冻结editor，在新文档的普通SFT反向中读取逐token激活、到达的梯度与当前adapter贡献，只给LoRA梯度加修正，部署仍交付普通adapter。[受限Goggles对照](https://arxiv.org/html/2607.01690v1#S3)支持这份可复用训练接口，不证明模型已拥有真实信念或能自动识别所有假文档；known-fiction人口选择与teacher资格仍在外部。每个base/frame/LoRA配置要单独meta训练，学习率失配可失效，短heldout、同一editor的shuffle区间和judge分桶不授普遍长程抗污染或零能力损伤。Teacher制备、外环replay、所有内环更新与独立事实/旧任务回归均付费；文件资格、editor支持或保持检查不合时，保可信事实示教、显式framing、隔离adapter与外部retrieval，不由训练期附加框架批准事实正确或安全。
+<!-- source-family:SF-2026-ARXIV-2607-01690 -->
+
+若没有待学外部文档，还可以先从当前模型抽取关系候选，再用明确规则提名值得检查的监督人口：多种问法都高确认的关系组成图，以同义/上下位闭三角筛选支撑，再用传递规则推出模型低确认的关系。将推论及其链制成显式QA，或作为hint帮助同一模型生成较自然的训练答案，便把“已表达关系的组合一致性”接到后续SFT；规则、原关系、推论、确认人口与生成答案是不同产物，不是从参数中恢复了一份真实完整知识库。
+
+[受限规则引导自训练](https://arxiv.org/html/2510.26683v1#S3)中的确认阈值以模型自身binary回答校准，闭三角也可能共享错误；低确认只提名规则与回答间的缺口，不认证事实正确或真正新知识。只有规则和前提有效时才可把推论继续交独立核验，不能让同源自评直接取得知识提交权。显式链、自然QA与混合训练的收益不同，旧能力/安全亦可反退；抽图、多问法/阈值搜索、推论筛选、QA合成、全部适配和独立回归都付费。前提、规则或保持检查不合时，保留外部可信事实、人工核验的QA和原checkpoint/RAG，不以更一致的自述批准自动知识增长。<!-- source-family:SF-2025-ARXIV-2510-26683 -->
 
 当参数内专门化确有价值时，也不必让整个 backbone 承担新领域。一个条件分支冻结 base model，让可插拔
 parametric memory 模仿 non-parametric retriever，再由逐 token router 融合 memory 与 base distribution。它把
@@ -1492,6 +1999,9 @@ parametric memory 模仿 non-parametric retriever，再由逐 token router 融�
 router 失配或领域证据频繁变化时应回退外部 retrieval，容量足够且变更稳定时普通 SFT 仍更简单。
 
 <!-- source-family:SF-2026-ARXIV-2607-25614; daily-trace:papers/2026/07/29/README.md -->
+
+可插拔memory若要与base共同预测，训练它单独复现retriever或teacher的分布，也不保证组合后更好：[受限残差蒸馏分支](https://arxiv.org/html/2611.00450v1#S3.SS2)让冻结backbone先读检索文本产生离线target，再只训练memory，使base logits加memory logits后的分布拟合target，memory本身的softmax不再是应独立消费的知识预测器。这样改变的是“学另一份答案”与“补当前base所缺的改变量”的目标和读出合同，不是把teacher变成事实；共享teacher的匹配控制主要显示保留正确答案与修复错误的取舍，不能把全recipe收益归给残差或承诺不覆盖正确答案。Base、teacher证据、target截断、memory与残差scale应共同版本化，计全部离线检索/teacher/cache/训练和逐token读出及独立旧任务回归；证据变化、接口或质量失配时关闭memory或回原文retrieval，不以较小constructionstore、冻结base或较好平均QA签发完整知识与净加速。
+<!-- source-family:SF-2026-ARXIV-2611-00450 -->
 
 <!-- semantic-body-binding:SF-2026-MINIMAX-SPARSE-TOKEN-FORGETTING:start -->
 SFT 数据通常按任务或领域统计 coverage，这在目标行为由完整样本决定时合理，却可能漏掉更低层的输出接口：某些 token 在 pretraining 中出现过，但在 SFT 阶段几乎从未作为 target 被预测，最终 `lm_head` 对这些 token 的相对方向发生漂移。因而参数内知识保留还需要区分“token 出现在 context”与“token 作为 target 得到监督”，并把 pretrain→SFT 的 target frequency、logit/`lm_head` drift 和受影响 slice 纳入诊断。
@@ -1511,9 +2021,9 @@ SFT 数据通常按任务或领域统计 coverage，这在目标行为由完整�
 未知关系拒答与未更新知识，不能用新事件平均分抵消其他退化。如何把正确回答、旧答案和拒答之间的
 选择写入目标函数，正是接下来偏好学习要解决的问题。
 
-## SFT 不能表达“哪个回答更好”
+## 单目标 Response 模仿不直接表达“哪个回答更好”
 
-Demonstration 只给出一个目标 response。它没有直接说明：
+若一条 demonstration 只给出一个目标 response，训练又只拟合这条 response，它就没有直接说明：
 
 - 另一个回答差在哪里。
 - 两个都可接受但哪个更好。
@@ -1521,6 +2031,8 @@ Demonstration 只给出一个目标 response。它没有直接说明：
 - 输出偏离 reference 文本但仍正确时是否应奖励。
 
 把唯一 reference 当作所有正确表达，会惩罚合理多样性。第 31 章从 preference pairs 和 reward modeling 开始处理相对判断；第 34 章 DPO 则直接用 chosen/rejected pairs 优化策略。
+
+这不是说监督学习不能读取比较信息：前文已把相对质量标签、文字反馈或多个目标编成监督接口。学习输出比较 verdict，与直接用偏好差异更新回答策略，是不同的目标；不能把普通单目标模仿的限制扩展为所有 SFT 分支的表达能力限制。
 
 ## 训练与 Serving 的接口一致性
 
@@ -1535,13 +2047,22 @@ Demonstration 只给出一个目标 response。它没有直接说明：
 
 模型训练得到的是 token-level protocol。Serving 层若重新拼接字符串或重复添加 special tokens，会让模型面对训练中未见的 prefix。
 
+请求能容纳长输出，不等于模型学会了在足够展开内容后才自然停止。先分清[长上下文的输入、输出与有效利用](../part-02-model/22-long-context.md#effective-utilization-为什么不能由长度推出)，再检查 SFT 的完整回答目标及其长度覆盖。[LongWriter 的对照](https://arxiv.org/html/2408.07055v1#S2)在同一 GLM-4-9B base 上改变 SFT 回答长度筛选，观察到可生成的回答变长；筛选也改变了样本规模和组成，所以不是回答长度的严格上界定律。附加长回译样本未复现定向长示教的收益（表 4），说明还要验请求与回答是否匹配。部署应分别测目标长度达成、自然停止与硬截断、跨段质量和实际 decode 成本；若长文示教或在线预算不足，保留较短可验输出或显式分段生成，不把调高 token 上限当作质量保证。<!-- source-family:SF-2024-ARXIV-2408-07055 -->
+
 ### Test-time Self-training 把参数更新带入请求生命周期
 
 普通 SFT 在部署前冻结参数，行为容易复现；query-conditioned test-time self-training 则从当前输入构造监督并临时更新模型，使推理能适配特定 query，却把 parameter delta、optimizer state 与 rollback 变成请求级状态。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13369 -->
 
 输入诱导的更新可能污染后续请求、放大恶意样本并增加尾延迟。受限实验不能证明开放流量安全；没有租户隔离、可验证监督和原子 rollback 时，应回退 frozen inference、检索或 session-local adapter，绝不把临时 delta 静默合并进共享 checkpoint。
 
+临时更新还可以只作用于最后hidden上的一条共享向量：冻结输出矩阵后，这等价为给词表logits加一份随当前输入CE更新的bias，再在声明的episode或user-turn边界归零。[受限Agent适配](https://arxiv.org/html/2511.04847v1#S3)用它偏向眼前界面/工具的拼写与格式，不意味着已学到这些动作的真实后果。另行预探索、提炼并过滤transition规则属于context证据构建，须保原观察和探索权限，不能把它与tokenbias混成同一个无监督真值源；两路简单叠加也可能退步。全部临时梯度、较长context、探索/规则维护与独立任务回归均计费，少量可训参数不等无尾延迟，按步reset也不证明跨请求实现已隔离。输入被污染、规则陈旧或净质量费用不合时，保冻结推理、已验工具schema/原context与明确rollback，不由当前token更像界面文字批准行动正确、环境因果或生产自适应安全。<!-- source-family:SF-2025-ARXIV-2511-04847 -->
+
 若只适配可学习的输入prompt，部分工作还可以在请求到来前完成：用原prompt和类名表示作语义锚点，同时惩罚类名embedding与prompt受小扰动后的特征变化，先训练一个初始化，再沿原有test-time entropy目标更新。它改变的是起点，不是给无标签测试样本造了正确性监督，也不等于普通response SFT。[受限CLIP对照](https://arxiv.org/html/2604.27715v1#S5)中，仅稳定性目标会使分类坍缩，部分OOD准确率与校准切片仍退；更平坦的局部proxy不能认证每域置信度或任意loss的可靠性。离线预训、类名/初值与encoder版本、后续临时更新和独立accuracy/校准审计都付费，在线不多一步不等全链免费；类别、checkpoint或部署域失配时重验，并保留原prompt、冻结推理与已有TPT，不把预训起点静默当安全或正确率保证。<!-- source-family:SF-2026-ARXIV-2604-27715 -->
+
+持续无标签流也可以把“何时更新参数”和“本次推理用什么统计”分开，而不每batch都反传。[SNAP的受限分支](https://arxiv.org/html/2511.15276v1#S4)按高confidence与预测class平衡保留target样本，再用早层mean/std到移动domain centroid的距离管理memory；每隔若干batch只在该memory上运行原TTA更新。另一条推理接口以适配memory的normalization读数作参照，仅将当前batch与它差异较大的部分软收缩补回。这里保留的是target-stream状态，不是上面的source蒸馏bank；参数少更新也不意味着每次读取的是固定模型状态，选样memory、centroid、统计anchor和更新时钟都须共同版本化。
+
+Confidence不是正确标签，预测class平衡也不保真实长尾；只比较channel均值/方差不能识别任意domain变化。论文统计假设、原印式与当前artifact的shrink/scale并未形成同一完整recipe，后者还以引用保存running buffer；若后续inplace更新共享对象，便不是已冻结的最后适配snapshot，不能由memory名称签发状态隔离。有限corruption任务有准确率反退，省的是平均batch更新费，反传仍整块发生而不保证尾延迟；相同稀疏率下memory/统计分支也增加费用。全部stream预测、原样本/特征驻留、选样/距离与统计维护、稀疏前后向和独立序列回归都付费；标签、anchor/时钟或质量预算不合时，保冻结推理、已验普通TTA/较密更新及明确reset与rollback，不由少更新或少上传批准实时、隐私或任意长流可靠性。
+<!-- source-family:SF-2025-ARXIV-2511-15276 -->
 
 请求结束即回滚适合互不信任的独立输入；若任务本来就是在同一条持续变化、无标签的视觉流上适配，另一条分支会把源分布的参照先带到部署侧，而不是每轮只相信当前模型自己的预测。可以在部署前蒸馏少量合成输入，连同源模型的软标签与特征保存为anchor；在线先按当前样本与源特征的相似度选择对应项，再以replay、目标—anchor插值和表示对齐约束更新。[受限CTTA对照](https://arxiv.org/html/2606.20196v1#S4.SS3)中，最近项优于随机项，最远项还可能使结果变差，说明保存源摘要与正确消费摘要是两个条件；当前表示漂移以后，近邻选择本身也可能失准。
 
@@ -1550,13 +2071,7 @@ Demonstration 只给出一个目标 response。它没有直接说明：
 
 ## Evaluation 应分开能力与行为
 
-### Final Answer 稳定时，Reasoning Trace 仍可能先退化
-
-只验收最终答案在产品只关心结果、且 reasoning 不被消费时是合理的；一旦 trace 被 verifier、tool router 或训练下游使用，结构可能在 answer accuracy 尚未下降前先 collapse。Evaluation owner 应分别版本化 trace validity、final outcome 与 latent capability，并把模板、长度和 evaluator revision 绑定到同一 checkpoint。
-
-多轴验收能更早发现 scaffold collapse，却增加 evaluator 偏差和对“好推理格式”的过拟合；trace 非必需或 evaluator 不可靠时，最终结果仍是主 gate，并保留隐藏能力 probe 作为受限 sensor。`arXiv:2605.21127v1` 的 §3、Appendix A、ThinkPack §4 只支持作者任务中的结构退化；§6–§8 不证明可见 trace 忠实反映模型内部推理或普遍先于能力下降。
-
-<!-- source-family:SF-2026-ARXIV-2605-21127 -->
+前面每项局部 loss 或内部 proxy 都只观察自己的接口。交付时应先检查实际消费者关心的行为，再用 trace、结构规则与内部诊断解释差异；后续 RL 起点也必须按下游训练结果验收，不能由当前 SFT 分数直接担保。
 
 SFT 后应同时比较：
 
@@ -1569,11 +2084,17 @@ SFT 后应同时比较：
 
 Training loss 只衡量对 demonstrations 的拟合。若 validation set 与训练模板高度相似，它也可能高估真实产品分布上的泛化。
 
+### Final Answer 稳定时，Reasoning Trace 仍可能先退化
+
+只验收最终答案在产品只关心结果、且 reasoning 不被消费时是合理的；一旦 trace 被 verifier、tool router 或训练下游使用，结构可能在 answer accuracy 尚未下降前先 collapse。Evaluation owner 应分别版本化 trace validity、final outcome 与 latent capability，并把模板、长度和 evaluator revision 绑定到同一 checkpoint。
+
+多轴验收能更早发现 scaffold collapse，却增加 evaluator 偏差和对“好推理格式”的过拟合；trace 非必需或 evaluator 不可靠时，最终结果仍是主 gate，并保留隐藏能力 probe 作为受限 sensor。`arXiv:2605.21127v1` 的 §3、Appendix A、ThinkPack §4 只支持作者任务中的结构退化；§6–§8 不证明可见 trace 忠实反映模型内部推理或普遍先于能力下降。
+
+<!-- source-family:SF-2026-ARXIV-2605-21127 -->
+
 若SFT产物还要作为后续RL的起点，当前Pass@1最高的checkpoint也未必值得交接：当前SFT成绩上升，仍可能伴随后续RL成绩饱和或退步。[受限的SFT→GRPO对照](https://arxiv.org/html/2510.01624v1#S3)用同分布heldout loss和较大k的Pass@k给候选排序；前者不能直接跨不同SFT数据分布比较，后者也只是固定采样/判分人口中的路径覆盖代理，不认证RL可达或最终正确率。要预测最终数值而非只筛候选，仍需小量真实RL校准，并冻结后续算法、数据、预算与checkpoint选择规则；取最好run/中途最好点的结果不能冒固定成本终态。两个proxy合并也可更差，数学局部相关不延伸为Agent或其它偏好算法规律。所有SFT候选、heldout真值、高k长输出/验证、校准RL和最终独立回归均计费；分布、verifier或后续配方失配时，保留原SFT基线和有限真实RL对照，不让便宜proxy替下游结果签字。
 
 <!-- source-family:SF-2025-ARXIV-2510-01624 -->
-
-### SFT 也需要显式 Distribution-drift Contract
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-05438:start -->
 ### 标签正确率不能替代结构约束
@@ -1584,6 +2105,8 @@ Training loss 只衡量对 demonstrations 的拟合。若 validation set 与训�
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-05438:end -->
 
+### SFT 也需要显式 Distribution-drift Contract
+
 标准 SFT 假设目标数据足以定义新行为，却可能在局部提升时破坏原能力。固定 KL reference 虽能限制漂移，但当 current model 已沿任务方向前进时，持续拉回同一个分布会制造长期 gradient conflict。一个离线折中先训练并冻结目标任务的 SFT reference；在每个 outer iteration，用 **current model 与该 frozen SFT reference** 的 probability 或 logit interpolation 构造 detached anchor，再在 inner loop 通过 distillation 近似投影到这个中间分布。变化的是 anchor 随 current model 移动，reference 本身并未被阶段性替换。
 
 这把一次全局迁移拆成一系列局部 distribution update，并在论文假设下给出单次 KL bound；它不证明任意 optimizer、近似 inner-loop 或未测能力都获得全局 retention。系统必须绑定 frozen reference、interpolation space/系数、outer/inner step、distillation data 与回归切片；额外 reference forward 和多层循环换来更受控的步长，过强约束会减慢真正需要的能力迁移。Reference 已不再代表目标、inner projection 偏差不可控或任务很小且同分布时，应重新基准或回退普通 SFT，并用完整回归而不是训练 loss 判断能力是否保留。
@@ -1593,6 +2116,8 @@ Training loss 只衡量对 demonstrations 的拟合。若 validation set 与训�
 ### SFT 的平均 Loss 不保证生成分布的 Diversity
 
 population cross-entropy 约束不会自动转化为有限样本的 diversity：同一目标下，模型可能欠分散，也可能在局部过分散。SFT 验收应同时测 likelihood、样本覆盖、重复/模式坍缩和任务有效性，而不是用平均 loss 推导开放生成校准。<!-- source-family:SF-2026-ARXIV-2609-16454 -->
+
+若部署会独立采样 \(N\) 次并用可判定的答案检查覆盖率，训练目标也可以对齐这份预算。设 \(p\) 是单次生成一条已知正确 completion 的概率，则至少命中一次的概率是 \(1-(1-p)^N\)。[Direct Coverage Optimization 的受限对照](https://arxiv.org/html/2502.07154v1#S5.SS1)最小化此概率的负对数：\(N=1\) 退回普通交叉熵；\(N>1\) 时，一条已常被采到的目标不再持续占用同样的梯度权重。这不是给置信度一条硬上限，也不代表样本越多越可取。作者的 Llama3-8B 数学实验中，高采样预算的收益与小预算不一致；若模型先写推理轨迹再给答案，还得估计多个轨迹对答案概率的贡献。覆盖率只问候选里有没有正确答案，实际选择器、相关采样、搜索成本与单次质量仍需另验。没有可靠验收或服务只容许一次生成时，普通交叉熵和单次回归仍是合理基线。<!-- source-family:SF-2025-ARXIV-2502-07154 -->
 
 ### Demonstration 的事实目标不能静默越过 Base Knowledge Boundary
 
@@ -1612,6 +2137,8 @@ claim 则应优先保留 RAG/tool authority。Knowledge-aligned SFT 的作者实
 其行为式知识估计，支持这条 failure mode 与分层数据合同，不证明可获得真实的参数知识全集。
 
 <!-- source-family:SF-2026-ARXIV-2608-30987 -->
+
+知识不足也不只有“完整细答”和“拒答”两个监督出口。对有可核层级的事实，可按当前base的多次生成一致性或给定候选的识别表现，选择较粗但仍有用的回答层级，再训练模型按支持程度表达；[一组受限粒度适配](https://arxiv.org/html/2611.21211v1#S3)据此增加中间选项，不把更细永远当更好。共识可稳定地错，识别提供的gold不证明能自行生成，地理层级补全还引入外部知识，不能称纯粹恢复原参数事实。验收须同时看正确性、信息量与拒答，且把超过参考精度的不可验证细节、parser失败及真实错误分开；单纯粗化可涨accuracy却丢效用。单seed英语任务中有模型偏好反退，first-sentence judge也不保证后文保真。全部采样/候选核验、层级/改写、训练及独立事实回归均费；层级、支持或效用不合时，保verified-answer/refusal SFT、可信检索和澄清，不以更短或一致答案认证模型真实知识边界。<!-- source-family:SF-2026-ARXIV-2611-21211 -->
 
 若训练目标还要求“只在当前证据已足够时作答”，仅混合完整答案与拒答 examples，未必能教会模型何时切换。
 可以把监督单位扩为同一道题的受控证据链：无支持、缺关键桥接事实、首次补齐所需事实、保留支持但追加冗余。
@@ -1643,18 +2170,17 @@ claim 则应优先保留 RAG/tool authority。Knowledge-aligned SFT 的作者实
 
 局部干预还可把“更新了什么”与“损伤了什么”分开检查：CoT-SFT后分别验长程检索与推理，再只把Q/K换回同源pre-SFT版本，让其余参数保留post-SFT，比较重新组合的行为。[受限hybrid模型对照](https://arxiv.org/html/2606.11052v1)支持路由投影与其他更新承担不同责任，却不证明旧Q/K精确恢复原routing或所有退化都由它造成；部分长度/模型修复反而更差，原SFT已提高的切片也可能被换回破坏，推理收益同样需回归。两checkpoint、层shape、投影集合和混合资产须共同登记，不能把它当原任一模型的无损补丁；SFT、诊断、转换与长程/数学双侧验收都计费。不具备兼容资产、质量或净费用不合时，保留原post-SFT/原base、较窄适配或可信replay，而不由平均activation相似或一个NIAH恢复点批准能力保持。<!-- source-family:SF-2026-ARXIV-2606-11052 -->
 
-## Scaffold 既是策略，也是训练数据生成器
+局部回滚也可以先按两种校准人口选择坐标，而不直接换回整套 Q/K：分别计算未知表达数据与下游任务数据的梯度平方重要性，在每层优先保留前者高、后者低的候选，再按它们的相对 SFT 位移选择需要恢复的层。[HCNR 的受限首版](https://arxiv.org/html/2511.12991v1)让这些坐标先回到同源原权重，其余坐标保留 SFT 值，随后以校准输入上的层 activation 差构造二次补偿，并只把补偿加回被恢复的坐标。因此最终产物不是原 base、原 SFT，也不一定让被选坐标仍等原值；它与训练中冻结 mask、投影未来梯度是不同干预。两份 checkpoint、校准标签/分割、层与 neuron 聚合、排序比例、实际恢复集合和矩阵处理共同定义这份混合资产，不能由 Fisher 名称宣称找到了唯一知识位置。
 
-程序化 scaffold 可以在 rollout 时分解任务、调用工具并产生 demonstration，再通过 distillation 把部分行为迁入参数。它因此不是一次性 prompt，而是与 base model、tool contract 和 compiler revision 配对的训练 artifact。模型在移除 scaffold 后成功，只证明某些行为被内化，不证明完整策略、异常处理或权限边界已迁移。
+这个二次目标只约束给定输入的局部 activation，不保证未知表达和下游任务同时无损。原式把多个固定 task 坐标的单坐标逆 Hessian 补偿直接相加，并不普遍等于联合受限最优；相互耦合时需另有条件或实现依据，不能替作者补成精确算法。预训练收敛也不自动给出该校准 loss 的驻点，SFT 增量各向同性、经验 Fisher 与 Hessian 的对应、可逆性和零分母都须独立核验。首版 probe 可解码/转移不证明内在自知完好或退化只有表达原因；拒答 F1、未知与可答拒答率之差、任务准确率应分报，有限主表已有任务和部分拒答指标反退。128+128 个校准样本仍需前反向、双权重、统计/排序与矩阵内存/求逆，单 A800 的恢复时间不是在线每请求加速；标签制备、原训练、调参和双侧独立回归全计费。标签、矩阵或保持质量不合时，保留原 SFT/base、可信 replay、较窄更新或独立 adapter，不由少量恢复坐标和局部行为回升批准无损知识、精确最优或安全。
+<!-- source-family:SF-2025-ARXIV-2511-12991 -->
 
-scaffold discovery、数据生成、蒸馏与重新编译可以循环演进，但每轮都可能放大旧错误并改变监督分布。平台应保留无 scaffold baseline、版本 lineage 与 rollback；任务简单或外部程序足够可靠时，继续运行 scaffold 可能比把一切压入权重更可审计。
+如果希望在适配前就限制更新范围，可以先构造会改变最终答案的局部反事实，再选对该对照有贡献的组件作为允许更新集合。仅仅出现第一个不同 token 不够，它可能只是标点；改变某份固定解码的终答也仍是操作性判据，不证明找到了唯一推理原因。[CCA 的受限适配](https://arxiv.org/html/2512.16914v1#S3)用这种前置定位把允许改哪些组件、目标训练和原有能力回归分开，和事后把某些权重换回不是一回事。保同模板不同实例与真正模板持出两种身份，记录反事实与选点数据，不把组件百分比换算成参数百分比；有限实验冻结更多组件并非每项都优，旁侧策略仍可退。全部成对轨迹、定位、更新、选点及独立验证都付费；定位和外部回归不可靠时保原模型、普通受限 adapter 或可信 replay，不由局部影响认领唯一电路、全能力保持或安全。<!-- source-family:SF-2025-ARXIV-2512-16914 -->
 
-### 外部 Scaffold 既是执行策略，也是训练数据生产者
+“能修回多少loss”也不直接识别SFT遗忘的成因。保持post-SFT权重不变，只在参考文本上拟合输出bias与temperature，就可能恢复部分teacher-forced loss；[有限固定权重对照](https://arxiv.org/html/2610.42000v1#S3)还发现，没有特意植入这种全局偏差的随机权重损伤，也能被同类校准部分修复。因此，恢复幅度是所选修复族的可达性，不是原先损伤全由bias/temperature造成的因果份额。
 
-传统 SFT 把 demonstration 当成静态样本；当 rollout 由 procedural scaffold graph 生成时，数据分布同时受 base model、tool contract、scaffold 与 compiler revision 控制。平台应把这组配对关系写入 artifact identity，再通过 discovery、distillation 与受控 recompilation 演进，而不是只登记最终权重。蒸馏可降低线上对 scaffold 的依赖，却可能丢失分支条件与恢复逻辑；无 scaffold 测试只能证明受测行为，不证明策略已完整内化，遇到新工具或分布漂移时仍需回退原 scaffold 或重新生成证据。
-<!-- source-family: arxiv:2608.05156v1; daily: 2026-08-07; semantic-body-binding: scaffold-conditioned-demonstration-provenance -->
-
-上述分支都以更细诊断或更贴近当前 policy 换取额外采样、judge 和回归成本。现有 synthetic language、有限 survey/code、多模态任务和小模型结果不提供跨领域配方；失败时回退更代表性数据、verified targets、expert SFT、adapter 隔离或 RLVR。
+该比较须冻结base/post-SFT、tokenizer/shared regular vocabulary、FIT/EVAL文档与patch身份；mask特殊/新增token后测的是条件词表loss，不是原full-vocabulary生成分布。对称recovered share可能为负或未定义，搜索触cap、缺temperature-only对照及单web shard限制解释；文档bootstrap也不含拟合变异。拟合、参考数据、双模型前向与下游生成回归均付费，未测引擎实速。校准或行为失配时保留原checkpoint/原输出层、可信replay与双侧验收，不把loss恢复批准成能力、事实或安全已恢复。
+<!-- source-family:SF-2026-ARXIV-2610-42000 -->
 
 ## 本章在知识树中的位置
 
@@ -1662,10 +2188,10 @@ scaffold discovery、数据生成、蒸馏与重新编译可以循环演进，�
 pretrained checkpoint
 + instruction demonstrations
 + chat template / loss mask
--> SFT objective
++ full update or parameter-efficient parameterization
+-> SFT objective and parameter update
 -> instruction-following checkpoint
--> LoRA or full update
--> preference optimization
+-> frozen deployment or preference optimization
 ```
 
 本章把第 28 章的通用 next-token learner 转成可交互模型。第 30 章改变更新的参数化成本，第 31～34 章加入相对偏好，Part VII 再把 prompt、tool 与 workflow 组织成运行时协议。
@@ -1687,17 +2213,164 @@ SFT 从完整 response 的统一 token loss 演进到有条件的 supervision al
 7. Synthetic demonstrations 会引入哪些新偏差？
 8. Full SFT 与 LoRA 的 objective 有什么关系？
 9. 为什么 SFT 不是可靠的动态知识管理方案？
-10. Demonstration 数据为什么不足以表达相对偏好？
+10. 单目标 response 模仿为什么不直接编码相对偏好，它与监督比较标签有何区别？
 11. Context distillation 与“让 teacher 生成一条新答案再做 SFT”有什么机制差别？
 12. 为什么 teacher refresh cadence 属于可恢复训练状态，而不只是一个普通超参数？
 
 ## 小结
 
-SFT 通过 demonstrations 和 loss mask，把 pretrained model 的开放续写分布收窄为目标交互行为。它仍然执行 token-level maximum likelihood，但数据 schema、角色协议与监督位置改变了模型被奖励的行为。
+SFT 通过 demonstrations 和 loss mask，把 pretrained model 的开放续写分布收窄为目标交互行为。普通 response 模仿仍然执行 token-level maximum likelihood，数据 schema、角色协议与监督位置改变了模型被奖励的行为；本章的概率蒸馏、辅助目标与梯度路由则须保留各自的目标和更新定义，不能全部视为同一份 MLE。
 
-SFT 可以显著改善指令遵循、格式和风格，也可能导致过拟合、遗忘或错误行为固化。它需要和任务正确性、安全、通用能力回归以及 Serving protocol 一起评估。
+SFT 可以显著改善指令遵循、格式和风格，也可能导致过拟合、遗忘或错误行为固化。订单验收因此要分账：能否按格式作答，是否正确处理新的库存与规则组合，资料不全时是否真的追问。这三项只验该任务，不替代安全、通用能力和 Serving 协议回归；所有适用门槛均通过才可交付冻结 checkpoint。如果目标不变但为多个任务保存整份更新太贵，[下一章 LoRA](30-lora.md)接手的是更新的表示与成本，不是再更换一次监督目标。
 
 ## Review notes
+
+- `SF-2025-ARXIV-2507-12856`：Daily 2025-07-19，[精确 v1 §3.1–3.3 / 式 3–10、§4.1 / Table 1](https://arxiv.org/html/2507.12856v1#S3)。只采用离线支持、回报下界与条件化归一化、以及行为近似／裁剪／额外似然的边界；不是精确 policy-improvement 证明或同解码预算结论。已写入并完成作者回读；独立写后待复核。
+
+- `SF-2025-ARXIV-2507-07817` — [Daily 2025-07-12](../../papers/2025/07/12/README.md)，[精确 v1](https://arxiv.org/html/2507.07817v1#S2) §2 式 2、§4–5；2+1+2=5。只用分母与权重尺度的区别，不采固定最优权重或训练收益。 未复现。
+
+
+- `SF-2026-ARXIV-2610-02179` — [Daily 2026-10-03](../../papers/2026/10/03/README.md) 补 10-02；[精确 v1](https://arxiv.org/html/2610.02179v1) §3–5、Table 1、Figures 2/4/5/7、§7，2+2+2=6。只采 loss 权重、当前梯度与共享 optimizer 历史的分账；保 matched state、回复 cap、词表尾部及各域变化，不授 SGD 普遍优势，未复现。
+
+- `SF-2026-ARXIV-2609-34447` — [Daily 2026-09-30](../../papers/2026/09/30/README.md) 补窗 09-29；[精确 v1](https://arxiv.org/html/2609.34447v1) §3.1/§4.1/Eq.15–16/Appendix A/§5，2+1+3=6。仅采完整当前学生分布下的固定 prefix 无偏补尾，保截断、方差、全词表工程成本与主要实验未跑 full-vocab 的边界；未核实现或复现。
+
+- `SF-2025-ARXIV-2512-15323`；Daily2025-12-19补Dec18；2+1+2=5，exact-v1 §3–4、R52。MVTec15类、共享冻结encoder、类条件读出、1→4 bank伴随总容量增，保饱和及剩余遗忘/资源耗尽未闭；完整时费未披，未复现。
+
+- `SF-2025-ARXIV-2512-15647`；Daily2025-12-19补Dec18；2+1+2=5，exact-v1 §3–4/T3–6、R51。仅同SLC/总预算的soft-hard-soft局部差额；保300epoch、三run、换FADRM混杂与理论假设，完整硬件/时费未披，未复现。
+
+- `SF-2026-ARXIV-2611-21211` — Daily2026-11-18补Nov17；[exact-v1](https://arxiv.org/html/2611.21211v1) §3/5/Limitations/F1，标准5/R26必要，粒度支持与监督出口差额深入。保共识非truth、识别/geo外部输入、单seed/Gemma反退/firstsentence标签与全采样训练费。R28精确PRE后窄写；未核代码/运行复现，selfread/sole POST以后到事实为准。
+
+- Daily2025-07-12 / 07778，2+1+2=5；writer消费same sole R24实际必要原证，具体测试熵适配之外，source训练task relation再用target预测一致性更新差额深入；§13完整稿/R42 PRE通过。正文保局部条件、关键反侧和全部费用，未核实现/复现；actualPOST只以后到本日REVIEW为准。
+
+- `SF-2025-ARXIV-2507-05362` — Daily2025-07-10/Jul09BJT，exact-v1 §3–4/Fig3–5/§6及SM设置，2+1+2=5；仅同training-token下算法最优/局部可学/任意重复三分差额深入。保synthetic/custom tokenizer、FP16/A100或4090与DR/RR反侧、confidence非因果及全部训练生成费，未核代码/复现。PRE/SAVE/selfread/actualPOST依本日实际后到记录。
+
+- `SF-2025-ARXIV-2512-15267`；Daily2025-12-19补Dec18；2+1+2=5，exact-v1Methods/Eq1–7/Alg1/Experiments/T1–5/A–B，writer§35；仅activation frequency选hidden-v-output retention gap深入。保冻结ConvMixer/ImageNet32²features、逐task2000ep/1000或10kneurons/K1或10/五split、validationtune/report与n/k口径异、BWT-.1828→-.1234及HWprecision/batch/lr/CI/wall ND，全费，未核代码复现；PRE/SAVE/自读/POST按实际。
+
+- `SF-2025-ARXIV-2512-15489`；Daily2025-12-19补Dec18；2+2+2=6，exact-v1§2–4/T1–7/A–B必要层§36；仅length-stage/parallelism×mode支持gap深入，保Qwen3-8/30BA3B/AdamW2e-4/b2048/packing、16→128K/TP4 CP2→8 EMP4→8、T7合255234/559802≈2.19单位/HW未披、mediumTIR AIME25差5.63pp/base decode异及preRL非公开RLartifact；precisionCI/全费ND，未核代码/复现，PRE/SAVE/自读/POST以后到实际。
+
+- `SF-2025-ARXIV-2512-04748` — Daily2025-12-06补Dec05；R114 exact-v1§3–6/E1–3/T2–4标准充分层复用，2+1+2=5；仅全test人口entropy软prefix-v在线单样本/heldout支持gap深入。保冻结非行为保持、L20/20epoch生成反传/每步KV、T4 sample-specific远弱整test、长prefix反退/几何非因果与全费；未核理论全附件/代码复现，不授零训练/零时延。完整PRE/实际SAVE/selfread/solePOST以后到层。
+
+
+- `SF-2025-ARXIV-2512-05105` — Daily2025-12-06补Dec05；R103 exact-v1§3–5/E1–7/Alg1/T1标准充分层复用，2+1+2=5；仅samebase正误上下文teacher-v-barestudent全词表离线蒸馏gap深入。保GT/格式筛选、950留256-vGRPO2000支持/预算、AIME30题与百分点非普适显著、Alg1索引不拼及全费；未核代码/图像素复现，不授无外部监督。完整PRE/实际SAVE/selfread/solePOST以后到层。
+
+- `SF-2025-ARXIV-2512-04753` — Daily2025-12-06补Dec05；R72 exact-v1§3–5/E1–5/T1–4/A1/A5–8标准充分必要层复用，2+2+2=6；仅局部edit→完整AR行为巩固与参照/保持gap深入。保target-guided CoT非无监督、reference-v-old未齐/不拼GRPO exactrecipe、locality/CoQA/DROP反退、100-v15steps和完整制数/训练全费；不授严格trustregion或无损，未核全部图/代码复现。完整PRE/实际SAVE/selfread/solePOST以后到层。
+
+- `SF-2025-ARXIV-2512-04545` — Daily2025-12-06补Dec05；R59 exact-v1 III–VI/E3–11/Alg1/TII–V标准充分层复用，2+1+2=5；仅free-text-v-triples消费者与当前loss重要参数三checkpoint融合gap深入。保Eq5尺度不擅修/非真值保护、sum1非凸保证、GPT2弱FT/旧编辑QA非base一般保持、原8.4%/64.2%定位算术已核相合及全费；不授无忘，未核代码复现。完整PRE/实际SAVE/selfread/solePOST以后到层。
+
+
+- `SF-2026-ARXIV-2607-11020` — Daily2026-07-15补Jul14；2+2+2=6，exact-v1 S2–6/S9及S7.2–3标准必要/顺序写入关键反侧；仅recitation/use、局部statement迹/行为可达与capability分责，保人工Qwen族、same-step非same-cost、调LR/censor、100write事后scope、crossed流也伤inprompt、logp非完整存储及frozenteacher保能力非永久旧fact。未核代码/复现，真实PRE/SAVE/selfread/sole POST依后到本日canonical记录。
+- SF-2025-ARXIV-2511-17161 — Daily2025-11-25补Nov24；2+1+2=5，R19及作者v1§4.2.4/5.1–5.3/T4必要，仅本地文体目标跨SFT/偏好阶段回归差额深入。保H100多节点ZeRO3/3epoch/b128/response-only、40K ORPO/teacher来源与预算非单因、PLCC/IFEval混杂及CPT全称反例；未核数据/运行，不授<100普遍阈值或算法赢家。完整PRE/POST仅本日实际层。
+
+- `SF-2026-ARXIV-2607-04726` — Daily07-08补Jul07，[exact-v1](https://arxiv.org/html/2607.04726v1#S2) §2/3/4及render audit，2+1+2=5；仅observable target等价类，保rewrite非全像素等同、both-executable选择人口/unannotatedpie全量反退、canonicalhist分报与全费。root实际必要/owner/完整PRE已通过，授权局部保存，实际POST以后到记录为准；未核代码或复现。
+
+- `SF-2025-ARXIV-2511-15633` — Socrates，Daily2025-11-21补Nov20；§274/R260事前2+2+2=6，§277 exact-v1 S3–6/式1–21/T1、B.1/D/E必要，仅原层次virtualanchor/旧统计、新H聚合→sharedTP的消费者与保护域gap深入。保GPT树非真值、新H改oldinput/近似nullspace只固定X与真实delta、AdamW/decay、softcone/分数融合、CIFAR反侧/种子域、delta默认冲突与全费，不采无忘强中心/完整recipe/净速。未核全附件/像素/代码或复现，真实PRE/SAVE/fullselfread/same sole actualPOST以后到为准。
+
+- `SF-2026-ARXIV-2607-04510` — Daily2026-07-08补Jul07；2+2+2=6，相称必要经root独核后仅本段具体差额深入；采用域与反证/费用见正文及本日SUP，不授普遍保证，未核实现/复现。root已核唯一owner、完整PRE并授此窄位，实际POST仅本日REVIEW后到事实。
+
+- `SF-2026-ARXIV-2607-04574` — Daily2026-07-08补Jul07，exact-v1 §2–4/Algorithm1/Table1/C，2+2+2=6；仅trajectory-uniform与fixed-support拒绝的长度权重、teacher生成/保留两费用轴差额。保单轮三任务、K/过滤/预算反侧及全费，不采普遍替RL，未核代码/复现。root已核必要/唯一owner/PRE并授窄位，实际POST以本日REVIEW后到事实为准。
+
+- `SF-2026-ARXIV-2607-04751` — Daily2026-07-08补Jul07；exact-v1 §3/Algorithm1、§5及§4.1必要前提，仅proximal概率目标/固定behavior与有限重用分支；不采全局单调、全参数界或零全费，未核代码/复现。
+
+- `SF-2025-ARXIV-2511-15375` — Socrates，Daily2025-11-21补Nov20；§234事前2+2+2=6，exact-v1 S3–5/式1–13/Alg1/T1–2与B/C实际标准必要，§235。仅当前任务二阶矩-v有符号mean/RMS选参→任务内固定top-k mask的具体gap深入；保empirical非旧Fisher/非完整Newton、rawmask非Adam最终delta、单seed/顺序/epoch/LoRA预算与分项反退、retention两切片非全能力、全部选参训练费用。不采完整recipe/无遗忘/历史原数据等价或净速；未核全图像素/D全部分析、源码或复现，完整PRE/真实SAVE/全段自读/same sole实际POST只依后到真实层，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-16016` — Avicenna，Daily2025-11-22补Nov21BJT；§239事前2+2+2=6，S3.1/S4–7/T1–2、A1.1–3、A2说明、C1–4/A4必要，Fig3原PNG实际完整view。§243具体graph/GT/训练部署consumer依赖深入，仅可错算法图+观测/名字→监督GT图→相同角色部署输入的融合接口；保同GT新sample非跨图/外部线索实际利用未独证、遗漏变量marginal结构/边类型未闭、SFT非Bayesian/sufficientstat证明、部分反退/judge解析与全费。GT非部署输入，mask/4bit均原可选不补实际recipe；未核全部图/外部code/实跑，完整PRE/SAVE/fullselfread/same sole actualPOST依真实后到。
+
+- `SF-2025-ARXIV-2511-15276` — Socrates，Daily2025-11-21补Nov20；§210事前2+1+2=5，exact-v1 S3–6/式1–6/Alg1/T1–2、B2/3/6/7/12标准必要，§212/213；当前官方对象29e8786的BN初始化/shrink/forward/caller所列域实读，仅target memory稀疏参数更新与推理统计分责gap深入。保confidence/几何proxy、variance印式/刷新clock及current alias/scale不齐、质量反退/平均非tail与全memory/stat/反传费；不采完整snapshot recipe、LN泛化/实时隐私或通用净省。项目页无日期不授早public，未读全部附件/像素/完整源码或运行复现；完整PRE/SAVE/fullselfread/same sole实际POST仅本日后到真实层，不预I/DAY。
+
+- `SF-2026-ARXIV-2611-08453` — Daily2026-11-07/Nov06；精确 v1，采用 TRAINING 对应必要证据与独立 reviewer nov07_arxiv_system 亲核的完整 PRE-C，仅本 TRAIN-SFT 最小差额深入。正文保原有限条件、关键反侧、完整成本与回退；未核实现/复现，不授普遍保证。作者真实 SAVE/完整两肩与本人注自读后交该非 Source 作者实际 POST。
+
+- `SF-2025-ARXIV-2511-15164` — Socrates，Daily2025-11-21补Nov20；原2+1+2=5，exact-v1 S3–6/式1–17/Alg1/T1–4与S2a实施必要，仅每tensor checkpoint位移cap/Bernoulli启用+replay更新gap深入。保曲率/非凸反向反例、分块-v全局/当前grad含replay口径、期望非无偏、LoRA坐标/旧checkpoint非全局最优、分项反退/FAA加权/力度混杂与buffer增长/全部费用，不采完整recipe或准确旧梯度保证。未看全部曲线/分布图像素、源码或复现；完整PRE/SAVE/fullselfread/same sole实际POST仅本日真实层，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-15848` — Avicenna，Daily2025-11-22补Nov21BJT；§180/R167事前2+2+2=6，exact-v1 S2–7/Eq1–8/T1–3实际标准必要、Fig3原SVG实际渲染核PassK/LLMjudge与迭代交接。仅采声学任务自采链→按明确条件筛→混text SFT/续audio-text RL→下一轮的监督形成/消费差额，原narrative/Eq索引和reward绑定未补唯一recipe；保judge非声学真值、同信息对照/退步、format与难度代理、Realtime分支及全部费用。未听全音频/读源码/全部plot像素或复现，v2不回填；完整PRE/SAVE/fullselfread/same sole实际POST以后到为准。
+
+- `SF-2025-ARXIV-2511-16518` — Daily2025-11-22补Nov21；exact-v1，2+2+2=6；sole R86实际§2–4/T1/§5.3/T7/§5.2/T6/§6与评价定义必要层完整采用，writer另核S4.p1/四stage与S5.SS3.p1。仅双域非对称迁移/阶段recipe与保留gap深入，保2508-v-2505、joint loss-token有限匹配、其它预算未齐和实际controller/安全隔离。HF created/commit非早public，R83日期权限复用；未核全29任务/图视频/代码或复现。
+
+- `SF-2026-ARXIV-2607-02502` — Daily2026-07-04补Jul03，2+2+2=6；复用root R79唯一必要/日期，作者仅privileged-vreference分歧提出系数→normalized detached几何target的producer差额深入。保EMAref≠当前student梯度不简缩、correctrollout筛选/oracle费/OOD非leak因果与全费；未遍proof/代码或复现，不授全部推理保真/泄漏消除。root R87完整PRE授指定单段/注；作者真实SAVE/fullselfread后待root actualPOST，不预I/DAY。
+
+- `SF-2026-ARXIV-2607-01690` — Daily2026-07-04补Jul03；exact-v1 §3–5/T1，2+1+2=5，仅冻结meta-gradient-editor作为后续documentSFT的epistemic-frame消费接口具体gap深入。保knownfiction资格/teacher权限、base/frame/rank/innerLR、单editorCI/有限judge与所有外内环费；不授belief truth/普遍长程安全/无遗忘，未核代码/复现。完整PRE由root核准，SAVE/selfread/唯一actualPOST以后到本日事实。
+
+- `SF-2026-ARXIV-2606-27731` — Daily2026-06-30补Jun29；exact-v1 §3–4/T1–7与必要C3，2+1+2=5；sole R25首次必要/作者采用，仅conditional numeric-MMD+residual Laplacian gap深入。保tokenizer10/1000、非全串语义/校准、arithmetic/clock/GCE反侧、3计时非qualityseed/显存及全费；未采新理论/全B/全C，未核代码复现，PRE/actualPOST依本日REVIEW。
+
+- `SF-2025-ARXIV-2511-11009` — Maxwell，Daily2025-11-18补Nov17；DART exact-v1 §3.2–3.4/Alg1/4.2–4.3/T5–8/§5/T9/§6必要，2+1+2=5，仅fixedclean teacher-v两条件student/理论边界gap深入，原P/联合日/current复用。保teacher真实误差条件/近似与knownattack明示、冻结非student梯度独立、打印式12/13-v16未闭、transductivetarget/pseudo-vGT、Homeclean/DomainNet反侧、HW/precision/全费未披；不认证完整recipe、全攻击鲁棒/零费实时。未读全T1–4/曲线像素/源码或复现，全文PRE/SAVE/fullselfread/sole实际POST只以后到真实层计，不spawn/改任务设置。
+
+- `SF-2026-ARXIV-2606-26918` — Daily2026-06-27补Jun26；readerA batch6精确v1首次标准必要并定点核ratio反侧，原2+2+2=6不变；作者只任务改变资格/相对目标实际差额深入。保人工诊断-v-自动negative、相对而非绝对抑制、旧负adv非counterfactual reward、有限三run及全费，不授语义真值/全Transformer因果或通用安全。readerA实际owner/完整稿一次通过后保存；未核代码/复现，实际POST见本日后到记录，不预DAY。
+
+- SF-2026-ARXIV-2606-26935 — Daily2026-06-27补Jun26；readerB B18 exact-v1必要§3–6/相关A–D，原2+2+3=7，仅随机终action监督频率×同checkpoint decode条件识别。保direct非内部无推理、attention/hidden梯度非参数credit、prompt仍间接更新、RL改支持非无偏、k口径与同费对照未闭/全费，未核代码/复现。actualowner/完整段独核通过，实际POST以后到层为准。
+
+- `SF-2025-ARXIV-2511-10942` — Maxwell，Daily2025-11-18补Nov17；[HCD exact-v1](https://arxiv.org/html/2511.10942v1)Method/Experiment/Supp优化Alg1/设置/表1–16必要，2+1+2=5；仅student-conditioned多子logit监督producer-v单student部署gap深入。保target detach/mapper更新未闭、hingecos≤.5非正交/相同softmax零罚反例、共同logit尺度混杂、RSD/LDRLD反侧与8×3090额外时费/峰值，全teacher/多stage/子头/搜索回归计费；不采正交语义分解/完整recipe或净省。未核实现/像素/实训；全文PRE/窄SAVE/fullselfread/same sole actualPOST只依本日后到真实层，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-10948` — Maxwell，Daily2025-11-18补Nov17；[DEFT-LLM exact-v1](https://arxiv.org/html/2511.10948v1)§III-C/D、§IV全部/表II–IV及AppC/E/F/G必要，2+1+2=5；仅prefix隐藏态辅助头-v生成label/rationale监督消费者gap深入。保规则理由/GT结论非独立faithfulness或真实情绪、DFME两test明示保留不虚称泄漏、阈值全数据统计非独立校准、CASME3反退/seed42与全专家预训/主训/解析回归费用；不授概率校准/无泄漏/普遍泛化。未核代码/图像素或实训复现；完整PRE、真实SAVE/fullselfread与same sole磁盘POST依本日后到实际层，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-10210` — Daily2025-11-15补Nov14；exact-v1 GP/Alg1/训练与推理/T1–2/A/B/E/F必要，2+2+2=6，owner从初步LoRA窄校为TRAIN-SFT。仅训练参考surrogate/提名真实重查与部署仍target的接口差额深入；保OR-v-同时近、variance/std/聚合/percentile预算未闭、top5logprobs与词表支持、AGNews/OBQA/DS均值反退、tracemalloc/搜索和全三支费用。currentv3只定点核筛样/方差/1stpercentile依赖仍未修，不采严格1.38%预算或通用性能。未核图像素/代码或复现；实际PRE/SAVE/fullselfread/same sole POST只本日canonical实际层。
+
+- `SF-2025-ARXIV-2511-09865` — Daily2025-11-15补Nov14；exact-v1 §2–3/Alg1/T1–3/A必要，2+2+2=6，仅成功prefix的hint/nohint局部token候选重权consumer差额深入。保精确posterior-v-输入拼接、产品ratio-v-单token目标/过滤与detach未闭、A100/MATH/avg32及任务/n反退和全费，不采完整无偏recipe、faithfulness或免费singleforward；未核代码/图像素或复现。实际PRE/SAVE/POST只本日canonical/same sole实际层。
+
+- `SF-2025-ARXIV-2511-09926` — Daily2025-11-15补Nov14；exact-v1 Methodologies/主要评价与Implementationdetails必要，2+1+2=5，仅当前样本old/newencoder双读map→旧类Gaussian两阶矩consumer差额深入。保normalized坐标/旧类外推、非线性MC非精确Gaussian、KD符号/MLP配置未闭、ViTB16/LoRAr4/线性反退/ADE新预算与全费，不采完整recipe/无遗忘/隐私或普遍近joint。未核NTK全proof/图像素/代码或复现；实际PRE/SAVE/POST只本日canonical/same sole实际层。
+
+- `SF-2025-ARXIV-2511-09286` — Daily2025-11-14补Nov13；exact-v1§3–5/T1–8，2+1+2=5，R15首次必要消费，CLIP多prompt/in-domain教师logit-v-feature双接口差额深入。保logit非概率混合、Eq7对齐未闭不补recipe、CIFAR240epochs/四trial-v-MLKD480、ImageNet有限/强基线与攻击反侧及全费；不采普遍risk定理/鲁棒或teacher免费，未核代码/复现。PRE/双anchor/SAVE/fullselfread/solePOST仅实际后到层。
+
+- `SF-2025-ARXIV-2511-07998` — Daily2025-11-13补Nov12，exact-v1 §3–6/式1–4/Tables2–5/AppB，2+1+2=5；生成/修复两监督接口gap深入。仅原错误/结构化反馈与最终正确query分责；保partial CoT与最终target兼容、null误报/无报错alignment错、第二阶段raw logprob差非标准DPO、WTQ/WebQ/TabFact仍落后及全部teacher/5selfconsistency/最多3纠错/两阶段费用。2A10040G/fp16/LoRA，未核代码/完整图内prompt或复现；完整PRE/精确位/SAVE/fullselfread/唯一sole实际POST只据本日后到事实，不预签。
+
+- `SF-2025-ARXIV-2511-04847` — Daily2025-11-11补Nov10；[GTTA exact-v1](https://arxiv.org/html/2511.04847v1)§3–5/A1/A4–5必要，2+2+2=6，仅末hidden临时δ/词表bias与预探索规则分责。保reset跨度、非因果/真实探索权限、7M预费、任务/Hybrid反退、定制τbench/3%为开销及全费；未核实现/完整prompt或复现。真实PRE/SAVE/fullselfread/same solePOST只本日canonical后到，不预日级。
+
+- `SF-2026-ARXIV-2606-25034` — jun26-a，Daily2026-06-26补Jun25；exact-v1 §2.1/T1/3.1–3.3.2/Eq1–5、4、5.1–2/T2–3、5.5/T6–9、8/B3必要，原2+1+2=5；只model-specific confusion候选/multiimageCE输入人口。保TFclose非校准真负、阈值/刷新/总budget未闭、C2M/PAT非单因素、binary改编非原jailbreakASR、BLINK/ProGuard/旧能力反侧与全费；未核code/像素/复现或整套RLrecipe，不授生产无损与安全。root R81实际owner/原稿PRE并授本窄位，实际SAVE与完整新增/两肩/本注自读后交指定唯一非writer actualPOST，不预I。
+
+- `SF-2026-ARXIV-2606-25319` — jun26-a，Daily2026-06-26补Jun25；exact-v1 Sx2–4/Alg1/T1–5及Sx5–6必要，2+1+2=5。只siblings trajectory gate/positive target分责；保fullimage共读、region监督非零监督、HR8K反侧/表文数值差和异硬件全费，未核code/像素或运行；root R71实际owner/逐字PRE并授本窄位，实际SAVE、完整新增/两肩/本注自读后交root唯一POST，不预I。
+
+- `SF-2026-ARXIV-2606-25964` — jun26-a，Daily2026-06-26补Jun25；2+1+2=5；exact-v1 §3–7.2/Eq1–12/T1、AppB–E/I/J；仅cold-start stopping与downstream RL资格，保teacher特权/off-policy/kept-microbatch、test-checkpoint选择/三seed范围、entropy非因果、hardware口径未闭及全部费用；不采无标签、纯binary reward或静态click到Agent安全外推，未核代码或复现。root R57实际owner/PRE并授本窄位；实际SAVE、完整新增/两肩/本注自读后交root唯一POST，不预授I。
+
+- `SF-2026-ARXIV-2611-00852` — Daily2026-11-04窗Nov03，2+2+2=6；[APD exact-v1](https://arxiv.org/html/2611.00852v1#S4)由root R302唯一首次必要实读§3–6核心/9格控制与tau/constantgate反侧、限制、A固定prefix梯度和C1–2预算，本人仅消费完整Source与PRE，不第二Methods。只信息不对称下局部KL信号与后继prefix曝光双轴，不采BioASQ领域发现、不同最优点/永远学不会或teacher真值；stopgrad门同时改变sampling与loss不冒纯student occupancy。保64随机keycode受控任务、两8B/单seed42与document人口/LM生成QA/调tau/统计阈值、部分显著/更长训练边界、短输出非同输出费用及双engine驻留/完整QA制备、teacher采样、训练与回归费。root未全prompts/附榜/源码或复现，本人不冒已读；root实际owner/三句窄PRE后，nov04_admission_calibration只在15912完整原段末追加三句、保旧字/marker，另唯一SF与本人注真实SAVE，完整改段、直接两肩与本人注已自读，实际POST待root，不预I或DAY。
+
+- `SF-2026-ARXIV-2611-01245` — nov04_admission_calibration，Daily2026-11-04窗Nov03，2+2+2=6。本人首次必要实读[BayesianTeacher exact-v1](https://arxiv.org/html/2611.01245v1)§2–4/Eq1–2、§5.3–5.5/T3–4、§7、C6/D7/I1–2，slice30-01245原件；仅query/belief/readout可教性与程序状态摘要监督，非内部Bayesian因果或通用迁移。保精确teacher反退、scratch非每任务必要、Word记账丢secret满预算、greedy EIG非终局utility、test参与早期格式/teacher超参选择、单backbone/trainseed及全部合成/teacher/额外token/训练与评价费用；未核全任务附件、代码或复现。root实际owner/完整原稿窄PRE通过，本人仅按指定单段+唯一marker/本人注真实SAVE；完整新增、直接两肩与本人注已自读，实际POST待root，不预I或DAY。
+
+- `SF-2026-ARXIV-2611-01987` — nov04_admission_calibration，Daily2026-11-04窗Nov03；[exact-v1](https://arxiv.org/html/2611.01987v1) §3.2–4机制、§5–6匹配控制/反侧/费用、A2–5关键接口及B校准/698pair信息状态诊断必要，2+2+2=6。仅同prefix下事实可恢复-v-教师已知与同action双view分责；保S仅遮新增overlay且变指令、selector/参考judge依赖、固定校准漂移、utility分类条件CI、训练seed/GPU型号/precision未披与32probe/双评分等全费。未核全部主表/图/提示、代码或复现。root实际owner/原稿PRE后本人仅授位真实SAVE，完整新增/直接两肩/本人注自读、限定diffcheck；实际POST待root，不预I。
+
+- `SF-2026-ARXIV-2611-01965` — nov04_admission_calibration，Daily2026-11-04窗Nov03；[exact-v1](https://arxiv.org/html/2611.01965v1) §3–5核心/§6控制反侧、A冻结与参数拉回、B兼容恒等完整proof/D闭式bargain必要proof/H真实更新诊断/I配置与J统计说明必要，2+1+3=6。仅同prefix正分布/对齐词表下Fisher伪逆耦合与局部共同方向，不授共享参数/AdamW/有限步或全序列单调；保H2预测符号准确率非双下降人口、RKL局部反侧、六run保mode未闭训练重复/显著性、总updates/小时未披及全词表/长rollout等费用。未核全部榜/图与无关证明、代码或复现。root实际owner/伪逆限定PRE后本人仅授位真实SAVE，完整新增/直接两肩/本人注自读、限定diffcheck；实际POST待root，不预I。
+
+- SF-2025-ARXIV-2511-03149 — Faraday，Daily2025-11-07补Nov06；exact-v1 Methodology/Eq1–11、Setup/T1–4/Discussion/Conclusion及Supplement T5/Hyperparameters必要，2+1+2=5，TRAIN-SFT具体gap加深。仅预测辅助监督/下游head与历史horizon可见条件分责；保冻结encoder非全冻结、前30%目标域bank、gate/psi反退、逐dataset择优及全费，不采完整广播/归一recipe、通用zero-shot/no-harm/校准或预警保证。未核图像素/源码/复现；sole完整PRE/root精确位/实际SAVE/fullselfread/同sole POST仅本日canonical后到事实，不预签。
+
+- `SF-2026-ARXIV-2611-03133` — nov04_admission_calibration，Daily2026-11-04窗Nov03，2+1+2=5。本人首次必要exact-v1 §3–5/式1–4、T1主结果/§7.1–2/T2/§9、AppA训练/目标/恢复，slice23-03133原件；仅teacher对student访问prefix的条件恢复准备与原OPD分工。保clean能力可退、恢复终答非token校准、同长度source未隔离、AIME25兼monitor与无多seedCI、sampled-k1非exactfullKL、全部采样/适配/OPD及验证费。未来L截prefix非一般stoppingtime，辅助flatstudent/break-even论证隔离，不推倒matchedteacher控制；未全迭代/所有附表/代码或复现。root具体PRE采纳后按授权单段及本人注实际SAVE；完整新增/两肩/本人注自读，实际POST待root，不预I/DAY。
+
+- `SF-2026-ARXIV-2611-02093` — nov04_admission_calibration，Daily2026-11-04窗Nov03，2+1+3=6。本人首次必要exact-v1 §3–5/Eq1–11/T1–4、A1–2/A4/A6、C1及D1–2，slice17-02093原件；仅sampled token/rest BCE去额外softmax置信抑制及相应控制，保非full-FKL/非无偏sequence-RKL、教师依赖/逐任务反退、初始化scale而非全程等norm、AIME24兼选点、PowerOPD两recipe非全等费、概率FP32保护与完整费用。未核代码/全附件/复现，不授teacher真值、parameter梯度界或生产净省费。root具体PRE采纳后按授权单段及本人注实际SAVE；完整新增/两肩/本人注自读，实际POST待root，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-02044` — Curie，Daily2025-11-06补Nov05；sole R97首次必要实际采用，exact-v1 §3–7/T1–6、A2/T7–11/A3必要域，2+1+2=5。只取辅助解释CE的词汇/label/长度与额外target归因分责；保shuffle词池非逐句打乱、ensemble非真值、域反退、entropy/范数非内部因果及全部费用。不授所有解释无用/唯一噪声正则或完整recipe；未核权重干预、代码/像素或训练复现。PRE/真实SAVE/fullselfread/sole POST仅本日canonical后到实际层。
+
+- `SF-2025-ARXIV-2510-27462` — Laplace，Daily2025-11-04补Nov03；[exact-v1](https://arxiv.org/html/2510.27462v1) §3/4完整推导与Alg1实际读，R101 §3–6/B–D必要/直接反侧复用，2+1+3=6，独立gradient方向微扰→tokenloss差→位置重权consumer差额深入。保有限epsilon/softmax不无偏、KL与tau资格、scalar-v-gradient covariance/随机alpha未闭、OOD反退和全部反传/search费，不采严格variance匹配/全局最优/完整recipe。未核代码/像素/训练复现；PRE/SAVE/fullselfread/solePOST仅本日canonical真实层，不预签。
+
+- `SF-2025-ARXIV-2511-02626` — Curie，Daily2025-11-06补Nov05；exact-v1 §3–7/T1–3、A1–2/B/D/F/G1–2首次必要sole R52，2+1+2=5，仅type内熟悉支持与末段已暴露样本/新事实获取分账差额深入。保known非知识oracle、retainEM非全部幻觉/擦除、人口/token混杂、attention非唯一因果、5%/20%原图注冲突及全部费用；不采通用比例/完整recipe或无遗忘，未核代码/全像素/复现。完整PRE/实际SAVE/完整自读/solePOST依本日canonical后到真实层。
+
+
+- `SF-2026-ARXIV-2610-40998` — Daily2026-11-03，2+2+3=7；exact-v1必要Source及R77 actualowner独核；仅reference-greedy方向的训练hook/部署移除，非occupancy修正，保搜索/质量反侧与全费用。root原双锚≤2段+本人note后SAVE，完整自读/唯一actualPOST以后到事实；未核代码/复现。
+
+- `SF-2026-ARXIV-2611-02710` — Daily2026-11-04窗Nov03，2+1+2=5；[exact-v1](https://arxiv.org/html/2611.02710v1) §2/3.1/3.3–3.5/A1–2/B首次必要由root R54实际读，作者消费后只另作actualowner，R58授IG00425后/概率门09195前窄位后真实SAVE。只相对gold/foil读口提出后见lossmask，保条件共模/foil与tokenization未核/σ假设、isolateddip/非steptruth、context后续梯度/非在线停止oracle和全费。未核artifact/复现，不授坏监督零影响/免费正确推理；实际POST见本日REVIEW，不预DAY。
+
+- `SF-2026-ARXIV-2610-38391` — Daily2026-10-31/Oct30，2+1+2=5；root R35实际读exact-v1采用核心/评价/关键反侧与当窗公开/notice，作者复用有效必要，当前完整actualowner/双侧已亲读，只所报缺口深入。正文保人口/未证项、全部成本与旧分支，不授通用安全/质量/SLO，未核代码/复现。root精确窄授后真实SAVE，作者完整新增/直接双侧/本人note自读后交一次actualPOST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2026-ARXIV-2610-42000` — Daily2026-11-03窗Nov2；[exact-v1](https://arxiv.org/html/2610.42000v1)§2–5/Serving说明，2+1+2=5，具体修复≠成因缺口深入。sole reader R14 Source/R25 actualowner通过，root授QK恢复后/Scaffold前两段及本注。保固定weights、shared-vocabulary条件loss/随机损伤反例/有限参考与全费，不采真实生成或引擎速度。未核代码或复现；actualPOST待本日REVIEW，不预DAY。
+
+- `SF-2026-ARXIV-2610-41147` — Daily2026-11-03窗Nov2；[exact-v1](https://arxiv.org/html/2610.41147v1)必要核心/评价/直接反侧，2+1+2=5，具体差额加深。sole reader R11 Source/R17 actualowner通过，root仅授指定双锚两段及本注。只采同基座activation fingerprint→一次生成gated RSN，非LoRA；gate/域反退与全费；未核代码或复现，实际POST另据本日REVIEW，不预DAY。
+
+- `SF-2026-ARXIV-2610-37937` — Daily2026-10-31/Oct30，原2+1+2=5；root实际读exact-v1 §3/4setup/5消融限制与seed说明及uniquev1/notice/Fri30组，作者复用该必要域，不冒称同附件亲读。仅shared random prototype外部对齐分支，非免alignment/JL485保证/LLM推广；反侧、重复人口/冲突范围与全费近正文，未核实现/复现。按root窄授真实保存并完整新增/直接双侧/本人注自读，待一次actualPOST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2026-ARXIV-2610-38154` — Daily2026-10-31/Oct30，原2+1+2=5；root实际读exact-v1 §2–3/5限制/B4/C及uniquev1/notice/Fri30组，作者复用该必要域，不冒称同附件亲读。仅reference-mask target与fullref anchor分责，有限统计/插件weight、Avg12/预算反侧近正文，未核实现/复现。依root双锚窄授真实保存并完整新增/直接双侧/本人注自读，待一次实际POST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2026-ARXIV-2610-37683` — `oct31_daily_author`，Daily2026-10-31窗Oct30；先比旧2609.01217v1§3.1，确认新thesis Ch3§3/Ch5§3.2梯度聚合差额，Ch4/7必要配置/反侧由作者与root实际补齐。只TIES/DARE per-template更新、ranklocal近似与local/globalvariance分责；TIES λ≠DARE rescale、size×LoRA/调参/compute混杂保留，旧PPCL/CoIN不重计。BF16/H1001或4卡、48train/11unseen短标签不授开放生成/普遍LoRA因果；真实SAVE与完整双侧自读后送root一次实际POST，未核实现/复现，不预DAY。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
+
+- `SF-2025-ARXIV-2510-24021`，Daily2025-10-30补Oct29，2+1+2=5；exact-v1 Method/Eq5–11/Alg1/主评价及AppB，R85必要；仅接受事件控制整位置distillation权重/occupancy分责，保TAR严格单调缺条件的margin/零权反例、teacher/同源judge和全费用，不采原理论保证/精确specdecode/普遍净速；v2改SelecTKD/VLM不倒填首版，未核全部图像素/代码/复现。完整PRE/实际SAVE/自读/唯一POST按本日后到层。
+
+- `SF-2025-ARXIV-2510-26183` — Daily2025-11-01补Oct31；exact-v1 §1–6/Limitations/Eq1/T1–3/A1，2+1+2=5，文档classifier反馈到nexttoken分布标尺/最终校准器分责具体gap深入。保base同时改指数与log、fixed参数非detach、负content可见/仅tag监督、exactmatch/坏XML人口、ID覆盖与OOD低覆盖/边际反侧及反复CNN训练全费；不授SDM既有全部定理/任意域风险。未核代码/图像素/复现，必要/PRE/SAVE/POST只本日唯一reader实际层。
+
+- `SF-2026-ARXIV-2610-36734` — Daily2026-10-29，2+2+2=6，复用R67首次必要，作者核§4/4.1采用域与continual/FedGTEA/事实编辑actualowner及完整肩部。主CL Oct28new628+唯一v1/无notice；训练writer/closedbook模型非RAG，权威退休/Ignore资格/heldoutprobe本事件分责，保LoRA/locality反侧和probe前向未入token罚/全费。root授12927marker后两段+本注，SAVE/selfread待actualPOST；未核实现/复现。 后到行政同步：root R74 实际POST现已通过，指定窄位释放；此前待核描述由本句取代，不预日级验收。
+
+- `SF-2025-ARXIV-2510-24208`，Daily2025-10-30补Oct29，2+1+2=5；exact-v1 §3–5/AppA/D，R35必要层；仅词表锚坐标桥及Gram资格，数学核查为项目推导，不采全语义保持或完整执行recipe。当前v2改配对/基与目标，不能倒填v1。未核代码/复现；实际SAVE/自读/POST据本日记录，不预签。
+
+- `SF-2025-ARXIV-2510-26683` — Daily2025-11-01补Oct31；Evontree exact-v1 §3/4.1–4.7/T2–6，2+1+2=5，关系闭包提名低确认监督人口具体gap深入。仅采一般LLM自训练producer/真值分责，不引入医疗应用路线或采无外部先验/真实知识增长；保自身binary校准、闭三角共错、explicit/mixed与旧能力安全反退、15root/两8B有限域和全费。未核图像素/代码或复现，必要/PRE/SAVE/POST只据本日唯一reader实际层。
+
+- `SF-2026-ARXIV-2606-25442` — Daily2026-06-26补Jun25；[exact-v1](https://arxiv.org/html/2606.25442v1)§2–5/Eq3–8/T1/B.2–3，2+1+2=5，safety差额深入。仅policyconditioned-response gap选instruction与同prefix目标分责，保EMA/top256、非truth/非动态重筛证明、singleturn/benign效用反退与全费，不采硬安全/法律合规或通用低费；未核代码/复现。root R47首次必要Source/actualowner/逐字PRE通过并授指定单段与本人note，作者已保存，自读/实际POST以后到记录为准。
+
+- `SF-2026-ARXIV-2606-26091`：Daily 2026-06-26 补 Jun25；v1 §2–3/4.1–4.4/6Scope，2+1+2=5。sampled-demo conditional tilt 非全部 self-distill 规律，保 frozen theory/EMA 差、entropy 反侧、graph 有限范围与全部费用；未核代码或复现。root R8 首次必要 Source/owner/PRE 通过，实际 POST 待核。
+
+- `SF-2026-ARXIV-2606-23063` — Daily2026-06-24补Jun23；exact-v1 §4–6必要；只skill谱prototype retention状态，保phase缺失/谱sufficiency条件、EMA/parser/新旧人口与全费用。2+1+2=5，小gap必要采用深入。未核代码/复现；root R25独立必要Source/实际owner/PRE通过，actualPOST只据本日canonical后到层，不授DAY。
 
 - `SF-2026-ARXIV-2606-19741`，Jun20补Jun19；消费sole§86唯一exact-v1必要，2+1+2=5，actualCh29数据量完整前肩/ensemble与KL温度后链、Ch23概念与Ch30支集交接已读，仅离散code/连续router/容量资格差额深入。保outputfidelity非内部truth、TextGrad非数学梯度、greedy/search分账/有限负侧/全部API与搜索费；未核artifact/复现，不授一般解释或收敛，PRE/SAVE/selfread/actualPOST仅本日实际层。
 
@@ -2175,3 +2848,107 @@ Primary-source 校验入口：
 - `SF-2025-ARXIV-2510-21631`：Daily2025-10-28补Oct27；exact-v1必要层、2+1+2=5，R20通过。仅固定k的反事实边界补样/teacher验证权限，保FIM方向与Hausdorff全boundary前提不自动成立和全费；未核实现/复现，完整PRE/SAVE/自读/solePOST据本日实际层。
 
 - `SF-2026-ARXIV-2606-20196` — Jun20补Jun19，canonical§129/B1 exact-v1 §3.1–3.4/Eq1–14、§4.1–4.5/T1–8首次必要复用。2+2+2=6，仅离线合成source bank接持续无标签stream的匹配/保持边界，非一般SFT目标或请求临时delta重置；保farthest退化、blend联合归因、源派生物非DP。ResNet50/ImageNet-C severity5/5runs、CCC9runs仅作者条件；3090同batch/loading stride1 FPS284.9→106.3与GPU9.32→15.94GB反侧，不把offline蒸馏费排除作免费。未核代码/复现或LLM开放流量；root§132完整稿PRE及本窄位授权后真实保存，独立POST仅以后到实际记录生效。
+
+- `SF-2026-ARXIV-2606-24747` — Daily2026-06-25补Jun24；[exact-v1](https://arxiv.org/html/2606.24747v1)§4.1–5.2/F4–7/6/A必要Source R14，2+1+2=5，唯一TRAIN-SFT的区域平均KL/完整prefix与压缩能力分验差额深入。保λ区域总权重非逐token等权、teacher自标非truth、LoRA/scope/格式/累计预算混杂与16%通用能力反侧，不采普遍scalinglaw。未核实现/复现；sole reader R42完整逐字PRE与root精确窄位后真实保存并完整自读，R43实际完整正文/直接两侧/本人注POST通过，指定窄位释放。
+
+- `SF-2025-ARXIV-2511-01170` — Daily2025-11-05补Nov04BJT；[DART exact-v1](https://arxiv.org/html/2511.01170v1)§3–4/T1–3/A1–3必要，2+1+2=5，仅同源长短端点参数插值→候选producer族→单模型SFT差额深入；[current-v2](https://arxiv.org/html/2511.01170v2#S3.SS4)仅受影响§3.4–3.5/紧后4.1开篇窄核，min→max不冒原v1已正确或Nov04新revision/重评分。保alpha代理非逐题最短、弃题/过程truth、81.2% ACT及5.33倒数非wall、质量反退/多网格与全费；未核图像素/全prompt/源码或复现，不采全局最优/无损/生产稳定。完整PRE/实际SAVE/fullselfread/sole磁盘POST仅依本日canonical真实后到事实，本注不预签。
+
+- `SF-2026-ARXIV-2611-03023` — Daily2026-11-04（Nov03BJT）；[exact-v1](https://arxiv.org/html/2611.03023v1)，2+1+2=5。首次必要/日期/actualowner及完整稿采用本日独立REVIEW R179具名实际读域，作者不冒称重复附件；仅采同内容/同span权重的依赖结构对照，非runtime图执行/因果、部分过程反退与全费。未核代码、复现或生产SLO。root已授本段+本人注窄位；作者实际SAVE后完整自读新增与直接两肩，实际POST以后到root记录为准，不预整日完成。
+
+- `SF-2026-ARXIV-2611-02746` — Daily2026-11-04；nov04_admission_calibration首次必要读[ReplayMOPD exact-v1](https://arxiv.org/html/2611.02746v1)§3–4、§5设置/主控制/预算/recovery/关系对齐/安全与费用反侧、§6限制及AppB precision，2+1+2=5；复用本日RESEARCH606/独核exact-v1准入，不倒灌current-v2或重做全diff。仅教师可用性/前student已失能力不可恢复与每旧域监督份额；保bK(K−1)/2、内部对齐非稳定必需、单家族/域序、newest/合法遵从与parser/评价权重反侧及全部费用，不授恒定总费、无遗忘或分段consolidation已验证。未核全部附件、实现或复现。root R206完整PRE并授self-generated replay endmarker后/NORACL前单段及本人注；本人已实际SAVE并完整新增/两肩/本人注自读，实际POST待root，不预I或DAY。
+
+- `SF-2026-ARXIV-2611-02461` — Daily2026-11-04（Nov03BJT）；[exact-v1](https://arxiv.org/html/2611.02461v1)，2+1+3=6。root R211首次必要/日期/actualowner与完整短稿复用，作者不重Methods，不纳分子应用结果。只部分报告事件的有序digit分布/边界子树likelihood，保constrainedsupport/报告机制、有限精度/一致prefix、局部logit非参数隔离及完整路径费用；不授百万值Transformer总复杂度、全校准或免费训练。未核代码/复现，按授权真实SAVE并完整新增/两肩/本人注自读，actualPOST以后到root记录为准。
+
+- `SF-2026-ARXIV-2611-01568` — Daily2026-11-04（Nov03BJT）；[exact-v1](https://arxiv.org/html/2611.01568v1)。消费root R247首次必要§3全core/目标梯度、§4设置/匹配控制/反侧与效率，2+1+2=5。仅current search边界与initial margin衰减的监督人口接口；保frontier对手不固定、privileged teacher/未访问支持、target直接梯度非概率、weighted非全局无偏和全费，不采未完整核的全部inclusion proof/附录。作者实际读指定owner完整前后论证，root完整稿PRE后按窄授权SAVE并完整新增/双肩/本人注自读；实际POST待root，不预I/DAY。未核代码或复现。
+
+- `SF-2026-ARXIV-2611-02839` — Daily2026-11-04（Nov03BJT）；[CARE exact-v1](https://arxiv.org/html/2611.02839v1)，2+2+2=6。root首次必要读§3.2/5.1–2 evidence blinding/归因、6.1 first-error截断/修复/独验、§8同period控制与§9限制（823–880/1258–1349/1446–1665/2562–2675/2840–2870/3058–3085），作者不第二Methods；uniquev1/registeredNov03 10:02:26Z联合公告限日依据留canonical。只refine HERO原首段的最早缺陷责任与decision-time事实资格，保teacher事后定位非事后事实倒填、验证模型会错/非全axis oracle、局部修复非整条反事实修好。生产五轮harness/version混杂、最新559SOP test不证历史SOP/全TCO，不采跨SOP净部署保证；数据/归因/修复/验证/全部训练回归费保。root实际SCOPE/HERO双段与GUI-SD后肩授仅数句，旧HERO两段/SF全保，作者实际SAVE并完整改段/两肩/本人注自读，actualPOST待root，不预I/DAY。
+
+- `SF-2026-ARXIV-2611-00450` — Daily2026-11-04窗Nov03，2+2+2=6；`nov04_source_slice`首次必要[slice42 exact-v1](https://arxiv.org/html/2611.00450v1) §3.1–3.4/Alg1/Eq1–7、§4、§5关键解释/共享teacher八pairedseed控制与§6、A实现和D精度/全费必要。仅独立memory分布与base+memory残差目标的consumer mismatch；保理想support解不授有限network收敛、全recipe变teacher/objective/readout、共享teacher优势CI跨零且repair/preservation取舍、不授teacher事实/参数内可寻址撤销。Construction retained assets不等onlinepeak/全部费用，BF16memory仍增Base时费；全部retrieval/index/teacher/cache/训练、scale搜索与逐token读出回归全计。未核全附表/协议repo、代码或复现；root完整3句/actualowner窄PRE后本人实际SAVE并完整新增/两肩/本人注自读，实际POST待root，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-01517` — Sagan，Daily2025-11-05补Nov04BJT；[NSYNC exact-v1](https://arxiv.org/html/2511.01517v1)III–VI/Eq1–2/TI–V必要，2+2+2=6，正/合成负/anchor三路rawgradient与optimizerdelta分责差额深入。保anchor回引负方向有限反例、非语义解耦/Adam几何、Mean同时改prompt/各style及LoRA反退、不同输入支持和A100训练/A6000成本分账，全造数/三路反传/回归付费；未核图像素/源码/生成或训练复现。PRE/实际SAVE/fullselfread/sole磁盘POST只依本日canonical后到层，不预签。
+
+- `SF-2026-ARXIV-2606-26466` — Daily2026-06-27补Jun26；[multilingual SOLAR exact-v1](https://arxiv.org/html/2606.26466v1)sole R70首次必要§2–4/E1–5/T1–10/A/D1–5，2+2+2=6。只teacher-forced soft-token mean/detached pivot与离散部署分责，保共享参数/英语CE非冻结teacher、CLC非process真值、强度/温度与语言退步、decode非trainseed/异预算及全费；未核实现/复现，actualowner/PRE/SAVE/POST以后到真实层为准。
+
+- `SF-2026-ARXIV-2611-04958` — Daily2026-11-05窗Nov04，2+1+2=5；消费nov05_source_slice首次必要exactv1 §2–6/A及S21实际owner/完整PRE，仅shared target变换与teacher-only完整reference分责。保1.7B Avg提高而Pass不变、共同条件混杂/AllShuffle反退、单seed/50steps非等token算力、硬件精度ND与全部费用；未核实现/复现。按sole同次PRE收窄1.7B后窄SAVE，完整局部与本人注自读/actualPOST以后到真实记录为准。
+
+- `SF-2026-ARXIV-2611-05287` — Daily2026-11-05窗Nov04，2+2+2=6；本人首次必要exactv1 §3–5/A/B2/C–H相关域，nov05_source_slice S28独立必要/actualowner/完整PRE。只同falsefact framing、beliefproxy/输出与跨域行为分责；保H七facts sycophancy可分/其它persona非逐项稳定和服从措辞替代解释，强prior选择/七与二fact子集、IFEval退步/StrongREJECT不一致，未知新事实/训练配置ND及全部费。未核实现复现；按solePRE具体化反侧窄SAVE，自读/actualPOST以后到真实记录为准。
+
+- `SF-2026-ARXIV-2611-04632` — Daily2026-11-05窗Nov04，2+1+3=6；消费nov05_source_slice S60/S61唯一必要/actualowner/完整两段PRE，[exact-v1](https://arxiv.org/html/2611.04632v1)。作者实际读完整双肩接受；仅已授最小段，保fixedcontext/逐轮精确最优与positiveoverlap，SR/c混合非raw product、prior非causal、raw/online/任务切片反侧及ND全费。未核实现或复现；窄SAVE/fullselfread后sole actualPOST按后到真实记录，不预I/DAY。
+
+- `SF-2026-ARXIV-2611-05003` — Daily2026-11-05/Nov04BJT；[exact-v1](https://arxiv.org/html/2611.05003v1)，2+1+3=6；sole S76原证/S78理论受影响深入及完整PRE；仅frozenanchor候选pairmargin与共同非负shift，保top128软非硬/训练anchor非独立retain/局部退步与全费；C1 forwardKL梯度替换、六范式统一/fullyresolve中心争议隔离不授通过；作者亲读完整双肩接受窄SAVE/fullselfread，sole实际POST只据本日后到记录，不预I/DAY；未核实现/复现。
+
+- `SF-2026-ARXIV-2611-04081` — Daily2026-11-05/Nov04BJT；[exact-v1](https://arxiv.org/html/2611.04081v1#S7.SS1)，2+1+2=5；sole S81原证纠错深入/S82实际gap完整PRE；仅冻结teacher下投影/不留learned projector与有限点JL资格，保QwenAll反退/多目标混杂/全费；21.1%只是trainable参数占比非实测提速，D3全部detach后s梯度恒1不学relativeuncertainty/共同负移未消，中心稳定性解释隔离。作者亲读完整双肩接受窄SAVE/fullselfread，sole实际POST只据本日后到，不预I/DAY；未核实现或复现。
+
+- `SF-2026-ARXIV-2611-03953` — Daily2026-11-05/Nov04BJT；[exact-v1](https://arxiv.org/html/2611.03953v1#S3)，2+1+2=5；helper S106必要/S107实际gap完整PRE，仅full student与冻结专家方向系数共同OPD路径，保freeB非affine-span限制/实际materializedW与zero-decay等价、纯SGD非Adam/clip、四格/分项反退/恢复度非accuracy及全部费用。作者亲读实际完整双肩接受窄SAVE/fullselfread，sole实际POST只据本日后到，不预I/DAY；未核实现/复现。
+
+- `SF-2025-ARXIV-2511-05704` — Daily2025-11-12补Nov11；TabDistill exact-v1 §2–4/A必要由same sole R84首次实际备、writer消费，2+1+2=5，仅支持集表示→全child参数制备/部署消费者gap深入。保label监督/固定encoder、共同排列坐标与同D_N选择非独立验证、Eq2符号/shape未闭、teacher/child及基线反退和全部encoder/映射/搜索/后训费；不采完整KD等价、泛域fewshot/无损或净服务保证。未核全B/图像素/代码或复现；完整PRE/实际SAVE/fullselfread/sole磁盘POST只本日后到真实层，不预签。
+
+- `SF-2025-ARXIV-2511-07110` — Daily2025-11-12补Nov11；Two Heads/CMM exact-v1 Methods/Alg1/主T1–7及限制必要由same sole R95首次实际备、writer消费，2+2+2=6，仅layer/task/data分配多student监督-v-汇合consumer gap深入。保NFP参数扰动非feature唯一因果/归一量纲、三轴非正交、phi几何非Hájek统计/负分零轴未闭、全experts运行、1.9/.3s-v-120/20ms冲突与全部费用；不采金融应用、完整recipe/无损或普遍净速。未核图像素/代码或复现，完整PRE/真实SAVE/fullselfread/同sole实际POST只后到本日层，不预签。
+
+- `SF-2025-ARXIV-2511-08901` — Daily2025-11-14补Nov13；exact-v1 Methodology/数据构造/T2–8/A1–2/C1及精确TeX必要，2+2+2=6，R35首次必要消费，只采sameclass动态样本匹配接口差额深入。保MS→RGB派生pair/teacher-gallery、minKL非更难、manytoone非双边coupling、A1负熵符号/softmax+cost与Eq18未闭不采、2080Ti/200epochs/B128/六组合与F1-v-OA/并列反侧及全费；不授OT最优/弱语义必更远或端到端免费。未核实现/复现；PRE/窄位/SAVE/fullselfread/sole实际POST只后到事实。
+
+- `SF-2025-ARXIV-2511-09469` — Daily2025-11-14补Nov13；exact-v1 Eq1–14/实验/T1–7，2+1+2=5，R39首次必要消费，仅NL+SE预测投影teacher残差/双mask与去aux部署接口深入。保DATW负entropy方向/近零归一/logitcos非平移不变/detach未闭不采、非纯架构知识、HMDB三split/EPIC/K400与T4/T5不同student/teacher反侧和全费；不采同FLOPs等时延/最优teacher仲裁，HW/precision/epoch/repeat未披，未核代码/复现。PRE/窄位/SAVE/fullselfread/sole实际POST只后到真实层。
+
+- `SF-2025-ARXIV-2511-06575` — Daily2025-11-12补Nov11；CoFineLLM exact-v1 §2–5/Eq1–4/Alg1–2/T1–4/B T5由sole R242首次必要、writer消费，2+2+2=6，仅CE外correct-in-set gate/竞争罚项与实际set消费者gap深入。保实际HardIndicator-v-文字sigmoid、周期阈值/训练用cal非独立最终cal、未披D+1quantile/ties及9/11反侧、scenario非step独立、OOD非exchangeability、有限BabyAI与实机演示分责/全费；不采精确安全/全程无冲突/原能力无损。图像/视频/代码/实机/实训未核，PRE/授权SAVE/fullselfread/solePOST以后到canonical。
+
+- `SF-2025-ARXIV-2511-13052` — Popper，Daily2025-11-19补Nov18BJT；LfU exact-v1事前2+1+2=5/R133，§3–5/T1–6/A1/D与浮动Alg1–2/T10标准，R134首次C3关键词安全测量/零步反侧由writer消费。仅当前loss诱导辅助扰动→当前clean hidden detach参照的TRAIN-SFT producer差额深入，保内步冻结/外LoRA适配、未闭初始化/zero/highorder不补recipe、旧能力/强扰动反退和全部训练回归费；不采全域无遗忘/安全或免费鲁棒，未核代码/全E-F/图像素或复现。完整PRE/真实SAVE/fullselfread/sole实际POST只本日后到事实，不预签。
+
+- `SF-2025-ARXIV-2511-13021` — Popper，Daily2025-11-19补Nov18BJT；PragWorld exact-v1 §3–7/A3/A8/A10，事前2+1+2=5/R184，R187标准/唯一TRAIN-SFT gap与公告通过；仅任务zero-out选MLP层→label-probe CE或activation范数罚的辅助目标分支深入。保任务/干预依赖非层本体真值、选层独立留出/生成与非目标能力、flip/invariant和成组分母/语用标签、相关变体及全部制备选层训练判分费；不采唯一内部world model/普遍有害层或免费无损，不复制另一owner评价章；未核源码/复现/全部23页。完整PRE/实际SAVE自读/同sole磁盘POST以后到真实层，不预签。
+
+- `SF-2026-ARXIV-2607-00465` — Daily2026-07-03补Jul02；exact-v1 §3–5/B1/C3必要域，2+1+2=5，sole R19 Source/fresh-iid Beta反证。仅history祖先mask+路径位置与loss mask分离差额深入，保BLS非全高阶、同均值tree law/未核code、VC proxy与全费。不采shape唯一因果/普遍鲁棒，未复现。same sole完整PRE/指定窄修已通过、root已授本窄位，作者真实保存并读回；same sole实际POST R28已通过、指定窄位已释放，不预日级。
+
+- `SF-2026-ARXIV-2607-00634` — Daily2026-07-03补Jul02；exact-v1 §3/4.2/5.2/6/D必要，2+1+2=5，sole R31 Source。仅source-target objective有限过渡时钟差额深入；保source权限、τ过长/量纲、fixedreplay亦改善、ID/OOD分别LR选点/无validation和额外source费。未核code/复现，不授普遍稳定。same sole R33完整PRE通过、root指定窄位许可后真实SAVE/selfread，实际POST待same sole，不预I/DAY。
+- `SF-2026-ARXIV-2607-01978` — Daily2026-07-04补Jul03；2+2+2=6，消费root首次必要，只local/shared key编辑scope与旧支持先write/后扩张的具体gap深入。保gamma proxy/正交非行为独立、Rel=1条件人口、跨任务/架构与rank反侧及全费；未核全表缺部/代码复现，不授永久编辑/校准truth。root完整PRE/精确位已授；本次真实SAVE/selfread，actualPOST按本日canonical后到事实，不预签。
+- `SF-2026-ARXIV-2607-02020` — Daily2026-07-04补Jul03；2+2+2=6，消费root在线首次必要，只旧checkpoint/channel干预responseprofile与outputKD并用的具体gap深入。保operator/support/OOD资格、敏感proxy/teacher错误、300选中人口与约1.56×train/全部费；未核代码/复现，不用B1异常措辞支持，不授真实causalgraph/完整grounding/零遗忘。root完整PRE/精确位已授；本次真实SAVE/selfread，actualPOST按本日canonical后到事实，不预签。
+- `SF-2026-ARXIV-2607-02234` — Daily2026-07-04补Jul03；2+2+2=6，消费root R44首次必要，仅samebase三条件的reference-only baseline→anchored residual target消费差额深入。保clip后目标/非PMI因果或全去泄漏、12run-v训练seed/bestcheckpoint/marker proxy与额外forward全费；未核旧版全diff/代码或复现，不授普遍思考迁移/低于10%全训练费。root完整PRE/精确位已授；作者真实SAVE/selfread，actualPOST仅据本日canonical后到事实，不预签。
+
+- `SF-2025-ARXIV-2511-12991` — Popper，Daily2025-11-19补Nov18BJT；HCNR exact-v1 Sx2/Sx3/Eq1–10/Sx4/T1–3/Sx6、PDF4/7文本及9页附录边界，事前2+1+2=5，Mill R511/512/514准入/联合日/完整受限标准，R512原p2/p4像素按独立源层复用。仅hon/task重要性与跨层位移选择→局部回滚/task固定→hc activation补偿consumer gap深入；保多task固定相加非联合最优的3维正定反例、Fisher/驻点/可逆性条件、probe非awareness、B/C及D/G未附/主表反退与全费。不采精确recipe/内在知识全保/无损安全或每请求净加速；writer未自view图像素/代码/训练复现。完整PRE/真实SAVE/fullselfread/同sole实际POST以后到本日canonical实际层，不预签。
+
+- `SF-2025-ARXIV-2511-13133` — Popper，Daily2025-11-19补Nov18BJT；SoCo-DT exact-v1 S2.2/S3/S4.1–2/Eq5–19/Alg1/S5.1–3/T1–4/S6、Fig3实际原PNG像素，事前2+1+2=5/Mill R542；R543完整标准与有效参数梯度读法纠正复用，§629拟H未生效并§632撤回。仅binary前向/有效参数梯度/soft回写与任务分位mask时钟真gap深入；保直接θ-autodiff先归零的条件失败、Fisher proxy/零分母/optimizer、日程左右冲突和有限三seed/组件/全部费用，不授完整recipe、无干扰/无遗忘/robot安全或净训练效率。未全图/作者实现/执行复现；完整PRE/真实SAVE/fullselfread/同sole实际POST只本日canonical实际后到层，不预签。
+
+- `SF-2025-ARXIV-2511-13243` — Popper，Daily2025-11-19补Nov18BJT；Transient-Blindness exact-v1 S2–5/S7/A1/A2 dataset/参数/A3.2、Fig2/4/7实际原像素，事前2+2+2=6/Mill R559、§645完整受限标准；R560实际A3.1/A4及T5/6/8/9/10独立关键反侧直接复用，不冒writer逐表自读。仅edit条件七类probe/旧保持-v-非目标分责与新增三人口pre/post KL的TRAIN-SFT gap深入；保近邻答案过滤非交叉gold、非a不等正确、base同错/非唯一因果、loss权重/表值冲突、single-edit反退及全部费用，不授17%通用改善/无忘/完整recipe或安全。未全图/实现/真实编辑复现；完整PRE/真实SAVE/fullselfread/同sole实际POST只本日canonical后到层，不预签。
+
+- `SF-2026-ARXIV-2607-05804` — Daily2026-07-09补Jul08；2+2+2=6，exact-v1 S3–8及必要B/D/E，仅未截probe数据horizon-v已采turn loss预算差额深入。保shared-mixture界非识别、survivor/successconditional、TopK50/配置未齐、checkpointstd非seed及局部质量反退/全费；不采最优horizon、全population80%、均等实际梯度/完整recipe或通用净速，未核代码/复现。PRE/root窄位/SAVE/actualPOST以后到真实层为准。
+
+- `SF-2026-ARXIV-2607-06855` — Daily2026-07-10补Jul09；原2+1+2=5，R35标准必要/actual owner及完整PRE通过；仅采用正文受限接口与直接反侧，不采通用能力/完整遗忘/生产SLO，未核实现或复现。窄位SAVE/完整受影响段自读后交root actualPOST，不预I/DAY。
+
+- `SF-2026-ARXIV-2607-06326` — Daily2026-07-09补Jul08；[exact-v1](https://arxiv.org/html/2607.06326v1) §3–5完整必要，2+2+2=6，仅训练格式与有限rollout正例支持→SFT/DPO路由差额深入。保同源GLM投票/边界人口、三次非truth、全CoT/局部任务反退、F1非固定FPR安全点与未披硬件/实际latency及全费；安全授权仍Ch72，不第二owner。未核代码或训练复现，PRE/SAVE/POST依本日canonical实际层。
+
+- `SF-2026-ARXIV-2607-07361` — Daily2026-07-10补Jul09；exact-v1 §3–5/直接反侧R54标准必要有效，2+1+2=5，仅自产answerpool→reasoningmembership derived监督接口。保错误答案可入池、Eq8非实际反向loss保证、重复/producer捷径、八样本/训练与全费，不授grounding/脑机理/真实自验。未核代码/复现；R59完整PRE/窄位后真实SAVE/selfread，sole actualPOST以后到真实层生效。
+- `SF-2025-ARXIV-2511-19333` — Daily2025-11-26补Nov25；消费R208 exact-v1§2–6/T1/Ajudge必要，2+1+2=5，仅共同答案通过池/packedtoken预算下长短trace曝光与评价分责gap深入。保作者teacher2508字段未另核、不造精确实现、终值含gold-v全trace、242k交集/重复曝光、base预训混杂、Pass8/任务反退与全费；不采唯一style因果/同样本预算/普遍无损或四倍latency，未核图点/gist/artifact/复现。PRE/SAVE/POST依实际后到。
+
+- `SF-2025-ARXIV-2512-01267` — Daily2025-12-03补Dec02；exact-v1 III–V，2+2+2=6/sole R108；q归一/有效步长及seedlog身份gap深入。保FP32B4 memory-vB24质量、WER/CER、FO质量更好/局部100step6.14s-v.12s、q16反退和全费；未来vLLM加速未采用，未核实现复现，PRE/SAVE/POST以后到实际记录。
+
+- `SF-2026-ARXIV-2607-12787` — Daily2026-07-16补Jul15；exact-v1 §3.2–5，2+1+2=5/root R36必要、R40具体owner/PRE通过，仅token分布几何-v逐点目标的采用域深入。保短回答条件/成熟SWD非新定理、HIT/detail反退、硬件/SLO未披露；未核附件/代码或复现，actualPOST以后到本日独核为准。
+
+- SF-2025-ARXIV-2511-23404 — Daily2025-12-02补Dec1完整报告；2+2+2=6，§127/R179 exactv1必要标准，§135仅Topmass-v-conditionalshape/温度与离线监督资产gap深入。不重计July模型core/硬件loop，保τ1下界-v-τ>1surrogate、rawToplogits不足/无loss-only因果及全部费，不采无损teacher/净速或全报告已验；未核代码设备复现。PRE/SAVE/POST据实际。
+
+- SF-2025-ARXIV-2511-23269 — Daily2025-12-02补Dec1；2+2+2=6，R64–65必要标准/R184实际gap，§137仅多teacher模态task长度混合的支持/消费资格深入。保终值非逐step真/非lengthselector因果、分类反退/1-4-16曝光费/本法90.81十票特权及最终B512warmup.1，全部费近文；不采医学保证。未核像素代码复现。PRE/SAVE/POST据实际。
+
+- `SF-2026-ARXIV-2607-10805` — Daily2026-07-15补Jul14；2+2+2=6，exact-v1 §2–7/Limitations/B标准必要，仅GT-conditionedteacher-vbaseprior混target差额深入。保ET词表proxy/step0非唯一因果、U阈值正侧.5跳跃/pointwise非fullKL、动态/原模型反退/未证长prefix极限、LoRA小模型数学与全费用；不授无忘/真实推理保真或连续稳定recipe，未核代码/复现。PRE/窄位SAVE/fullselfread/sole实际POST仅后到canonical层。
+
+- `SF-2025-ARXIV-2512-05318` — Daily2025-12-09补Dec08；exact-v1§3–8/Limitations、B.2/C必要，2+1+2=5，仅meta-ICL示范支持比例-v输出格式gap深入。保shuffle非课程、token/Force预算不同、OOD/小模型反侧、终答非由中间正确担保/数量表文不齐与全费，不采通用alpha/自然300%净速；未核图像素/实现/复现。完整PRE已通过，真实SAVE/自读/POST据后到事实。
+
+- `SF-2025-ARXIV-2512-05530` — Daily2025-12-09补Dec08；2+1+2=5，消费soleR41 exact-v1§3–4/T1–8必要标准充分层；仅正反rationale关系预训→条件正确生成分责gap深入。保Eq7文字/符号冲突不采完整配方、teacher/预算与分项反退/全费，无认知或忠实性保证；未核实现复现，PRE/SAVE/POST依实际。
+
+- `SF-2025-ARXIV-2512-06201` — Daily2025-12-10补Dec09；原2+2+2=6，sole R77 exact-v1 §1–2/3.1–3.2/3.4/4.1/4.2/§5/T4–8/6.1/7.1/T9–10/§10标准有效层复用。仅显式effort条件-v混合长度/实际template与消费者gap深入；保teacher预算/70Bdense、512k训-v128k测、High-vMedium与阶段反退、判分不同/原安全人口及全费。不采全阶段归因/自适应最优/全artifact复现，未核全3.3/3.5/4.3–4.4/6.2/7.2/§8/完整checkpoint或实现，PRE/SAVE/自读/actualPOST依实际。
+- `SF-2026-ARXIV-2607-13643` — Daily2026-07-17补Jul16；[target-v1](https://arxiv.org/html/2607.13643v1)§3/4.1–4.4/5/6/7.1与B必要配置，2+2+2=6，仅确认owner缺口后的own-consensus整解→snapshot特权上下文及同池minority/full-vocabJS消费者深入。保错误共识/MoE与pooledmaj反退、finite-sample非support扩展、transductive-v-inductive、labelleddev选择与全部费用；四GPU节点wallclock不冒称严格GPUh，goldoracle512离线成本另计，不扩Science/全污染附录或称实现复现。
+
+- `SF-2025-ARXIV-2512-07533` — Daily2025-12-10补Dec09；原2+2+2=6，soleR271 exact-v1 §3.1–3.3/§4.1–4.3/T1/§5.1–5.3/§6.1–6.2/§7与caption标准充分复用，截断域曾定点恢复真实史保。仅双teacher筛选/constitution纠错→去指导/summary训练-vtest预算gap深入；保多源/语言/代码粒度与labelproducer、20ngram非无污染、patch检测非利用、CodeQL有限路径/agent另o3SFT、少数图仅caption不签精确全部bar及全费。未核A–E漏洞清单/利用步骤/全像素/代码复现，不采15zeroDay/零漏报/全安全或净实时，PRE/SAVE/自读/actualPOST依实际。
+
+- `SF-2025-ARXIV-2512-07544` — Daily2025-12-10补Dec09；原2+1+2=5，writer§166/soleR289 exact-v1 §3.1–3.3/式1–16/§4.1–4.3/§5.1–5.3/T1–6/§9训练条件标准充分复用。仅目标特权NLI-vencoder/decoderstart与runtime prior/expert/posterior consumer gap深入；保PersonaChat/DialogueNLI同源、14turn/3-v19或99distractor、Cscore共享expert与100×20非独立真人、3090/8A100和LLM/MPChat多反退及全费。未核全case/7–8统计/图像素/实现复现，不采学生同见真实pair/永久persona/普遍低费，PRE/SAVE/自读/actualPOST依实际。
+
+- `SF-2025-ARXIV-2512-12690` — Daily2025-12-17补Dec16，3+1+2=6；R29/R128 exact-v1§3.2/E2–6/4.1–4/T1–2/A-T3/parserjudge必要标准与归因反侧复用，仅直接SFT/直接RL/串联按base能力与监督/预算选择gap深入。保四Qwen2/2.5VL2/3/7B、50k-v30k/3-v2epoch/10rollout、强7B DAPO56-vSFT53.6/串联55.9、2k-v20k非同费、transfer可低base与parser不同/全费；不采参数量/分布唯一因果、普遍RL胜/初始化必益或已证hacking，未核实现/复现，PRE/SAVE/fullselfread/solePOST依实际。
+
+- `SF-2025-ARXIV-2512-14157` — Daily2025-12-18补Dec17；2+2+2=6，same sole R33标准必要，仅早错/晚对checkpoint工具差额→reconciliation消费者gap深入。保10epoch+2epoch对12epoch对照、GRPO12epoch/QwenVL7B/16A100/8rollout/max6tool32k、Eq2弱条件/任意tool奖励与全费；只通用视觉工具训练，不采临床/在线自主纠错、工具必要因果，未核实现/复现。完整PRE/SAVE/selfread/actualPOST依本日事实。
+
+- `SF-2025-ARXIV-2512-14654` — Daily2025-12-18补Dec17；2+2+2=6，same sole R45标准必要，仅cached tool/privileged类型→三stage消费者gap深入。保54k→100k模型制标非真值、50k3epoch/50k6epoch/8kRL、QwenVL3/7B冻结vision/projector/noKL、奖励proxy与组零std未补、全费；不采Miller定律/真实CRU、通用因果或净速，未核实现/复现。完整PRE/SAVE/selfread/actualPOST依本日事实。
+
+- `SF-2025-ARXIV-2512-13072` — Daily2025-12-17补Dec16，2+1+2=5；R139/R219 exact-v1§3.1–3/E1–22/4.1/4.3/T1/3–4/6/10.1–4必要通用预算/反侧复用，仅已知task/domain query→外部检索replay→旧checkpoint双向分布/配对消费gap深入。保18M库/旧labels与数据权限、4A6000/ViTB16-BiomedCLIP/1000iter/lr1e-5/seed42、b64-v每卡64口径、DFG非Fisher/总loss未纳/求导未闭、48.5低base57.5/CMC反侧/全费；不采医学结论/完整guard/无遗忘或净免费，未核实现/复现，PRE/SAVE/fullselfread/solePOST依实际。
+
+- `SF-2026-ARXIV-2607-26173` — Daily2026-07-31补Jul30；exact-v1 §3–6/F4–7、AppC/D/H1，2+2+2=6。仅replay文本producer与进入时钟的TRAIN-SFT差额；保off-model≠off-policy、AppC异lineage非纯schedule因果/H1初答混杂、GPQA窄能力人口、AM复合不确定性与benign-wash关键轨迹单seed、后续RL未测、全部生成/训练/回归费用，不授长期安全。same sole R9 Source/R10完整正文PRE；actual SAVE/selfread及POST按本日后到真实事实记录，未核代码或复现。
+
+- `SF-2026-ARXIV-2611-19560` — Daily2026-11-18窗Nov17；exact-v1 Method/Alg1、setup/main/ablation、B2/B3/C1必要，2+1+2=5，仅 frozen gradient 方向代理构造 corruption 与 loss 两口具名差额深入。保 spacing/K 冲突、两者联合不可独因果、GPT filter/score 前处理/LoRA 费用、两 DLM/MBPP 反退与局部4V100 timing；不授语义真值、无训练热换或生产SLO，未核代码/复现。主锚 Sx3 已实际核HTML存在，PRE/SAVE/POST依本日实际记录。
+- `SF-2025-ARXIV-2512-16914` — Daily2025-12-20补Dec19；2+2+2=6，R103 exact-v1 §3–7/表1–2。仅终答翻转的前置组件选择与局部 SFT；保 GSM-Symbolic 100模板实例切分、50步选择、三seed、无mask +12.1 对+11.4及两侧旁任务反退，LoRA预算不同；不采唯一因果、非同模板泛化或无遗忘。
+
+- `SF-2026-ARXIV-2609-10154` — Daily 2026-09-11 补 09-10；[exact v1](https://arxiv.org/html/2609.10154v1) §3.2–4.2、§5.2–5.4/T1–4、A.4、Limitations。2+2+2=6；仅跨家族 OPD 的两条固定基线差额深入，不证明参考差只含能力或可跨任务普适，未核实现或复现。

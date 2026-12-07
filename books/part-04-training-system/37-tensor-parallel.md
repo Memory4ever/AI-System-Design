@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part IV Training System：模型能力如何产生
 **Stable Knowledge Node ID:** `TRAIN-TENSOR-PARALLEL`
 **Legacy Chapter:** Ch33
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 把矩阵计算切到多张卡上。
 
@@ -95,6 +95,8 @@ Y = sum_(i=1)^p Y_i_partial
 
 Column parallel 的局部输出是不同 feature slices；row parallel 的局部输出是同一 `Y` 的 partial sums。这是两种 collective 不同的根源。
 
+Row切分若还带bias，应该在partial sums归并后加一次`b`，或明确把bias分摊到各rank；每个rank都先加同一份bias再求和，会得到`Y+p*b`。也不能把任意非线性塞进求和前：`ReLU(-2+3)=1`，而`ReLU(-2)+ReLU(3)=3`。切分布局必须同时满足算子代数和下一个consumer的输入含义，不只是shape相同。
+
 ## 一个 TP=2 的 Shape 小例子
 
 设：
@@ -131,6 +133,10 @@ sum -> Y [4,12]
 
 每个 rank 只保存一半权重，但通信 tensor shape 取决于切法和相邻 layout，不等于权重分片大小。
 
+再用一个真实数值看两种分工：`X=[1,2]`、`W=[[1,3],[2,4]]`时，完整输出是`[5,11]`。Column切分分别算出`[5]`与`[11]`，拼接即可；row切分分别得到`[1,3]`与`[4,8]`，必须相加。后者如果误用concat，虽然也得到了一个张量，却已不是同一层的结果。
+
+选择通信还要问输出给谁：若下一算子能直接消费对应的列分片，`[5]`、`[11]` 可以留在两张卡上，不必先复制完整输出；若下一算子需要某一行的完整特征，散着的两份就是不完整的接口。Row 的 `[1,3]` 和 `[4,8]` 则还没得到任何完整输出元素，必须完成所需归约才可继续。这正是下文 MLP 能把 column-up、逐元素激活、row-down 连起来，却不能把原来的归约随意消掉的原因。
+
 ## Transformer 为什么组合 Column 与 Row Parallel
 
 标准 MLP：
@@ -154,13 +160,14 @@ Activation 在本地执行，然后让 `W_down` row-parallel：
 
 ```text
 Y_i_partial = activation(U_i) W_down_i
-Y = AllReduce(sum_i Y_i_partial)
+Y = AllReduce(Y_i_partial, op=sum)
 ```
 
 这样中间 `d_ff` activation 不需要 AllGather，只在 MLP 末端聚合一次。Megatron-LM 的经典 TP 价值来自成对安排 operator layout，而不是独立切每个 linear 后立即恢复完整 tensor。
 
-成对的row/column布局已能省去许多恢复完整张量的通信；若前后算子已有的分区与复制不相齐，另一条分支是不先强迫全局改成同一布局，而是求各tile在归约维和输出区域的重叠，把一次乘法展开为若干local GEMM。每个局部项仍须先取得正确输入，再执行GEMM并把结果累加到对应输出；异步get的future、GEMM和remote accumulate的事件依赖，以及输出副本最终归并，共同保证这不是任意交换执行顺序。[受限切片执行](https://arxiv.org/html/2510.08874v1)用预取、并发上限和内存池换取重叠，也增加临时驻留与调度状态；跨节点锁与get/put不能按节点内原子累加的成本理解。其FP32单节点PVC/H100对照中，通信最少的outer-product仍可能因累加kernel干扰GEMM而更慢，部分MLP也落后DTensor，故字节最少不等总时间最短。布局、shape、依赖与backend应共同验收，切片准备、复制归并、临时buffer和全部搜索均计费；伪码歧义、数值或净收益未闭时，保留已验的规则TP/DTensor与显式重分布，不从直接执行的局部测量批准全局最优IR或多节点训练加速。
-<!-- source-family:SF-2025-ARXIV-2510-08874 -->
+这里的AllReduce是伪代码：每个rank提交自己的partial，collective完成跨rank求和。它能放在activation之后，是因为前一层column输出保留了完整feature值、只是feature集合分开；不是因为activation可以穿过任意求和。Gated MLP也需要让up/gate在相同feature索引上分片，先本地逐元素相乘，再交row-parallel down投影。
+
+当下游的 GPTQ act-order 要求不同的输入顺序时，若先按常规方式切 TP，再在运行时恢复这份顺序，就可能多做一次 AllGather。[TP-Aware v1](https://arxiv.org/html/2402.04925v1)对这对 MLP 投影可离线先按下游所需顺序排列中间 feature，再分片：上游 column-parallel 直接产出本 rank 所需的顺序，下游 row-parallel 的量化权重与分组元数据按同一映射交给消费者。若有逐元素 gate，两个生产分支须保持同一 feature 对齐；这不允许把重排穿过任意算子。省掉的是布局错配产生的 AllGather，末端仍要 SUM all-reduce。原文计时是指定 MLP shape 的简化 FP16 对照，不是 gated 量化服务或 Attention 的结果；重排不能合法折叠、消费者不接受布局或净收益不足时，保留原布局与显式转换。 <!-- source-family:SF-2024-ARXIV-2402-04925 -->
 
 ## Attention 怎样切 Heads 与 Projections
 
@@ -176,6 +183,105 @@ H_kv KV heads
 当 `H_kv < p` 或不能整除时，KV heads 可能需要 replication、不同 group mapping 或受限 TP degree。不能假设任何 checkpoint 都能“一卡一个 head”。
 
 Output projection 再把 local head outputs 通过 row-parallel reduction 合回 residual stream。
+
+## Forward 与 Backward 的 Collective
+
+TP communication 不只发生在 forward：
+
+- Column-parallel forward 可保持 output shards，backward input gradients 需要聚合。
+- Row-parallel forward 需要聚合 partial outputs，backward 可产生 input-gradient shards。
+- Residual、dropout、LayerNorm 与 RNG 需要匹配 replicated/sharded layout。
+
+Autograd library 可能把 collective 隐藏在 custom operator 中。分析 performance 时仍应恢复：collective type、tensor shape、process group 和 critical-path position。
+
+从链式法则可以直接检查：column层的输出梯度分片为`G_i`时，`dW_i=X^T G_i`本地可得，`dX=sum_i G_i W_i^T`需要聚合；row层收到同一逻辑输出梯度`G`后，`dW_i=X_i^T G`、`dX_i=G W_i^T`本地得到对应分片。Forward中“拼接完整feature”和“相加partial”不同，反向传播也不能交换这两种含义；replicated的同一份逻辑梯度不应被额外重复累加一次。
+
+## 参数、Activation 与 Communication
+
+理想情况下，目标 TP linear 的每卡 parameters 和 GEMM work 约缩小到 `1/p`。但：
+
+- Replicated embedding、Norm 或部分 buffers 不缩小。
+- Residual stream 可能 replicated。
+- Collective bytes 不随 local parameter 同比例下降。
+- `p` 增大后 local GEMM 变小，Tensor Core efficiency 可能下降。
+
+所以 TP 首先解决单层容量，其次才可能提高吞吐。若 layer 本来适合单卡，过高 TP degree 常导致 communication 占比上升。
+
+用 activation checkpointing 节省显存时，重跑前向可能也会重跑 collective，不能只预算 GEMM。[AxoNN 的 4D 并行分支](https://arxiv.org/html/2305.13525v2#S4.SS5)在 depth 并行中本要两次 all-gather 同版本的权重分片；它选择为部分层保留首次聚合结果，供同一步的重算前向读，省去第二次聚合而不省去重算本身。这里延长的是计算用权重视图的寿命，不是把被丢弃的激活又保存回来，也不是把视图变成下一步的参数真值。是否保留取决于聚合是否在关键路径、该视图会和哪些激活/临时缓冲同时驻留，以及下次消费是否仍是同一参数版本与布局。显存紧张、通信已充分被计算遮蔽或参数视图已失效时，释放后重新聚合仍合理；不能从减少一次通信推出任意 TP 配置都会提速。<!-- source-family:SF-2024-ARXIV-2305-13525 -->
+
+## 为什么 TP 偏好高速互联
+
+TP collective 位于每个 Transformer layer 的 forward/backward 中，消息频率高且同步。若每次 collective 延迟增加，影响会乘以 layer 数和 training steps。
+
+一个粗略的关键路径模型是`T_layer≈T_local_GEMM+N_collective*latency+bytes/effective_bandwidth`，这里尚未扣除可重叠部分。增加p可能缩短GEMM，却未必降低消息次数或固定latency，较小矩阵还可能降低本地效率。因此“每卡计算减半”与“层时延减半”之间，隔着通信、重叠和kernel形状三项条件；这只是分账模型，不是具体collective算法的性能公式。
+
+因此常见拓扑策略是把 TP group 放在 NVLink/NVSwitch 等节点内高速域，再用 PP/DP 跨节点扩展。这不是绝对规则；跨节点高速 fabric、模型 shape 和其他并行维度可能改变最佳映射。
+
+如果先理解设计，不必从这里继续读完通信优化：转到[TP degree 的约束](#tp-degree-的约束)确认形状和实际收益，再看[小结](#小结)。若原本的单层已能高效放入一张卡，先不要为了缩短权重分片增加层内通信；深度本身装不下时，[第38章](./38-pipeline-parallel.md)会把开销改到阶段边界，这是另一种划分。
+
+当 GEMM 与 collective 必须交换数据时，可按 tile 的实际生产和消费边界重叠，而无需等整个 GEMM 结束。[FLUX 的受限实现](https://arxiv.org/html/2406.06858v1#S3)在 GEMM 尾部写出 ReduceScatter 的局部贡献，发送完成后接收端仍须完成所需归约。AllGather 则由异步搬运填入接收缓冲，并在数据到齐后发信号。GEMM 只在相应输入可读时启动该 tile，通信分块大小可以独立于计算分块。调度要对齐各 rank 的发送顺序与消费者，并在读取结束后才重用信号和缓冲。远程访问、轮询、归约和完整层耗时都应计入，受测 H800 的小矩阵已有反收益。互联、布局、同步或净收益不合时，保留整块 collective 与独立 GEMM。<!-- source-family:SF-2024-ARXIV-2406-06858 -->
+
+高速互联并不会消除 AllReduce 与下一个算子之间的依赖，不过可以改变归一化发生的位置。常规做法先让每张卡得到相同的完整输出，再各自做 RMSNorm。如果 ReduceScatter 沿 token 行切分，每个归约后的本地行已经拥有完整的 hidden 向量，便能先计算该行的 RMSNorm，再把归一化后的行 AllGather 给其他 rank；若切的是 hidden 维，就不能只用本地平方和代替完整行的统计量。[TokenWeave](https://arxiv.org/html/2505.11329v1#S3.SS2)把这三步融合，在 H100/NVSwitch 的受测实现中减少归一化的冗余和中间读写，并用少量 SM 处理一组 token 的通信与归一化、让另一组继续计算。
+
+这个交叠仍需尊重前缀先于后缀的依赖，也要检查拆分后的两个 GEMM 是否因不满的执行波次反而变慢。单独把 AllReduce 拆成两个调用也可能抵消省下的归一化；没有合适的互联、行布局或可重叠计算时，保留原 AllReduce 后本地 Norm 仍合理。论文的 BF16 融合归约和受测推理结果不证明跨硬件、训练反传、任意小批量或不同归约次序逐位等价。
+
+<!-- source-family:SF-2025-ARXIV-2505-11329 -->
+
+高速互联之外，还可压缩每次传输的activation，但缩成四位并不等于整个collective少花四倍时间。[一条受限FP4通信分支](https://arxiv.org/html/2611.04323v1#S3)将张量切成微组，保存局部尺度，在变换域量化后把相邻四位码装成字节；接收端必须恢复同一group、scale与逆变换。旋转的组内阶段可用warp shuffle，跨warp阶段则要共享内存和同步，因此组大小同时决定误差、metadata与执行成本，不能只按压缩率选择；这也不意味着计算GEMM使用同一四位格式。
+
+验收应在同一训练配置下联合报告吞吐、loss及下游能力，分别检TP与PP的可隐藏通信量。受测单节点H100/Qwen7B中，较粗组的最高TP速度伴随明显质量损失，PP则几乎不加速；不能把不同组的速度与质量拼成一个无损点，也不能由两级尺度公式认定每个组件都独立有效。双向量化/旋转、packing、scale传输和完整训练回归均付费；尺度、精度或摊销不合时，保BF16、较细组或已验高精度压缩，不以更少通信bytes批准收敛不变、多节点扩展或生产收益。<!-- source-family:SF-2026-ARXIV-2611-04323 -->
+
+## 网络从搬运字节到受限计算
+
+<!-- semantic-body-binding:SF-ACCELERATING-MOE-WITH-DYNAMIC-IN-SWITCH-COMPUTING-ON-MULTI-GPUS:start -->
+<!-- semantic-body-binding:SF-TOWARDS-COMPUTE-AWARE-IN-SWITCH-COMPUTING-FOR-LLMS-TENSOR-PARALLELISM-ON:start -->
+普通 collective 把 switch 当作透明传输设备，语义简单、fallback 清楚；MoE 热点与多内存寻址使部分 reduction/aggregation 可以下沉到网络，但此时 switch 不再只是 byte transport，而是受 ISA、片上容量、拓扑与 runtime schedule 约束的 compute owner。可执行计划必须同时描述模型 kernel 的 memory semantics、允许下沉的算子、switch state/capacity、通信顺序与普通 collective fallback。
+
+In-switch 计算可以减少端点流量和热点等待，却引入硬件专用性、状态溢出、可观测性与故障恢复问题；communication-centric reduction 若与 LLM kernel 的读写语义不匹配，局部带宽收益会被额外搬运或同步抵消。硬件不支持、容量不足、算子不等价或故障时，应恢复标准 NCCL/RCCL collective。它是 TP/EP 通信计划的条件分支，不是网络对模型语义的接管。[受限证据：arXiv:2605.05607v1、2605.05628v1]
+<!-- semantic-body-binding:SF-ACCELERATING-MOE-WITH-DYNAMIC-IN-SWITCH-COMPUTING-ON-MULTI-GPUS:end -->
+<!-- semantic-body-binding:SF-TOWARDS-COMPUTE-AWARE-IN-SWITCH-COMPUTING-FOR-LLMS-TENSOR-PARALLELISM-ON:end -->
+
+### 扩大 Scale-up Domain 会放大同步尾部
+
+更大的高速互联域降低单次 collective 的平均传输成本，却不会消除不同 rank 的到达时间差；barrier 等待会把最慢路径扩散到整个 step。并行度选择因此必须把计算时间、collective service time 和 synchronization tail 分开核算。旧方案在负载均匀且通信占主导时仍合理；当专家路由、输入长度或硬件噪声扩大尾部时，继续扩域可能反而降低有效吞吐。
+<!-- source-family: arxiv:2608.22503v1; semantic-body-binding: scale-up-synchronization-tail-tax -->
+
+故障还可能让同一个 DP job 的副本使用不同 TP degree。整组摘除简化了梯度对齐，却会丢掉故障组内仍健康的 GPU；让部分副本继续用较低 TP 时，相同 rank 号已不保证持有相同的逻辑梯度切片。[Nonuniform Tensor Parallelism v1](https://arxiv.org/html/2504.06095v1#S3.SS1)把计算布局与同步布局分开：健康副本先在本组高速域内把梯度临时重分到与低 TP 副本匹配的逻辑切片，再做跨副本归约，之后恢复原计算布局。普通 checkpoint 重分只说明能换布局，不解决每轮归约前后的搬运或同步尾部。两台 DGX-A100 的原型显示末次反传可遮蔽部分重分成本，不保证完全隐藏；32K B200 近零吞吐损失是带故障分布、batch 或机架功耗条件的仿真。部署仍须核切片身份、样本量与归约权重、临时显存和较慢副本的整步耗时；无法保 batch 或布局/功耗预算时，保留摘除并重配健康副本或恢复均匀 TP，不以健康 GPU 数量替代整步训练进度。<!-- source-family:SF-2025-ARXIV-2504-06095 -->
+
+### Optical Interconnect 也有物理控制回路成本
+
+光互联的名义带宽不能直接替代训练 step time：MoE 的突发通信会触发调谐与热稳定过程，使链路在完成逻辑路由之外还承担物理控制延迟。规划并行度时要把 tuning、thermal stall、故障恢复和流量形态纳入 collective contract。跨层模拟可以揭示风险，但在真实 wafer-scale 训练验证前，只能作为 placement 的约束，不是确定的性能收益。
+<!-- source-family: arxiv:2608.24637v1; semantic-body-binding: optical-interconnect-control-loop-cost -->
+
+## TP Degree 的约束
+
+提高 `p` 前要检查：
+
+- `d_model`、`d_ff`、`H`、`H_kv` divisibility。
+- Local GEMM dimensions 与 kernel alignment。
+- KV head replication。
+- Vocabulary/embedding partition policy。
+- Sequence Parallel 是否配套。
+- TP group 是否落在预期 topology。
+- Checkpoint 是否支持目标 layout。
+
+合法配置不等于高效配置。可以从满足单层容量的较小TP degree开始搜索，再用profile比较吞吐、时延和显存；这不是最优度定理，也不应默认用满节点内全部GPUs。
+
+模型结构尚未冻结时，可反过来用交付布局约束设计：分别为训练和目标部署拓扑枚举各自可行的布局，再筛选宽度、头数与 FFN 维度，使每个目标都至少有一套合格布局。两端不必用同一个 `p`；若不同，要验证权重重分片与数值回归。[模型与硬件协同设计的受限对照](https://arxiv.org/html/2401.14489v1)说明全局 FLOPs 相近也会落到不同的单卡 GEMM 形状和执行波次。实际选择还要验本地 kernel、KV 复制、通信、显存及端到端质量与性能；整除和单卡微测都不能代替这些检查。模型已定时，仍按上面的办法从较小的合法 TP degree 开始比较。<!-- source-family:SF-2024-ARXIV-2401-14489 -->
+
+## Sequence Parallel 与 Context Parallel 的边界
+
+**Tensor Parallel** 主要切 hidden/features 与 layer operators。
+
+**Sequence Parallel** 常在 TP region 内切 LayerNorm、Dropout 等部分 sequence activations，减少 replicated activation memory，并在 operator boundary 执行 gather/scatter。
+
+**Context Parallel** 将完整 sequence blocks 分到 ranks，并为 Attention 组织跨 rank KV/context communication，目标是更长 `T` 的 activation 和 Attention workload。
+
+三者都可能涉及 `[B,T,d_model]`，但 ownership、collective 和适用 operator 不同。
+
+切分 Context 时，还要先确认「等量」指什么：一个视频占位符可展开成多枚视觉 token，按占位符等分，不能保证视觉编码或语言 Attention 的负载均衡。[LongVILA 的受限 CP 分支](https://arxiv.org/html/2408.10188v1#S3.SS2)先按帧平衡视觉编码，展开后再按 token 重分片；节点内通过 All-to-All 切 head，节点间用 ring 交换 KV。两次切分服务的算子不同，dummy padding 要从 loss 排除。8B 模型在 32 张 H100 上的纯文本主对照不能证明多模态端到端收益；视频 caption 消融只比较两阶段切分和按图像一次切分。输入较短、拓扑不匹配或重排开销盖过负载收益时，规则 CP 或单阶段切分仍合理；执行时装得下的长度，也不等于模型能可靠回读的长度。<!-- source-family:SF-2024-ARXIV-2408-10188 -->
+
+## 算子和状态变化后，重新确定切分边界
 
 ### Consumer 不需要完整 Tensor 时，只同步充分统计量
 
@@ -202,6 +308,10 @@ communication 路线提供 `Status: Experimental` 的实现证据；它不证明
 任意 precision 都有相同收益。长期原则是：**TP collective 应恢复下游算子真正需要的数学信息，而不是习惯性
 恢复完整 tensor。**
 
+以一个被分成p份的D维向量为例，RMS因子来自`sum_i sum_j x_(i,j)^2 / D`：每份只交本地平方和，归约后各自乘同一个全局因子，再应用对应的可学习scale。这是每个待归一向量各有一份统计量，不是整批Q/K只共享一个scalar；若只算各shard自己的RMS，会把同一向量的不同部分用不同尺度归一，改变原算子。
+
+这也划出了延后规约的边界。若各 rank 先把本地 partial 加到各自的 residual、隔若干模块才收到其他 rank 的 partial，下游非线性先消费了不完整的状态；这是改变模型函数的近似分支，连续分片不再只是可互换的权重布局。可以先保留 KV 分组，重排相邻 FFN 神经元，把更依赖本地 head 的神经元与它放在同一 rank，再做蒸馏适配。[有限 DTP 对照](https://arxiv.org/html/2609.13846v1)中，两种亚十亿参数模型只在单 GPU 上模拟四 rank、延后一模块；配平训练设置后，追平指定 KL 所需步数的改善主要来自 FFN 重排，单独换 KV 布局没有可测的稳定增益。布局搜索、再训练和真实跨卡传输都要计费。要求原函数等价或不能接受质量回归时，保留普通 TP 规约；少训练步不证明真实网络或服务更快。<!-- source-family:SF-2026-ARXIV-2609-13846 -->
+
 ### SSM Tensor Parallelism 必须按 Recurrent State 与 Convolution History 切分
 
 Transformer TP 按 projection/head 维切分，在算子主要是 GEMM 与 Attention 时拥有清楚的 column/row 代数；SSM 层把 recurrent state 与短 convolution history 带入 token-by-token execution，若仍只切 parameter matrix，跨 rank 重建 state 会把通信重新放回每步关键路径。更合适的 layout 先沿独立 channel 共同切分参数、recurrent state 和 convolution cache，使每个 rank 本地推进自己的 state shard；packed parameter stream 保持相同 channel identity，只有真正需要的边界才 collective，必要时再对残余 AllReduce 使用经验证的量化分支。
@@ -210,56 +320,12 @@ state/cache shard owner 必须记录 sequence、layer、channel range 与 genera
 
 <!-- source-family:SF-2026-ARXIV-2602-21144 -->
 
-## Forward 与 Backward 的 Collective
+### 低秩边界与不规则Tile的组合
 
-TP communication 不只发生在 forward：
+若模型已经将大线性层因子化为低秩的`d→r→d`，成对布局的边界还可以跨过原来的低秩层对，而不继续沿很小的`r`切分：先对`r→d`做column-parallel，再对后继`d→r`做row-parallel，让中间大hidden保持分片、末端只聚合低秩载荷。[BOOST的受限BTP分支](https://arxiv.org/html/2512.12131v1#S4.SS1)改变的是已有低秩网络的通信边界，不是把dense模型无损变成低秩模型；收益取决于`r/d`、GEMM形状和中间算子能否正确消费分片。跨shard的RMSNorm仍须先归约平方和、取得同一个全局尺度，再进入后继GEMM，原文明确的Sync分支可以承担这份同步开销；各rank先用不同局部尺度算GEMM、求和后再乘某个rank的修正因子并不一般等价，不能从单个局部项的恒等式批准Online恢复或整包同函数加速。Checkpoint对齐低秩边界可让一段re-forward留在chunk内，却不免训练的其它collective，也不证明原模型质量保持。全部因子化/训练质量验收、统计同步、GEMM/通信、驻留与重算共同计费；秩、Norm语义、吞吐或质量不合时，保原常规TP、显式全局统计和较简单checkpoint，不由少通信字节批准训练净速、收敛或无损。<!-- source-family:SF-2025-ARXIV-2512-12131 -->
 
-- Column-parallel forward 可保持 output shards，backward input gradients 需要聚合。
-- Row-parallel forward 需要聚合 partial outputs，backward 可产生 input-gradient shards。
-- Residual、dropout、LayerNorm 与 RNG 需要匹配 replicated/sharded layout。
-
-Autograd library 可能把 collective 隐藏在 custom operator 中。分析 performance 时仍应恢复：collective type、tensor shape、process group 和 critical-path position。
-
-## 参数、Activation 与 Communication
-
-理想情况下，目标 TP linear 的每卡 parameters 和 GEMM work 约缩小到 `1/p`。但：
-
-- Replicated embedding、Norm 或部分 buffers 不缩小。
-- Residual stream 可能 replicated。
-- Collective bytes 不随 local parameter 同比例下降。
-- `p` 增大后 local GEMM 变小，Tensor Core efficiency 可能下降。
-
-所以 TP 首先解决单层容量，其次才可能提高吞吐。若 layer 本来适合单卡，过高 TP degree 常导致 communication 占比上升。
-
-## 为什么 TP 偏好高速互联
-
-TP collective 位于每个 Transformer layer 的 forward/backward 中，消息频率高且同步。若每次 collective 延迟增加，影响会乘以 layer 数和 training steps。
-
-因此常见拓扑策略是把 TP group 放在 NVLink/NVSwitch 等节点内高速域，再用 PP/DP 跨节点扩展。这不是绝对规则；跨节点高速 fabric、模型 shape 和其他并行维度可能改变最佳映射。
-
-## TP Degree 的约束
-
-提高 `p` 前要检查：
-
-- `d_model`、`d_ff`、`H`、`H_kv` divisibility。
-- Local GEMM dimensions 与 kernel alignment。
-- KV head replication。
-- Vocabulary/embedding partition policy。
-- Sequence Parallel 是否配套。
-- TP group 是否落在预期 topology。
-- Checkpoint 是否支持目标 layout。
-
-合法配置不等于高效配置。最优 TP degree 通常是满足单层容量后尽可能小，并由 profile 验证，而不是默认使用节点内全部 GPUs。
-
-## Sequence Parallel 与 Context Parallel 的边界
-
-**Tensor Parallel** 主要切 hidden/features 与 layer operators。
-
-**Sequence Parallel** 常在 TP region 内切 LayerNorm、Dropout 等部分 sequence activations，减少 replicated activation memory，并在 operator boundary 执行 gather/scatter。
-
-**Context Parallel** 将完整 sequence blocks 分到 ranks，并为 Attention 组织跨 rank KV/context communication，目标是更长 `T` 的 activation 和 Attention workload。
-
-三者都可能涉及 `[B,T,d_model]`，但 ownership、collective 和适用 operator 不同。
+成对的row/column布局已能省去许多恢复完整张量的通信；若前后算子已有的分区与复制不相齐，另一条分支是不先强迫全局改成同一布局，而是求各tile在归约维和输出区域的重叠，把一次乘法展开为若干local GEMM。每个局部项仍须先取得正确输入，再执行GEMM并把结果累加到对应输出；异步get的future、GEMM和remote accumulate的事件依赖，以及输出副本最终归并，共同保证这不是任意交换执行顺序。[受限切片执行](https://arxiv.org/html/2510.08874v1)用预取、并发上限和内存池换取重叠，也增加临时驻留与调度状态；跨节点锁与get/put不能按节点内原子累加的成本理解。其FP32单节点PVC/H100对照中，通信最少的outer-product仍可能因累加kernel干扰GEMM而更慢，部分MLP也落后DTensor，故字节最少不等总时间最短。布局、shape、依赖与backend应共同验收，切片准备、复制归并、临时buffer和全部搜索均计费；伪码歧义、数值或净收益未闭时，保留已验的规则TP/DTensor与显式重分布，不从直接执行的局部测量批准全局最优IR或多节点训练加速。
+<!-- source-family:SF-2025-ARXIV-2510-08874 -->
 
 ## Checkpoint 与 Layout Conversion
 
@@ -288,6 +354,12 @@ Conversion 后应使用固定 inputs 比较 logits/loss，而不只验证 tensor
 
 <!-- source-family:SF-2026-ARXIV-2607-17644 -->
 
+### 实数等价之后，还有浮点归约次序
+
+前面的row-parallel求和分解在实数中成立，浮点执行却还取决于加法括号：先在本卡沿 K 归约，再跨 rank 归约，改变 TP degree 会同时改变两层树。若任务需要更严格的可重复性，可先固定叶 tile 的内容、计算 kernel/精度和底层分组，再让每卡处理同一完整二叉树的等大连续子树，跨卡只组合相应子树根；在二幂分片、完整树可定义及同一叶操作等条件下，切分改变执行位置而不改变全局 pairwise 次序。[一条受限 TP 不变分支](https://arxiv.org/html/2511.17826v1#S4)因而不是只把 NCCL 换成某种 tree collective：本地 GEMM 的归约、非二幂 K 分组与全局树必须共同验收，按 TP 另选 BK 也可能破坏资格。<!-- source-family:SF-2025-ARXIV-2511-17826 -->
+
+归约次序一致不等实数精确或跨硬件自动相同，整条推理仍须固定 Attention、Norm、prefill/decode、调度和训练/rollout 的算术路径。原打印定理的 singleton/非二幂域与伪代码 accumulator 存在未闭处，不能直接当可执行 kernel 配方；有限输出唯一或 top-5 概率差为零，也不独证全词表每 bit 一致，更未验证 RL 更新收益。Scratch、收集全部 rank partials 后配对的通信/副本、禁用部分优化和全 engine 回归均付费，所测四张无 NVLink L40S 下整体 overhead 可显著高于普通 BF16。完整路径、叶次序或净预算不合时，保普通高效 collective、明确数值容差与独立训练质量回归，不由固定 seed、同 shape 或一个树名字批准消除所有训练—推理偏差。<!-- source-family:SF-2025-ARXIV-2511-17826 -->
+
 ## 本章在知识树中的位置
 
 ```text
@@ -313,26 +385,6 @@ single-layer capacity bottleneck
 9. TP degree 合法但低效可能有哪些原因？
 10. TP checkpoint conversion 为什么需要 global layout metadata？
 
-## 网络从搬运字节到受限计算
-
-<!-- semantic-body-binding:SF-ACCELERATING-MOE-WITH-DYNAMIC-IN-SWITCH-COMPUTING-ON-MULTI-GPUS:start -->
-<!-- semantic-body-binding:SF-TOWARDS-COMPUTE-AWARE-IN-SWITCH-COMPUTING-FOR-LLMS-TENSOR-PARALLELISM-ON:start -->
-普通 collective 把 switch 当作透明传输设备，语义简单、fallback 清楚；MoE 热点与多内存寻址使部分 reduction/aggregation 可以下沉到网络，但此时 switch 不再只是 byte transport，而是受 ISA、片上容量、拓扑与 runtime schedule 约束的 compute owner。可执行计划必须同时描述模型 kernel 的 memory semantics、允许下沉的算子、switch state/capacity、通信顺序与普通 collective fallback。
-
-In-switch 计算可以减少端点流量和热点等待，却引入硬件专用性、状态溢出、可观测性与故障恢复问题；communication-centric reduction 若与 LLM kernel 的读写语义不匹配，局部带宽收益会被额外搬运或同步抵消。硬件不支持、容量不足、算子不等价或故障时，应恢复标准 NCCL/RCCL collective。它是 TP/EP 通信计划的条件分支，不是网络对模型语义的接管。[受限证据：arXiv:2605.05607v1、2605.05628v1]
-<!-- semantic-body-binding:SF-ACCELERATING-MOE-WITH-DYNAMIC-IN-SWITCH-COMPUTING-ON-MULTI-GPUS:end -->
-<!-- semantic-body-binding:SF-TOWARDS-COMPUTE-AWARE-IN-SWITCH-COMPUTING-FOR-LLMS-TENSOR-PARALLELISM-ON:end -->
-
-### 扩大 Scale-up Domain 会放大同步尾部
-
-更大的高速互联域降低单次 collective 的平均传输成本，却不会消除不同 rank 的到达时间差；barrier 等待会把最慢路径扩散到整个 step。并行度选择因此必须把计算时间、collective service time 和 synchronization tail 分开核算。旧方案在负载均匀且通信占主导时仍合理；当专家路由、输入长度或硬件噪声扩大尾部时，继续扩域可能反而降低有效吞吐。
-<!-- source-family: arxiv:2608.22503v1; semantic-body-binding: scale-up-synchronization-tail-tax -->
-
-### Optical Interconnect 也有物理控制回路成本
-
-光互联的名义带宽不能直接替代训练 step time：MoE 的突发通信会触发调谐与热稳定过程，使链路在完成逻辑路由之外还承担物理控制延迟。规划并行度时要把 tuning、thermal stall、故障恢复和流量形态纳入 collective contract。跨层模拟可以揭示风险，但在真实 wafer-scale 训练验证前，只能作为 placement 的约束，不是确定的性能收益。
-<!-- source-family: arxiv:2608.24637v1; semantic-body-binding: optical-interconnect-control-loop-cost -->
-
 ## 小结
 
 Tensor Parallel 通过 column/row decomposition 把一个 operator 分配给多个 ranks。局部 GEMM 只有与正确 collective 和相邻 operator layout 组合，才保持原模型语义。
@@ -340,6 +392,8 @@ Tensor Parallel 通过 column/row decomposition 把一个 operator 分配给多�
 TP 直接降低单层参数与计算压力，也把 collective 放进每层关键路径。Head divisibility、GQA、local GEMM、topology 和 checkpoint layout 共同决定它能否从 capacity 方案变成高效训练方案。
 
 ## Review notes
+
+- `SF-2026-ARXIV-2609-13846` — Daily 2026-09-16 补 09-15；[exact-v1](https://arxiv.org/html/2609.13846v1) §2–5/Table 1、3/§7。仅用延后 residual 改变模型函数、FFN/KV 同置影响适配，以及 neurons-only 反侧。四 rank 单卡模拟、WikiText-2 的有限 KL/PPL 和训练步数不能签发真实网络性能，未复现。
 
 - `SF-2026-ARXIV-2602-21144`（Status: Experimental）：exact-v1 §IV 支持 SSM inference 中 parameter、recurrent state 与 short-convolution history 的 channel-wise sharding、packed stream 和 optional AllReduce quantization；作者 evaluation 仅覆盖所列 SSM family 与 A6000 PCIe/A100 NVLink，不证明训练正确性、收敛或跨模型/拓扑/精度的普遍收益。https://arxiv.org/html/2602.21144v1
 
@@ -354,3 +408,9 @@ Primary-source / official documentation 校验入口：
   https://arxiv.org/abs/2608.09160
 
 - `SF-2025-ARXIV-2510-08874` — Fermat，Daily2025-10-14补Oct13；exact-v1§3–6/Alg1–2/关键评价必要，2+2+2=6，任意layout重叠切片/依赖与累加干扰gap深入，Planck R34关键支持反侧复核。保FP32单节点PVC/H100、best-of10非CI、DTensor反退、伪码歧义与全费；未核代码/复现，不采全局最优IR/端到端训练保证。整体PRE/真实SAVE/fullselfread/实际POST仅按本日canonical真实层。
+
+- `SF-2026-ARXIV-2611-04323` — Daily2026-11-05窗Nov04；2+2+2=6；root R83 exactv1 §3–5/式1–4/T1–2低bit通信gap深入，microgroup/scale/旋转/packing与TP-PP联合验收；保H100Qwen7B/双scale理想抵消不授独立收益、G质量反退/配置ND和全费。作者实际读当前完整双肩/相邻交接接受唯一完整PRE；未核实现/视频像素或本人复现，窄SAVE/fullselfread后原nonwriter sole actualPOST按本日后到真实记录，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-17826` — Daily2025-11-26补Nov25；exact-v1§3–5/4.3完整定义与证明/A1–2/B1–2/D1–2/E必要、3+2+2=7。只条件化本地tile-v跨rank归约树联动差额；保二幂/连续子树/固定BK与leafkernel、A1原印1+2→4反例非真实kernel已错、整engine/BIO分责、L40S-vRTX分别测/56–135%overhead与全费；不授原伪码执行、跨硬件bitwise或RL收敛收益，未核源码运行/复现。完整PRE/SAVE/actualPOST依本日后到事实。
+
+- `SF-2025-ARXIV-2512-12131` — Daily2025-12-17补Dec16，事前2+2+2=6；soleR44 exact-v1§4–5/Alg1/式2–5/T2–3必要层复用，writer实际§4.1–4.5与当前Ch37中心对读，仅低秩TP边界跨层/Sync统计consumer gap深入。保r/d、短10iter计时/Perlmutter A10080/NVLink3/BF16/TP4、低秩非dense同质量、re-forward局部免费与全部费用；Online恢复代数及整包同函数性能争议保留，不自修算法/授实现正确，重开须有权统计/恢复修正或精确变体forward/backward配对一致性。未核代码/复现，PRE/SAVE/自读/soleactualPOST仅本日实际层。

@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part II 模型：一个 Token 如何变成答案
 **Stable Knowledge Node ID:** `MODEL-SAMPLING`
 **Legacy Chapter:** Ch20
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** 温度、top-k、top-p、贪心解码如何影响输出风格和稳定性。
 
@@ -11,7 +11,7 @@
 
 Decoder-only 模型每步输出 `V` 个 logits，为什么不能说“模型已经给出了答案”？Greedy、temperature、top-k 和 top-p 怎样把概率分布变成一个 token，又分别牺牲什么？
 
-本章的核心判断是：**Sampling 是把模型条件分布转换为单条实际生成轨迹的决策过程。**它可以改变随机性、重复、尾部风险和输出多样性，不能增加 checkpoint 中不存在的知识，也不能把低概率正确答案稳定变成高概率答案。
+本章的核心判断是：**Sampling 是把模型条件分布转换为实际生成轨迹的决策过程。**它可以改变随机性、重复、尾部风险和输出多样性，但参数旋钮本身不提供新知识，也不保证提高正确答案的交付概率；搜索与外部验证若带来收益，要与单步抽样分开解释。
 
 [上一章](./19-kv-cache.md)保存了逐层 K/V，使下一步能够复用历史计算；但 cache 不决定输出哪个 token。本章先完成 logits、候选处理、选择与停止的最小闭环，再讨论何时值得延长一条轨迹、生成多条轨迹，或增加更强的约束与验证。这些是受任务和预算约束的分支，不是每次生成都必须经过的阶段。
 
@@ -47,14 +47,6 @@ p_i = exp(z_i-z_max) / sum_j exp(z_j-z_max)
 
 有了归一化后的分布，下一步仍不是唯一的：它可以支持确定选择，也可以支持随机抽样。先固定同一组 logits，才能看清各策略究竟改了什么。
 
-上面的完整 softmax 是目标分布，不要求每种实现都先形成完整 logits。若为了减小词表头的读取量，先按簇抽取一个候选集合，再只对集合内 token 归一化，就必须区分“每个 token 都有机会入选”与“仍按原分布抽样”。令 `S` 为随机候选集合，最终边缘分布是 `q(t|h)=E_S[q(t|h,S)]`；全词表非零支持并不单独保证它等于 dense softmax。Greedy 检索遗漏最高分 token，或随机集合改变归一化分母，都会改变 next-token 的决策语义。<!-- source-family:SF-2026-ARXIV-2603-14591 -->
-
-这是一条以离线簇索引、候选读取与近似误差换资源的分支，不是 top-k/top-p 的等价实现。[受限词表头实验](https://arxiv.org/html/2603.14591v1)只在已披露模型、batch1 RTX3500Ada 条件下显示任务均值与端到端延迟取舍；head 加速不能代替完整模型收益，概率任务的 Monte-Carlo 估计与零概率修补也不是精确 likelihood。需要原分布、严格复现、罕见 token 覆盖或大 batch 吞吐时，应保留 dense 路径，或另作分布误差与实际成本验收。
-
-抽样结果若不是精确onehot，而是若干相邻坐标的混合，词表顺序也会进入下一步的语义载荷：可按embedding邻近性重新排坐标，再以低阶多项式压低残余混合，最后仍由对应embedding表消费。[受限近似采样分支](https://arxiv.org/html/2510.12343v1#S3)要求采样坐标、token ID映射与表行一起绑定，不能只改一个数组顺序。其实际实验为plaintext，不是密文执行、隐私部署或HE净速证明；honest-but-curious也不覆盖恶意参与方。邻近cosine不是所有语义的metric保证，未闭多项式/误差式不补完整recipe，额外LoRA改变分布亦须分账。全词表两两比较/重排、适配、后处理及加密执行的独立验证都计费；映射、质量或实际加密费用不合时保精确onehot/普通采样及可信映射，不由较低邻居误差批准原分布不变、内容保真或机密性。
-
-<!-- source-family:SF-2025-ARXIV-2510-12343 -->
-
 ### 一个固定 logits 例子
 
 假设 vocabulary 只有三个候选，logits 为：
@@ -71,6 +63,8 @@ p = [0.665,0.245,0.090]
 
 模型认为 token 0 最可能，但 token 1 和 token 2 仍有非零概率。Decoder 必须选择：总取最大值，还是按某个变换后的分布随机抽样。
 
+这里的概率描述“在当前前缀下续写哪个 token”，不是“整份答案为真的概率”。例如一个固定事实问答可以有多种等价措辞，概率分散不一定表示知识不足；模型也可能把几乎全部质量放在错误续写上。后文的最大 token 概率与熵 `H(p)=-sum_i p_i log p_i` 都只描述这份词表分布，只有额外定义正确性事件并在目标任务上校准，才可能用它们预测答案可靠性。
+
 ## Greedy decoding：每步取最大值
 
 Greedy 选择：
@@ -80,6 +74,8 @@ token = argmax_i z_i
 ```
 
 在例子中总选择 token 0。它简单、单步确定、无需随机数，但只保证当前一步概率最大，不保证整段序列联合概率最高，也不保证最终任务质量最好。
+
+一个固定两步任务就能看到局部与整体的差别：首步 `P(a)=0.6,P(b)=0.4`，但接在a之后最可能的第二步只有0.5，接在b之后则有0.99。Greedy会走a，完整路径概率为0.3；b开头的最佳路径却为0.396。寻找完整高概率路径需要额外搜索，而概率更高本身依旧不是任务正确的证据。
 
 语言生成中，局部最可能路径可能进入重复、模板化或过于保守的区域。另一方面，结构化抽取、分类式输出或严格复现任务可能更需要低随机性。
 
@@ -107,11 +103,15 @@ tau=2.0 -> softmax([1,.5,0])  ~= [0.506,0.307,0.186]
 
 Temperature 不改变 logits 排名，只改变相对概率。`tau -> 0` 的极限接近 greedy，但实现通常不会真的除以 0，而是使用专门 greedy path。
 
+对两个有限logits，概率比为 `p_i/p_j=exp((z_i-z_j)/tau)`。因此温度改变的是同一分差被放大多少，不是在重判谁正确；若最高分已经押错，降温只会把这份偏好加强。严格并列时，零温极限仍要另定tie规则，不能由这个比值指定唯一token。
+
 ## Top-k：固定保留 k 个候选
 
 温度会重新分配概率，却不会单独移除尾部候选。如果问题是少量极低概率 token 会把续写带偏，就需要限制允许抽样的集合。
 
-Top-k 只保留概率或 logits 最高的 `k` 个 token，其余设为 0，再重新归一化。
+Top-k 只保留概率或 logits 最高的 `k` 个 token，再重新归一化。若操作概率，其余候选设为 0；若在 softmax 前操作 logits，则应屏蔽为负无穷，不能把 logit 0 当作概率 0。
+
+一般地，保留集合为 `S` 时，新的概率是 `q_i=p_i/sum_(j in S) p_j`（`i` 在 `S` 内），集合外为 0。这个条件化操作要求保留的概率质量大于零；后文组合硬约束时若删空了候选，不能继续 softmax 或默默恢复非法 token，而应走明确的停止、回溯或拒绝路径。
 
 例子中 `k=2`：
 
@@ -146,34 +146,17 @@ token 1 cumulative = 0.910 >= 0.8
 
 Top-p 的候选数会随分布变化：模型确定时集合小，不确定时集合大。这是它相对固定 top-k 的主要适应性。
 
-截断预算也可以约束候选重新归一后的随机性，而不只固定候选数或保留mass。一条[受限熵预算分支](https://arxiv.org/html/2509.02510v1)先声明当前分布p，再要求候选内条件分布q的熵不超过αH(p)，并尝试保留较大原概率质量；按概率降序加入token、下一项会超预算时停止，只是一种prefix贪心，不是任意子集的全局最优。对严格正概率的有序前缀，新增较小概率项会增加条件熵；mask、浮点零、空集或已确定分布需另定guard，不能直接继承严格增长或提前终止保证。词表支持、temperature、候选归一与实际sample顺序必须一起冻结，先限制top-N再算熵也不是原完整分布的同一量尺。熵只描述该模型的抽样随机性，不是事实confidence或文本连贯真值，部分任务和人评仍会退步；完整概率读取/排序、entropy计算、可能的host同步与参数搜索都付费。分布、质量或净时延不合格时，保留普通top-k/top-p、已验temperature或greedy并独立检查任务结果，不由更低熵批准正确、安全或免费生成。
+另一种截断不要求保留固定的累计质量，而是看每个候选与当前第一名有多大差距。设 `q(v)` 为温度调整后的候选概率，`q_max` 为其中最大值，[Min-p](https://arxiv.org/abs/2407.01082)保留 `q(v) ≥ α × q_max` 的 token，再重新归一化。第一名概率较高时绝对门槛较高，分布较平时门槛降低；它既不固定候选数量，也不保证留下某个总概率。最大概率高不是答案正确，温度和截断的执行顺序也会改变最终采样分布。
 
-<!-- source-family:SF-2025-ARXIV-2509-02510 -->
-
-候选集合还可由离线参考token的统计来收窄，而不把高不确定性一律解释为应多探索：在固定模型、温度与logit处理下，按最大概率bin和rank统计teacher-forcing参考匹配率，再供动态rank上限或概率cutoff消费；低confidence处直接greedy是另一条不依赖该校准表的策略。[Correctness-first的受限对照](https://arxiv.org/html/2510.05987v1#S3)支持比较这些截断分支，却不让单一参考措辞的匹配率变成语义正确概率，gold-prefix统计也不自动迁移到自身错误prefix。Bin内均值乘积、稀疏零值与最大合格rank的处理须独立核对，不能由较好拟合宣布每个保留token安全；固定正斜率映射本质仍是概率阈值，不是在线语义verifier。闭答案多数票的收益与代码pass@k/创意质量不同，局部也有反退。参考/teacher制备、校准与阈值搜索、全vocab处理、全部样本/投票及独立答案核验均费；参考支持、温度或任务目标失配时，保原top-k/top-p、greedy或更宽独立候选，不由低confidence强制选择认证正确、安全和净降费。
-
-<!-- source-family:SF-2025-ARXIV-2510-05987 -->
-
-下一token也可由同一prefix下的多份条件logits合成，而不只过滤单一分布。例如给同一模型不同persona及neutral条件，按各路径confidence重权后再softmax；这增加的是条件前向，不等独立agent已有不同观察。尤其max-probability接近不代表token分布一致：两路径都以0.9押不同token，标量confidence仍相同；logit求和还改变有效temperature，权重可能为负时更不能叫凸共识。[CHOIR的有限对照](https://arxiv.org/html/2510.22475v1)支持局部多条件解码选择，未证互补知识或公平性根因。所有路径/KV、权重和采样顺序都计费，条件改变语义或质量/预算不合时保neutral单路径与已验采样，不让标量一致性认证答案正确。
-<!-- source-family:SF-2025-ARXIV-2510-22475 -->
+启用哪种截断，应由同样的调参机会与任务评价决定，而不是从门槛的形式推导谁更好。[对 Min-p 原结论的复核](https://arxiv.org/html/2506.13681v1)重算人评，并在 GSM8K 对齐各方法的搜索次数；其结果不足以证明 Min-p 普遍比普通采样、Top-k 或 Top-p 有更好的质量与多样性取舍。这也不证明任何任务中 Min-p 都无益。比较时把温度、截断、采样预算和评价方式一起固定或记录；没有同条件收益时，保留已校准的简单方案。<!-- source-family:SF-2025-ARXIV-2506-13681 -->
 
 ## Logit penalties 与约束的边界
 
-Top-k 与 top-p 依据当前分数删减候选；如果任务还要求减少已出现内容的重复，或只允许合法格式，就需要把历史与任务约束也带入这一步。
+上述截断都依据当前分数删减候选；如果任务还要求减少已出现内容的重复，或只允许合法格式，就需要把历史与任务约束也带入这一步。
 
 Repetition、frequency、presence penalties 会根据已生成 tokens 修改 logits；grammar-constrained decoding 会屏蔽不符合语法的候选。
 
 它们都发生在 token selection 层，却解决不同问题：penalty 是启发式偏好，grammar mask 是硬候选约束。它们可能改善格式或减少重复，也可能屏蔽正确 token。
-
-候选删减也可能由学得的语言线索触发，而不来自确定grammar：冻结base，先用norm调整后的候选自蒸馏文字系统标签，再让hidden-state gate按当前分数与历史标签提议mask。[LCG的受限分支](https://arxiv.org/html/2510.17555v1)把软诊断接到硬支持集删除，因此gate错一次就可能让原本合法token不可达；script family不等语言，更不等当前语义应使用哪种语言。Symbols、低资源与低置信例外、合法code-switch及与top-k/top-p的处理顺序须明确，不能把norm当作全部混淆原因。Gate训练、逐token读取/候选处理及所有语言、代码和切换场景回归均计费，冻结base不保原输出law或任务分数；局部干预也确实会压低自然切换并损害代码成功。分类、支持或效用失配时，关闭gate、保更宽候选与原processor配置，不让较少语言混淆签发保义、全语言覆盖或安全解码。
-<!-- source-family:SF-2025-ARXIV-2510-17555 -->
-
-重复惩罚还须检查它能否跨过sampler的锁定门槛：声明的top-p规则在π>1/2且loop token概率q≥π时只留该token，后加temperature已不能打开出口；有界penalty只抬高这一门槛。DRY的breaker既截match又免罚自身，因而带短breaker-free片段的循环可让本应增长的惩罚封顶；[受限DRY-C分支](https://arxiv.org/html/2610.24715v1#S6)另按跨breaker recurrence计数，却仍被有限lookback封顶。未锁也不等预算内逃离，理论只解释verbatim loop已开始后的持续，不解释起因或near-loop。窗口/顺序、全采样与任务回归都收费，跨breaker惩罚也会伤合法复述、JSON或覆盖；需求允许重复或副作用不合时保较弱惩罚、显式长度预算与独立任务检查，不由少循环批准内容正确或无条件终止。
-<!-- source-family:SF-2026-ARXIV-2610-24715 -->
-
-循环也可先作内部诊断，而不直接修改 logits：将逐句 last-layer hidden 汇聚后交给线性 probe，再以正常样本校准的 CUSUM 阈值和 persistence 检查持续异常。反复的高 entropy reflection 可能早于可见文本重复，但 sensor 只提议风险；它不是 repetition penalty、已验缓解器或生产输出门禁，相关 hidden 特征也不证明真实吸引子因果。<!-- source-family:SF-2026-ARXIV-2601-05693 -->
-
-[受限循环样本对照](https://arxiv.org/html/2601.05693v1)每模型使用平衡的至少50循环/50正常样本，不恢复自然 rare-loop 人口；EDR约.64–.76仍伴FPR约.24–.34，提前40–50句/约1500tokens不等于在线latency SLO。Probe训练、白盒读取、校准与误报复查付费；迁移失效或误报不合算时保留原采样、启发式penalty与可见重复检查，不让内部sensor自签停止或安全。
 
 本章不展开具体 API，因为参数定义和顺序依赖实现。稳定原则是：任何 logits 变换都应进入 Evaluation 和可复现配置。
 
@@ -196,9 +179,7 @@ raw logits
 
 因此生产系统要版本化完整 decoding config，而不是只记录 temperature。
 
-参数的顺序固定后，数值本身还可以由一个独立的学习控制器决定：先保持基座权重冻结，读取当前 prefix 的 hidden state、logits、长度和 entropy，再为下一步提议 temperature 与 top-p。小型 policy 在有界动作区间内调节采样分布，而不是生成新知识或取代原 grammar、停止与资源约束；基座没变也不意味着输出分布没变。训练这份 controller 可以使用完整回答的任务 reward，部署时则按不断变化的 prefix 执行已学策略；状态自适应不等于一条线上轨迹中持续更新参数。<!-- source-family:SF-2026-ARXIV-2603-18428 -->
-
-[受限摘要任务对照](https://arxiv.org/html/2603.18428v1)只将这种接口与 greedy、单一固定温度比较，组合 reward 上涨不证明事实正确、更好的参数搜索已被排除或学习始终稳定。Hidden/logit 特征、逐 token controller、离线生成和 reference 评价均有成本；controller、特征编码、动作边界与 processor 次序也须同 decoding config 一起版本化。信号不可得、任务迁移失配或质量/完整成本无净收益时，关闭 controller、回固定 temperature/top-p 或 greedy，并用独立任务评价，而不让可回退的参数接口自签安全与零开销。
+例如当前分布为 `[0.6,0.25,0.15]`、top-p为0.6：先截尾只留第一项，随后升温也打不开已删除的候选；先将温度升到2，概率变为与各项平方根成正比，约 `[0.466,0.301,0.233]`，此时top-p会保留前两项。两套配置参数相同，支持集却不同。固定Top-k的排名在正温度下不变，也不说明Top-p或所有processor都可交换。
 
 ## Random seed 与确定性边界
 
@@ -215,10 +196,6 @@ raw logits
 - 模型、tokenizer、prompt 或 adapter 不同。
 
 所以 `seed` 是生成配置的一部分，不是跨系统字节级复现保证。
-
-Token采样随机也不保证语义选项均匀：可先生成中间字符串，再以显式hash或sum-mod映射为离散选项，把语义分布接口从原token概率中分离。[SSoT的受限构造](https://arxiv.org/html/2510.21150v1#S3)需要条件字符概率界/实际随机选取的通用hash，或sum-mod所需的独立源与谱条件；任意LLM自选hash不能继承保证，T0字符串的压缩复杂度也不是真随机熵。有限选项与模型对照不授密码随机或普遍语义公平，额外字符串/推理tokens、映射及分布校准均付费。随机源、映射或目标分布不可靠时，保外部PRNG、受控sampler和固定选项接口，不由一个较均匀直方图批准跨任务的独立随机性。
-
-<!-- source-family:SF-2025-ARXIV-2510-21150 -->
 
 ## EOS、停止条件和最大长度
 
@@ -249,6 +226,8 @@ Decoder hidden state
 
 这里有一个容易混淆的时序：采样先把 token id 追加到序列，下一次 Decode 才计算这个 token 的 K/V；若已经满足停止条件，就无需为了继续生成而再执行一步。至此，普通单轨迹生成已经完整，后面的控制与搜索只在这条基础路径触及约束时启用。
 
+用同一个 `z=[2,1,0]` 测三种要求：字段抽取需要低随机性时，先用 greedy 做可检验基线；创意续写允许多解时，比较温度和截断保留下来的候选；若候选 0 在当前 JSON 前缀下不合法，它必须退出可选集合，最高模型概率也不让它变成合法输出。后者仍不保证字段值正确。初次顺读可到[小结](#小结)；碰到具体问题再选择[单轨迹控制](#单轨迹控制何时多算何时提交)、[多轨迹与选择](#parallel-sampling先分开-coverage-与-selection)或[结构化约束](#约束输出合法前缀完整序列与内容正确)。
+
 ## Sampling 为什么会影响长程行为
 
 每步选择的 token 会进入下一步 prefix：
@@ -271,7 +250,44 @@ top-k、top-p 或 temperature 假设 token 概率的相对顺序和形状足以�
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-11128 -->
 
-多次抽样时，局部选择目标还可显式包含“一个有价值 token 至少被抽到一次”。给定 K 次独立抽取与非负价值 proxy `w_v`，命中效用为 `U_K(q)=Σ_v w_v[1−(1−q_v)^K]`；K>1 时边际收益递减，继续提高已有高概率 token 的收益会变小。把这个效用与模型 score、相对原分布的 KL 代价合并，再从原分布开始以 mirror ascent 迭代求每步 q，是不同于固定 temperature 或截尾的局部采样分支。[BoK 的必要目标与对照](https://arxiv.org/html/2602.18292v1#S4.SS3)不把 token 命中变成完整正确解答覆盖：后续 prefix 依赖、价值 proxy 与 selector 仍决定整条轨迹结果，未披露的实际 K/weight 配方也不能由 baseline 的 top-k=50 补齐。逐 token 迭代需付计算，受测五步与更多步的质量并不单调，低温 GPQA/HumanEval 有反侧，未绑定硬件与服务协议的局部秒数不认证 SLO。单样本、近确定任务或 proxy/成本失配时，保留 greedy、普通 temperature/top-p 与独立候选加 verifier，不由“防坍缩”目标自签可靠性。<!-- source-family:SF-2026-ARXIV-2602-18292 -->
+在决定怎样惩罚重复之前，还应区分循环从哪里来与怎样持续。一个受限学习模型中，若n类等概率context的正确进展动作完全不可区分，而共同的简单reset动作以概率p出现，受约束交叉熵最优会给reset质量p、每个进展动作仅(1−p)/n；greedy因而可能反复选reset，即使teacher更常前进。[受控图推理对照](https://arxiv.org/html/2512.12895v1#S3)展示了这种学习误差，也展示另一分支：没有难学正确边时，根部近均匀概率的微小偏差若跨访问相关，低温仍会反复走同一错路。前者依赖不可辨假设，后者只是在有限Transformer实验中被观察，不能将图节点直接当所有自然语言推理的因果解释。升温可以改变轨迹、少循环，却不改checkpoint里的行动概率；无探索的训练支持下，环短了仍可能只有chance正确率，有探索的设置也仍远长于理想学习者。应共同记录重复定义、截断、已访问状态/进展判据与模型/采样版本，分别验重复率、任务成功、失败终止和全部token费用；真实推理-vinstruct的门槛/长度预算不同、部分模型答对后仍格式循环，也不支持“更难必更环”或“短即正确”。全部数据与训练/蒸馏、温度搜索、失败生成/判断和独立任务回归均费；探索支持、质量或净预算不合时，保受训温度/较强已验模型、明确长度上限与外部verifier/澄清，不以逃离重复批准学习错误已修、通用推理进展或免费降本。<!-- source-family:SF-2025-ARXIV-2512-12895 -->
+
+重复惩罚还须检查它能否跨过sampler的锁定门槛：声明的top-p规则在π>1/2且loop token概率q≥π时只留该token，后加temperature已不能打开出口；有界penalty只抬高这一门槛。DRY的breaker既截match又免罚自身，因而带短breaker-free片段的循环可让本应增长的惩罚封顶；[受限DRY-C分支](https://arxiv.org/html/2610.24715v1#S6)另按跨breaker recurrence计数，却仍被有限lookback封顶。未锁也不等预算内逃离，理论只解释verbatim loop已开始后的持续，不解释起因或near-loop。窗口/顺序、全采样与任务回归都收费，跨breaker惩罚也会伤合法复述、JSON或覆盖；需求允许重复或副作用不合时保较弱惩罚、显式长度预算与独立任务检查，不由少循环批准内容正确或无条件终止。
+<!-- source-family:SF-2026-ARXIV-2610-24715 -->
+
+循环也可先作内部诊断，而不直接修改 logits：将逐句 last-layer hidden 汇聚后交给线性 probe，再以正常样本校准的 CUSUM 阈值和 persistence 检查持续异常。反复的高 entropy reflection 可能早于可见文本重复，但 sensor 只提议风险；它不是 repetition penalty、已验缓解器或生产输出门禁，相关 hidden 特征也不证明真实吸引子因果。<!-- source-family:SF-2026-ARXIV-2601-05693 -->
+
+[受限循环样本对照](https://arxiv.org/html/2601.05693v1)每模型使用平衡的至少50循环/50正常样本，不恢复自然 rare-loop 人口；EDR约.64–.76仍伴FPR约.24–.34，提前40–50句/约1500tokens不等于在线latency SLO。Probe训练、白盒读取、校准与误报复查付费；迁移失效或误报不合算时保留原采样、启发式penalty与可见重复检查，不让内部sensor自签停止或安全。
+
+## 超出固定候选规则的选择接口
+
+基础生成闭环已经成立。以下策略进一步改变支持集、校准依据或参数产生方式；它们应分别比较原分布误差、任务质量和执行成本，不把一个更尖或更均匀的分布直接叫作更可靠。
+
+### 截断熵与参考校准
+
+截断预算也可以约束候选重新归一后的随机性，而不只固定候选数或保留mass。一条[受限熵预算分支](https://arxiv.org/html/2509.02510v1)先声明当前分布p，再要求候选内条件分布q的熵不超过αH(p)，并尝试保留较大原概率质量；按概率降序加入token、下一项会超预算时停止，只是一种prefix贪心，不是任意子集的全局最优。对严格正概率的有序前缀，新增较小概率项会增加条件熵；mask、浮点零、空集或已确定分布需另定guard，不能直接继承严格增长或提前终止保证。词表支持、temperature、候选归一与实际sample顺序必须一起冻结，先限制top-N再算熵也不是原完整分布的同一量尺。熵只描述该模型的抽样随机性，不是事实confidence或文本连贯真值，部分任务和人评仍会退步；完整概率读取/排序、entropy计算、可能的host同步与参数搜索都付费。分布、质量或净时延不合格时，保留普通top-k/top-p、已验temperature或greedy并独立检查任务结果，不由更低熵批准正确、安全或免费生成。
+
+<!-- source-family:SF-2025-ARXIV-2509-02510 -->
+
+候选集合还可由离线参考token的统计来收窄，而不把高不确定性一律解释为应多探索：在固定模型、温度与logit处理下，按最大概率bin和rank统计teacher-forcing参考匹配率，再供动态rank上限或概率cutoff消费；低confidence处直接greedy是另一条不依赖该校准表的策略。[Correctness-first的受限对照](https://arxiv.org/html/2510.05987v1#S3)支持比较这些截断分支，却不让单一参考措辞的匹配率变成语义正确概率，gold-prefix统计也不自动迁移到自身错误prefix。Bin内均值乘积、稀疏零值与最大合格rank的处理须独立核对，不能由较好拟合宣布每个保留token安全；固定正斜率映射本质仍是概率阈值，不是在线语义verifier。闭答案多数票的收益与代码pass@k/创意质量不同，局部也有反退。参考/teacher制备、校准与阈值搜索、全vocab处理、全部样本/投票及独立答案核验均费；参考支持、温度或任务目标失配时，保原top-k/top-p、greedy或更宽独立候选，不由低confidence强制选择认证正确、安全和净降费。
+
+<!-- source-family:SF-2025-ARXIV-2510-05987 -->
+
+### Token随机性与目标选项分布
+
+Token采样随机也不保证语义选项均匀：可先生成中间字符串，再以显式hash或sum-mod映射为离散选项，把语义分布接口从原token概率中分离。[SSoT的受限构造](https://arxiv.org/html/2510.21150v1#S3)需要条件字符概率界/实际随机选取的通用hash，或sum-mod所需的独立源与谱条件；任意LLM自选hash不能继承保证，T0字符串的压缩复杂度也不是真随机熵。有限选项与模型对照不授密码随机或普遍语义公平，额外字符串/推理tokens、映射及分布校准均付费。随机源、映射或目标分布不可靠时，保外部PRNG、受控sampler和固定选项接口，不由一个较均匀直方图批准跨任务的独立随机性。
+
+<!-- source-family:SF-2025-ARXIV-2510-21150 -->
+
+### 从固定processor到学习采样参数
+
+参数的顺序固定后，数值本身还可以由一个独立的学习控制器决定：先保持基座权重冻结，读取当前 prefix 的 hidden state、logits、长度和 entropy，再为下一步提议 temperature 与 top-p。小型 policy 在有界动作区间内调节采样分布，而不是生成新知识或取代原 grammar、停止与资源约束；基座没变也不意味着输出分布没变。训练这份 controller 可以使用完整回答的任务 reward，部署时则按不断变化的 prefix 执行已学策略；状态自适应不等于一条线上轨迹中持续更新参数。<!-- source-family:SF-2026-ARXIV-2603-18428 -->
+
+[受限摘要任务对照](https://arxiv.org/html/2603.18428v1)只将这种接口与 greedy、单一固定温度比较，组合 reward 上涨不证明事实正确、更好的参数搜索已被排除或学习始终稳定。Hidden/logit 特征、逐 token controller、离线生成和 reference 评价均有成本；controller、特征编码、动作边界与 processor 次序也须同 decoding config 一起版本化。信号不可得、任务迁移失配或质量/完整成本无净收益时，关闭 controller、回固定 temperature/top-p 或 greedy，并用独立任务评价，而不让可回退的参数接口自签安全与零开销。
+
+学习采样参数也可不经过整段终奖，而由参考token损失反传到两个小head：基座冻结，从hidden先预测温度，再依赖它预测截尾阈值；训练把排序后的累计概率送入平滑衰减mask，归一后拟合参考token。被优化的是这份softlaw的监督似然，不是沿真实采样轨迹的无偏终奖梯度；排序、tie和mask边界仍只分段可导。参数head、reference/筛选人口、平滑规则与实际部署使用softmask还是hardnucleus，必须同采样配置共同版本化。
+
+[AutoDeco的受限学习接口](https://arxiv.org/html/2510.26697v1)不能解释成处处可学、全静态策略最优或零延迟：阈值低于最高概率时，所述指数mask中的公共阈值因子可在归一中相消，平滑目标也不自动恢复通常保留跨阈token的hardnucleus。正确位置masking与轨迹筛选又改变训练人口；有限任务仍有反退，离散先温度后阈值扫描只是比较基线而非全局oracle。全部轨迹/标签筛选、head训练、排序/缩放、采样及独立质量和完整请求费用均计入，小参数或少step不免这些成本。有效域、train–infer law或净质量费用不合时，关闭head、保已验固定temperature/top-p或greedy与独立答案核验，不由较高参考似然或有限pass@k批准事实正确、通用控制或生产SLO。<!-- source-family:SF-2025-ARXIV-2510-26697 -->
 
 ## 单轨迹控制：何时多算、何时提交
 
@@ -280,6 +296,14 @@ top-k、top-p 或 temperature 假设 token 概率的相对顺序和形状足以�
 预算决策还可以放在长推理之前：先生成直接答案，再由评分器估计当前答案是否需要升级到CoT；这与在一条已开始的轨迹中提前停止不同。[Confidence-gated CoT的受限对照](https://arxiv.org/html/2510.21007v1#S3)把直接答、评分和升级后重答分成三个调用，阈值依验证人口与模型校准，不能把口述confidence当正确概率。局部质量/平均token取舍不保证尾延迟、最坏预算或换域后相同漏放率；不升级的错误也须单独计入。完整账包括首次直接生成、评分、被升级样本的完整推理及独立校准，而非只算最后留下的答案。分数、人口或预算失配时，保固定受控预算、可信verifier或明确拒答，不由较少CoT调用批准答案正确或省掉评分成本。
 
 <!-- source-family:SF-2025-ARXIV-2510-21007 -->
+
+先导预算还可以来自一组短答案，而不只给一个直接回答打分：先并行采样短解，将答案归类并以 token confidence 加权计算类别 entropy，再据校准阈值选择较少或较多长推理分支。[受限先验预算分支](https://arxiv.org/html/2511.09345v1#S3)把准备阶段与后续 self-consistency 分开，却没有得到答案真值；低分歧可能是一致错，类别权重也使不同类并不天然均匀。模型/任务各自搜索的阈值和候选数不是通用线上策略，局部数学/GPQA结果仍有质量或token反退。短解全量生成、答案分组、选参、全部长分支和selector均计费，不能只计最终长trace；信号、错误相关或净预算失配时，保固定受控SC、普通单路加独立verifier与外层硬预算，不由提前看见entropy批准正确或服务SLO。
+<!-- source-family:SF-2025-ARXIV-2511-09345 -->
+
+预期长度还可作为训练过的decoder输入，而不只在末端截断：把当前步除以目标token长的归一进度编码成连续sin/cos信号，训练时扰动该ratio，部署到目标后使其饱和。[PRE的受限分支](https://arxiv.org/html/2512.06938v1#S3)尝试让不同目标长度共享同一进度范围，不是替换原位置编码，也没有硬制EOS或精确字数保证。只在BART类encoder–decoder摘要/问句生成的结果，不能转成decoder-only长思考能力；给reference长度的评价也增加oracle信息。长桶仍有明显误差、质量分项反退，微调、长度条件与逐token求值都付费；目标或内容质量失配时，保自然EOS、显式max-token/deadline及独立完整性检查，不以较准长度代签内容无损和总费用下降。
+<!-- source-family:SF-2025-ARXIV-2512-06938 -->
+
+若目标是缩短仍有冗余的回答，可以把硬上限之外的控制拆成三件事：长度与不确定性信号决定是否增加 EOS 的 logit，结构边界决定这次额外停止压力能否生效，任务验收再判断是否遗漏必要内容。结构 gate 不批准额外 boost，不等于屏蔽模型原生 EOS；在 cap 后裁到已有句尾，也不能收回已生成的计算或补回语义。[MinimalLM 的受限对照](https://arxiv.org/html/2611.04107v1#S3)支持这一区分：去掉结构 gate 更容易出现不完整收尾，但完整配置仍有语义遗漏，自动质量分也低于原始生成；主要 token 减少已由简洁 instruction 获得。只改 EOS、同一 prompt 的 greedy 路径可保持原轨迹的前缀，不代表改了 instruction 或随机采样后仍有此性质。开发集长度校准、instruction 输入、熵与边界检查、独立内容回归均有成本，生成 token 减少也不自动变成 continuous batching 下相同比例的 GPU 时间或功耗减少。无法确认完整任务义务或边界规则时，保留原停止策略和明确 max-token 安全预算，不以“结构完整”批准语义无损的压缩。<!-- source-family:SF-2026-ARXIV-2611-04107 -->
 
 ### Test-time Budget 是 Runtime Policy，不是免费能力
 
@@ -329,6 +353,14 @@ tokenizer、注入 layer、control vector、window、阈值和 prompt/adapter re
 不证明它能普遍提升线上 capacity。无法取得 hidden/logprob、高风险任务需要可解释 verifier，或控制 artifact 尚未校准时，
 固定 budget、普通 EOS 和外部 early exit 继续成立。
 
+停止决策还要把“现在答对的可能性”与“继续后值得增加多少质量”分开。同样的当前正确率，后续可能一条很快修正、另一条只会继续付费，固定 correctness 阈值便不能表达二者的差异；[一条受限段落级分支](https://arxiv.org/html/2607.11089v1#S4)按停止时的答案质量减已付 token 费训练 policy，而不是只训练当前答案对错。Continuation value 必须绑定同一 base、可见 prefix、采样和强制终答协议，离线在一条已标 trace 上精确计算停止收益，不等已经知道完整未来分布或学得部署最优。终止 thinking 后仍可能在 answer 段续想，强制 boxed answer 又会改变输出能力与成本，故少计 thinking tokens 不能代完整请求费用。所有完整轨迹、逐 prefix 终答标注、额外 policy 层/KV 和失败输出均计费；价格、状态或质量门失配时，保普通 EOS、固定受控预算、独立终答验证与外层硬截止，不由更高自定 utility、较短推理或低置信停止批准无损与服务 SLO。
+
+<!-- source-family:SF-2026-ARXIV-2607-11089 -->
+
+轨迹状态的“不确定”还应明确指向哪个随机对象：固定当前prefix，在该token尝试有限替代并续采，可以估计未来最终答案的分布，它不同于下一token的entropy，也不同于答案为真的概率。[受限分叉分析](https://arxiv.org/html/2511.04527v1#S2)再比较持续注入hidden方向后的目标答案频率与原频率，测得的是相对base的可控度；即使错误答案容易被稳定推动，也不增加正确性证据。Hidden probe可拟合这份未来分布，但同轨迹token留出和另一encoder对同文字的读出，不足以证明跨题校准、独有内部语义或模型知道所有替代路径。原四个预选不确定例的相关性只提示测量位置，不能令“高不确定就应干预”成为通用策略。Fork续采、方向/层位选择、probe训练、后续每步干预与独立终态验收都付费；分支支持、读出或质量/预算失配时，保原采样、较窄固定控制与外部verifier，在外层硬预算内继续区分预测、改变轨迹和证明答案。
+
+<!-- source-family:SF-2025-ARXIV-2511-04527 -->
+
 轨迹内控制还可以切换一份已训练adapter的强度，而不是只改停止条件或当前hidden：先学会较简短的回答模式，再由局部token entropy和双阈值提出详细模式，回滚到窗口起点重生成，随后切回简短模式。[这条受限分支](https://arxiv.org/html/2510.06052v1#S3)改变的是生成历史与参数路径，不把高熵当错误真值，也不保证窗口只覆盖必要推理。缓存必须随路径说明：保留旧模式prefix状态再补新span可以定义一种混合执行，但不等于用当前固定强度重算整条历史；仅让LoRA作用于MLP，也不能由K/V投影权重未变推出后层输入与KV不变，复用验收仍按[缓存身份合同](../part-05-inference-system/45-why-kv-cache-speeds-up.md)。局部数学对照仍有质量反退，较短最终trace不等总时延更低；adapter训练、entropy读取、废弃生成、重Prefill和阈值搜索均计费。信号失准、状态不兼容或独立质量/总费用不合格时，保留固定adapter/原模型、重算、普通EOS与外层硬预算，不由更少token批准无损推理或服务SLO。
 <!-- source-family:SF-2025-ARXIV-2510-06052 -->
 
@@ -361,11 +393,34 @@ Steering还可在参考activation的统计区域内限制编辑，而不只沿�
 
 条件化选择把固定向量的校准问题转为建库、候选组合搜索和 controller 训练问题，并未消除这些成本。离线回答生成、过滤、强度搜索、SFT/RL 与部署注入须分别计费；输出 token 变短不证明端到端延迟下降，局部任务还有简单 Top-1 优于组合的 slice。这里只采用 native 配置下的接口分工，不采用未说明跨宽度映射及口径不一致的 transfer 数字，也不把强度或组合当作正确性证据。版本漂移、任务失配或质量/成本未通过验收时，保留固定 vector baseline、降低强度或关闭注入，外部 verifier 与原 sampling budget 仍拥有最终约束。<!-- source-family:SF-2026-ARXIV-2601-09269 -->
 
+方向强度也可以随decode改变，而不整段复用prefill的决定：从快慢且正确的推理trace激活差中提PCA方向，每步比较早层与末层词表分布的JSD，在当前forward完成后更新下一token的注入强度。[Thinking Speed的受限分支](https://arxiv.org/html/2507.03704v1#S3)的sensor与actuator因此相差一个生成时钟，不是发现当前难token后为它追加计算；JSD也只是模型内分歧代理。方向、层/词表head、窗口、验证所选bucket及幅度须共同保存，不能把选参后取舍当无数据的难度oracle。有限Qwen族模型可有长度/质量工作点，但QwQ有持平项、constant强度可明显伤质量，较多slow tokens亦非必优。造trace/PCA、额外词表投影与JSD、每token编辑和全部生成回归均计费，token下降不等净墙钟下降；代理、模型或非目标质量失配时，保固定小幅/关闭steering与原采样预算，不由动态alpha批准通用算力分配和SLO。
+<!-- source-family:SF-2025-ARXIV-2507-03704 -->
+
+### 条件分布的对比、组合与门控
+
+从hidden干预转到条件分布对比，改变的是控制接口：对同一个已提交prefix，分别计算不同条件下的logits，再组合成下一步分布。两条条件路径须各自维护状态；同一文字前缀并不表示它们有同一份KV。
+
+下一token也可由同一prefix下的多份条件logits合成，而不只过滤单一分布。例如给同一模型不同persona及neutral条件，按各路径confidence重权后再softmax；这增加的是条件前向，不等独立agent已有不同观察。尤其max-probability接近不代表token分布一致：两路径都以0.9押不同token，标量confidence仍相同；logit求和还改变有效temperature，权重可能为负时更不能叫凸共识。[CHOIR的有限对照](https://arxiv.org/html/2510.22475v1)支持局部多条件解码选择，未证互补知识或公平性根因。所有路径/KV、权重和采样顺序都计费，条件改变语义或质量/预算不合时保neutral单路径与已验采样，不让标量一致性认证答案正确。
+<!-- source-family:SF-2025-ARXIV-2510-22475 -->
+
 语义控制也可以只作用于 logits，而不要求访问或修改 hidden state。普通 system prompt 在已能表达目标行为时最省计算；若需要连续调节其相对默认助手条件的强度，可以让同一 checkpoint 在同一 user message 和已生成 prefix 上，分别计算 custom 与 default system prompt 的 logits，再以 `softmax(z_custom + α(z_custom − z_default))` 选择下一个 token。`α=0` 回到 custom prompt 的普通解码，不是回到 default prompt；两条分支消费同一个已提交文本前缀，也不是各自生成两份答案后再选择。这里增加的是条件参照与强度旋钮，不能把 logit 差解释为已识别的独立能力或事实真值。<!-- source-family:SF-2026-ARXIV-2601-06403 -->
 
 [受限 system-prompt 对照](https://arxiv.org/html/2601.06403v1#S3)需要两次条件前向，作者报告约两倍 FLOPs，KV sharing 仍是未来优化，不能由同一模型或同一文本 prefix 推出缓存可直接共享。强度加大也会损伤严格指令准确率和域内可答性；Qwen2.5-7B/14B 等有限任务反侧要求把 target/default prompt、模型、强度与评价人口一起校准，而不是采用通用安全默认值。额外算量不合预算、无法取得两份 logits 或行为回归时，保留普通提示、已验证的 vector 控制或关闭对比分支；外部 verifier、权限和停止预算仍独立约束最终输出。
 
+如果要分离视觉、文字和两者共同引起的变化，两份条件 logits 就不够。在同一已提交前缀下读取图文、仅图、仅文和空条件，逐 token 取差 `z_img,text - z_img - z_text + z_empty`，再用方差相关门控决定调节强度。[INTER 的局部对照](https://arxiv.org/html/2507.05056v1)提供的是按这四种输入定义计算的代数交互项，不是识别真实因果；所谓空图、空文本的表示、模板和各路 logit 尺度都会改读数。应在原始图文条件下独立检查答案与视觉依据。若部分任务质量反退或四路编码、前向和 KV 的全费不合，保留普通图文解码或较窄的双条件对比；拼 batch 可重叠部分工作，不能据此说这些分支不付计算或显存成本。
+
+<!-- source-family:SF-2025-ARXIV-2507-05056 -->
+
+条件差也可以由两个较小的辅助模型提出，再调节未改权的大模型输出：让小模型分别学习retain与forget相关条件，以它们的logit差作连续加减或候选禁用信号。[DD的受限分支](https://arxiv.org/html/2512.06607v1)把目标内容的处理成本移到小模型，但小q/p并不等于大模型重训前后的Q/P，词表、格式与共同生成prefix仍须对齐；限制输出不等删除大模型参数里的知识或所有可提取路径。按到Retrain距离调α/top-k与固定默认基线也非统一调参预算，金融样本还按大小模型记忆差筛选，不能把它当真实时点回测或消除lookahead保证。两份小模型训练、逐token前向/候选mask和大模型续写均费，rank策略有知识任务反退；支持、格式或效用失配时，保原模型、可信访问限制与明确数据时点，关闭差分并重新评估，不由少FLOPs或较低泄漏proxy批准真实遗忘和部署安全。
+<!-- source-family:SF-2025-ARXIV-2512-06607 -->
+
+条件参照还可以来自本次已检索的多份文档，而不固定为两种system prompt：对每份文档先询问它是否足以回答，再在共同已提交prefix下逐步读取各doc-conditioned logits，用文档支持分与局部confidence共同选择本步正、负条件，按两者分差将logit差加到full-context分支。[DCCD的受限分支](https://arxiv.org/html/2607.00570v1#S4)改变了差分的source producer，不让yes/no支持分或尖分布取得真实证据权限；其softplus原logits构造的confidence还会随共同logit平移改变，不能直接当作校准的categorical不确定性。Doc-only在若干小候选池反而更好、更多distractor有退，合成矛盾/日期cue和不同judge协议也限定增益。每doc支持probe、n份doc分支加fullcontext、各自KV/prefill、top-k与全部解码都付费，可行时batch并不免这些工作；H100所测代表总runtime明显大于fullcontext，不能由training-free批准同SLO。来源、confidence或净预算失配时，保原全文条件、可信metadata/人工取证与普通采样，不由最大相对confidence签发当前事实和安全。<!-- source-family:SF-2026-ARXIV-2607-00570 -->
+
 条件对比的选集还可以随当前生成步骤变化，而不永久对比同一份system prompt：先把问题组织成带当前计划与推理的结构，再将原问题和当前plan对应的token作为本步anchor，比较原条件与遮住这些token的条件logits。[受限逐步锚定分支](https://arxiv.org/html/2510.03223v1)新增的是自动选集，借用的logit运算并不等于直接修改attention heads，也不证明模型已关注正确依据。Plan边界、选中span、共享prefix、遮挡方式与强度规则须绑定，计划和token概率都只是可错提案；打印状态式与强度映射不足时，不据其补成通用执行配方。结构生成、双条件前向和独立答案回归均付费，绝对tokens/s差小也可能是显著相对吞吐损失，不能由无训练或短篇演示签替代RL与服务SLO。选集错误、强度或净质量失配时，保留原prompt、固定条件对比或普通采样，外部verifier和停止预算不由anchor接管。<!-- source-family:SF-2025-ARXIV-2510-03223 -->
+
+对多次回答的去重，条件参照还可以来自此前已经完成的答案，而不是当前plan里的token：原query分支不读旧答案，另以同一checkpoint和当前已提交prefix，分别计算“偏离这些旧答案”与“复述这些旧答案”的条件logits，再用两者之差调节base分布。[G2的受限分支](https://arxiv.org/html/2511.00432v1)先从旧答案的表示里选少量代表项，以限制guide上下文；代表项与embedding只是覆盖proxy，不保证全部语义模式都已看过。它不训练新模型，却增加了多条件的执行state；各分支必须消费同一已提交文本，prompt、prior-answer集合/选择规则、checkpoint/tokenizer及强度共同定义这份采样policy，不能把一条分支的KV默认当作另一条条件的相同状态。<!-- source-family:SF-2025-ARXIV-2511-00432 -->
+
+逐token的entropy门控只限制何时施加差分，不使高熵成为错误、重复或应探索的真值，也不保证不损质量；本步关闭干预只回到当前prefix下的base条件分布，不能恢复未经干预的整条原轨迹。原算法先算guide再判门，故少干预token不自动少算相同比例的前向，三条件batching也只是改变并行时延，不免历史embedding、各context的prefill/KV和全部候选费用。有限对照中更高多样性仍伴quality下降，pass@N提高也未提供现实selector；应另验同总预算质量与实际选择结果。模型不善遵循guide、表示选择失真或全费/质量失配时，保留普通temperature/top-p、较窄条件对比与独立候选/verifier，不由无训练或更分散输出批准普遍Pareto最优和服务SLO。<!-- source-family:SF-2025-ARXIV-2511-00432 -->
 
 多个专家的分布也可以在解码时组合，而不先合并参数。以共同背景分布 `p_b` 为参照，在同一 prompt、词表和已提交 prefix 上计算 `p_b ∏ᵢ(p_i/p_b)` 再逐 token 归一；它表达各专家相对背景的乘积修正，不是 logits 平均或网络权重相加。一个[条件性组合结果](https://arxiv.org/html/2605.28304v1#S3)要求共同支持、预先固定且互不相交的 token-position masks、背景按这些 masks 分解，并且每个专家在自己 mask 外与背景相同。在这些强条件下，非活跃专家的 ratio 消去，各自指定部分的 marginal 才保持；不能从这个足够条件推出任意数学、代码或其他技能天然互不干扰，也不沿用未经核验的任意 feature 变换推广。
 
@@ -373,6 +428,9 @@ Steering还可在参考activation的统计区域内限制编辑，而不只沿�
 
 组合分布还须先声明“让成员受益”测的是什么，而不只选平均概率或相加logits。固定同一有限输出空间、严格正概率与当前前缀，若把成员的效用**定义**为其自身的 `log p_i`，则 `Δ_i=E_p[log p_i]−E_pi[log p_i]` 只衡量改用组合分布后的自评期望，不是对外界真值的proper-score改进。[一个受限理论结果](https://arxiv.org/html/2509.06701v1)表明，所有成员正权的线性混合不能让成员全部不损且至少一个严格改善；两个不同二元分布的正权log-pool也不能做到。另一方面，对n个成员、n+1个结果可构造严格全受益的log-pool，这只是存在性，不保证任意给定模型、权重或固定三结果空间都能获益。它把组合算子与效用定义分开，不把数学分解的witness当已识别的神经persona，更不推出提升一种行为必然增强相反行为或某种抑制策略安全。多分布前向、权重选择、归一、状态对齐与独立任务回归均有费；共同事件、效用或实测结果失配时，保留单一模型、原概率混合与独立verifier，不由log-welfare一致性批准答案正确或真实协作收益。
 <!-- source-family:SF-2025-ARXIV-2509-06701 -->
+
+多属性生成还可把“接近期望强度”与“别在修一项时改坏其它项”分别写入反馈目标，而不把多个prior的混合权重直接当已达标的属性值：先由同词表、共同支持的attribute priors提出分布，再用classifier分别读目标绝对误差及非primary项相对前一版本的漂移，决定后续改写。[受限反馈分支](https://arxiv.org/html/2511.09292v1#Sx4)只在指定正权/支持下解释局部KL几何平均，不求解全部句子约束；相关系数也不是干预耦合或真实语义。参照前文与primary集合改变时，下降的是变化中的proxy目标，原版停止/accept口径未齐处不能补成单调收敛、到阈值或toxicity安全recipe。全部prior/classifier训练、多路前向、相关/阈值标定、失败改写与独立人评均计费；目标、支持或漂移读数失配时，保单属性/固定可信控制、原文本和外部核验，不由一个较低energy、缓存或局部加速批准所有属性真实、净省费和全约束最优。
+<!-- source-family:SF-2025-ARXIV-2511-09292 -->
 
 条件参照还可随反馈轮次更新，而不始终对照一份固定 prompt：冻结模型，让 judge 的 critique 提出下一轮 context，再在同一已生成 prefix 上分别读取新 context 的概率 `P_new` 与上一轮 context 的 `P_old`。一条受限分支先取 `r=log(P_new/P_old)`，再用 softmax Jacobian 将它投影为 `delta(v)=P_new(v)[r(v)−E_P_new(r)]`，调节当前 logits；这不是普通的两份 logit 相减，正方向表示相对平均值更大的概率比，也不表示该 token 已正确。两条条件流仍有独立 KV；低置信支集的有限惩罚又改变实际 steering 方向。<!-- source-family:SF-2026-ARXIV-2610-22160 -->
 
@@ -385,15 +443,24 @@ Steering还可在参考activation的统计区域内限制编辑，而不只沿�
 
 固定双分支的强度还可改成逐 token 学习，而不只在请求开始时选择一个常数。一条受限分支先用共享正确前缀下的正负步骤续写训练 reward LM，再冻结它与 base LM，让小 controller 读取当前两份 logits（或带 token 身份的 Top-k 特征），以 gold-token likelihood 和可选门控 entropy 学习每步的混合权重。这里学习的是解码选择，不是每个 token 的逻辑真值；迁移首先要求词表坐标、模型与已提交前缀身份能对齐，不能由同输出维度推任意模型通用。[TARo 的受限对照](https://arxiv.org/html/2603.18411v1)存在 logit 与 probability 插值口径差异，不能直接照为统一采样配方；部分非训练域任务弱于原 base，硬门控与更高数学分数也不保证全部能力保持。双模型前向、reward/controller 训练、词表特征与状态都付费，token 吞吐与请求吞吐须分账，不由少量 controller 参数或单次算量估计宣称免费推理。混合算子、身份、质量或预算无法验收时，保留固定强度、普通单模型采样与独立 verifier，而不让门控权重替答案签发正确性。<!-- source-family:SF-2026-ARXIV-2603-18411 -->
 
+<!-- source-family:SF-2025-ARXIV-2511-05650:start -->
+解码路由还可针对对齐后的质量与组级多样性取舍，在同一已提交 prefix 上选择 base 或 aligned 分支，而不训练一个新权重控制器。一条[受限规则路由](https://arxiv.org/html/2511.05650v1#S3)用概率/不确定性与标点、功能词等角色提出切换，在一个词或语义单元内保持分支，并只接纳 aligned 分支的终止选择；这些规则限制的是切换及终止接口，不保证 base 内容与 aligned 一样安全或更真实。词表/分词、双模型 prefix 与各自 KV、首步和 EOS 规则必须一起验收，不能逐 subword 任意拼接。受测质量—多样性曲线仍受 proxy、归一参照与丢弃区间外点影响，局部人评也非普遍创造力；激进路由可提前结束、重复或使 aligned 面对陌生 prefix。双份前向/状态、角色判断、重采样与独立内容回归均计费，尚无实测端到端收益时不称免费单 pass。支持、终止、质量或净预算失配时，保留单一 aligned 模型、普通 temperature/top-p 与独立验收，不由更多样的十条输出批准单次正确、安全或生产效率。<!-- source-family:SF-2025-ARXIV-2511-05650 -->
+<!-- source-family:SF-2025-ARXIV-2511-05650:end -->
+
 ### Answer-first 与 Optional Justification
 
-延长或压短推理仍默认先生成过程、后提交答案。如果任务只要求尽早拿到答案、解释可以稍后提供，那么还可以调整输出次序，而不把这项接口选择混同于增加搜索能力。
+预算与条件控制之外，还可以调整交付次序：如果任务只要求尽早拿到答案、解释可以稍后提供，就不必把答案提交与完整解释绑定。这项接口选择仍不同于增加搜索能力。
 
 传统 reasoning decoding 把答案提交排在完整推理轨迹之后，这在 verifier、tool 或后续步骤必须消费过程时合理，却把 answer latency 与解释成本绑在一起。另一条条件分支是先生成并提交 final answer，再按需生成 answer-conditioned justification；训练时还可以 mask answer loss，只对 justification 提供监督。<!-- semantic-body-binding:SF-2026-ARXIV-2605-06165 -->
 
 后生成的解释不证明它忠实反映答案的因果过程，也可能把错误答案包装得更连贯。需要 faithful process、外部 verifier 消费 trace，或任务本身要求显式搜索时，仍应保留 pre-answer reasoning 或把搜索移入可审计的 workflow。该分支优化的是输出接口与延迟，不是凭空获得推理能力。
 
+推理条件还可以在文本输出进行中由另一模型提供，而不必先完成整条CoT：reasoner只读query与已经生成的response前缀，不回读自己此前的latent；generator另消费延迟到达的latent条件。[FlyThinker的受限分支](https://arxiv.org/html/2512.06690v1)因此要把“本步已经可见什么”和“两条流何时同步”一起绑定，不能把同时画在图上当没有依赖。论文的相邻步下标仍有未唯一处，不据其补零延迟实现；teacher forcing的双模型并行训练与部署真实重叠也是不同路径，需要独立执行资源与相容hidden接口。有限个性化任务有质量反退，估算计算量不等端到端时延；两份模型/前向、latent传递、训练与长历史处理均费。条件过时、接口或资源不合时，保单模型、显式先推理后回答或按需理由，不由隐藏latent和局部加速估算批准faithful思考或免费并行。
+<!-- source-family:SF-2025-ARXIV-2512-06690 -->
+
 单条代码轨迹也可在已生成的code prefix中途切入thinking块，再返回代码，而不是只在代码之前完成全部说明。提交执行物时移除这些块并连接其余代码；phase标记定义续写/抽取接口，不是每token的真实不确定性sensor，删文字更不是安全隔离。[Think Anywhere的受限对照](https://arxiv.org/html/2603.29957v1)支持这种位置可选分支，但prompt-only/SFT及专门token切片仍有反退，padding也能改善部分结果，不能把位置或内容读成唯一收益因果。合成过滤保留了错误代码，格式合规不认证功能；特殊token还付embedding/LM-head适配费，合成、SFT/RL多rollout、抽取和test均计费，较少token不等完整延迟更低。Phase解析、拼接或功能回归失败时保留先推理后代码、原文本分隔与独立测试/执行权限，不由熵曲线或通过一组测试签发全能力与生产正确性。<!-- source-family:SF-2026-ARXIV-2603-29957 -->
+
+### 共享前缀上的多模型续写
 
 在转向多条完整轨迹前，还可以让不同模型在一条共享文本前缀上提出局部续写。单模型逐 token 选择最省状态；当模型的 tokenizer 不同，直接对齐 vocabulary logits 不再有明确共同坐标，一个替代分支让各模型先完成到 word boundary，再对同一候选文本分别重新编码与评分。首 token 的 top-1/top-2 margin 只作为是否继续延长局部 span 的代理，低 margin 时在当前词结束后重评分，并以词数上限防止长时间失去交叉反馈。各模型按自己的 token 数归一化 NLL、再取均值，只形成跨模型排序的 heuristic，不使不同 tokenization 变成共同 posterior，也不证明高 margin 对应正确答案。[受限双模型对照](https://arxiv.org/html/2601.06022v1)中固定 pair 在部分数学任务弱于单模型，不能用 oracle 选择的最佳 pair 替换实际部署比较；双份模型状态、候选重编码与同步仍付费，word boundary 对新语言也需验收。延迟或质量收益不稳时，普通单模型采样、独立候选加 verifier 仍然合理。
 <!-- source-family:SF-2026-ARXIV-2601-06022 -->
@@ -428,13 +495,22 @@ prompt + decoding policy
 ```
 
 这条路径至少有两个不同的成功概率。`Coverage` 问正确候选是否出现在集合中；`Selection`
-问系统能否从已有候选中识别它。`pass@N` 只能给出前者的上界，不能证明 self-verifier 能达到这个
+问系统能否从已有候选中识别它。`pass@N` 衡量集合中至少有一个候选通过指定验收的覆盖事件；对于只从集合选一项的selector，它构成最终成功率的上界，不能证明 self-verifier 能达到这个
 上界。扩大 `N` 可能提高覆盖率，也会带来更多近似答案、相关错误和选择成本；若 selector 的辨别力
 没有同步提高，更多样本甚至可能让最终选择更不稳定。
 
-缺少可投票的规范答案时，selector还可用候选长度作廉价代理，而不另训judge。[Shortest-answer selection的受限实验](https://arxiv.org/html/2510.21067v1#S3)在代码等任务比较先生成多答再取最短，支持长度与部分错误模式的局部关联，不证明短答更真或所有任务单调受益；代码仍须执行测试，长度也依tokenizer、格式和截断规则。全部候选已经生成，最终输出短不能抹去其余生成费；只有实际并发、生成速率与终止契约满足时，先完成即可停止其他分支的运行策略才可能减少等待，不能从离线最短选择自动继承。长度/质量关联消失、正确候选被截断或测试不充分时，保原selector、完整候选预算与独立任务verifier，不由低长度代替正确性判断。
+令C表示池内存在正确候选，S表示最终选中的候选正确。在“只选一项、不另行合成”的协议下，`P(S)=P(C)·P(S|C)`；若每条独立候选的正确率是0.3，四条覆盖为 `1−0.7^4≈0.760`，而条件选择成功率若只有0.8，最终仅约0.608。共享prefix或相关抽样会使独立公式失效；若综合器生成新答案，输出已不是原池的一项，也不能沿用同一个上界。
 
-<!-- source-family:SF-2025-ARXIV-2510-21067 -->
+### 覆盖目标、样本相关性与候选来源
+
+多次抽样时，局部选择目标还可显式包含“一个有价值 token 至少被抽到一次”。给定 K 次独立抽取与非负价值 proxy `w_v`，命中效用为 `U_K(q)=Σ_v w_v[1−(1−q_v)^K]`；K>1 时边际收益递减，继续提高已有高概率 token 的收益会变小。把这个效用与模型 score、相对原分布的 KL 代价合并，再从原分布开始以 mirror ascent 迭代求每步 q，是不同于固定 temperature 或截尾的局部采样分支。[BoK 的必要目标与对照](https://arxiv.org/html/2602.18292v1#S4.SS3)不把 token 命中变成完整正确解答覆盖：后续 prefix 依赖、价值 proxy 与 selector 仍决定整条轨迹结果，未披露的实际 K/weight 配方也不能由 baseline 的 top-k=50 补齐。逐 token 迭代需付计算，受测五步与更多步的质量并不单调，低温 GPQA/HumanEval 有反侧，未绑定硬件与服务协议的局部秒数不认证 SLO。单样本、近确定任务或 proxy/成本失配时，保留 greedy、普通 temperature/top-p 与独立候选加 verifier，不由“防坍缩”目标自签可靠性。<!-- source-family:SF-2026-ARXIV-2602-18292 -->
+
+多候选覆盖也可以不改变每条序列的边际概率，而改变它们怎样共同出现：先对均匀区间作共享随机shift的lattice，或各stratum取样再随机置换，再沿同一模型条件CDF与局部坐标重标定把每个点映成完整序列。[受限QMC分支](https://arxiv.org/html/2607.01179v1#S2)使理想构造的每条completion仍服从声明的temperature/top-p目标，却不是独立batch；保持均值型统计的期望，不保证所有group统计、pass@k估计或训练baseline仍无偏。Lattice可用合法stride子样本恢复相应小batch law，常规iid组合公式则不能直接沿用；RLOO的pair校正还需目标joint对proposal有support，缺支持不能只补ratio。固定单样本成功概率p时，batch至少一成功的上界min(kp,1)不等普遍达到，更不创造模型原先赋予零概率的解。短symbolic/筛难任务的少rollout或少训练步仍非长语义任务净加速，stratified在RL反而可优于lattice。全部SFT/预筛、随机源/排序CDF、完整候选与selector/训练和回归计费；数值、joint统计或任务支持不合时保iid/独立批次与真实verifier，不由较均匀点集或理想边际证明任何并发stream、有限precision与原始全softmax均exact。<!-- source-family:SF-2026-ARXIV-2607-01179 -->
+
+另一些并行分支不是生成N份互不依赖的完整答案，而是把一份推理图展开为fork与reduce：各branch只读共享prefix及自身内容，reduce再读取各分支，局部位置重置与attention可见图须在训练和部署共同绑定。[NPR的受限分支](https://arxiv.org/abs/2512.07461v1)先由单模型按答案/格式双筛自蒸馏，再以隔离sibling的mask训练这条接口；标签合法或终答正确不证明每支真的独立/faithful，不能把总tokens吞吐当请求加速。PAPO改用batch标准差也不救组内全同reward的零分子，engine的KV修复只是作者实现说明。Qwen3-4B/ORZ8k多阶段训练含拒绝样本、SFT/RL及全部分支费用，avg@8是样本平均非pass@8，质量亦有反退；图解析、位置、join或完整预算不合时，保顺序推理、独立采样与外部selector，不由100%并行标记或4.6×token吞吐批准无损净速和服务SLO。
+<!-- source-family:SF-2025-ARXIV-2512-07461 -->
+
+### 共享前缀、搜索前沿与局部变体
 
 多条候选也不必等到完整生成后才比较，可以在每步共同管理仍存活的prefix：从这些prefix各扩展下一token，按累计序列概率排序，以相对当前留存扩展集的概率质量阈值决定保留多少条，再用硬cap约束宽度。[LTM的受限分支](https://arxiv.org/html/2509.07676v1)因此把固定beam宽度换成受质量阈值约束的中途支持选择，而不是单条prefix上的nucleus抽样；这里的“质量”是模型概率质量，不是答案质量，已剪去的正确路径也不能由后续选择补回。完成后按PPL选答仍须独立verifier，长度/EOS与概率来源不同不得直接混排，原下标/边界未闭时不补完整实现配方。外部负反馈可只触发按原问题重生，但gold触发与有误报/漏报的模型代理不是同一权限，不保证原正确答案均被保留或新答不会更差。全部proxy判断、prefix/KV驻留、扩展排序剪枝、重生与独立回归均计费，同输出token数不等同算力或净延迟，部分实测还慢于普通双轮。支持不足、概率接口不可得或预算/质量不合时，保留原答、普通nucleus/固定beam与独立验收，不由累计概率或低PPL批准事实正确、全树最优或停止搜索。
 <!-- source-family:SF-2025-ARXIV-2509-07676 -->
@@ -452,10 +528,7 @@ prompt + decoding policy
 
 <!-- source-family:SF-2025-ARXIV-2510-03632 -->
 
-候选已经生成后，选择器还可分别读取整条链和链后答案，而不只按多数票或单个answer score排序。一条[受限组合评分](https://arxiv.org/html/2508.21787v1#S2)先累加生成链的token logprob，再在完整链后追加明确取答案的提示，对已抽取答案计算条件logprob，将两项相加；链项按长度归一则改变长短轨迹的选择压力。这是候选ranking heuristic，不是同一原始joint分布的直接MAP，更不使高likelihood认证每步推理或最终事实正确。Tokenizer、prompt/答案边界、概率来自raw还是过滤后分布、评分模型及长度规则须共同固定，不同evaluator的分数也不能自行共用概率尺度。更多采样或加入链分数仍可能退步，已知正确样本定义的回看“高峰”不能作为部署阈值；全候选生成、追加取答案、重评分/缓存与驻留费均计入，不从少几条候选批准净提速。接口不提供所需概率、目标域排序不稳或独立质量未过时，保留原候选、普通多数/已验selector与外部verifier或拒答，不让组合分数取得答案真值或提前停止权。
-<!-- source-family:SF-2025-ARXIV-2508-21787 -->
-
-连续形状输出需要先声明怎样算“同一候选”，再投多数票：把轨迹重采样为弧长点列，用允许的几何warp和配准距离聚类，再从最大簇选medoid；prototype与允许warp共同定义这个形状家族，不是prompt语义真值。若warp本身也从同批生成猜测，过窄会拆开正确样本，过宽会把错误形状并入共识。[受限trajectory self-consistency](https://arxiv.org/html/2603.29301v1)的多数/层级选择因此各需正确mode支持和好坏簇分离条件，不能由稳定多数认证运动意图或物理可行。有限模板/单prototype人口、ICP近似及阈值限制等价关系，scale变化也不保原距离误差；十九次生成与单次直接输出不是等预算。采样、配准、candidate warps和两两比较全部付费，mode或等价条件不可信时保留原候选、固定已知warp、单路/外部语义与几何检查，不从最大簇批准正确执行。<!-- source-family:SF-2026-ARXIV-2603-29301 -->
+若预算用于产生多条答案，还可先生成一条 greedy seed，按其 top-k 重归一 logprob 的低 confidence 位置选择 fork，再从共同 prefix 续采，而不从起点生成整批后才剪枝。[有限 fork 对照](https://arxiv.org/html/2606.31484v1)以2048 seed/top10/单 fork、32续支与 majority 投票节 token，confidence 只多样性 heuristic，不是真正确分叉；seed 太长浪费、太短早 fork。三模型/三任务五采样 seed 中 DeepSeek GPQA 与 Phi AIME24 有回退，不授无损，entropy 选点可更准却更多 token。seed/全部候选、prefix/cache、投票与质量回归均计费；SGLang/radix 与 DeepConf vLLM 不同，不拼通用墙时倍率。proxy、质量或预算失配时，保留起点 parallel、固定少量样本/可信外部 verifier，不由低 confidence 或多数一致批准答案。<!-- source-family:SF-2026-ARXIV-2606-31484 -->
 
 多路径预算不一定要每次从 prompt 重新支付完整生成。若已完成的轨迹中保存了若干高 token entropy 位置之前的 prefix，可以从这些位置重新抽取下一 token，再各自完成后缀；这里分配的是“在哪里重新分叉”的预算，而不是将高熵 token 判为错误或把后缀当独立解答。局部高熵与随机位置在同 generation budget 下的有限数学对照支持这一选择分支，但共享前缀也会保留相关错误，完成后的候选仍需要单独的答案检查。<!-- source-family:SF-2026-ARXIV-2604-00018 -->
 
@@ -465,67 +538,31 @@ entropy 只测当前模型分布，生成后较低的熵也不是正确性验收
 
 [有限 distinct-leaf 对照](https://arxiv.org/html/2604.20500v1)支持这条预算分支，但连续十个 token 与兄弟后缀相同就停止，是会误剪不同答案的近似 merge；较高 coverage 不能替代最终 verifier。树管理、保留 KV、候选完成与选择均计费，低 batch 的 prefix-cache 收益也不能直接搬到可并行生成的大 batch。截断支持不合适、分叉过多或语义误剪不可接受时，保留普通 self-consistency、较保守的分支枚举和独立答案核验。<!-- source-family:SF-2026-ARXIV-2604-20500 -->
 
+树也可以只在当前提交点保留一个小前沿，而不等所有完整答案生成后再选：先把多个离散候选及短续写分别forward，让router比较其post-token hidden，选中一个depth-1子树后只提交根token，丢弃其他子树，再移根并补长存活前沿。[LBR的受限分支](https://arxiv.org/html/2606.25354v1#S3)因此保留不同候选的未来身份，不像soft embedding把它们投到同一state；它改变生成policy，不是保持原LM分布的speculative验收。训练时，完整trace的似然同时记新grow节点的采样概率与router选择概率，存活复用节点不重复入账；相同token的多次抽样仍有multiplicity，执行trie去重只省KV，不能静默删掉随机身份。Verifier奖励由这条trace分给base与router，也不使选中路径成为已证正确的答案。独立router对照支持比较兄弟候选的局部作用，合成probe读到正确分支信息却不提供部署oracle；数学切片与更深lookahead仍可反退，有限局部证据不授全局规划。全部树frontier、废弃枝、KV/候选router、联合训练与独立答案核验都付费，少一份专属routing forward不等端到端净加速。局部支持、训练/采样filter身份或预算失配时，保离散单轨迹、固定多样本与可信verifier，不由更低router熵或较高平均Pass批准全质量和服务SLO。<!-- source-family:SF-2026-ARXIV-2606-25354 -->
+
 预算策略本身还可先在固定的离线环境中搜索，而不为每个controller反复生成全部候选：预采并冻结branch与probe结果，让explorer根据已揭示状态和完整交互trace写出controller，再把冻结策略交给留出任务与真实运行验收。[受限replay搜索](https://arxiv.org/html/2605.08083v1)减少的是这份池内试验的重复generation，不把未揭示probe交给当前state，也不使池外新prompt、工具状态或分支成为已验证反事实。重复抽取同池不增加独立人口；搜索用AIME24不算held-out，更多token在部分配置仍降低质量，不能由单个trade-off宣称全Pareto。预采、模型、存储、搜索、全部在线probe/生成与验证均付费，离线零generation成本不继承到线上。Pool、任务或model失配时保留固定预算、普通self-consistency与独立verifier，外层deadline和服务SLO仍须实测，不让搜索得分批准真实提交。<!-- source-family:SF-2026-ARXIV-2605-08083 -->
 
 当候选是可执行程序时，还可把一部分重新生成预算转移到模型之外：先生成一份程序，并保存指定单 token 数字或运算符在原 prefix 下的条件概率；再把这些位置编译成有限支持的随机变量，重采局部选择、执行程序并交给任务 verifier。它复用未被替换的文本，而不为每个变体重新调用完整 LM；同一原程序产生的多个变体共享固定部分，不能记作彼此独立的完整模型样本。<!-- source-family:SF-2026-ARXIV-2604-17290 -->
 
 这种局部变体搜索改变了候选分布：前面 token 已替换而后缀没有重新条件化生成，原 LM 的完整程序分布一般不再保留；只留部分选项并重归一化、按执行条件过滤还会继续改变目标。[必要机制与反侧](https://arxiv.org/html/2604.17290v1)的精确性说明另需强后缀独立前提，不能借给一般代码。执行通过也只覆盖 verifier 真正检查的对象，训练或评测用已知答案选择不等于部署有该 oracle。概率存储、编译、CPU 重采、执行和检查均须计费，不能由没有额外 GPU forward 推出免费；局部支持不足、修改破坏程序或缺少可靠验收时，保留原完整生成、重新分叉后续写和外部 verifier。<!-- source-family:SF-2026-ARXIV-2604-17290 -->
 
-讨论选择器是否“最优”之前，还要规定交付目标：最大化数值 reward 的期望，与提高相对参考回答的胜率，不是同一个优化问题。胜率只依赖成对排序，平局计半胜；对 reward 作保序变换可以保留排序，却改变数值期望。因而不能把某种期望 reward 下的次优性直接搬到胜率目标。对固定 prompt、独立采自同一参考 policy 的候选，可分别用参考分布上的成对排序误差衡量 selector，以及目标相对参考分布的 density-ratio 尾部衡量覆盖难度；前者小不等于数值 reward 已校准，后者大意味着目标偏爱的答案仍很难被采到。[受限理论分析](https://arxiv.org/html/2603.05739v1#S3)给出调好 N 的 BoN 在此 sample-and-evaluate 模型中的胜率 regret 界，并在非原子参考分布上给出匹配至对数因子的最坏情形下界；它不证明每个任务、任意自适应搜索或部署费用下 BoN 都最优。<!-- source-family:SF-2026-ARXIV-2603-05739 -->
+对同一个问题反复采样，可能不断重现同一种错误；另一条选择分支改变问题语义，却要求其解类之间存在可核映射：同时生成原题及变换题的候选，再以跨题关系构造witness，选择相容候选或拒答，而不只统计原答案的票数。[Semantic Triangulation的受限程序分支](https://arxiv.org/html/2511.12288v1#S3)对纯确定函数使用正向/逆向关系；非单射函数须改用集合逆的成员与正向一致性，多份合法但不等价的解则先核枚举/集合逆，再检查候选属于所枚举支持。任意一对正逆程序不恒等，不能直接判原候选错误；同源LLM的独立抽样也不使错误语义自动独立，变换本身和解映射都是需要验收的产物。
 
-这一目标变化仍没有消除过度选择：扩大 N 会同时改善覆盖、增加选中 reward 代理错误尾部的机会。一条受限替代分支用独立的正则参数 M 限制选择分布偏离参考的尾部，把采样规模与偏移强度分开；其胜率 regret 上界由覆盖尾部、M 倍成对误差和随 N 衰减的有限采样项组成。固定 M 时最后一项下降，不等于每个有限实例的实际胜率必然单调上升，也不是事实正确性或无 reward hacking 的生产保证。M 仍需校准，过于保守会放弃有价值的稀有答案，全部生成与评价也继续付费；无需这类保守控制、参考覆盖不足或误差条件不可信时，调好预算的普通 BoN、明确执行的 verifier 与拒答仍是合理分支。<!-- source-family:SF-2026-ARXIV-2603-05739 -->
-
-固定偏移强度又留下一个问题：同一选择规则面对不同 prompt 时，代理 reward 的尾部形状可能不同，过度选择与过度保守的代价也不同。一条有限候选上的替代分支先将代理分数归一到 `[0,1]`，用高分候选距上界的 gap 估计右尾，再把尾部估计值 κ̂ 与校准尺度 κ₀ 映射为 `α = 1 + κ̂/(κ̂+κ₀)`；候选权重取 `[1+(α−1)r/λ]^(1/(α−1))` 后归一并随机选择，接近 α=1 时使用指数极限。这改变的是已经生成候选的 selection 分布，不是重新训练模型，也不是继续扩大 N。它尝试让每个 prompt 自己的代理分数形状调节偏移，却不能由“尾部较重”推断高分答案更真实；代理的形状与代理相对真值的误差仍是两个对象。<!-- source-family:SF-2026-ARXIV-2603-06797 -->
-
-[受限尾部自适应实验](https://arxiv.org/html/2603.06797v1#S4)可以支持这种启发式选择分支，不能把所列权重自动称为原文正则目标的精确最优解：其目标、附录尺度与归一化推导存在冲突。有限候选下尾部估计会抖动，满分端点及过小候选集还需要显式数值保护；校准集、归一规则、κ₀、λ 和 reward model 都属于策略身份。复用同一候选池的 bootstrap 也不是独立生成实验，第二个 reward model 不等人类真值。全部候选生成、评分、排序与校准继续付费；未经独立校准、多峰误差明显或无法保护端点时，回退固定强度、普通 BoN 与独立 verifier，不宣称普遍免 reward hacking 或端到端提速。<!-- source-family:SF-2026-ARXIV-2603-06797 -->
-
-候选数量固定时，仍可决定是否额外调用裁决器：每步先生成 N 个动作，按语义等价聚类得到投票分布，再用 entropy 或前两名 margin 提议是否再投入一次选择；不调用裁决器时保留多数票。这把生成预算与 selection 预算分开，但分歧只能描述本次采样和聚类，低熵也可能一致错，裁决器与生成器使用同一模型也不形成独立真值。[有限 Agent 动作对照](https://arxiv.org/html/2602.12276v1)支持这一条件分支，不支持冲突表格中的统一节省比例或全服务延迟保证。N 次生成、语义去重、阈值校准和裁决均计费，误合并动作或误覆盖共识还会损害结果；信号漂移、成本不合算时保留固定多数票与独立 verifier，实际动作仍接受原 tool/controller 验收。<!-- source-family:SF-2026-ARXIV-2602-12276 -->
-
-若目标是已生成回答中最高的reward减去追加采样费，停止对象又不同于多数票是否稳定：在固定prompt、同一生成分布与相同单次成本下，可根据已见reward估计继续抽样的价值，最高reward达到fair-cap阈值才停。未知分布时，一条[受限自适应分支](https://arxiv.org/html/2510.01394v1#S4)先拟合exp(reward)的右尾，以该prompt的高分位benchmark把reward变成有界效用，再估计停止阈值；这让不同prompt的数值尺度不再直接共用一个绝对分数，但尾部分布族、最小样本、benchmark与成本比都成为策略身份。所谓acceptance rate仍是reward启发的proxy，不是实测用户接受或正确率；理论需要有效的anytime上界，不能从经验tail fit与不断重估benchmark直接继承任意分布保证。缓存回答重排中的较少调用也不证明在线时延或完整预算降低；预采、所有生成/RM评分、尾部估计与阈值求解均计费，回答长度变化还会破坏固定单次成本假设。tail失配、代理质量或净费用不合时，保留已验固定N、原选择器与独立verifier，不让停止阈值取得答案验收权。
-
-<!-- source-family:SF-2025-ARXIV-2510-01394 -->
-
-追加候选的停止建议也可以只读取已经得到的答案计数，而不训练内部状态分类器：先固定答案规范化和同一生成分布，用带未见类别质量的后验近似估计当前众数能否保持领先，再在证据阈值或外层预算处停止。[Best-of-infinity的受限分支](https://arxiv.org/html/2509.21091v1)把状态从一个票差扩成已见类别计数、未见支持先验及停止规则，但估稳分布众数不等找到真答案，近似Bayes factor阈值也不是未经校准的有限样本错误率。若每次先随机选择生成模型，混合权重、各模型采样/答案映射和驻留成本都属于同一策略；用带gold的离线回答池估概率、优化权重，不能冒充未知新题上无标签最优，重复池内抽样也不增加独立人口。应分开验众数恢复、独立答案正确性与全部费用，并保留不可解析/未见答案、tie、后验Monte Carlo误差和低票差未停的情况；删掉失败解析后更省样本不代表原请求收益。全部预采/标签、权重求解、多模型加载与切换、追加生成/后验计算和独立核验均计费；错误众数、接口或人口漂移、预算用尽时，保固定小N、可信verifier及Unknown，不由更强答案一致性批准事实或服务SLO。
-
-<!-- source-family:SF-2025-ARXIV-2509-21091 -->
-
-并行采样前还可从同一prompt的内部activation预测是否值得继续追加候选，而不先支付大量probe回答；这种classifier把困难度标签的生成与阈值校准移到离线。[ACT-SC的受限数学对照](https://arxiv.org/html/2602.09438v1)仍需新dataset的阈值和通过率标签，不是无校准停止保证；不同adaptive方法采用不同停止标准和采样预算，AIME等切片还能退步。须分别核最终选中正确率、调用数与误停，并计入白盒读取、标签采样、训练和迁移校准；局部秒数不授端到端SLO。内部接口不可得或错误停止成本过高时，保留固定SC预算、普通EOS与外部verifier。 <!-- source-family:SF-2026-ARXIV-2602-09438 -->
-
-追加多少候选还可以等首条轨迹完成后再决定。先付一次完整 greedy 推理与答案，再从各句的选项条件概率、熵、变化量和词汇统计形成序列，由单独训练的判别器估计这条答案的可靠性；分数越过阈值时保留原答案，否则才追加多路径生成与聚合。[completed-trace 的受限机制](https://arxiv.org/html/2603.08999v1#S3)以每个基座模型自己的判别器支持这一分支。它改变的是后续采样预算，不缩短已经完成的首条轨迹，也不使概率趋势或文字风格成为正确性真值；全轨迹统计与非因果 attention 不能直接充当生成中的提前停止器。
-<!-- source-family:SF-2026-ARXIV-2603-08999 -->
-
-不重训判别器也不等于无需目标域校准：[有限迁移对照](https://arxiv.org/html/2603.08999v1#S5)仍用新数据集验证答案选择阈值，较少生成 token 与未显著的准确率差异不证明所有任务非劣或完整推理更快。首条 greedy、每句选项评分、特征抽取与判别、训练/标注/阈值搜索，以及被触发的全部候选和聚合都要计入预算。模型、选项形式、题型或概率接口改变后须重新验收；白盒信号不可得、校准不足或误接受代价过高时，保留原单路、固定 self-consistency 预算和独立 verifier，不由高 confidence 自签答案正确。
-<!-- source-family:SF-2026-ARXIV-2603-08999 -->
-
-候选已经生成之后，选择器也可利用中间层与最终层的不一致，只在高divergence候选上施加由token surprise构成的罚分，其他候选保留原评分。[CoCoA的受限门控](https://arxiv.org/html/2602.09486v1)改变的是selector，hidden-state一致不验证事实。alpha=0的候选搜索已经有收益，强罚分又会以更多拒答损失信息；总体与非拒答子集需要分账，不能用幸存者分数补回被拒内容。额外候选、隐状态读取、阈值搜索及judge都付费，未测服务协议不授free compute或SLO。门控漂移、拒答代价或质量回归时，保留原score、固定候选加独立verifier，不让内部agreement签发正确性。 <!-- source-family:SF-2026-ARXIV-2602-09486 -->
-
-候选 selection 还可以明确选择后的分布，而不只报告较高 reward。对有限 response support 上独立采自同一 base 的 n 个候选，在每个 reward/λ 上加独立 exponential noise 后取最大，得到的是目标 reward-tilted 分布与残余分布的有限-n mixture；n 有限时不能直接叫精确 tilted sampling。若 noisy score 越过真实 reward 上界导出的阈值，则 hit 分支恰好具有 tilted law；按独立随机顺序扫描并取第一个 hit，可利用 exponential overshoot 的 memorylessness 提前结束评分，无 hit 时仍需完成候选评分与选择。
-
-这些权限依赖有限 support、独立样本/噪声、真实 score 上界与固定评分规则，不是任意 judge threshold 的提前停止保证。加入截断的 draft–target likelihood ratio 会改变目标，更多候选只能缩小有限-n误差，不能消掉 clipping bias；另加 reward gate 或 base fallback 也不自动继承前面的 sampling law。候选若已全部预生成，提前退出省的是 target/reward 评分而非这些生成；受限实验的 token-compute估计与每步墙钟也有不同分母。support、上界或成本不可靠时保留完整候选评价、标准 BoN/target sampling，正确性仍由独立 verifier 验收，不用分布定理证明所有任务质量或免费提速。 [必要机制与反证](https://arxiv.org/html/2609.21899v1)。<!-- source-family:SF-2026-ARXIV-2609-21899 -->
-
-逐 token 温度与完整 sequence 的 power 分布也不是同一个对象。将每个 prefix 的条件概率局部取幂并归一化，会引入随 prefix 变化的归一常数；它不能单独产生按完整路径概率取幂的目标。一个有限粒子分支仍以局部 powered proposal 生成 token，再用增量 importance weight 修正路径，按 ESS 触发祖先重采样。该 proposal 可消除当前 token 选择带来的增量权重方差，却不能消除不同 prefix 路径之间的退化。<!-- source-family:SF-2026-ARXIV-2602-10273 -->
-
-重采样必须同时重排 prefix、KV、weight 与完成状态；EOS 吸收规则和最大长度截断也定义实际支持。[Power-SMC 的有限对照](https://arxiv.org/html/2602.10273v1)不授有限粒子为精确、独立的全目标样本，较高 batch 利用率也不是总 token-evaluations 减少。粒子复制、缓存驻留、ancestor identity 与评价都要计费；权重退化、资源不足或 support 不合适时，普通低温/Top-P、较小候选集合与外部 verifier 仍合理。
-
-若多条reasoning trajectory可导向同一答案，目标还应明确是完整路径还是答案边缘分布。设m(a)=Σ_z p(z,a)，先求和再取m(a)^K，与Σ_z p(z,a)^K不相同：前者允许多个中等概率的路径共同支撑答案，后者分别强化每条路径。整数K可用独立latent traces扩张来表示这一目标，但这只是目标分布的恒等式，不使有限组轨迹或局部decoder自动成为精确采样器；这里的a也是规定的answer string，不是经oracle认证的全部语义等价答案。
-
-[Marginal Sharpening的受限近似](https://arxiv.org/html/2605.28142v1#S3)保留各组的prefix weights，却在下一token的局部评分中把未来continuation normalizer当共同因子丢弃，因而不能把目标恒等与实际解码等同。多组trace的KV、每token多次forward、EOS与长度截断都付费；有限数学/代码对照中majority仍可更好，特定power baseline的超时差不授总成本普适优势。目标、支持或近似误差不合适时，保留原采样、固定预算的self-consistency与独立verifier，不用分布变尖替代任务正确性验收。<!-- source-family:SF-2026-ARXIV-2605-28142 -->
-
-Sequence power 目标也可由有限步 MH 逼近；此时每次 accept/reject 确定下一状态，天然形成串行依赖。若后续 suffix proposal 所需 prefix 已经确定，可先批量生成若干未来决策分支，再沿原 MH 规则走实际路径；未满足 prefix 条件的请求延后，保留其随机输入而非重抽，未走到的分支只消耗资源。这种预取改变执行顺序，不改变每个已提交 transition 的 proposal 和 acceptance；预测可分配预取预算，却不能删除可能结果或替代精确接受规则。[PreSTO 的受限单 GPU/固定长度实验](https://arxiv.org/html/2610.13171v1)只测 model-call 时间，有限 MH 仍不等已经达到 power 目标；废分支、KV 和更大 batch 成本必须另计，收益不足时保留串行 MH 或普通采样。<!-- source-family:SF-2026-ARXIV-2610-13171 -->
-
-这里还要区分三种对象：单条 trajectory 的概率、归一化 answer 的总概率质量，以及有限样本真正覆盖到多少种可用 reasoning path。对 token 分布做全局 power sharpening，可能提高正确答案的理论总质量，却同时压低若干中等概率但互补的正确路径；当最终答案依赖 self-consistency 聚合时，有限样本反而更容易集中到相关错误 mode。因而分布变尖不是单调的质量开关，deformation 参数应按任务与 selection rule 校准，并同时观察 answer accuracy 与 path support。
-
-这条分支以更复杂的 query-local 校准换取更好的 coverage/selection 配合；单样本、分布近单峰或没有轨迹聚合时，低温或普通 Top-P 仍更简单。`arXiv:2608.14420v1` 在作者受测模型与 reasoning benchmarks 上给出固定 exponent 的反例，最高下降 18.5 个百分点，但不证明所有 verifier、search pipeline 或 workload 都有相同失效。
-
-<!-- source-family:SF-2026-ARXIV-2608-14420 -->
-
-多个已训练forward policy也不能每步固定权重平均后，就声称终止对象服从同权重reward mixture。在共享DAG、非负reward和准确component分布/partition下，一条分支按state reaching mass，以v_i u_i(s)/Σ_j v_j u_j(s)混合forward transition；它将局部选择权重与终止目标接起来。[必要线性组成条件](https://arxiv.org/html/2602.21565v1)只在β=1且flows/partition正确时支持精确目标；各component partition估计误差会改变相对权重，不能仅称全局rescale，nonlinear distortion也不保证全support为常数。Training-free只指新composition，base bank训练、每步多模型求值和reaching-state估计仍计费；toy控制不能升为生产SLO。估计失准或费用不合算时保留单policy、直接终止对象mixture或重新训练，正确性仍由独立verifier负责。<!-- source-family:SF-2026-ARXIV-2602-21565 -->
+一致性只有在正确候选具有正支持、映射确实耦合正确性且错误概率结构满足相应条件时，才可能改善接受后的可靠性；它不能从零正确质量创造答案，局部严格改善句也不能无条件迁移。原受限理论的均值比较依赖有效解类/映射、非零归一量与正确扰动相对错误扰动较小，不证明每题或自动变换皆胜。实际程序只在LLM生成的有限输入上测试，还涉及undefined、timeout和容忍规则，不能继承全称程序验证的soundness；高选择后准确率也须同时报答题覆盖/误拒答，而非只报获准子群。全部原题/变换候选、枚举、逆映射、测试与搜索/人工核验都付费；多解支持不全、状态/副作用不符纯函数前提、映射或检验不可信时，保原候选与独立测试/verifier、固定小N或Unknown，不从跨变换自洽批准程序正确、免费多样性或开放任务安全。<!-- source-family:SF-2025-ARXIV-2511-12288 -->
 
 ### 提前评价前缀，决定哪些路径值得完成
 
 单条轨迹的 feedback controller 调节继续探索或尽快提交；预算分给多条轨迹后，还需要决定哪些前缀值得支付剩余生成成本。外部 verifier 可以读取文本，接口清晰且不要求修改生成模型，但会重新编码前缀并增加独立模型成本。能读取内部状态时，一个替代分支先由冻结的 generator 生成多条前缀并保留其 KV，再在每个前缀的临时评分分支中追加专用 query token，只在这一步启用评价 adapter 与分类头。评分结束即丢弃临时分支，保留下来的轨迹从原来的前缀状态恢复生成；评价 token 和 adapter 派生状态不成为 base continuation 的已提交前缀。这里的分数估计“给定当前模型、前缀和采样规则后完成正确的概率”，可以用多次 continuation 的成功率训练，却不是证明轨迹逻辑有效的 verifier。
 
 这种状态隔离用新增评分参数、Monte Carlo 监督构造与一次局部 forward，换取少完成一些低价值路径；它没有使评分和训练免费。固定前缀长度会在识别错误的可靠性与已经支付的生成成本之间取舍，错误剪枝还可能删掉后续能自行修正的路径。验收应分别记录初始路径数、保留数、前缀长度、selected-path 平均正确率与最终 query-level success，并把 check、临时 cache、恢复与吞吐影响计入总预算；分数较好、评分时延较低不等于端到端成本一定更低。现有证据支持若干数学、逻辑和受限工具任务的单阶段过滤，不证明经验保留率拟合跨任务普适、attention 图揭示必要推理机制或生产 tail SLO。无法访问内部状态、评价 adapter 漂移或剩余预算不足时，随机保留、固定宽度完成与独立文本 verifier 仍是共存路径。[受限状态隔离与评价证据](https://arxiv.org/html/2604.16029v1)
+
+不愿另训带正确性标签的评分器、且允许白盒读取时，还可以让同题多条候选的内部集合互作选择参照：按固定层、位置与阈值提取活跃神经元，跨token合成集合，再用集合相似度提出代表候选。先让每条路径生成一段prefix、只完成被选路径，是另一条削减剩余生成的接口；它不是零生成就预知答案，也不同于临时query token上的有标签correctness head。模型、神经元坐标/贡献定义、逐token与跨层阈值、prefix长度和聚合规则共同定义sensor身份，共识只描述当前候选人口，不能自行取得事实或最终acceptance权限。
+
+[白盒集合共识的受限对照](https://arxiv.org/html/2510.26277v1)支持将开放文本的词面匹配换成内部选择信号，但同题样本仍可能共享错误，MinAct或集合近邻也有任务反退；相关图与较高同意度不证明正确性可完整读出。相对完成所有候选少生成很多token，也不等相对随机单条、固定小宽度或外部verifier净省：全部prefix/prefill与KV、activation采集和存储、集合比较/选参、续写和独立质量回归都需计账。空集合、并列、无有效簇或输入分布改变时须保明确回退；贡献定义或质量/成本资格未闭时，保随机/固定宽度、已有评分器与独立verifier，不照录未闭的聚类公式或由token节省签发等质量墙时加速。<!-- source-family:SF-2025-ARXIV-2510-26277 -->
+
+前缀启发式也可以来自两个弱模型的差异，而不读取强模型内部的正确性head：在同一prompt与已提交前缀上，分别求弱aligned与其reference模型的累计log probability之差，用它给强模型提出的有限chunk分支打分。树搜索可用强模型的生成prior与entropy调节探索，并向上保留已见最大分数；这改变的是预算投向，不使entropy成为弱模型误差或答案正确率，也不使max backup取得全树最优权限。两弱模型必须对同一文本计算各自概率，不能跨tokenizer直接相减未对齐的token坐标。
+
+[受限弱proxy搜索](https://arxiv.org/html/2511.11518v1#S3)的Alg1使用log差，但正文终局式另写log之比，二者可反转排序；此处只解释前者这一明确算法分支，不替原实验补实现一致性。有限候选支持、极值/长度偏差和不完整terminal回退须独立核验，弱强模型的比例假设也不能由局部RM收益认证。双弱模型驻留、所有树节点生成/评分/KV、调参、终局选择与独立内容回归均计费；proxy漂移、终止或净预算不合时，保普通固定宽度、独立采样加可信verifier与完整输出，不由training-free、更多探索或较高RM分批准真实安全、无损质量和服务净速。<!-- source-family:SF-2025-ARXIV-2511-11518 -->
 
 ### 从候选集合到选择状态
 
@@ -561,6 +598,11 @@ candidate set and normalized answers
 
 若分布单峰、样本太少、component 交换，或 temperature、模型和任务发生变化，局部 mixture 会退化；同一个模型产生轨迹又报告 confidence 时，两者还共享校准盲点。因此 majority vote 在答案可规范化且错误较分散时仍然有效，pointwise/pairwise selector 在绝对簇结构不稳定时仍合理，独立 executable verifier 才能把 selection evidence 提升为 acceptance evidence。
 
+对显式有限候选，pointwise选择还可以只读取每项的二值判断，再由布尔模式控制下一步：恰有一个True就选它，多True时只对这些项继续比较或在预算尽后做子集MCQ，全False时保原候选重试或退回原MCQ。这把候选提出与选择状态分开，也暴露了没有唯一判断的情况；但True仍是当前模型的代理，唯一肯定可能指向错项，剪掉真项后也不能由更小集合恢复。一个[受限视觉选择分支](https://arxiv.org/html/2511.10983v1#S3)的实验只做一轮逐项判断再fallback，不把声明的多轮规则当已测收益；没有合法候选时须另报缺支持，而不能让选择器凭空补出答案。
+
+将不确定判False会同时改变误报与漏报，并不是可校准的正确性阈值；即使每个二值问题看起来更简单，组合选择也不保证优于原MCQ。理想posterior的argmax等价与实际hard-T/F消费者是两份协议，判定相关性和fallback所在的条件人口都须另验。显式网格、检测框或选项格式本身也会改变输入，需分别比较候选支持、逐项判定与最终交付，不能把路径内自检冒充同一候选算法。全部proposal/渲染、每项视觉读取、fallback和独立原输入验收均付费；候选、判断或净质量/预算不稳时，保原MCQ、较宽集合或外部verifier/拒答，不由少项、唯一True或training-free批准真值、无损和低时延。
+<!-- source-family:SF-2025-ARXIV-2511-10983 -->
+
 候选频率也可先成为reward排序的支持门，而不直接决定多数答案：从同一生成分布取得候选，按已声明的答案身份计频，先丢掉经验频率过低者，再由RM选至多k个不同项组成提交集合。[受限筛后集合选择](https://arxiv.org/html/2510.03199v1)把support与偏好排序分开，不把高频当真值，也不等交付单一最佳答案；全空或不足k时须保明确的回退/拒答，而非补造固定集合。理论所需原分布RM误差、最优答案正支持与覆盖量不由这份样本自证，依赖未知最优频率的阈值和联合渐近结论也不批准有限N逐次不退。文本等价分组、同答案各轨迹的reward均值与固定答案评分是不同人口，应共同保存规范化、阈值、N/k、generator/RM和实际判分范围，独立验最终交付的正确性。全部候选生成、逐轨迹评分、聚组/去重、选参和后续消费均付费，不能由筛后项少宣称省去了已做判分；支持、RM或预算失配时，保原多数/已验selector、可信verifier或拒答，不以更大采样数和集合中最高代理分签发可靠答案。<!-- source-family:SF-2025-ARXIV-2510-03199 -->
 
 候选若先产生视觉 cues、再消费 cues 推理，还可把两阶段的文本 uncertainty 分开：以各段高 entropy tokens 提议局部过滤，再按两段读数及其相对变化聚合答案，而不是用整条 trace 的单一 confidence 覆盖 producer 和 consumer。这里读取的是文字生成概率，不是视觉 grounding 真值；阶段边界、warmup population、阈值与停止规则都需绑定，删掉 cue 可能让后续答案看似更自信却失去依据。[受限两阶段 selector](https://arxiv.org/html/2602.12916v1)的比较还预生成完整 traces，保留 token 数下降不能直接等同实际少做了 producer 计算或改善 tail latency；在线节省必须连同 warmup、工具、已完成与已取消生成一起计账。信号失配、视觉证据冲突或预算不足时，保留完整候选、普通 voting 或外部 verifier，不让阶段 proxy 替代 acceptance。<!-- source-family:SF-2026-ARXIV-2602-12916 -->
@@ -574,6 +616,17 @@ candidate set and normalized answers
 聚合单位还可从整条候选缩小到对齐片段：先按word顺序寻找多份回答的公共anchor，在anchor间对局部替代表述作语义归组，以节点/边的出现频率保存一份partial-order图，再让解码器按阈值选片段、拼接并润色，或定位分歧后核查和重新生成。[这条受限共识图分支](https://arxiv.org/html/2510.03527v1#S3)改变的是候选到交付文本的中间表示，不是比较整条回答的pairwise图；频率只来自当前同模型样本池，不是独立证据或事实概率。把subset视为等价、以最长路径代表一组表述，可能把少数候选才有的事实带入共同段落；有序对齐也不认证指代和跨片段逻辑保持，局部核查更可能漏掉共同错。最终重新生成的答案须作为新产物验收，不能继承原候选的通过标签，也不再受“只从原候选挑一条”的pass上界约束。原候选、对齐/归组与代表规则、选择阈值、局部检查和新旧文本身份应共同保留；初始多样本、两两比较、构图、润色/重生成及独立事实与完整性核验都计费，少一部分判分token不等全链省费。归组、连贯或证据支持不可靠时，保留原回答、普通vote/selector与外部验证或拒答，不由更高局部共识批准真实知识覆盖和可靠解释。
 
 <!-- source-family:SF-2025-ARXIV-2510-03527 -->
+
+候选已经生成后，选择器还可分别读取整条链和链后答案，而不只按多数票或单个answer score排序。一条[受限组合评分](https://arxiv.org/html/2508.21787v1#S2)先累加生成链的token logprob，再在完整链后追加明确取答案的提示，对已抽取答案计算条件logprob，将两项相加；链项按长度归一则改变长短轨迹的选择压力。这是候选ranking heuristic，不是同一原始joint分布的直接MAP，更不使高likelihood认证每步推理或最终事实正确。Tokenizer、prompt/答案边界、概率来自raw还是过滤后分布、评分模型及长度规则须共同固定，不同evaluator的分数也不能自行共用概率尺度。更多采样或加入链分数仍可能退步，已知正确样本定义的回看“高峰”不能作为部署阈值；全候选生成、追加取答案、重评分/缓存与驻留费均计入，不从少几条候选批准净提速。接口不提供所需概率、目标域排序不稳或独立质量未过时，保留原候选、普通多数/已验selector与外部verifier或拒答，不让组合分数取得答案真值或提前停止权。
+<!-- source-family:SF-2025-ARXIV-2508-21787 -->
+
+连续形状输出需要先声明怎样算“同一候选”，再投多数票：把轨迹重采样为弧长点列，用允许的几何warp和配准距离聚类，再从最大簇选medoid；prototype与允许warp共同定义这个形状家族，不是prompt语义真值。若warp本身也从同批生成猜测，过窄会拆开正确样本，过宽会把错误形状并入共识。[受限trajectory self-consistency](https://arxiv.org/html/2603.29301v1)的多数/层级选择因此各需正确mode支持和好坏簇分离条件，不能由稳定多数认证运动意图或物理可行。有限模板/单prototype人口、ICP近似及阈值限制等价关系，scale变化也不保原距离误差；十九次生成与单次直接输出不是等预算。采样、配准、candidate warps和两两比较全部付费，mode或等价条件不可信时保留原候选、固定已知warp、单路/外部语义与几何检查，不从最大簇批准正确执行。<!-- source-family:SF-2026-ARXIV-2603-29301 -->
+
+缺少可投票的规范答案时，selector还可用候选长度作廉价代理，而不另训judge。[Shortest-answer selection的受限实验](https://arxiv.org/html/2510.21067v1#S3)在代码等任务比较先生成多答再取最短，支持长度与部分错误模式的局部关联，不证明短答更真或所有任务单调受益；代码仍须执行测试，长度也依tokenizer、格式和截断规则。全部候选已经生成，最终输出短不能抹去其余生成费；只有实际并发、生成速率与终止契约满足时，先完成即可停止其他分支的运行策略才可能减少等待，不能从离线最短选择自动继承。长度/质量关联消失、正确候选被截断或测试不充分时，保原selector、完整候选预算与独立任务verifier，不由低长度代替正确性判断。
+
+<!-- source-family:SF-2025-ARXIV-2510-21067 -->
+
+候选已经生成之后，选择器也可利用中间层与最终层的不一致，只在高divergence候选上施加由token surprise构成的罚分，其他候选保留原评分。[CoCoA的受限门控](https://arxiv.org/html/2602.09486v1)改变的是selector，hidden-state一致不验证事实。alpha=0的候选搜索已经有收益，强罚分又会以更多拒答损失信息；总体与非拒答子集需要分账，不能用幸存者分数补回被拒内容。额外候选、隐状态读取、阈值搜索及judge都付费，未测服务协议不授free compute或SLO。门控漂移、拒答代价或质量回归时，保留原score、固定候选加独立verifier，不让内部agreement签发正确性。 <!-- source-family:SF-2026-ARXIV-2602-09486 -->
 
 ### Selector 也要先证明“正确性信号可读”
 
@@ -619,6 +672,62 @@ majority under diverse errors
 
 当多条采样轨迹的错误近似独立时，多数票是便宜的 selector；一旦同一模型反复落入稳定但错误的 reasoning basin，票数只测到自洽密度。此时 selection owner 可以在多数证据上叠加一个有界外部证据修正：只有可审计信号足够强才改变排序，信号弱时保留原决定或交给 verifier。收益是避免微弱、噪声证据任意翻转结果；代价是额外 evidence acquisition 与校准，失败模式则是 evidence source 同样相关或被污染。低风险、错误近似独立的任务仍可使用多数票。exact-v1 只在论文测试的数学任务、三个模型族与证据构造中支持这条分支，不证明它是开放域 truth oracle。<!-- source-family:SF-2026-ARXIV-2605-26172 -->
 
+### 选择目标与选择后分布
+
+讨论选择器是否“最优”之前，还要规定交付目标：最大化数值 reward 的期望，与提高相对参考回答的胜率，不是同一个优化问题。胜率只依赖成对排序，平局计半胜；对 reward 作保序变换可以保留排序，却改变数值期望。因而不能把某种期望 reward 下的次优性直接搬到胜率目标。对固定 prompt、独立采自同一参考 policy 的候选，可分别用参考分布上的成对排序误差衡量 selector，以及目标相对参考分布的 density-ratio 尾部衡量覆盖难度；前者小不等于数值 reward 已校准，后者大意味着目标偏爱的答案仍很难被采到。[受限理论分析](https://arxiv.org/html/2603.05739v1#S3)给出调好 N 的 BoN 在此 sample-and-evaluate 模型中的胜率 regret 界，并在非原子参考分布上给出匹配至对数因子的最坏情形下界；它不证明每个任务、任意自适应搜索或部署费用下 BoN 都最优。<!-- source-family:SF-2026-ARXIV-2603-05739 -->
+
+这一目标变化仍没有消除过度选择：扩大 N 会同时改善覆盖、增加选中 reward 代理错误尾部的机会。一条受限替代分支用独立的正则参数 M 限制选择分布偏离参考的尾部，把采样规模与偏移强度分开；其胜率 regret 上界由覆盖尾部、M 倍成对误差和随 N 衰减的有限采样项组成。固定 M 时最后一项下降，不等于每个有限实例的实际胜率必然单调上升，也不是事实正确性或无 reward hacking 的生产保证。M 仍需校准，过于保守会放弃有价值的稀有答案，全部生成与评价也继续付费；无需这类保守控制、参考覆盖不足或误差条件不可信时，调好预算的普通 BoN、明确执行的 verifier 与拒答仍是合理分支。<!-- source-family:SF-2026-ARXIV-2603-05739 -->
+
+固定偏移强度又留下一个问题：同一选择规则面对不同 prompt 时，代理 reward 的尾部形状可能不同，过度选择与过度保守的代价也不同。一条有限候选上的替代分支先将代理分数归一到 `[0,1]`，用高分候选距上界的 gap 估计右尾，再把尾部估计值 κ̂ 与校准尺度 κ₀ 映射为 `α = 1 + κ̂/(κ̂+κ₀)`；候选权重取 `[1+(α−1)r/λ]^(1/(α−1))` 后归一并随机选择，接近 α=1 时使用指数极限。这改变的是已经生成候选的 selection 分布，不是重新训练模型，也不是继续扩大 N。它尝试让每个 prompt 自己的代理分数形状调节偏移，却不能由“尾部较重”推断高分答案更真实；代理的形状与代理相对真值的误差仍是两个对象。<!-- source-family:SF-2026-ARXIV-2603-06797 -->
+
+[受限尾部自适应实验](https://arxiv.org/html/2603.06797v1#S4)可以支持这种启发式选择分支，不能把所列权重自动称为原文正则目标的精确最优解：其目标、附录尺度与归一化推导存在冲突。有限候选下尾部估计会抖动，满分端点及过小候选集还需要显式数值保护；校准集、归一规则、κ₀、λ 和 reward model 都属于策略身份。复用同一候选池的 bootstrap 也不是独立生成实验，第二个 reward model 不等人类真值。全部候选生成、评分、排序与校准继续付费；未经独立校准、多峰误差明显或无法保护端点时，回退固定强度、普通 BoN 与独立 verifier，不宣称普遍免 reward hacking 或端到端提速。<!-- source-family:SF-2026-ARXIV-2603-06797 -->
+
+候选 selection 还可以明确选择后的分布，而不只报告较高 reward。对有限 response support 上独立采自同一 base 的 n 个候选，在每个 reward/λ 上加独立 exponential noise 后取最大，得到的是目标 reward-tilted 分布与残余分布的有限-n mixture；n 有限时不能直接叫精确 tilted sampling。若 noisy score 越过真实 reward 上界导出的阈值，则 hit 分支恰好具有 tilted law；按独立随机顺序扫描并取第一个 hit，可利用 exponential overshoot 的 memorylessness 提前结束评分，无 hit 时仍需完成候选评分与选择。
+
+这些权限依赖有限 support、独立样本/噪声、真实 score 上界与固定评分规则，不是任意 judge threshold 的提前停止保证。加入截断的 draft–target likelihood ratio 会改变目标，更多候选只能缩小有限-n误差，不能消掉 clipping bias；另加 reward gate 或 base fallback 也不自动继承前面的 sampling law。候选若已全部预生成，提前退出省的是 target/reward 评分而非这些生成；受限实验的 token-compute估计与每步墙钟也有不同分母。support、上界或成本不可靠时保留完整候选评价、标准 BoN/target sampling，正确性仍由独立 verifier 验收，不用分布定理证明所有任务质量或免费提速。 [必要机制与反证](https://arxiv.org/html/2609.21899v1)。<!-- source-family:SF-2026-ARXIV-2609-21899 -->
+
+若reasoning-step候选来自多支drafter，重采样还须保存“哪支分布能生成这条候选”，不能把同样reward直接当同分布样本。给各proposal分配对该候选非负且和为一的MIS权重，并让零support支的权重为零，才满足将单支覆盖放宽为union覆盖的点态条件；这不是完整sampler的充分条件，还须有限候选权重非负有限、总权重为正，原文未给全零normalizer处理。固定各支等量样本时，mixture-denominator的balance选择只最小化一项KL上界，二阶矩或χ²为无穷时界也可无信息，不保证实际KL、任务正确率或动态allocation最优。[受限多draft分析](https://arxiv.org/html/2610.33368v1#S3)中uniform权重仍需每支覆盖，balance还要对每条候选计算所有proposal likelihood；选后另加低reward fallback会改变policy，不能自动继承纯MIS law。全部起草、驻留、base/PRM与跨proposal评分付费，固定总样本不等固定计算；权重、support或净预算不合时，保已验单drafter、base sampling与独立verifier，不从ensemble或上界批准exact tilted law、无reward hacking和净加速。<!-- source-family:SF-2026-ARXIV-2610-33368 -->
+
+逐 token 温度与完整 sequence 的 power 分布也不是同一个对象。将每个 prefix 的条件概率局部取幂并归一化，会引入随 prefix 变化的归一常数；它不能单独产生按完整路径概率取幂的目标。一个有限粒子分支仍以局部 powered proposal 生成 token，再用增量 importance weight 修正路径，按 ESS 触发祖先重采样。该 proposal 可消除当前 token 选择带来的增量权重方差，却不能消除不同 prefix 路径之间的退化。<!-- source-family:SF-2026-ARXIV-2602-10273 -->
+
+具体说，固定完整路径 `x=(x_1,...,x_L)`（包含约定的终止事件），取 `beta>0`，令 `Z_beta(prefix)=sum_v p(v|prefix)^beta`。局部温度 `tau=1/beta` 产生 `q_local(x)=p(x)^beta / product_t Z_beta(x_<t)`；完整路径 power 目标却是 `q_seq(x)=p(x)^beta / sum_y p(y)^beta`。前者的分母随所走前缀变化，后者对全部完整路径共用一个分母，这就是需要路径权重修正的原因；两者还必须采用同一 EOS、最大长度与支持约定才能比较。
+
+重采样必须同时重排 prefix、KV、weight 与完成状态；EOS 吸收规则和最大长度截断也定义实际支持。[Power-SMC 的有限对照](https://arxiv.org/html/2602.10273v1)不授有限粒子为精确、独立的全目标样本，较高 batch 利用率也不是总 token-evaluations 减少。粒子复制、缓存驻留、ancestor identity 与评价都要计费；权重退化、资源不足或 support 不合适时，普通低温/Top-P、较小候选集合与外部 verifier 仍合理。
+
+若多条reasoning trajectory可导向同一答案，目标还应明确是完整路径还是答案边缘分布。设m(a)=Σ_z p(z,a)，先求和再取m(a)^K，与Σ_z p(z,a)^K不相同：前者允许多个中等概率的路径共同支撑答案，后者分别强化每条路径。整数K可用独立latent traces扩张来表示这一目标，但这只是目标分布的恒等式，不使有限组轨迹或局部decoder自动成为精确采样器；这里的a也是规定的answer string，不是经oracle认证的全部语义等价答案。
+
+[Marginal Sharpening的受限近似](https://arxiv.org/html/2605.28142v1#S3)保留各组的prefix weights，却在下一token的局部评分中把未来continuation normalizer当共同因子丢弃，因而不能把目标恒等与实际解码等同。多组trace的KV、每token多次forward、EOS与长度截断都付费；有限数学/代码对照中majority仍可更好，特定power baseline的超时差不授总成本普适优势。目标、支持或近似误差不合适时，保留原采样、固定预算的self-consistency与独立verifier，不用分布变尖替代任务正确性验收。<!-- source-family:SF-2026-ARXIV-2605-28142 -->
+
+Sequence power 目标也可由有限步 MH 逼近；此时每次 accept/reject 确定下一状态，天然形成串行依赖。若后续 suffix proposal 所需 prefix 已经确定，可先批量生成若干未来决策分支，再沿原 MH 规则走实际路径；未满足 prefix 条件的请求延后，保留其随机输入而非重抽，未走到的分支只消耗资源。这种预取改变执行顺序，不改变每个已提交 transition 的 proposal 和 acceptance；预测可分配预取预算，却不能删除可能结果或替代精确接受规则。[PreSTO 的受限单 GPU/固定长度实验](https://arxiv.org/html/2610.13171v1)只测 model-call 时间，有限 MH 仍不等已经达到 power 目标；废分支、KV 和更大 batch 成本必须另计，收益不足时保留串行 MH 或普通采样。<!-- source-family:SF-2026-ARXIV-2610-13171 -->
+
+这里还要区分三种对象：单条 trajectory 的概率、归一化 answer 的总概率质量，以及有限样本真正覆盖到多少种可用 reasoning path。对 token 分布做全局 power sharpening，可能提高正确答案的理论总质量，却同时压低若干中等概率但互补的正确路径；当最终答案依赖 self-consistency 聚合时，有限样本反而更容易集中到相关错误 mode。因而分布变尖不是单调的质量开关，deformation 参数应按任务与 selection rule 校准，并同时观察 answer accuracy 与 path support。
+
+这条分支以更复杂的 query-local 校准换取更好的 coverage/selection 配合；单样本、分布近单峰或没有轨迹聚合时，低温或普通 Top-P 仍更简单。`arXiv:2608.14420v1` 在作者受测模型与 reasoning benchmarks 上给出固定 exponent 的反例，最高下降 18.5 个百分点，但不证明所有 verifier、search pipeline 或 workload 都有相同失效。
+
+<!-- source-family:SF-2026-ARXIV-2608-14420 -->
+
+多个已训练forward policy也不能每步固定权重平均后，就声称终止对象服从同权重reward mixture。在共享DAG、非负reward和准确component分布/partition下，一条分支按state reaching mass，以v_i u_i(s)/Σ_j v_j u_j(s)混合forward transition；它将局部选择权重与终止目标接起来。[必要线性组成条件](https://arxiv.org/html/2602.21565v1)只在β=1且flows/partition正确时支持精确目标；各component partition估计误差会改变相对权重，不能仅称全局rescale，nonlinear distortion也不保证全support为常数。Training-free只指新composition，base bank训练、每步多模型求值和reaching-state估计仍计费；toy控制不能升为生产SLO。估计失准或费用不合算时保留单policy、直接终止对象mixture或重新训练，正确性仍由独立verifier负责。<!-- source-family:SF-2026-ARXIV-2602-21565 -->
+
+### 何时追加候选与调用裁决
+
+候选数量固定时，仍可决定是否额外调用裁决器：每步先生成 N 个动作，按语义等价聚类得到投票分布，再用 entropy 或前两名 margin 提议是否再投入一次选择；不调用裁决器时保留多数票。这把生成预算与 selection 预算分开，但分歧只能描述本次采样和聚类，低熵也可能一致错，裁决器与生成器使用同一模型也不形成独立真值。[有限 Agent 动作对照](https://arxiv.org/html/2602.12276v1)支持这一条件分支，不支持冲突表格中的统一节省比例或全服务延迟保证。N 次生成、语义去重、阈值校准和裁决均计费，误合并动作或误覆盖共识还会损害结果；信号漂移、成本不合算时保留固定多数票与独立 verifier，实际动作仍接受原 tool/controller 验收。<!-- source-family:SF-2026-ARXIV-2602-12276 -->
+
+若目标是已生成回答中最高的reward减去追加采样费，停止对象又不同于多数票是否稳定：在固定prompt、同一生成分布与相同单次成本下，可根据已见reward估计继续抽样的价值，最高reward达到fair-cap阈值才停。未知分布时，一条[受限自适应分支](https://arxiv.org/html/2510.01394v1#S4)先拟合exp(reward)的右尾，以该prompt的高分位benchmark把reward变成有界效用，再估计停止阈值；这让不同prompt的数值尺度不再直接共用一个绝对分数，但尾部分布族、最小样本、benchmark与成本比都成为策略身份。所谓acceptance rate仍是reward启发的proxy，不是实测用户接受或正确率；理论需要有效的anytime上界，不能从经验tail fit与不断重估benchmark直接继承任意分布保证。缓存回答重排中的较少调用也不证明在线时延或完整预算降低；预采、所有生成/RM评分、尾部估计与阈值求解均计费，回答长度变化还会破坏固定单次成本假设。tail失配、代理质量或净费用不合时，保留已验固定N、原选择器与独立verifier，不让停止阈值取得答案验收权。
+
+<!-- source-family:SF-2025-ARXIV-2510-01394 -->
+
+追加候选的停止建议也可以只读取已经得到的答案计数，而不训练内部状态分类器：先固定答案规范化和同一生成分布，用带未见类别质量的后验近似估计当前众数能否保持领先，再在证据阈值或外层预算处停止。[Best-of-infinity的受限分支](https://arxiv.org/html/2509.21091v1)把状态从一个票差扩成已见类别计数、未见支持先验及停止规则，但估稳分布众数不等找到真答案，近似Bayes factor阈值也不是未经校准的有限样本错误率。若每次先随机选择生成模型，混合权重、各模型采样/答案映射和驻留成本都属于同一策略；用带gold的离线回答池估概率、优化权重，不能冒充未知新题上无标签最优，重复池内抽样也不增加独立人口。应分开验众数恢复、独立答案正确性与全部费用，并保留不可解析/未见答案、tie、后验Monte Carlo误差和低票差未停的情况；删掉失败解析后更省样本不代表原请求收益。全部预采/标签、权重求解、多模型加载与切换、追加生成/后验计算和独立核验均计费；错误众数、接口或人口漂移、预算用尽时，保固定小N、可信verifier及Unknown，不由更强答案一致性批准事实或服务SLO。
+
+<!-- source-family:SF-2025-ARXIV-2509-21091 -->
+
+并行采样前还可从同一prompt的内部activation预测是否值得继续追加候选，而不先支付大量probe回答；这种classifier把困难度标签的生成与阈值校准移到离线。[ACT-SC的受限数学对照](https://arxiv.org/html/2602.09438v1)仍需新dataset的阈值和通过率标签，不是无校准停止保证；不同adaptive方法采用不同停止标准和采样预算，AIME等切片还能退步。须分别核最终选中正确率、调用数与误停，并计入白盒读取、标签采样、训练和迁移校准；局部秒数不授端到端SLO。内部接口不可得或错误停止成本过高时，保留固定SC预算、普通EOS与外部verifier。 <!-- source-family:SF-2026-ARXIV-2602-09438 -->
+
+追加多少候选还可以等首条轨迹完成后再决定。先付一次完整 greedy 推理与答案，再从各句的选项条件概率、熵、变化量和词汇统计形成序列，由单独训练的判别器估计这条答案的可靠性；分数越过阈值时保留原答案，否则才追加多路径生成与聚合。[completed-trace 的受限机制](https://arxiv.org/html/2603.08999v1#S3)以每个基座模型自己的判别器支持这一分支。它改变的是后续采样预算，不缩短已经完成的首条轨迹，也不使概率趋势或文字风格成为正确性真值；全轨迹统计与非因果 attention 不能直接充当生成中的提前停止器。
+<!-- source-family:SF-2026-ARXIV-2603-08999 -->
+
+不重训判别器也不等于无需目标域校准：[有限迁移对照](https://arxiv.org/html/2603.08999v1#S5)仍用新数据集验证答案选择阈值，较少生成 token 与未显著的准确率差异不证明所有任务非劣或完整推理更快。首条 greedy、每句选项评分、特征抽取与判别、训练/标注/阈值搜索，以及被触发的全部候选和聚合都要计入预算。模型、选项形式、题型或概率接口改变后须重新验收；白盒信号不可得、校准不足或误接受代价过高时，保留原单路、固定 self-consistency 预算和独立 verifier，不由高 confidence 自签答案正确。
+<!-- source-family:SF-2026-ARXIV-2603-08999 -->
+
 ### 统一核算生成、筛选与选择的预算
 
 Parallel sampling 的预算也不能只写“调用次数”。完整 contract 至少包括各候选的 prompt/prefill
@@ -627,7 +736,12 @@ Parallel sampling 的预算也不能只写“调用次数”。完整 contract �
 风险和 selector 不可靠时仍更合理；majority 在可规范化且错误相对独立时仍很有效；pairwise graph 是
 当绝对评分困难、又无法承受全量两两比较时出现的中间设计，而不是它们的单向替代。
 
+预算判断也可以不在每个请求上先付齐多次采样，再计算一致性。[Self-Calibration v1](https://arxiv.org/html/2503.00031v1#S3)离线按最终答案分组，用同一模型给各响应的置信度计算答案组占全候选的置信质量，将它作为一致性监督；在线则对已生成的一条响应读出置信，用来决定是否追加候选或作为投票权重。这与判断当前前缀和同一条长轨迹末答是否一致不同。多个答案可以一致地错，平均 responses/query 既不是单请求 cap，也不是等墙钟。离线造样和训练、额外置信读出及继续采样均计费；代理漂移或预算失配时，保硬 cap、固定小批或独立 verifier，不以高置信批准答案正确。<!-- source-family:SF-2025-ARXIV-2503-00031 -->
+
 多候选也不一定需要逐条重做相同概率前向：对非自回归语音分支，可共享一次CTC逐frame概率，采样并collapse成候选，再经mask/CMLM修订与多轮采样，以候选互作pseudo-reference的平均负WER选expected utility最大者。[受限NAR-MBR对照](https://arxiv.org/html/2606.17537v1#S3)共享的是概率生产，不是候选修订、抽样/缓存或二次pair评分，pseudo-reference也不是真实转录。裁共同prefix/suffix可保edit distance，但WER仍用原reference长度，不能把裁短后的分母混入。更多轮或样本并非总改善选择，encoder与decoder架构差异也未被同参数量消除。全部编码、CMLM/样本状态、CPU效用与完整转录回归均付费，固定局部测时不授服务并发/SLO；噪声、候选支持或总预算失配时，保留greedy/单样本、较小固定池与可信参考核验，不由并行概率或更多自洽候选批准正确率与普遍加速。<!-- source-family:SF-2026-ARXIV-2606-17537 -->
+
+候选若是一份错误标注，“没有错误”也是合法结果，utility就不能只继承普通非空字符串相似：按严重度数量计分会忽略位置，character-F1遇空支持又可能把所有非空候选同判最低。[MBR-ESD的有限分支](https://arxiv.org/html/2512.07540v1#S5)改用逐字符严重度向量与归一L1差软化匹配，再按同模型support平均选择；这改变的是标注位置/严重度的取舍，不使自产支持成为人工posterior或软指标成为真实质量。句/系统排序指标与逐对utility不是同一消费者，同一SoftF1作优化及最终评价也有量尺偏向，须另验原人工标注/其他指标，保留更多候选和某些分项反退。还可把离线池最高/最低utility变成偏好对，付DPO训练让部署greedy近似原selector；在线少候选是计算位置改变，不等生命周期免费或所有模型同费更优。全部采样/失败解析、两两utility、标签/偏好制备、训练/参照与独立新域回归均付费，空串/重叠严重度和parse未齐处不补通用recipe。支持、效用或摊销不合时，保greedy/已验小池、原人工量尺与可信核验，不由高似然、空span软分或蒸馏同榜批准标注真值、全metric获益和净延迟保证。
+<!-- source-family:SF-2025-ARXIV-2512-07540 -->
 
 决定把下一批候选给谁，还要把“总共可能获得多少收益”与“当前池再扩一次还能获得多少收益”拆开。固定生成器、selector和评价量尺，令Q(n)为大小n候选池下选出答案的平均评价质量，可用多次嵌套候选子集估计 `Q(n+b)−Q(n)`，而不是只按原问题的entropy分配；起始不确定性较高可能对应较大总潜力，却不告诉系统当前是否已接近这份有限池的饱和。候选已出现后，语义多样性或最优selector分数随扩池的变化，是另一组依赖当前集合的诊断输入，不与起始entropy互换。
 
@@ -648,6 +762,17 @@ Parallel sampling 的预算也不能只写“调用次数”。完整 contract �
 
 前面的 penalty 与 grammar mask 已足以定义单步选择，但更强的输出要求会暴露三个不同缺口：前缀是否合法、能否在预算内完成，以及完成后的内容是否正确。下面先处理可形式化的输出空间，再检查格式条件怎样改变内容，最后划清风险控制与接受证据的边界。这些条件分支不要求同时启用。
 
+### 词法与风险支持集
+
+负词法约束还须声明在什么粒度认定违规：预先把与禁词词干互为前缀的子词都mask，执行简单，却可能把只是共享片段的合法词也封死；另一分支等完整surface word出现后再作词形匹配，违规时退回该word起始位置，保留该位置已拒token的mask并重新生成。[受限Italian Taboo对照](https://arxiv.org/html/2607.00601v1#S3.SS2)据此区分全局静态ban与带回溯状态的在线约束，不意味着有限词表必有合法续写，完整word判定、位置mask与前缀/KV回退仍须一致；回溯、重新前向和失败尝试都付费。词法通过还要另验任务传意：仅对目标first-token的judge top-k不是完整答案命中，人类口头交互与模型静态单轮也不是同一预算；representation steering条件没有同样的显式禁词prompt，不能由差分断言概念已擦除或语义完全保留。应保存禁词/形态规则、检查粒度、重试/停止与完整输出，另验有效描述和target leak；语言、可行支持或净质量失配时，保显式prompt、较宽已验grammar与有限重试/澄清，不让零禁词违规替整个交流任务签字。<!-- source-family:SF-2026-ARXIV-2607-00601 -->
+
+候选删减也可能由学得的语言线索触发，而不来自确定grammar：冻结base，先用norm调整后的候选自蒸馏文字系统标签，再让hidden-state gate按当前分数与历史标签提议mask。[LCG的受限分支](https://arxiv.org/html/2510.17555v1)把软诊断接到硬支持集删除，因此gate错一次就可能让原本合法token不可达；script family不等语言，更不等当前语义应使用哪种语言。Symbols、低资源与低置信例外、合法code-switch及与top-k/top-p的处理顺序须明确，不能把norm当作全部混淆原因。Gate训练、逐token读取/候选处理及所有语言、代码和切换场景回归均计费，冻结base不保原输出law或任务分数；局部干预也确实会压低自然切换并损害代码成功。分类、支持或效用失配时，关闭gate、保更宽候选与原processor配置，不让较少语言混淆签发保义、全语言覆盖或安全解码。
+<!-- source-family:SF-2025-ARXIV-2510-17555 -->
+
+生成约束还可以比较提交前后的同一评价量，而不只屏蔽固定词或按风险分数调强度：给定当前prefix的h，只允许使新h不低于当前值某个非负比例的续写；在原分布对允许集有正质量时，按原概率条件化才是这个固定支持内最小KL的分布。[一条受限的CBF解码分支](https://arxiv.org/html/2511.03121v1#S3)进一步比较逐token与H-token块末检查，但classifier对未完文本的读数不是真实安全，初始可行、允许支持和每次实际提交都须独立确认。收足K个合格候选不同于只检查原topK，不足K/空支持时不能继续归一；从base随机收集候选后再按base概率重抽，又引入出现频数的二次加权，不能继承单次条件采样的law或KL资格。块末合格也不保证块内每个prefix合格，应共同保存h/model版本、检查与commit粒度、候选multiset、概率处理及停止/回退规则。有限情感生成中的零代理违规不认证事实、真实安全或全部用途，较强约束仍可损害自然度并显著增时；全部候选生成/丢弃、classifier、排序/KV与独立任务和风险回归均付费。评价支持、可行性或预算不合时，保更窄已验解码、明确defer与外部policy/人工核验，不由可附加filter、较高h或块末通过批准无限可行与安全生成。
+
+<!-- source-family:SF-2025-ARXIV-2511-03121 -->
+
 ### 大型有限输出集合适合专用 Trie Automaton
 
 当合法输出是一个很大的有限集合时，通用 grammar 每步解析会重复计算，而 trie 可以把共享前缀编成紧凑 automaton，只允许仍可到达某个合法叶子的 token。它以预处理时间和内存换取稳定 decode；集合频繁变化、语义约束开放或 tokenizer 不一致时，专用结构的维护成本会超过收益，应回退通用 constrained decoding 或后置验证。
@@ -664,9 +789,14 @@ Parallel sampling 的预算也不能只写“调用次数”。完整 contract �
 一个前缀仍可扩展为合法输出，只说明没有进入死路；它可能距离 accepting state 太远，最终在 token budget 用尽时截断。带栈约束的解码可以同时维护 PDA reachability 与 distance-to-acceptance，在接近预算时优先选择可完成路径。这样提高结构完成的 soundness，却增加预处理、beam 状态与运行开销，也不能表达所有语义约束；自由文本仍需后置验证。
 <!-- source-family: arxiv:2608.28229v1; semantic-body-binding: constrained-decoding-distance-to-acceptance -->
 
+如果输出不是从左到右生长，而是已有多个固定片段、模型可任选缺口填入 token，只检查已经填好的左前缀就不够。可以先用一个自动机表示保留所有固定片段的补全空间，再问它与目标文法是否有交集；只在仍有合法补全时接受该位置的更新。[受限的多缺口对照](https://arxiv.org/html/2508.10111v1#S3)说明这种可行性还取决于缺口模型：允许任意长填充时，交集非空不代表剩余 mask 上放得下。对已结束的输出仍须验语法和内容，必要时区分另用文法求出的补全与模型采样。自动机构建、交集检查和失败补救都计费；能按前缀提交时仍可保较简单的前缀 parser，预算或文法支持不能闭合时保后置验证或明确失败，不以暂时可扩展批准最终输出。
+<!-- source-family:SF-2025-ARXIV-2508-10111; exact-version: arXiv:2508.10111v1; daily-trace: papers/2025/08/16/README.md -->
+
 ### Stateful Exact Conditioning 是有限状态约束的条件分支
 
 保证最终合法，仍不意味着按照原模型在所有合法完整序列上的条件分布抽样。只有应用需要这个更强分布语义时，才值得承担全局条件化的状态与计算成本。
+
+设两条首步分支A、B原概率各0.5，都存在合法后缀，但从A继续最终合法的概率只有0.1，从B则是1。只检查“仍有合法后缀”的mask会保留两者各0.5；若按完整合法事件条件化，首步A却应只有 `0.5*0.1/(0.5*0.1+0.5*1)=1/11`。差别正是未来接受质量：一般需要 `p(next|prefix)·P(最终合法|prefix+next)`，而不只是把后一项替成0/1可达标记。
 
 Rejection sampling 或生成后 repair 在约束稀疏、状态难形式化时最通用，却可能反复产生无效前缀。若约束能编译为冻结、可判定的有限状态 validator，且模型对 prefix 的依赖也能被足够小的状态精确汇总，可以把二者做 product construction，并在可计算未来接受概率质量的条件下精确条件化。合法性 soundness 与保持原模型在合法完整序列上的条件概率是不同保证；仅屏蔽当前非法 token，并不自动实现后者。多个约束会使 product state 乘法增长，模型状态自身也可能无法压缩到可处理规模；约束过大、动态或模型无法满足这些计算条件时，应回退 grammar mask、rejection 或生成后验证，不能把局部 validator 当作开放语义正确性证明。
 
@@ -748,6 +878,16 @@ Grammar mask 只约束候选是否合法；要求模型同时解题并输出特�
 
 Sampling kernel 可以在 GPU 或 CPU 执行，是否成为瓶颈取决于 vocabulary、batch、约束复杂度和数据传输。本章不进入 scheduler 层。
 
+### 缩小候选读出会先改变分布
+
+上面的完整 softmax 是目标分布，不要求每种实现都先形成完整 logits。若为了减小词表头的读取量，先按簇抽取一个候选集合，再只对集合内 token 归一化，就必须区分“每个 token 都有机会入选”与“仍按原分布抽样”。令 `S` 为随机候选集合，最终边缘分布是 `q(t|h)=E_S[q(t|h,S)]`；全词表非零支持并不单独保证它等于 dense softmax。Greedy 检索遗漏最高分 token，或随机集合改变归一化分母，都会改变 next-token 的决策语义。<!-- source-family:SF-2026-ARXIV-2603-14591 -->
+
+这是一条以离线簇索引、候选读取与近似误差换资源的分支，不是 top-k/top-p 的等价实现。[受限词表头实验](https://arxiv.org/html/2603.14591v1)只在已披露模型、batch1 RTX3500Ada 条件下显示任务均值与端到端延迟取舍；head 加速不能代替完整模型收益，概率任务的 Monte-Carlo 估计与零概率修补也不是精确 likelihood。需要原分布、严格复现、罕见 token 覆盖或大 batch 吞吐时，应保留 dense 路径，或另作分布误差与实际成本验收。
+
+抽样结果若不是精确onehot，而是若干相邻坐标的混合，词表顺序也会进入下一步的语义载荷：可按embedding邻近性重新排坐标，再以低阶多项式压低残余混合，最后仍由对应embedding表消费。[受限近似采样分支](https://arxiv.org/html/2510.12343v1#S3)要求采样坐标、token ID映射与表行一起绑定，不能只改一个数组顺序。其实际实验为plaintext，不是密文执行、隐私部署或HE净速证明；honest-but-curious也不覆盖恶意参与方。邻近cosine不是所有语义的metric保证，未闭多项式/误差式不补完整recipe，额外LoRA改变分布亦须分账。全词表两两比较/重排、适配、后处理及加密执行的独立验证都计费；映射、质量或实际加密费用不合时保精确onehot/普通采样及可信映射，不由较低邻居误差批准原分布不变、内容保真或机密性。
+
+<!-- source-family:SF-2025-ARXIV-2510-12343 -->
+
 ### 保持分布不变，也可以改变 Logits 的物化边界
 
 经典路径先写出完整 `[B,V]` logits，再执行 temperature、mask、normalization 与 sampling。它最容易
@@ -760,6 +900,8 @@ Sampling kernel 可以在 GPU 或 CPU 执行，是否成为瓶颈取决于 vocab
 group probability mass 做层次采样。只要 mask、temperature、RNG 与归并保持同一数学分布，这改变的是
 执行计划而不是模型 sampling policy。
 
+验证 RNG 还要看噪声的上尾。由均匀样本 `U` 生成 Gumbel 扰动 `-log(-log U)` 时，生成器只能输出小于 1 的有限精度值，其最大值给扰动设了上界。[一组固定模型的数值对照](https://arxiv.org/html/2409.02908v1#S5.SS2)只改随机数精度或在较高精度下重现上尾截断，观察到高概率类别被进一步偏好。做归约的精度与生成噪声的精度各有作用，提高前者无法补回采样器从未生成的尾部。替换 kernel 时应以相同 logits、掩码和温度分别比对普通与长尾偏斜分布，重点看低概率类别能否以目标频率被抽中。可接受误差由业务和测试预算决定，未通过时保留已经验证的 categorical 路径。<!-- source-family:SF-2024-ARXIV-2409-02908 -->
+
 代价是 processor order、RNG determinism、shard identity 与 kernel layout 被更紧地耦合；需要完整
 logprobs、复杂 grammar、不可融合 processor、跨重试可复现或高 batch GEMM 占优时，物化 logits 仍更
 简单。某一 revision 的 kernel speedup 不能外推到不同 vocabulary、batch、hardware 或 processor chain。
@@ -770,7 +912,7 @@ logprobs、复杂 grammar、不可融合 processor、跨重试可复现或高 ba
 进入 preference optimization，[第 44 章](../part-05-inference-system/44-decode.md)说明在线 Decode 怎样执行 token 决策，
 [第 48 章](../part-05-inference-system/48-speculative-decoding.md)则要求 exact speculative decoding 保持同一 target sampling 分布。
 
-[第24章](../part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)拥有另一条分支：当生成状态允许 masked refinement 或 retroactive editing 时，sampler 不只选择“下一个 token”，还要选择哪些 provisional positions 可修改、何时 commit。该分支可能改变输出分布；只有带正确 acceptance rule 的 speculative verification 才能声称保持 target distribution。
+[第24章](../part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)拥有另一条分支：当生成状态允许 masked refinement 或 retroactive editing 时，sampler 不只选择“下一个 token”，还要选择哪些 provisional positions 可修改、何时 commit。允许修改不代表仍在抽取原来的自回归分布；[第48章](../part-05-inference-system/48-speculative-decoding.md)的 exact 分支要专门证明接受、拒绝与补采样共同保持给定 target distribution。
 
 到这里，第 11～20 章的顺序主干已经闭合：文本变成 token ids，ids 变成带位置的 hidden states，Transformer 产生 logits 与 KV state，Sampling 选择 token 并把它追加回前缀。接下来的[第 21 章](./21-moe.md)和[第 22 章](./22-long-context.md)不是 Sampling 之后的新步骤，而是回到这条主干内部，分别讨论参数容量和序列容量怎样扩展。
 
@@ -798,7 +940,27 @@ Sampling 将模型给出的条件分布变成一条实际 token 轨迹。Greedy 
 
 这些选择会在自回归循环中持续改变后续状态，因此必须与模型、prompt、seed、停止条件和 Evaluation 一起版本化。Sampling 控制能力如何表达，不创造模型没有的能力。
 
+到这里，一个生成步已经闭合。[第21章](./21-moe.md)回到 FFN 问如何增加可用参数容量，[第22章](./22-long-context.md)回到位置、Attention 与 KV 问如何增加可用序列容量；都不是采样后新增的执行步骤。
+
 ## Review notes
+
+- `SF-2025-ARXIV-2507-05056`：Daily 2025-07-09，精确 v1 §3–5、表 3–4/18，2+1+2=5；只采用四支持差分与方差门控，保噪声/空条件非因果、质量反退及四路全费。写前及实际写后记录见[当日交接](../../papers/2025/07/_sources/daily-20250709/AUTHOR_HANDOFF_20261122.md)。
+
+- `SF-2025-ARXIV-2507-03704` — Tesla，Daily2025-07-09窗July8；R29 exact-v1§3.1～3.3/4/T2/7/A1～3/B1必要复用，2+1+2=5，R104 actualowner仅early/final JSD→next-token alpha时钟深入。保6k/4k PCA/AMC选bucket、8response平均Pass1非Pass8、QwQ持平/constant退与全费；不采当前token补算/JSD真实难度/零额外算量，未核源码复现。完整PRE/SAVE/全自读/solePOST后到。
+
+- `SF-2026-ARXIV-2606-31484` — Daily2026-07-02补Jul01；exact-v1 §3/4setup与主表/5.1/6，2+2+2=6；只先seed选择fork再续采-v-生成后剪枝。保2048/top10/m1/n32/五seed、DeepSeek GPQA/Phi反退、confidence heuristic及seed/cache/全费；不采跨backend普遍速度/无损。writer必要/root R28与完整PRE已核，SAVE/selfread/POST以本日actual层，未跑runtime。
+
+- `SF-2025-ARXIV-2511-10983` — Maxwell，Daily2025-11-18补Nov17；[BinaryVerification exact-v1](https://arxiv.org/html/2511.10983v1)§3–6/表1–6必要，2+1+2=5，仅有限候选的zero/one/many二值消费者/MCQ退路gap深入。保retry0实测、proposal支持/空集缺层、certainty双误差、理想posterior与hard-T/F分责及p.99反例、Maze非同resolver/150题8次相关与全部proposal/判定/fallback费用；不采理论普遍净增、真实visual oracle/全VLM泛化或SLO。未核图像素/部署实现/推理复现，完整PRE/真实SAVE/fullselfread/same solePOST以后到真实层计，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-11518` — Daily2025-11-18补Nov17；exact-v1 §2–4/Eq1–12/Alg1、AppA.3–5/B.1–3必要，2+1+2=5，双弱proxy树内消费的具体gap加深。只Alg1 log差/strong entropy探索/max backup分责，保Eq10 log比排序冲突、有限支持/terminal回退、条件power假设与RM非truth、预算未匹配/局部反退和全费；不采同实现实验归因、全局最优/完整recipe或SLO。未核代码/复现；完整PRE/root精确位/实际SAVE/fullselfread/同sole实际POST以后到canonical为准。
+
+- `SF-2025-ARXIV-2511-09345` — Daily2025-11-14补Nov13；exact-v1§2–5/T1/AppA必要，2+2+2=6，64短答案probe→长SC预算差额深入。保加权类entropy非真值/经验阈值和逐model/data搜N、A10080GB/vLLM/CUDA12.4/precision未披及质量/token反退与全费，不采普遍adaptive优势/线上SLO，未核代码/复现。reader R10首次必要；PRE/SAVE/fullselfread/sole实际POST仅本日canonical真实层。
+
+- `SF-2026-ARXIV-2606-25354` — Daily2026-06-26补Jun25；[exact-v1](https://arxiv.org/html/2606.25354v1)§3/Eq1、4.3、5/T1/7及A1–A4.1必要，原2+1+2=5。仅grow/route likelihood、复用与tree-trie multiplicity分责；保post-correct probe资格、L1/L2与Pass32反退、8H100/64sample非训练seed与全费，不授完整GRPO clipped配方、原LM law、全局规划或净SLO。未全synthetic/AppB、代码/原图像素或复现；root R78原稿PRE后真实SAVE并完整新增/直接两肩/本人注自读，待指定唯一非writer actualPOST，不预I/DAY。
+
+- `SF-2025-ARXIV-2510-26697` — Daily2025-11-01补Oct31；消费Halley R136 exact-v1 §2–3/5/App6–8/Eq1–4/T1–7首次必要，2+2+2=6，仅参考CE训softnucleus T/P head-v-实际采样law深入。保P低于topprob的归一相消/梯度区间、soft非通常hardnucleus、T/P有效域/eps未闭、mask/DFT混杂、表均值与passk反退、oracle非全局及全部费用。不采处处可导/无延迟/全控制，未二读Methods/像素/源码或复现；PRE/SAVE/selfread/actualPOST只实际后到层。
+
+- `SF-2025-ARXIV-2510-26277` — Daily2025-11-01补Oct31；消费Halley R95 exact-v1 §3–5/Eq1–6/T1–3/A–C/F2–10文字首次必要，2+1+2=5，仅无标签白盒集合共识→prefix代表选择/停其余续写差额深入。保top64/跨层top500非无阈值、SwiGLU贡献/DBSCAN印式与empty/tie未闭、内部一致非truth、MinAct/code与GPQA反退、64条32token已付费及相对全64token账非随机单条净费；全activation/KV/比较/选参/续写与独立回归费。未二读Methods/图像素/源码或复现；PRE/SAVE/selfread/actualPOST仅本日canonical真实层。
 
 - `SF-2025-ARXIV-2510-22475` - Daily2025-10-29补Oct28；[exact-v1](https://arxiv.org/html/2510.22475v1)，必要方法/支持/直接反侧见本日EVIDENCE或sole reader记录。新增同prefix条件logit聚合与标量confidence反例；不把persona当独立证据，也不照录其权重公式为概率混合。 未核实现或复现；PRE/真实SAVE/自读/actualPOST仅本日canonical后到记录，不由本注预签。
 
@@ -983,3 +1145,38 @@ https://arxiv.org/html/2604.03616v1 — §3–7、Table 5、Appendix G/I。六�
 - `SF-2025-ARXIV-2510-21067`：Daily2025-10-28补Oct27；exact-v1必要层、2+1+2=5，R14通过。仅无规范投票答案时的长度代理与全部候选费用，非短即真或实测净延迟；未核实现/复现，完整PRE/SAVE/自读/solePOST按本日实际层。
 
 - `SF-2025-ARXIV-2510-21150`：Daily2025-10-28补Oct27；R18必要/R25实际gap，2+1+2=5。仅字符串到语义选项的分布接口，保hash/独立性/T0条件和token全费；未核实现/复现，完整PRE/SAVE/自读/solePOST据本日实际层。
+
+- `SF-2026-ARXIV-2610-33368` — Daily2026-10-28；[exact-v1](https://arxiv.org/html/2610.33368v1) R66独立准入/必要II/III/A/B/IV/V与日期通过，2+1+2=5，只多proposal合法点态support/finite bound。Author只核II-C/III-A–B拟采域及实际2609.21899→PowerSMC→marginal完整肩，不第三Methods。PRM r∈[0,R]/β>0、独立候选/已知概率与有限二阶矩条件保；balance只最小quadraticupper非真实KL，固定allocation推广不授动态counts最优。Canonical mi点态合法仍可产生全零W：相同fullsupport q，m1仅A取1/m2仅A外取1，X1落A外、X2落A事件两W皆0；原文未给处理，不私补，χ²∞界无信息。α=.5选后低tiltedreward fallback另改policy，不解决前述全零事件/继承纯MIS law。100MMLUPro+100MATH500、40steps/4096tokens，Math7Btarget+PRM、三1.5Bdrafter各L40S共3卡；sameN非samecompute、N3 crossq评分全付，dtype/batch/CI未完整披露。Comments July3 IT4LLM已核官方同title/JosephRowan仅program无正文link，精确title/author/IEEE有限查询未得更早稿；不以展示当正文、不宣称全球first，更早带公开日期正文到达时定点重开。DOI registered27 04:02:13Z/findable/arxiv.content/title联唯一v1Fri23 23:28:38闭arxiv事件BJT27。未核代码/全部前工作或复现；root仅授2609.21899后/PowerSMC前单段+本人注，actualPOST以后到REVIEW为准。
+
+- `SF-2025-ARXIV-2511-00432` — Daily2025-11-05补Nov04BJT；[G2 exact-v1](https://arxiv.org/html/2511.00432v1)§3–5/T1/T2/T4/T5/Limitations/A/B1必要，2+1+2=5，prior-answer双guide与base query分责真gap深入。保base entropy与正文符号差别、先guide后gate、CSS proxy/多KV全费、quality反退/Pass@N非selector；不采普适无损/生产SLO，未核代码/图像素/复现。完整PRE/SAVE/fullselfread/sole实际POST只本日canonical实际层，本注不预签。
+
+- `SF-2025-ARXIV-2511-04527` — Turing，Daily2025-11-08补Nov07；exact-v1 §2–4/A数据选择及图6caption，2+1+2=5，旧准入/R28日期必要有效，未来分支分布/可控度/hidden读出差额深入。保Bigelow先方法、topN/采样extractor、500+500方向/选层、4预选例/10AQuA token留出、持续非单点干预/全部费用；不授模型意识、真值或跨题校准，未核代码/图像素/复现。PRE/SAVE/fullselfread/sole实际POST只本日canonical，不预签。
+
+- SF-2025-ARXIV-2511-03121 — Faraday，Daily2025-11-07补Nov06；CBF exact-v1 I–V/Eq1–23/Alg1–2/T1–2/AppA–B必要，旧Ohm安全反侧复用，仅补新KL/多步与评价；旧2408.15625原滤波core及2024联合公告定点去重，2+1+2=5，MODEL-SAMPLING提交/取样law gap加深。保正mass/初始/分类资格、收K非检查K、无cap/空支持、随机multiset再权非原law、块末非全prefix、γ0/1窄纠及自然度/延迟反退与全费。不采完整recipe/真实安全/全用途或净速，未核像素代码运行复现；PRE/root精确位/SAVE/selfread/solePOST只本日canonical实际层，不预签。
+
+- `SF-2026-ARXIV-2611-04107` — Daily2026-11-05窗Nov04，2+1+2=5；消费nov05_independent_slice S51/S53唯一必要/actualowner/完整PRE，[exact-v1](https://arxiv.org/html/2611.04107v1)。作者亲读实际完整双肩接受；仅已授最小段，保停止压力/结构许可/语义验收分责，greedy同prompt条件、质量与遗漏退步、instruction主要收益、校准与服务全费。未核实现或复现；窄SAVE/fullselfread后sole actualPOST按后到真实记录，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-05650` — Daily2025-11-12补Nov11；BACo exact-v1 §2–6/T1–5/AppA/C2/D必要由same sole R26实际首备、writer消费，2+2+2=6，base/aligned角色与semanticunit/终止接口gap深入。保Llama/OLMo pair、group10/qualitydiversity proxies与归一drop、human120/kappa低、激进重复/早EOS及双前向KV全费；印式entropy/均值与混合归一未闭不照recipe，不授普遍多样性、安全/净速。未核代码/图像素/复现；PRE/实际SAVE/fullselfread/同sole实际POST仅后到真实层，不预签。
+
+- `SF-2025-ARXIV-2511-09292` — Daily2025-11-14补Nov13；exact-v1主方法/实验与A/B-C/D/F/G/H必要，2+2+2=6，R46首次必要消费，仅prior proposal-v-target绝对差/非primary漂移反馈接口深入，不借成熟KL闭式重评分。保λ同缩放非T达标/共同支持、Pearson非因果、停止/accept多口径及movingtarget/energy极限不等文本收敛、Llama2-7B/LoRAr8/A100/seed42与topic/毒性表口径反侧及全费；precision/长度/重复未披，不采完整最优/单调安全或免费hidden复用，未核代码/复现。PRE/窄位/SAVE/fullselfread/sole实际POST仅后到层。
+
+- `SF-2026-ARXIV-2607-00601` — Daily2026-07-03补Jul02；exact-v1 §3–6/A2必要，2+1+2=5，sole R31 Source。仅静态子词词干ban-v-完整word回溯/位置mask差额深入；保first-token metric/人机输入预算、SAE条件变化、未闭可行/停止与全部回溯费。未核代码/复现，不授概念删除或完整task success。same sole R33完整PRE通过、root指定窄位许可后真实SAVE/selfread，实际POST待same sole，不预I/DAY。
+
+- `SF-2025-ARXIV-2511-12288` — Popper，Daily2025-11-19补Nov18；exact-v1 S2.1/2.2/S3/S4.1/Prop4.2与A1/Ass5、S5.1–3/S6/S7/A3/Fig8及Fig11原像素，事前2+2+2=6/R370，Mill R374完整受限标准/具名零support反例。仅改变题语义但解类映射可核→跨题witness选择/拒答及多解枚举/集合逆消费差额深入；保Prop4.2严格句零支持反例，不否定正norm/Ass5下条件均值比较；有限输入/undefined与angelic阈值不继承全称soundness。GPT4o F1abs74.4低于76.6、Overall同64.5，GT拒答只本sample无correct，LCB11-v-AB21不补分母，全部变换/测试/枚举与回归费保。未currentv4技术/全案例/Lean机械证明、代码/生成程序运行，不授无条件信心或程序正确；完整PRE/真实SAVE/fullselfread/同sole实际POST以后到事实，不预签。
+
+- `SF-2026-ARXIV-2607-01179` — Daily2026-07-03补Jul02；2+2+2=6，exact-v1§2–4/6+unionbound短proof，same sole R80必要。仅marginal-preserving batch coupling/估计量joint资格差额深入；保RLOO support未闭、短输出/先筛难、stratified-v-lattice与全部费用，不授iid/无偏训练/全任务加速。未核全A/源码/复现；PRE/SAVE/POST依后到事实。
+
+- `SF-2026-ARXIV-2607-00570` — Jul03补Jul02，2+1+2=5，exact-v1 §3–6/C实际运行，soleR100必要有效。仅doc-support+localconfidence选条件差额；保rawlogitoffset、DocOnly反侧、syntheticcue、BF16支持时/可batch与n+1全费，未核代码复现/部署SLO。PRE/SAVE/POST依后到事实。
+- `SF-2026-ARXIV-2607-11089` — Daily2026-07-15补Jul14；2+1+2=5，exact-v1 §3–7/A及B具名短构造标准必要与withintrace continuationvalue-vcurrentcorrectness差额深入。保ratio反例非绝对性能/部署最优、印式terminalmass未补、末2层评价分支/base隔离与precompute4A100天数、forcedanswer/全费、AES自定/DRPOAIME反退和MATH文表冲突；不授无损/净墙钟或SLO，未核代码/复现。实际PRE/SAVE/selfread/sole POST以后到本日canonical计。
+
+- `SF-2025-ARXIV-2512-06938` — Daily2025-12-10补Dec09；R32 exact-v1 §3.2–6/Eq2–4/T1–5/§8必要标准层复用，2+1+2=5；当前Ch20长度/停止与Ch19/21已读，仅归一progress训练输入差额深入。保BART-L/1024input/V100/batch5、G-v-N额外目标长、950–1000桶19.8%超20%误差与质量反退；Nyquist动机非learned长度保证/不替RoPE，未核其它proof/实现/复现。完整PRE/实际SAVE/selfread/POST以后到事实。
+
+- `SF-2025-ARXIV-2512-06607` — Daily2025-12-10补Dec09；writer§18/R41 exact-v1 §2–4/Eq1–5/A2–3/B1–3标准必要，2+1+2=5；仅双小模型delta迁移到大模型logit消费者差额深入。保MUSE/金融294→41筛选、格式噪声、8bitA40/H100/greedy、rank75.09<77.94与全训练/逐token费，不采权重遗忘/真实金融收益；未核代码复现，PRE/SAVE/fullselfread/solePOST以后到事实。
+
+- `SF-2025-ARXIV-2512-06690` — Daily2025-12-10补Dec09；R35 exact-v1核心双流/训练/LongLaMP评价必要标准层复用，2+2+2=6；仅两模型response-conditioned reasoner/延迟latent消费者差额深入。保用户隔离/Qwen3B/4A100、teacherforcing-v-runtime/下标与hidden接口未闭、分项反退及全费；未核源码/实际并行部署，PRE/SAVE/fullselfread/solePOST以后到事实。
+
+- `SF-2025-ARXIV-2512-07461` — Daily2025-12-10补Dec09；soleR56 exact-v1 §2.2–2.5/Alg1–2/Eq3–6/§3/T2/§4.1/T3/4.6标准层有效复用，2+2+2=6；writer另PDF只首AB/定位页码，未冒独读Methods。仅训练可见图/position与部署fork-join预算差额深入，保同reward零分子/engine非运行证明/avg8与全费；不混旧SGLang固定版本，未核源码复现，PRE/SAVE/fullselfread/solePOST以后到事实。
+
+- `SF-2025-ARXIV-2512-07540` — Daily2025-12-10补Dec09；原2+1+2=5，writer§165/soleR287 exact-v1 §3.2/式1–3/§4.1/§5.1–5.2.3/式4–6/SoftP-R/§6.1–2/T2–3/§7.2–3/T5–6/§8.1–2/T8及明确AppendixC训练标准充分复用，writer§9已读/sole未读真实史分开。仅空span/utility粒度-vMBR与离线selector蒸馏consumer gap深入；保四model/MQM三方向/TopK10/T2/N、自产support-v真人与metricbias/F1和Acceq反退、110699偏好/70B/8H200/bf16/全费。不核7.1/7.4/A-B全proof/模板/像素/代码复现，不采普遍统优/免费去延迟，PRE/SAVE/自读/actualPOST依实际。
+
+- `SF-2025-ARXIV-2512-12895` — Daily2025-12-17补Dec16，3+1+2=6；§41/R58/R277标准六要素与§171 exact-v1§2/3–5/Prop1/A/T1/C必要层复用，仅不可辨CE质量稀释、跨访问相关误差与temperature逃环-v学习修复的owner gap深入。保完全混淆/等概率假设、85M合成图非真实全因果、无exploration少环仍chance/有exploration仍长、不同cap/重复门槛与Phi4反侧、margin改训练/未来fix未实现及全费；不采普遍必环/通用解环或短trace正确，未核全trace/后附录/实现运行，PRE/SAVE/fullselfread/solePOST依实际。

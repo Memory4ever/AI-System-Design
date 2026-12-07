@@ -3,7 +3,7 @@
 **Knowledge Tree:** Part VI AI Infrastructure：从工具到平台
 **Stable Knowledge Node ID:** `PLATFORM-COST`
 **Legacy Chapter:** Ch66
-**Status:** Draft
+**Status:** 本版定稿
 
 **Roadmap Intent:** GPU 成本、推理成本、训练成本和平台 ROI。
 
@@ -12,6 +12,8 @@
 AI 成本为什么不能只看 GPU 采购价或利用率？如何把训练、推理、闲置、失败和平台开销归因到有效结果？降低单 token 成本为什么可能让总成本上升？
 
 本章的核心判断是：**AI cost 是资源在时间上的占用与机会成本，必须在质量、可靠性和 SLO 约束下按可归属结果计算；脱离 outcome 的利用率或单价会驱动错误优化。**
+
+第67～69章给出观测与执行证据，本章先把它们转换为同一口径的账本，再判断一次训练或一次合格请求的代价。之后才比较共享分摊、容量和能源控制：能测到用量，不等于已有唯一公平价格；局部便宜，也不等于完整生命周期值得替换。
 
 ## 资源时间是共同底座
 
@@ -29,9 +31,17 @@ effective_rate
 
 共享设备、预留实例和自建集群没有天然“正确单价”。平台应记录采用的 rate model 与时间窗口，避免财务口径和工程口径暗中不同。
 
+上式各项要先折成同一种资源时间单位的价格，例如元/GPU·小时；按流量计价的网络不能把元/GB原数直接加进来。资源时间乘价格得到货币成本，功率对时间积分得到能量，再乘电价才是电费；已包含在租赁价里的电力不能重复结算。
+
+回到 R2 小流量窗口。若两方案都尝试 `100` 个符合入口条件的请求，原方案总成本 `100` 单位，`95` 个达到已声明的质量与 SLO；新方案总成本 `90`，但只有 `80` 个合格。那么每尝试请求虽从 `1` 降为 `0.9`，每合格结果却从 `100/95≈1.05` 增为 `90/80=1.125`。失败、重试与共享成本不能从分子移走；质量观测缺失也不能直接当合格。这个算例只说明口径，线上仍应同窗对照两种流量并由发布责任人裁决。
+
+若先看在线决策，用这个例子接[推理成本](#推理成本)、[有效利用率](#利用率与有效利用率)和[共享分摊](#showbackchargeback-与公平)；训练估算和不同资源定价分别回看。共享分摊要解释「按什么政策记给哪个租户」，不从某个 trace 推导唯一价格。
+
 ## 训练成本
 
 一次训练的成本不只包含成功 run：
+
+下面每项表示换算后的费用，不是把FLOPs、I/O字节和等待秒数直接相加；尚无价格时，应分别报告这些原始量。
 
 ```text
 training_cost
@@ -54,6 +64,26 @@ cost_to_quality_target
 ```
 
 后训练账本还应把共享阶段与分支费用分开：同一 pretraining/midtraining 可供多个 Think/Instruct 产物复用，不能各自重复计全额，也不能只报告最终成功分支而隐藏开发试验、数据生成与失败运行。在线 RL 则要把 rollout generator 与 trainer 分别计量；长回答使 trainer 等待时，低功率不表示整个训练便宜。[Olmo3 的生命周期账本](https://arxiv.org/html/2605.01158v1)给出这一反侧，但 generation 近似功率、实测 GPU 功率、IT multiplier/PUE 与碳水地域系数不是同一证据层，作者比例不应变成行业常数。测量窗口、共享分摊和估算假设增加维护成本；上游账本或系数不可得时逐项标 unknown，保留窄口径 final-run 与 marginal 成本，不拼出精确生命周期总数。<!-- source-family:SF-2026-ARXIV-2605-01158 -->
+
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-23546:start -->
+训练能耗不能只按参数量或 GPU-hours 估算；roofline 风格模型应把 model size、parallelism、hardware operating point、利用率与 wall-clock 联合到同一 measurement contract，并与质量边界一起报告。解析模型适合做规划 proxy，真实发布仍需设备功耗与端到端测量校准。
+<!-- semantic-body-binding:SF-2026-ARXIV-2606-23546:end -->
+
+### 成本分母要覆盖优化链，而不只看最终服务
+
+蒸馏后的 student serving 可能更省电，但 teacher generation、logit/materialization、student training 与 evaluation 已在
+上线前支付资源。如果只比较 student 单次请求，就会把成本转移误写成节能。Cost owner 应以同一 workload 和寿命假设记录
+完整 distillation lifecycle，并分别报告一次性与随请求增长的成本。它增加计量与摊销假设；teacher 产物可跨多个 student
+复用时必须声明分摊方式。lifetime、allocation 或 reuse 假设失效，或 upstream cost 无法取得时，lifecycle total 应标为
+Unknown 并分项报告，不能用缺失项补成一个精确总数；若问题明确限定为已经部署、上游投入已成为 sunk cost 的 student，
+marginal per-request serving cost 仍是合法的共存基线。现有证据限作者模型、任务和能耗仪器，不能外推为所有蒸馏都节能。
+
+一个明确的摊销例子是：替换方案先付100元，每个后续合格请求相对原服务节省0.002元，忽略折现和其它差额时，至少5万次请求才收回固定投入。若任务在1万次请求后结束，单位调用更便宜仍不足抵消投入；若质量降低使重试增加，分母和每次实际节省还须重新计算。这是决策算例，不是任何论文的部署收益。
+
+<!-- source-family:SF-2026-ARXIV-2605-13981 -->
+
+模型替换的固定投入还可推迟到运行流中确已出现可重复任务时：wrapper先收集请求/响应、提出任务，再搜索较小模型并蒸馏，用户接受后切换后续调用。[Poodle](https://arxiv.org/html/2512.05525v1#S3)把任务识别、候选资格与费用回收分成阶段，不让较低单价自行授权替换。有限IMDB示例的开发价/5000请求切换是模型假定，student准确率低于原模型；不同batch/长度的GPU计时不授同质量单次加速，十模型小样本搜索亦不证明百万模型规模。须保存任务/数据分布、质量阈值、接受与切换版本，并把收数、全部search/FT、双跑和迁移纳入摊销；原便宜服务会延长break-even。持续监控/energy优化仍是未来项，不冒已实现漂移保护。样本、质量或预计寿命失配时保原调用与显式重新验收，不由JIT名称或低推理价批准无损、净节能和生产SLO。
+<!-- source-family:SF-2025-ARXIV-2512-05525 -->
 
 ### Adaptation 不是单一路径，而是受预算约束的组合决策
 
@@ -85,32 +115,14 @@ classification tasks、给定模型 roster 与 A100 条件下的结果只证明�
 
 ## 推理成本
 
-### Agent Trajectory 的 Token 数必须折算为 State-dependent Work
-
-Tool-integrated reasoning 会在每次 tool pause 后携带更长 Context 继续执行；若 KV 不能跨 round 复用，历史 token
-会重复 Prefill，之后每个 Decode token 又在更长 KV 上工作。因此“总输入+输出 token”不能表示实际计算：
-
-```text
-sum over rounds(
-  newly prefetched or recomputed context work
-  + decode tokens × active KV length
-)
-+ tool / network / idle / coordination time
-```
-
-Prefill Token Equivalents 可以作为 analytical proxy，把 Context growth、cache reuse 与 tool schedule 统一到近似
-work unit；但系数依赖 model、hardware、precision、batch/concurrency、kernel、KV policy 和 lengths，不能当 latency
-或账单真值。短单轮、稳定 cache hit 或直接测量完备时，普通 token/accelerator-time 指标仍合理。平台应并列保存
-proxy、measured device time、wall-clock、tool cost 与 SLO，而不是用一个静态系数覆盖它们。
-
 在线成本应绑定 workload：
 
 ```text
 cost_per_request
-= allocated resource-time / completed requests
+= allocated resource cost / completed requests
 
 cost_per_output_token
-= allocated resource-time / generated output tokens
+= allocated resource cost / generated output tokens
 
 cost_per_good_request
 = total serving cost / requests meeting quality and SLO
@@ -118,12 +130,42 @@ cost_per_good_request
 
 只看 output token 会忽略 Prefill；只看 request 会忽略长度。应同时保留 prompt/output lengths、cache hit、model/quantization、hardware、concurrency 与 SLO。
 
+### Agent Trajectory 的 Token 数必须折算为 State-dependent Work
+
+Tool-integrated reasoning 会在每次 tool pause 后携带更长 Context 继续执行；若 KV 不能跨 round 复用，历史 token
+会重复 Prefill，之后每个 Decode token 又在更长 KV 上工作。因此“总输入+输出 token”不能表示实际计算：
+
+```text
+per-round accounting:
+  context work = newly prefetched or recomputed context work
+  decode attention proxy = decode tokens × active KV length
+  elapsed-time components = tool / network / idle / coordination time
+```
+
+这是逐轮分项账本，不是把工作量、Token交互计数和秒数直接相加。各项须先经对应执行模型换成同单位的work proxy或货币成本；有重叠的elapsed-time也不能直接相加当作端到端时延。随历史增长的乘积主要描述full-history Attention读取压力，不包含全部投影/FFN计算，窗口、稀疏或recurrent路径还须换用实际状态访问量。
+
+Prefill Token Equivalents 可以作为 analytical proxy，把 Context growth、cache reuse 与 tool schedule 统一到近似
+work unit；但系数依赖 model、hardware、precision、batch/concurrency、kernel、KV policy 和 lengths，不能当 latency
+或账单真值。短单轮、稳定 cache hit 或直接测量完备时，普通 token/accelerator-time 指标仍合理。平台应并列保存
+proxy、measured device time、wall-clock、tool cost 与 SLO，而不是用一个静态系数覆盖它们。
+
+Cache还会改变遥测字段的含义，而不只改变实际执行量。同一API的“输入”可能仅指新增未缓存tokens，另将cache creation与cache read分列；另一日志却可能给每轮完整逻辑输入，还有工具只能从可见文字重新估token。比较前必须先保存字段定义、是否互斥、tokenizer与模型/调用、缓存策略和测量窗口，再分别核逻辑输入、实际重算/驻留及按原价模型产生的账单，不能把一个较小的new-input字段直接放进另一系统的total-input列。
+
+[一项多位置代码修复研究](https://arxiv.org/html/2511.11012v1#S4.SS8)给出这种反侧：失败轨迹的新增输入可以更少，而cache写入、读取和输出反而更多，因此单字段下降并不证明失败更便宜。Cache读取也不等于重新执行全部Prefill，字段总和不自动成为GPU工作或总费用；应把所有成功/失败attempt、cache读写与保留、工具/编译/测试、等待和最终验收归到同一目标，另报通过既定质量条件的有效结果。原研究的字段和有限历史工作点不授权跨产品排名、通用失败倍率或生产预算；字段含糊、缺失或政策变化时，保各自窄口径与unknown，补同条件trace/资源实测，而不是用省略的缓存项或订阅价格拼出净省。
+<!-- source-family:SF-2025-ARXIV-2511-11012 -->
+
+要把“低价值 token”变成可执行的省费动作，还须区分事后标注与当时可得信息：看完结局才识别的 detour 不能直接交给在线裁剪器；可见 reasoning 的重复或 padding 标签也只提出候选，应固定任务、原生 harness 与可恢复状态，删去指定历史 span 后继续运行，分别验任务成功、后续动作分布与完整账单。[受限 Agent 轨迹干预](https://arxiv.org/html/2611.07238v1#S4)中，某些时间点删减不降均值，另一些首轮删除明显退步；有限动作文本距离也不认证副作用等价。在线删除再重生成还新增 judge、重采样与恢复费用，删除比例不是净省金额，较短轨迹亦可能降低成功率。Provider 的缓存读写/新增输入与不可见 thought 应分别保留；信息可见性、质量或净预算不合时，继续原轨迹、硬预算与独立 goal 验收，不让事后“浪费”标签自行授权压缩或认定失败成本可免。<!-- source-family:SF-2026-ARXIV-2611-07238 -->
+
+协作应用的成本还需两种不同消费者：native运行中，context与control规则会改变实际calls、输入和依赖；fixed-work replay则冻结已实现的payload/required edges，只改合法release或resource。[MAServeBench的受限合同](https://arxiv.org/html/2610.40293v1#S3)因此不把局部少tokens说成相同生成工作变快：length-locked仍自产tokens，token-locked注入原IDs，两者也不是同一质量实验，固定artifact不能继承新native语义。应在固定arrivals、独立低载deadline与所有attempt分母上读goodput，包含drain；TPS变高仍可deadline goodput接近零，删合法barrier不同于删除真实数据依赖。所测vLLM/vLLM-Ascend、BF16/TP1/单exposed accelerator与有限Qwen/设备组合的paired blocks，只支持这些application/原生probe，30bindings不授所有workload，multi-replica/PD/HBF仍讨论假说。Trace capture/重放、初态恢复、tools/delay/queue与全部硬件测量都计费；语义工作、SLO或依赖身份不匹配时保原native端到端验收与独立serving基准，不以fixed replay排名、平均TPS或一组lengths批准协作任务更有效或生产SLO。<!-- source-family:SF-2026-ARXIV-2610-40293 -->
+
 输出表示也会改变生成过程本身：把自由代码换成由固定runtime解释的短声明，省掉的是可见artifact，不保证省掉生成它之前的reasoning。应在相同任务与可观察语义条件下，分别核answer/reasoning/总token、首可见回答与完整生成时间，以及invalid后的全部validation/repair；可运行也不等内容正确。[受限动画格式对照](https://arxiv.org/html/2610.32129v1)中，部分模型为短声明多作推理，另一模型没有复现这种shift但推理原已占主导；关闭thinking虽快，质量却退步，不能把更短的invalid产物当等质量省费。陌生DSL、范例和表达能力仍是共同变化，未隔离唯一原因，也未验证训练熟悉后、streaming或缓存路径。文档/固定runtime维护、prompt处理、推理、回答、渲染和失败重试都进入成本；格式、质量或净收益不合时，保留熟悉的自由代码、已验runtime接口和原生成配置，不由短artifact、schema或一次valid签发更低成本与可靠性。
 <!-- source-family:SF-2026-ARXIV-2610-32129 -->
 
 [固定配置的局部decode能耗模型](https://arxiv.org/html/2610.28576v1#S3)还需把共享权重与私有历史分开计量：在dense、full-history前提下，令`T`为副本实际输出数、`S`为迭代数，则有效batch为`T/S`，而不是初始并发数；每输出的逻辑weight需求为`M_w/(T/S)`，KV需求为`K_KV×(按输出token加权的平均历史长度+1)`，其中`M_w`为权重逻辑bytes、`K_KV`为每历史token的KV逻辑bytes。两者与实际decode秒数/`T`可共同拟合GPU-board的局部能量响应，但logical bytes不是HBM实测量，拟合时间系数也不是独立测得的idle power。请求逐步离开时，应更新实际batch与token权重历史；跨model、precision、graph policy或topology要重验系数，MoE也不能把activated参数直接除以全batch。该模型不包含prefill、host或设施，采用已观察时间的局部预测不能冒充未执行配置的能耗、全服务节能或SLO保证；校准失效时仍回到同步实测与较粗资源分账。<!-- source-family:SF-2026-ARXIV-2610-28576 -->
 
 把文字提示渲染进图像，会同时改变计费单位与输入表示，不能用省去的text tokens单独认证省费。应比较被删除的文字费用、增加的image tokens/面积或tile费用、真实output差额与渲染开销，再按相同quality/SLO人口计算有效成本；只有固定output与匹配价模型下，输入两项才可直接相减。[受限视觉提示实验](https://arxiv.org/html/2604.02492v1#S3)在部分schema任务获益，却在另一些模型增加费用，字符敏感代码、空间与非英语切片也退步；选择后的最佳font/color配置不成为通用recipe。价模型、rendering与图像预处理、decoder、失败/重试均须随cost point记录；低账单不等较低物理计算或内容无损。可读性、总费用或任务质量回归时，保留原text+image接口与完整计费，而不是由少输入tokens批准迁移。<!-- source-family:SF-2026-ARXIV-2604-02492 -->
+
+先区分两种可能：图像使证据不可恢复，或证据虽可读，却让当前模型花更多 token 理解它。可以把同一图像转录回文字，再与图像直读和原文直读做成对比较。[受限光学压缩对照](https://arxiv.org/html/2611.30130v1#S3)中，Kimi-K3 在 QuALITY 上转录回读的推理长度接近原文，而图像直读更长；这排除了「不可恢复的信息损失足以解释全部增量」，并未证明 OCR 已保留全部语义或整条转录链更便宜。若先试图像、超预算再回文字，图像路径的已用 token 是沉没成本；按输入节省给它设上限只是止损线，线上还不知道两个分支各自剩余多少推理。论文的回退延迟由单并发实测流拼接，未计取消与重新发起，不能当成实际在线 SLO。输入、输出、质量和失败费用没有同负载对齐以前，保留直接文字路径。<!-- source-family:SF-2026-ARXIV-2611-30130 -->
 
 长度成本实验还必须记录输出上限：设潜在完成长度为 L、cap 为 C，实际统计通常只见到 min(L,C)。大量回答触及 cap，说明该配置下的资源压力，却不能识别 cap 以外的完整尾分布或未截断分位数；这是对测量条件的工程解释，不是由固定 5k-token 实验取得的无限尾部结论。Native token accounting、开放模型采样温度与闭源默认配置也要分别保留，不能把不同 decoder 的计数直接合成统一长度策略。<!-- source-family:SF-2026-ARXIV-2601-08490 -->
 
@@ -147,10 +189,14 @@ Per-token/per-request 适合单轮、边界明确的调用；Agent 为同一目�
 
 <!-- source-family:SF-2026-ARXIV-2605-22883 -->
 
+在成本读口上，模型选择也可以先消费同任务的质量/能量 profile，而不让名称或 likes 代替实测：离线记录配置，再按在线短 slot 的累计能量与移动估计提出当前可选模型，选择其中质量较高者。[GUIDE 的受限分支](https://arxiv.org/html/2512.01099v1#S4)是 soft 预算选择，不是硬 admission；平均能量不能预留每次实际支出，在途并发、idle、空集等待与 profile 漂移还会使窗口越限。原全程 resident 与逐次 load/unload 是不同费用边界，selector 的毫秒耗时不等完整任务 latency；各任务质量量纲也不能直接合成通用 accuracy/J。Profile/模型/precision、计量边界、slot/EMA 和选择权限须共同保存，全部 profiling/驻留、计量/分类/等待、调用及独立质量/总能量回归都计费；支持、热/SLO 或净预算失配时，保直接测量、较保守固定模型/预算并交实际 scheduler 限流，不由表称 stayed-under 或 Pareto 名称批准逐请求 hard cap、全任务互益和最优服务。<!-- source-family:SF-2025-ARXIV-2512-01099 -->
+
 分母明确后还需防止**只量 GPU、漏掉整机**。Agent 的工具等待和低并发阶段可能让 CPU、内存、主板与空闲基线占更大份额；把 GPU 遥测的 joules/token 直接当成完整服务能耗，会随工作流 phase 和批处理状态改变误差。测量应同步标记 load、prefill、decode、tool/idle 与成功/失败，分别保留 device 与 host 边界，再汇总到 goal lineage。整机计量增加时钟对齐和功率仪表成本，不能把 IPMI/NVML/RAPL 的估计视为外部电表真值；只比较同机 GPU kernel 时 device-only 仍可作局部指标。[单服务器实验](https://arxiv.org/html/2609.29707v1)展示这两种口径的差异，不支持跨硬件固定倍率。
 <!-- source-family:SF-2026-ARXIV-2609-29707 -->
 
 即使计量边界正确，短phase的归因还受三种异步节奏限制：sensor实际取得数据、driver发布缓存值、tool轮询读取。更频繁poll可能反复读同一值，reported power的延迟、上升/恢复与filter也会把邻phase混在一起；应先用有界负载刻画这些响应，再只在实际有稳态窗口时归因，过短region则保留较粗总量而不伪造kernel能耗。Counter可用时，邻接energy差除实际时间差提供该区间平均功率，不是恢复任意瞬时峰值的保证。[AMD GPU/APU的受限测量](https://arxiv.org/html/2604.06056v1#S3)支持这种cadence/attribution分账，APU共享rail还要求核CPU、memory与NIC边界；sensor表征、同步logging与校准都付费，字段/时钟或窗口不足时回退较长region与独立node/device总量，不把其HPL混精节能迁作LLM收益。<!-- source-family:SF-2026-ARXIV-2604-06056 -->
+
+多卡推理的能耗估计还须把通信等待与传输写进执行图，而不把单GPU算子估计按卡数相加：在实际TP同步点、PP跨stage边界和特定DP汇聚处插入独立模块，离线重复采样rank先后/等待及传输，再以跨卡统计、结构与执行特征预测各模块并聚合。[PIE-P的受限分支](https://arxiv.org/html/2512.12801v1#S4)提供此经验测量接口，不使拟合权成为能量守恒或唯一因果分解；DP独立副本未必有其终局AllGather，overlap/事件树必须跟随真实runtime。外表systemenergy与NVML GPUenergy是不同量，输入还含已观察时间/遥测，不能把offline训练称为任意新配置无需运行/零测量费。应共同保存硬件/拓扑、执行图与等待采样、外表对时/量尺、特征producer和按run/变体/family划分，另验真实新配置。共享module的重复样本不等独立新硬件，留family误差也高于已见配置；不同最高可行batch的时间/能耗图不证明同质量SLO节能。全部外表/遥测、重复profile、树与regressor/特征取得及独立全系统回归均费；事件、测量粒度或校准不足时，保直接整机/device分项实测、较粗资源分账和原配置，不由低平均MAPE、GPU数或更快推理批准跨硬件、真实省电与设施碳收益。<!-- source-family:SF-2025-ARXIV-2512-12801 -->
 
 限定 device 边界之后，能量的总测量与内部归因仍是两份证据。直接测长时间稳态 GPU 功率便于估算总量；若要判断哪类指令耗能，可同时运行多种微基准，用指令计数联立拟合非负能量系数，先分离 idle/static，再把动态部分按指令和 cache 行为分摊。附带的 load、地址计算和循环同样计费；方程在训练样本上零残差不证明指令可以物理独立隔离，未覆盖 opcode 的分组、bucket 平均与 memory scaling 也仍是估计。<!-- source-family:SF-2026-ARXIV-2603-26435 -->
 
@@ -162,6 +208,29 @@ Per-token/per-request 适合单轮、边界明确的调用；Agent 为同一目�
 
 读取成本又决定缓存不宜只选一种表示：热门图以像素命中可跳过GPU，较冷对象以更小latent扩大覆盖，却把decode/排队放回读路径；在线可用两层hit/miss与实测fetch/decode费用提出容量分配，不能由压缩率直接决定最优比例。[LatentBox的受限对照](https://arxiv.org/html/2605.19385v1)支持这种生成后存储—读取分支；hash固定cacheowner、过载时只转移decode并回填owner，可在局部负载下兼顾复用与排队，但不是故障恢复或全局最优证明。模拟的自适应收益、固定模型的trace重放与长期价格投影须分账，latent读取也可能慢于像素命中；保存decoder族、压缩/解压、网络、GPU与像素编码、cache统计和迁移均计费。解码支持失效、原像素要求不符或读放大不合SLO时，保留像素对象、固定分层或传统冷热存储，不由更小对象批准长期TCO与尾延迟保证。<!-- source-family:SF-2026-ARXIV-2605-19385 -->
 
+### Generation Energy 不是 Token 数的线性函数
+
+按 `input_tokens + output_tokens` 估算能耗在窄长度区间容易复算，却隐藏了 prefill 与 autoregressive decode 对计算、内存访存和固定启动成本的不同叠加。更精确的模型应保留 input/output length 二维曲面与 model/runtime/hardware identity，先找到单位有效 token 的局部 operating point，再评估截断、摘要或 generation budget 是否真正降低 `energy_per_successful_goal`。
+
+On-device 与 server 也不能只按一次推理能耗比较。本地路径还要结算 prefill、量化 operating point、电池循环和设备 embodied cost；server 路径则依赖 batching、利用率与网络。Local-first 可能改善隐私或离线可用性，却不天然更绿色；任何结论都应绑定设备、模型、precision、batch、长度、生命周期假设和成功任务分母，条件改变时重新选择 placement。
+
+<!-- source-family:SF-2026-ARXIV-2609-11940 -->
+
+所谓 sweet spot 会随 batch、KV cache、quantization、clock/power cap 和硬件改变，摘要还可能增加额外请求并降低质量。因而分析式模型只用于 proposal/what-if，必须用当前 runtime 能耗与质量/SLO 回执校准；稳定窄负载仍可使用线性模型。公开结果只支持披露的 H100、TensorRT-LLM、模型和长度网格，不可外推跨硬件节能倍数。<!-- source-family:SF-2026-ARXIV-2602-05695 -->
+
+若要在同一runtime工作点比较不同dense架构，可把hiddenwidth d、层数L及KV/queryhead比R显式交给代理，而不为每个模型另拟一组系数。[一个受限四参数分支](https://arxiv.org/html/2611.03330v1#S5)将每输出token能量写为θ0+θ1d²L Tin/Tout+θ2dLR(Tin+Tout/2)+θ3dL，分别表达prefill摊薄、增长的KV读取与每token常项；这是从OP式经统计选项/丢低阶项得到的IO-centric拟合，不是独立测得三条物理rail的因果能量，逻辑MemOP也不等实测HBM事务。Positiveθ1/θ2下的Tout*=sqrt(2θ1dTin/(θ2R))只最小化每输出token，不是总J或最佳任务预算。证据限13个1–9B dense模型、单H100/BF16、固定TensorRTLLM throughput/concurrency1000、batch上限1024与输入输出64–4096网格；NVML500ms的总board能量按请求分摊，不含host/设施。留一架构13.25%平均误差与已见架构的随机fold插值、全数据拟合分开，fold标准差不是独立测量CI，式型选择是否嵌套CV也未说明；更多系数的模型在插值可更准，原逐模型fit仍有精度优势。更长context、prefixcache改项与外部AIME质量合成的IPJ只是外推，不能用其倍率认证真实Agent、任意attention实现或等质省费。采集、式型/参数搜索、重校准与独立质量/成功goal回归均付费；硬件、precision、batch或kernel改变时重新验收，失配便回逐模型拟合、同步实测与保守线性分账，不由可解释公式直接批准节能配置。
+<!-- source-family:SF-2026-ARXIV-2611-03330 -->
+
+Context 长度的能效推导还要区分配置窗口、实际驻留 KV 与每步扫描长度。一个[受限 Decode 解析模型](https://arxiv.org/html/2603.17280v1#S2)把效率写为 `n/[(W_weight+H(Lbar)*n)*P(n)]`，容量上限另由 KV 预算与配置窗口决定；`Lbar` 是实际平均扫描长度，不能拿最大窗口直接替换。只有并发贴近容量上限、实际长度随窗口同尺度变化、功率处于近平台且离散余量不主导时，才可能出现近反比区间；分页短请求、低负载或扫描项改变时必须重估，不能据缩短配置窗口签发固定节能倍率。这里的 `W_weight` 是权重搬运时间，不是窗口符号。<!-- source-family:SF-2026-ARXIV-2603-17280 -->
+
+硬件与路由拓扑也应联合测量，而非把各自相对不同基线的收益直接相乘。沿同一路径的两个倍率相乘只是比值恒等式；证明近似独立还需要跨硬件、跨拓扑的条件收益和交互误差。该模型的两种 trace 已出现不同交互，且新硬件功率主要由投影给出，不授普遍正交性或采购保证。Context 分池可能减少短请求的容量暴露，却新增流量分配、闲置和重配成本；输出 Decode 效率还遗漏 Prefill、排队/驱逐、整机与失败工作。只有质量、SLO、计量边界和实际 KV 配置一致时才验收联合收益，否则保留原池和保守余量。
+
+若逐配置实测太贵，还可用少量当前 profile 拟合受限的能量代理：分别给 prefill、decode 建项，再让 TP、PP、batch 与长度作为不同变量，而不以 latency 乘一个固定功率替代全部配置。重用的是函数结构，换模型或设备仍须重新拟合，并在留出配置同时检查能量误差、排序与选错配置的 regret。[EnergyLens 的受限对照](https://arxiv.org/html/2605.10556v1)展示了这种方法，却未把各相位项识别成真实物理因果；部分 image/video 条件仍退步，功率计量及部分硬件/模型身份也不足以认证端到端能耗。采样、拟合重启与独立功率/质量/SLO 验证都要计费，不能把更好排序直接交给在线 controller。跨项交互、输入人口或计量边界失配时，保留实测扫描与保守可行配置，不从闭式公式推导零成本迁移或生产最优。<!-- source-family:SF-2026-ARXIV-2605-10556 -->
+
+扩散生成的能量代理则要另列重复denoiser工作量：步数、每步模型计算、分辨率、precision及真实CFG分支次数共同决定候选，text encoder和最终decode仍须单独结算。[一份受限四模型对照](https://arxiv.org/html/2511.17031v1#S3)用这些特征拟合GPU净能量，不是物理定律；按1Hz采样并扣idle的边界也不包含host、设施和空闲容量。模型留出、已见配置插值与跨设备校准须分开，GPU one-hot系数不能给未知设备零样本迁移，更多步的质量也未被统一控制。功率采集、拟合选择、全部生成/失败重试和同质量回归都付费；原GPU身份或文本编码器口径未唯一时不照录完整配方。测量分辨率、工作点或质量预算失配时，保逐配置实测、阶段分账与保守余量，不从局部拟合批准整个服务节能或与LLM的通用倍率。
+
+<!-- source-family:SF-2025-ARXIV-2511-17031 -->
+
 ### Agent 的持久化 Footprint 也是成本
 
 Agent memory、trajectory、tool artifact 与中间摘要把在线计算变成持续增长的存储状态。只计逻辑 bytes 会遗漏
@@ -169,14 +238,20 @@ Agent memory、trajectory、tool artifact 与中间摘要把在线计算变成�
 因此成本账本至少要同时保存两组量：
 
 ```text
-footprint = logical bytes + growth + duplication / echo + index overhead
-safety    = reconstructability + schema preservation + provenance coverage
+footprint_dimensions = logical bytes, growth rate, duplication / echo, index overhead
+safety_dimensions    = reconstructability, schema preservation, provenance coverage
 ```
 
 第一组回答“留下多少、为何增长”，第二组回答“压缩或清理后能否恢复 authoritative state”。可重建的 derived
 artifact 可以用更激进的 TTL、压缩或重算策略；不可重建的用户输入、审批与外部 evidence 则要优先保留语义和
 审计契约。代价是 storage accounting 必须理解 artifact type，而不再只是统计 bucket bytes。具体 memory merge、
 遗忘与 provenance 语义由第 77 章拥有；本章只拥有资源成本与重建成本的联合核算。
+
+## Memory Cost 由内部维护行为决定
+
+两段同样长度的对话，在不同 memory system 中可能触发完全不同的 summary、retrieval、rewrite 和 model-call 次数。只按输入 token 估算会遗漏 write amplification、周期 consolidation、查询 fan-out 与额外 judge。成本模型应逐层记录 archive write、derived view、retrieval、injection 和 rebuild，并与 rolling/full-context baseline 比较 break-even。
+
+break-even 依赖模型价格、对话分布和正确率目标，不能把某个轮数当普遍阈值。会话短或记忆命中低时，保留更多原始 context 可能更便宜；长期、高复用场景才值得承担 memory control plane。
 
 ## 利用率与有效利用率
 
@@ -193,11 +268,15 @@ artifact 可以用更激进的 TTL、压缩或重算策略；不可重建的用�
 
 ```text
 effective_utilization
-= useful work satisfying target contract
+= resource-time attributed to useful work satisfying target contract
  / allocatable resource-time
 ```
 
 定义 useful work 需要业务和质量参与，不能由 GPU exporter 单独决定。
+
+这里分子和分母都是同口径资源时间，才构成比例；若分子采用有效token或成功任务数，得到的是goodput而非利用率。共享batch和失败重试怎样归属仍需说明，不能把“有用时间”的定义包装成直接硬件测量。
+
+要定位同步训练的浪费，还可把同一批设备的时间逐层缩小。[Google TPU 训练集群的分账](https://arxiv.org/html/2502.06982v1#S4.SS3)先看所有必需芯片同时到位的 chip-time 占池容量多少，再看其中多少时间推进到了已持久化的 checkpoint；故障前未留存的步即使占满设备，也不算这一层的进展。最后才将同一段工作按未优化图的数学 FLOPs 和对应设备峰值换算为理想用时，与实际执行时间比较。三层分别指向排布、启动／I/O／重算和程序实现；第三层是选定模型的估算，并非质量或电表读数。跨设备、精度、任务或观察窗口换了分母时，先分组再汇总，不能把不同人群的均值相乘，或把一家集群的账当通用利用率。<!-- source-family:SF-2025-ARXIV-2502-06982 -->
 
 ### 执行中闲置与 Deep Idle 不能合并核算
 
@@ -207,6 +286,9 @@ effective_utilization
 
 这一分账得到[756 GPU、31 天遥测及 L40S/Llama-13B/vLLM 回放](https://arxiv.org/html/2604.04745v1#S2)的受限支持：作者的秒级观测不能诊断短 kernel，遥测前序相关也不证明等待原因；其负载集中和降频原型均有尾延迟损失，未建立通用 SLO 保证。板级功率仍不是整机能量，不能替代前述 host/goal 核算。
 <!-- source-family:SF-2026-ARXIV-2604-04745 -->
+
+在运行中的异步空隙降频，还可以依赖实际执行图，而不只等待一段平均低利用率。将GPU kernel、runtime调用和通信的happens-before关系保为DAG，按当前pack时长与前驱完成时间重算critical path，才能区分“这段计算可延长而不挡后继”和“看似空闲、其实已有跨stream依赖”。[一个受限能耗分支](https://arxiv.org/html/2607.12324v1)为减少逐kernel校准成本，将短kernel合为pack，但合并会丢掉中间的外部边，因而以critical前驱/后继所在stream限制可合并边界，再把调频生效延迟计入what-if；这是执行图支持下的控制候选，不是低利用率自动获得的安全许可。相同kernel名称序列也不证明shape、输入与资源竞争相同，复用pack校准须重验上下文。固定切换点、离散时长的搜索最优只属于近似模型，所测2%延迟目标也有实际超过2%的反侧，不能批准硬deadline或动态服务请求；NVML GPU节能仍不代整机goal能量。Tracing、profile/采样、搜索、频率切换和原质量/实际延迟回归全付费，profiling比逐kernel快不等模型运行更快；图漂移、依赖丢失或延迟余量不足时，保默认频率、较粗功率策略与独立SLO检查，状态/trace关系仍由第69章维护。
+<!-- source-family:SF-2026-ARXIV-2607-12324 -->
 
 有持久 Context 的 Agent 还会把降频反馈到状态压力：执行更慢使 Agent 活得更久，更多轮 Context 同时驻留，继而增加 eviction/recompute，重算又让执行进一步变慢。频率不能只由瞬时活动决定，而须同驻留量、可用 headroom 与 admission 联动；可以按 Context 量选频，用最慢 Agent 的累计进度提出 boost，再以独立阈值限制新接纳。这里 progress proxy 只触发控制候选，实际 KV 可用性和请求提交仍归第56章调度，成本 owner 要核频率、存活时长与重算的完整回路。<!-- source-family:SF-2026-ARXIV-2604-16682 -->
 
@@ -265,6 +347,21 @@ exact-v1 中的攻击幅度只绑定论文使用的三种 audit framework、模�
 
 <!-- source-family:SF-2026-ARXIV-2605-30040 -->
 
+## 共享 Batch：边际贡献与分摊政策要分开
+
+多个请求共享一次 batch 时，总能耗不是各请求 token 数的线性和：最长序列、padding、KV traffic 与同步会让一个请求改变其他请求的执行成本。按 token 比例分摊虽然便宜，却可能系统性低估长请求或高外部性请求。
+
+更可审计的路线是先离线重放请求子集，建立边际能耗或 Shapley-style reference，再用可在线取得的长度、phase 与资源特征拟合估计器。reference 负责校准，不等于唯一公平政策；在线 estimator 还要携带误差预算，误差过大时只用于容量规划而不用于 chargeback。该方法增加重放成本，但把测量模型与业务定价规则分开。
+<!-- source-family: arxiv:2608.00026v1; daily: 2026-08-04; semantic-body-binding: request-marginal-energy-attribution -->
+
+### RAG 成本必须沿 Request 与 Tenant 穿过整条 Pipeline
+
+只按生成 token 计费最简单，却把 indexing、embedding、retrieval、rerank、shared cache 与 failed retry 的资源藏在平台总账。更完整的 cost identity 让一次请求在各阶段携带同一 tenant/request tag，并把共享索引、缓存和后台更新按公开规则分摊；chargeback owner 保存原始 usage、allocation policy 与可争议回执。
+
+精细归因增加 instrumentation、标签基数与 shared-cost policy 争议，也不保证云账单与内部计量完全一致。单租户或索引成本可忽略时粗粒度 showback 仍够用；多租户 RAG 的 quota、SLO 与价格决策则不能只看 generation cost。作者原型只支持其 pipeline 与计量设置。
+
+<!-- source-family:SF-2026-ARXIV-2607-12188 -->
+
 ## ROI 的边界
 
 平台 ROI 不应只计算节省的 GPU：
@@ -280,11 +377,9 @@ exact-v1 中的攻击幅度只绑定论文使用的三种 audit framework、模�
 
 ### 条件化机制分支与共存边界
 
-主线之外仍存在若干只在特定前提下成立的设计分支。下面按状态与控制权的变化说明它们解决的问题、新增代价及回退边界；来源身份和实验限制统一留在章末 Review notes。
+完成账目和分摊后，下一问题是能否真正改变成本。设施功率先限制可部署集合，地域与时间再提供不同能源信号，最后由有权限的actuator执行控制；what-if收益只有经过实际质量、热与SLO检查后才能进入正式决策。
 
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-23546:start -->
-训练能耗不能只按参数量或 GPU-hours 估算；roofline 风格模型应把 model size、parallelism、hardware operating point、利用率与 wall-clock 联合到同一 measurement contract，并与质量边界一起报告。解析模型适合做规划 proxy，真实发布仍需设备功耗与端到端测量校准。
-<!-- semantic-body-binding:SF-2026-ARXIV-2606-23546:end -->
+设计尚未制造的accelerator时，采购单价还不存在，可先将logic/HBM/IO的面积、die yield与assembly yield接到同一配置的计算/通信模型，比较不同硬件组成的制造成本—任务时间前沿。[受限performance–cost模型](https://arxiv.org/html/2507.02456v1#S3)把FA、expert/其它并行和网络拓扑与chiplet成本连接起来，不是以峰值FLOPs单独决定最优器件。它仍是设计proxy：忽略MoE负载偏斜会误估扩展，固定容量padding/drop不代表动态router，逻辑die变小而HBM不变的收益又取决于目标是训练还是推理。模型模板、yield/成本库、workload/并行与权重目标须共同保存，chiplet制造成本不包含完整机房/运营TCO，按相同权重平均归一训练/推理时间也只是人为目标。校准、搜索和真实执行验证均付费；负载、成本库或净预算不可靠时，保已有硬件报价、实测profile与范围估计，不由假想芯片的Pareto点批准已实现吞吐、采购收益和生产SLO。<!-- source-family:SF-2025-ARXIV-2507-02456 -->
 
 ### Installed Power 不是可部署 AI Capacity
 
@@ -320,26 +415,10 @@ facility power and redundancy
 
 <!-- source-family:SF-2026-ARXIV-2604-27855 -->
 
-## Memory Cost 由内部维护行为决定
+### 节能控制前先证明 Actuator Authority
 
-两段同样长度的对话，在不同 memory system 中可能触发完全不同的 summary、retrieval、rewrite 和 model-call 次数。只按输入 token 估算会遗漏 write amplification、周期 consolidation、查询 fan-out 与额外 judge。成本模型应逐层记录 archive write、derived view、retrieval、injection 和 rebuild，并与 rolling/full-context baseline 比较 break-even。
-
-break-even 依赖模型价格、对话分布和正确率目标，不能把某个轮数当普遍阈值。会话短或记忆命中低时，保留更多原始 context 可能更便宜；长期、高复用场景才值得承担 memory control plane。
-
-## 共享 Batch 的成本必须按边际贡献归因
-
-多个请求共享一次 batch 时，总能耗不是各请求 token 数的线性和：最长序列、padding、KV traffic 与同步会让一个请求改变其他请求的执行成本。按 token 比例分摊虽然便宜，却可能系统性低估长请求或高外部性请求。
-
-更可审计的路线是先离线重放请求子集，建立边际能耗或 Shapley-style reference，再用可在线取得的长度、phase 与资源特征拟合估计器。reference 负责校准，不等于唯一公平政策；在线 estimator 还要携带误差预算，误差过大时只用于容量规划而不用于 chargeback。该方法增加重放成本，但把测量模型与业务定价规则分开。
-<!-- source-family: arxiv:2608.00026v1; daily: 2026-08-04; semantic-body-binding: request-marginal-energy-attribution -->
-
-### RAG 成本必须沿 Request 与 Tenant 穿过整条 Pipeline
-
-只按生成 token 计费最简单，却把 indexing、embedding、retrieval、rerank、shared cache 与 failed retry 的资源藏在平台总账。更完整的 cost identity 让一次请求在各阶段携带同一 tenant/request tag，并把共享索引、缓存和后台更新按公开规则分摊；chargeback owner 保存原始 usage、allocation policy 与可争议回执。
-
-精细归因增加 instrumentation、标签基数与 shared-cost policy 争议，也不保证云账单与内部计量完全一致。单租户或索引成本可忽略时粗粒度 showback 仍够用；多租户 RAG 的 quota、SLO 与价格决策则不能只看 generation cost。作者原型只支持其 pipeline 与计量设置。
-
-<!-- source-family:SF-2026-ARXIV-2607-12188 -->
+训练系统观测到功率变化，不代表当前 controller 真能通过 group size、并行度或调度动作稳定改变能耗；sharding 与运行时可能覆盖这些设置。闭合节能控制环前，应在明确 measurement window 内做干预，确认 actuator 对 power、step time 与质量的因果影响，并把控制权归属写入运行配置。否则 RL 或自动调参只是在追逐相关性。
+<!-- source-family: arxiv:2608.11226v1; semantic-body-binding: energy-control-actuator-authority -->
 
 ### GPU Power Budget 应按组件与阶段分配
 
@@ -385,43 +464,24 @@ Cost 消费第 67～69 章 evidence，并反馈到 scheduler、autoscaling、mod
 5. 单位成本下降为什么可能让总成本上升？
 6. 共享 serving 的成本归因为什么只能近似？
 
-### Generation Energy 不是 Token 数的线性函数
-
-按 `input_tokens + output_tokens` 估算能耗在窄长度区间容易复算，却隐藏了 prefill 与 autoregressive decode 对计算、内存访存和固定启动成本的不同叠加。更精确的模型应保留 input/output length 二维曲面与 model/runtime/hardware identity，先找到单位有效 token 的局部 operating point，再评估截断、摘要或 generation budget 是否真正降低 `energy_per_successful_goal`。
-
-On-device 与 server 也不能只按一次推理能耗比较。本地路径还要结算 prefill、量化 operating point、电池循环和设备 embodied cost；server 路径则依赖 batching、利用率与网络。Local-first 可能改善隐私或离线可用性，却不天然更绿色；任何结论都应绑定设备、模型、precision、batch、长度、生命周期假设和成功任务分母，条件改变时重新选择 placement。
-
-<!-- source-family:SF-2026-ARXIV-2609-11940 -->
-
-所谓 sweet spot 会随 batch、KV cache、quantization、clock/power cap 和硬件改变，摘要还可能增加额外请求并降低质量。因而分析式模型只用于 proposal/what-if，必须用当前 runtime 能耗与质量/SLO 回执校准；稳定窄负载仍可使用线性模型。公开结果只支持披露的 H100、TensorRT-LLM、模型和长度网格，不可外推跨硬件节能倍数。<!-- source-family:SF-2026-ARXIV-2602-05695 -->
-
-Context 长度的能效推导还要区分配置窗口、实际驻留 KV 与每步扫描长度。一个[受限 Decode 解析模型](https://arxiv.org/html/2603.17280v1#S2)把效率写为 `n/[(W_weight+H(Lbar)*n)*P(n)]`，容量上限另由 KV 预算与配置窗口决定；`Lbar` 是实际平均扫描长度，不能拿最大窗口直接替换。只有并发贴近容量上限、实际长度随窗口同尺度变化、功率处于近平台且离散余量不主导时，才可能出现近反比区间；分页短请求、低负载或扫描项改变时必须重估，不能据缩短配置窗口签发固定节能倍率。这里的 `W_weight` 是权重搬运时间，不是窗口符号。<!-- source-family:SF-2026-ARXIV-2603-17280 -->
-
-硬件与路由拓扑也应联合测量，而非把各自相对不同基线的收益直接相乘。沿同一路径的两个倍率相乘只是比值恒等式；证明近似独立还需要跨硬件、跨拓扑的条件收益和交互误差。该模型的两种 trace 已出现不同交互，且新硬件功率主要由投影给出，不授普遍正交性或采购保证。Context 分池可能减少短请求的容量暴露，却新增流量分配、闲置和重配成本；输出 Decode 效率还遗漏 Prefill、排队/驱逐、整机与失败工作。只有质量、SLO、计量边界和实际 KV 配置一致时才验收联合收益，否则保留原池和保守余量。
-
-若逐配置实测太贵，还可用少量当前 profile 拟合受限的能量代理：分别给 prefill、decode 建项，再让 TP、PP、batch 与长度作为不同变量，而不以 latency 乘一个固定功率替代全部配置。重用的是函数结构，换模型或设备仍须重新拟合，并在留出配置同时检查能量误差、排序与选错配置的 regret。[EnergyLens 的受限对照](https://arxiv.org/html/2605.10556v1)展示了这种方法，却未把各相位项识别成真实物理因果；部分 image/video 条件仍退步，功率计量及部分硬件/模型身份也不足以认证端到端能耗。采样、拟合重启与独立功率/质量/SLO 验证都要计费，不能把更好排序直接交给在线 controller。跨项交互、输入人口或计量边界失配时，保留实测扫描与保守可行配置，不从闭式公式推导零成本迁移或生产最优。<!-- source-family:SF-2026-ARXIV-2605-10556 -->
-
-### 节能控制前先证明 Actuator Authority
-
-训练系统观测到功率变化，不代表当前 controller 真能通过 group size、并行度或调度动作稳定改变能耗；sharding 与运行时可能覆盖这些设置。闭合节能控制环前，应在明确 measurement window 内做干预，确认 actuator 对 power、step time 与质量的因果影响，并把控制权归属写入运行配置。否则 RL 或自动调参只是在追逐相关性。
-<!-- source-family: arxiv:2608.11226v1; semantic-body-binding: energy-control-actuator-authority -->
-
 ## 小结
 
 成本是资源时间、结果与约束的关系。平台应优化满足质量和 SLO 的有效结果，而不是孤立追求 GPU busy 或最低 token 单价。下一章为这些归因和政策建立租户边界。
 
-### 成本分母要覆盖优化链，而不只看最终服务
-
-蒸馏后的 student serving 可能更省电，但 teacher generation、logit/materialization、student training 与 evaluation 已在
-上线前支付资源。如果只比较 student 单次请求，就会把成本转移误写成节能。Cost owner 应以同一 workload 和寿命假设记录
-完整 distillation lifecycle，并分别报告一次性与随请求增长的成本。它增加计量与摊销假设；teacher 产物可跨多个 student
-复用时必须声明分摊方式。lifetime、allocation 或 reuse 假设失效，或 upstream cost 无法取得时，lifecycle total 应标为
-Unknown 并分项报告，不能用缺失项补成一个精确总数；若问题明确限定为已经部署、上游投入已成为 sunk cost 的 student，
-marginal per-request serving cost 仍是合法的共存基线。现有证据限作者模型、任务和能耗仪器，不能外推为所有蒸馏都节能。
-
-<!-- source-family:SF-2026-ARXIV-2605-13981 -->
 
 ## Review notes
+
+- `SF-2025-ARXIV-2507-02456` — Lovelace，Daily2025-07-05；exact-v1 III/IV/V-D/TableI/VI必要，2+2+2=6，仅配置→taskgraph/通信→chiplet-yieldcost的规划边界；保FAv1/有限publishedvalidation、top1/capacity/不均未模、假想A100like/1024逻辑GPU非新集群实测与非TCO，全费，不认证实际SKU/器件或普遍最优，未核实现复现。same sole必要源与完整稿PRE通过后实际保存，写后核验以本日REVIEW实际记录为准。
+
+- SF-2025-ARXIV-2511-17031 — Daily2025-11-25补Nov24；2+2+2=6，R18 exact-v1必要复用，仅denoiser重复工作/阶段与计量边界差额深入。保四模型/三GPU、1Hz减idle、sequential prompts非并发、Table6整100prompt总J、A6000ADA/参数文本身份冲突与quality未配平/全费；未核运行，不授跨硬件zero-shot或LLM能耗倍率。完整PRE/POST仅本日实际层。
+
+- `SF-2026-ARXIV-2611-07238` — nov07_daily_author，Daily2026-11-07仅Nov06窗；§2–4/T1–3/§5–7，6分仅删span干预/可见性/净成本差额。root实际source/owner/完整PRE窄授后真实SAVE；保所有局部控制、反侧和fallback，未读全附件/核code或复现；作者完整改段、直接双肩及本人注自读后交root actualPOST，不预签I/DAY。
+
+- `SF-2025-ARXIV-2511-11012` — Maxwell，Daily2025-11-18补Nov17；[exact-v1](https://arxiv.org/html/2511.11012v1)§2.2–2.4/3/4.1–3/4.6–7/4.8.1–2/4.9/6/9必要，1+2+3=6；仅new-input/cache-creation/cache-read typed计量及失败轨迹gap深入。v1 Hunk4J372不回填2026v3的404；保Fig3全agent135超过Qwen总96的交集冲突/不采联合覆盖与产品排名、LS/compile/pass与RRnet分母、Maple改准确率同时增编译/回归风险、原cache三字段/估token差别与全费。不采plausible=correct/失败因果/生产净省；未核trace/图像素/代码或复现，完整PRE/窄SAVE/fullselfread/same sole实际POST以后到真实层计，不预I/DAY。
+
+- `SF-2026-ARXIV-2611-03330` — Daily2026-11-04窗Nov03，2+2+2=6；[exact-v1](https://arxiv.org/html/2611.03330v1) §2Metrics/3.3/4–6/T2–6/7/T7–8/AppAT9首次必要由作者实际读，root R62有限必要及actualowner通过，授05695后/17280前窄位后真实SAVE。只显式dLR跨model拟合/留一架构-v插值与物理分项资格，保IO-centric简化/固定H100 BF16 throughput网格/计量与CV/预测外推、每token非总J/全费，不采普适law或真实Agent倍率。未核code/独立功率/复现；实际POST见本日REVIEW，不预DAY。
+
+- `SF-2026-ARXIV-2610-40293` — Daily2026-10-31/Oct30，2+2+2=6；root R55实际读exact-v1采用核心/评价/关键反侧，当窗v1/currentnotice/公开组核；作者复用有效必要，完整actualowner与双侧亲读，只所报缺口深入。正文保信息权限/人口、全部成本与旧分支，不授普遍质量/安全/SLO，未核代码/复现。root精确窄授后真实SAVE，作者完整新增/直接双侧/本人note自读后交一次actualPOST，不预完成。 最终层：root实际POST已通过；上述SAVE时待POST文案仅历史过程，日级以2026-10-31 REVIEW为准。
 
 - `SF-2026-ARXIV-2610-32129` — `live1027_china`，Daily2026-10-27补Oct26；[exact-v1](https://arxiv.org/html/2610.32129v1)§3/4/5.1–5.4/6/7必要，R81前评分2+1+2=5。仅format对完整generation/repair成本与有效质量的条件反证；保内部冻结/20task配对、runtime swallowing纠正、Qwen shift未复现与无thinking低质量、同family参考/DSL熟悉度混杂，不采所有格式无效/净费SLO或视觉教学效用。未核全附件/外部实现或执行复现；必要/actualowner/原三件PRE/SAVE/selfread/solePOST仅本日实际后到，不预签。
 
@@ -494,3 +554,11 @@ Primary-source 与实践入口：
 - `SF-2026-ARXIV-2604-06056` — Daily2026-04-09补Apr08自然日；[AMD计量 exact-v1](https://arxiv.org/html/2604.06056v1)II-A/III-A1–2/Eq1、IV-A/V-A1–3/VI，1+2+2=5。只采sensor/driver/poll cadence、无短稳态窗口时粗总量和区间平均功率；保APU共享rail、配置/人口歧义与全费用，不授瞬时恢复、可迁固定offset、LLM节能或完整SLO。root实际必要Source/日期/owner与逐字PRE通过授一段及本人注窄锁；作者已实际写入并顺读完整局部邻接及本人注，root非writer actual完整邻接与本人注POST通过；作者同步注后最终实际读回，窄锁释放。未核代码/复现，不授DAY。
 
 - `SF-2026-ARXIV-2605-19385` — Daily2026-05-21补May20；[exact-v1](https://arxiv.org/html/2605.19385v1)§3–6/8必要，2+2+2=6。仅latent持久对象/读时decode与双格式cache成本接口；保model/decoder依赖是工程责任、跨栈像素非bitexact、固定模型trace重放/P50反退/局部tuning非全局保证及所有存储读取费用，2050只是投影。root R29必要Source/日期/Ch70完整owner及A23逐字PRE通过并授此两段/本人注，作者已实际保存并完整自读，root R30实际完整两新增/两侧/本人注非writerPOST通过并释放；仅同步既成事实，未核artifact/复现，不授DAY。
+
+- `SF-2025-ARXIV-2512-01099` — Daily2025-12-03补Dec02；exact-v1 III–V/Alg1–2/TI–VII，2+2+2=6/sole R156；仅离线profile-v在线softslot能量消费差额深入。保2s/100ms、26model/RTX6000Ada原50GB口径、100J15.3–24.2%越限和resident-vload/全费；不采hardcap或7.2ms服务SLO，未核实现复现，实际POST以后到记录。
+
+- `SF-2025-ARXIV-2512-05525` — Daily2025-12-09补Dec08；2+2+2=6，消费soleR54 exact-v1§2.2/2.4–5标准充分层；仅重复任务识别/请求资产→search/distill→接受切换与摊销触发gap深入。保假定价格/5000请求、accuracy取舍/不同batch长度与全费，monitor/energy未实现，不采规模/同质量/SLO；未核代码复现，PRE/SAVE/POST依实际。
+
+- SF-2026-ARXIV-2607-12324 — Jul16补Jul15；exact-v1 III-A/IV-C–F、V-A/C/TableIII及V-D/VI标准必要，2+2+2=6，仅pack合并的依赖保真→slack/频率控制具体差额采用域深入。保静态trace/频率过渡、hash上下文、离散搜索与目标延迟超标反侧、板级能耗/全费，未核实现复现，不授最优/生产SLO；实际PRE/SAVE/selfread/POST按本日canonical。
+
+- `SF-2025-ARXIV-2512-12801` — Daily2025-12-17补Dec16，2+2+2=6；R141/§119 exact-v1§3/4/E1/T1/5/T2–4/6/7/G-H/J/L必要标准，仅多卡wait/transfer显式树与system-vGPU/特征producer gap深入。保四A6000/7543P/WattsUpPro-vNVML、10k样本各100k次/3fold-v70-30原口径、TP17.6-v无wait36.9/留family24.1–27.6/PP-DP限Vicuna及全费；不采零测量/物理独立归因/跨硬件或实际节能，未核代码/复现，Source/PRE/SAVE/selfread/solePOST各按实际。
