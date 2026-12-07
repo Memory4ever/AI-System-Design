@@ -11,7 +11,7 @@
 
 ## 使用入口
 
-1. 阅读 [24 周学习计划](./STUDY_PLAN.md)，确认当前阶段与本周主题。
+1. 阅读 [16 周统一执行计划](./STUDY_PLAN.md)，确认当前阶段与本周主题。
 2. 在 [逐章学习矩阵](./CHAPTER_MATRIX.md) 中查看章节目标、实验和目标 Level。
 3. 使用 [执行 Checklist](./CHECKLIST.md) 推进本周任务。
 4. 章节通过验收后，更新唯一进度真值 [progress.yaml](./progress.yaml)，并附上证据路径。
@@ -80,14 +80,4 @@ refresh_due
 
 ## 固定节奏
 
-每周投入 10～12 小时，默认分配为：
-
-```text
-Primary source / Books     3h
-Derivation / source trace  2h
-Experiment / profiling     3～4h
-Compression / writing      1～2h
-Closed-book explanation    1h
-```
-
-一周只在证据完成后结束；没有完成的任务进入下一周 `knowledge_debt`，不回填虚假的完成勾选。
+统一的 18–22 小时合计工时与逐日安排以 [STUDY_PLAN](STUDY_PLAN.md) 为准。周复盘只登记证据、当前阻塞和工时，不重新编排下周。前置欠账仅阻塞依赖它的事项，不回填虚假的完成勾选。

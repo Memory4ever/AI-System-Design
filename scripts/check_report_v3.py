@@ -4,6 +4,7 @@ This module does not fetch sources, rate contributions, or establish independent
 semantic acceptance. Registry is a mapping of Source ID to its registry row.
 """
 from datetime import date, datetime, time, timedelta, timezone
+import json
 from pathlib import Path
 import re
 
@@ -44,26 +45,35 @@ def _table(section, columns, errors):
     return rows
 
 
+def _supplement_archive(fields, title, root, path, reference):
+    link = LINK.fullmatch(reference)
+    if (not title or title[1] != "Daily" or not fields.get("补充窗口")
+            or fields.get("窗口说明", "") in ABSENT or not root or not path or not link):
+        raise ValueError("需要授权的 Daily 补充窗口、原档案链接及报告路径")
+    root, path = Path(root).resolve(), Path(path).resolve()
+    report_date = date.fromisoformat(title[2])
+    archive = (path.parent / link[2]).resolve()
+    archive.relative_to(root)
+    expected_directory = path.parent.parent / "_sources" / f"daily-{report_date:%Y%m%d}"
+    if path != root / f"papers/{report_date:%Y/%m/%d}/README.md" or archive.parent != expected_directory.resolve():
+        raise ValueError("只能引用本日报同日 _sources 下的原档案")
+    return archive, report_date
+
+
 def _frozen_dates(fields, title, start, end, root, path, errors):
     """Read only the explicitly linked, same-day pre-supplement candidate table."""
     reference = fields.get("冻结候选日期")
     if reference is None:
         return {}
     try:
-        link = LINK.fullmatch(reference)
-        if (not title or title[1] != "Daily" or not fields.get("补充窗口")
-                or fields.get("窗口说明", "") in ABSENT or not root or not path or not link):
-            raise ValueError("需要授权的 Daily 补充窗口、原档案链接及报告路径")
-        root, path = Path(root).resolve(), Path(path).resolve()
-        report_date = date.fromisoformat(title[2])
-        day_path = root / f"papers/{report_date:%Y/%m/%d}/README.md"
-        archive = (path.parent / link[2]).resolve()
-        archive.relative_to(root)
-        expected_directory = path.parent.parent / "_sources" / f"daily-{report_date:%Y%m%d}"
-        if (path != day_path or archive.parent != expected_directory.resolve()
-                or not re.fullmatch(r"baseline-before-supplement-\d{8}\.md", archive.name)):
-            raise ValueError("只能引用本日报同日 _sources 下的补查前原档案")
+        archive, _ = _supplement_archive(fields, title, root, path, reference)
+        legacy_wrapper = re.fullmatch(r"SUP_ORIGINAL_README_\d{8}\.md", archive.name)
+        if not legacy_wrapper and not re.fullmatch(
+                r"(?:baseline-before-supplement|supplement-baseline)-\d{8}\.md", archive.name):
+            raise ValueError("补查前原档案名称无效")
         original = archive.read_text(encoding="utf-8")
+        if legacy_wrapper:
+            original = original.partition("\n---\n")[2].lstrip("\n")
         if original.splitlines()[0] != title[0]:
             raise ValueError("原档案标题与本日报不一致")
         if re.search(r"^\*\*规范：\*\* V3$", original, re.MULTILINE):
@@ -148,6 +158,50 @@ def _frozen_dates(fields, title, start, end, root, path, errors):
         return frozen
     except (OSError, UnicodeError, ValueError, IndexError, OverflowError) as exc:
         errors.append(f"冻结候选日期档案无效：{exc}")
+        return {}
+
+
+def _recovered_dates(fields, title, root, path, errors):
+    """Accept only explicitly named v1 rows from a same-day historical transfer queue."""
+    reference = fields.get("恢复候选日期")
+    if reference is None:
+        return {}
+    try:
+        link, _, ids = reference.partition("；")
+        selected = ids.split()
+        if (not selected or len(set(selected)) != len(selected)
+                or any(not re.fullmatch(r"\d{4}\.\d{4,5}v1", item) for item in selected)):
+            raise ValueError("须逐项指定不重复的 arXiv v1 ID")
+        archive, report_date = _supplement_archive(fields, title, root, path, link.strip())
+        if archive.name != "canonical-owner-candidate-queue-v1.json":
+            raise ValueError("须引用补查前的候选迁移队列")
+        queue = json.loads(archive.read_text(encoding="utf-8"))
+        if (not isinstance(queue, dict) or queue.get("schema") != "canonical-owner-candidate-queue-v1"
+                or queue.get("target_report_date") != report_date.isoformat()
+                or not isinstance(queue.get("items"), list)):
+            raise ValueError("候选队列类型或归属日不匹配")
+        expected = {f"arXiv:{item}" for item in selected}
+        restored = {}
+        for item in queue["items"]:
+            if not isinstance(item, dict) or not isinstance(item.get("primary_identifier"), str):
+                raise ValueError("候选队列条目无效")
+            identity = item["primary_identifier"]
+            if identity not in expected:
+                continue
+            cells = item.get("candidate_cells")
+            if (identity in restored or item.get("resolved_owner_report_date") != report_date.isoformat()
+                    or item.get("transfer_ready") is not True or not isinstance(cells, list)
+                    or len(cells) < 11 or cells[0] != item.get("source_family_id")
+                    or cells[1] != identity or cells[10] != "retained" or not isinstance(cells[4], str)
+                    or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[4])
+                    or date.fromisoformat(cells[4]) >= report_date):
+                raise ValueError(f"旧候选身份、归属或原日期无效：{identity}")
+            restored[identity] = cells[4]
+        if expected - restored.keys():
+            raise ValueError("候选队列缺少具名原候选：" + "、".join(sorted(expected - restored.keys())))
+        return restored
+    except (OSError, UnicodeError, ValueError) as exc:
+        errors.append(f"恢复候选日期档案无效：{exc}")
         return {}
 
 
@@ -244,6 +298,8 @@ def validate(text, registry, root=None, path=None, stable_node_ids=None):
             errors.append("补充窗口只能是报告日期的前一完整自然日")
 
     frozen_dates = _frozen_dates(fields, title, start, end, root, path, errors)
+    restored_dates = _recovered_dates(fields, title, root, path, errors)
+    unrestored_ids = set(restored_dates)
 
     required = {key for key, row in registry.items()
                 if row.get("Cadence", "").replace(" ", "") in
@@ -305,6 +361,15 @@ def validate(text, registry, root=None, path=None, stable_node_ids=None):
             frozen_date = frozen_dates.get(f"url:{link[2]}")
         if frozen_date is None and identity:
             frozen_date = frozen_dates.get(f"arXiv:{identity[1]}")
+        if identity:
+            key = f"arXiv:{identity[1]}"
+            if key in restored_dates:
+                if key not in unrestored_ids:
+                    errors.append(f"恢复候选精确版本重复：{material}")
+                unrestored_ids.discard(key)
+                if frozen_date is not None and frozen_date != restored_dates[key]:
+                    errors.append(f"两份原档案对同一候选的日期不一致：{material}")
+                frozen_date = restored_dates[key]
         if frozen_date is not None:
             if published != frozen_date:
                 errors.append(f"冻结候选公开日期不得改变：{material}")
@@ -376,6 +441,9 @@ def validate(text, registry, root=None, path=None, stable_node_ids=None):
         pending |= review == "待审阅"
         blocked |= review in {"受阻", "争议"}
         deferred |= decision == "暂缓"
+
+    if unrestored_ids:
+        errors.append("报告缺少已声明恢复的精确候选：" + "、".join(sorted(unrestored_ids)))
 
     gap_text = sections.get(SECTIONS[4], "").strip()
     if not gap_text:

@@ -5,10 +5,18 @@
 > Backfilled: 2026-07-31
 > Weekly Rebuild Started: 2026-08-17
 > Research Mode: Retrospective Discovery and Evidence Rebuild
-> Current Status: `Paused after 2025-W41 Reclosure — Next Forward Week: 2025-W42`
-> Books Integration: `Deferred — existing decisions are legacy/provisional input`
+> Archived 2026-08 Status: `Paused after 2025-W41 Reclosure — Next Forward Week: 2025-W42`
+> Archived Books Integration: `Deferred — existing decisions are legacy/provisional input`
 
-## Archive Contract
+## 2026-12-02 缺失 Weekly 检查
+
+按[当前 Report 合同](../../../docs/REPORT_CONTRACTS.md#2-时间与归档)，2025-05-01～2025-12-31 与 36 个完整周窗相交。初查时工作树缺少 `2025-W18`～`2025-W52` 的 35 份正式周报，首窗为 04-27～05-03，末窗为 12-21～12-27。12-28～12-31 已落在现有 [2026-W01](../../2026/weekly/2026-W01/README.md) 的完整跨年窗（12-28～01-03），该报告的 V3 机器校验通过，独立复核见其正文 §6。
+
+35 份旧稿均在本地 Git 的 `20407589620098ebaf209b5737a0510084907a63` 留存，从各周原路径读取并逐篇核对了 blob 哈希。`28b20a54e4a226ca042c699f2f2899c2a9866656` 删除了这些周报路径。旧稿采用周一至周日的窗口，证据和候选须按当前窗口定点核对后复用。
+
+本次手动补跑已完成。[2025-W18](./2025-W18/README.md) 至 [2025-W52](./2025-W52/README.md) 的 35 份报告全部通过 V3 校验和独立复核，Books 处置及实际修改的复核见各报告 §4 和 §6。具名外部保留见各报告 §5。12-28～12-31 复用上方已验收的跨年报告。下方保留旧制归档记录。
+
+## Archive Contract（旧制记录）
 
 - 使用 ISO week-year 和完整 Monday～Sunday。2025-W01 包含 2024-12-30～2025-01-05；
   2025-12-29～12-31 属于现有 2026-W01，不在本年度重复。

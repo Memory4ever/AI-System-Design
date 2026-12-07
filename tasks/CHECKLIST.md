@@ -1,6 +1,8 @@
-# AI System 24 周执行 Checklist
+# AI System 24 个学习模块执行 Checklist
 
 本文件记录行动；章节当前 Level 只以 [`progress.yaml`](./progress.yaml) 为准。勾选“读完”不等于通过 Level。
+
+按 [STUDY_PLAN 统一执行日历](STUDY_PLAN.md#16-周执行日历)找当前目标。以下旧标题 `Week n` 对应 Tnn（不是日历周）；1–24 的任务、验收和历史勾选保留。
 
 ## 每周固定项
 
@@ -15,7 +17,8 @@
 
 ## Week 1：学习合同与知识树
 
-- [ ] 在 `progress.yaml` 填写 `start_date`、`current_week: 1` 和 `status: in_progress`。
+- [x] 写下 W01 中心问题和成功标准（见 [W01 已排日程](STUDY_PLAN.md)）。
+- [x] 在 `progress.yaml` 填写 `start_date`、`current_week: 1` 和 `status: in_progress`。
 - [ ] 按 L1～L6 审计已有 LoRA、Labs、工作经验，不符合 Gate 的保持 `unassessed`。
 - [ ] 完成 Ch1～3 闭卷解释与 Stable Node 定位测试。
 - [ ] 完成 Lab 00 的可证伪实验合同和平均值误导反例。

@@ -20,7 +20,9 @@
 
 当前报告使用 `python3 scripts/validate_research.py --report <报告路径>`，读取当前来源清单。
 日期窗口回归测试：`python3 -m unittest scripts.test_report_windows`（包含日窗、七日周窗、跨年和闰日边界）。
-对已获用户授权保留旧候选日期的增量补查，可用 `**冻结候选日期：** [原报告](同日补查前档案路径)` 显式引用本日 `_sources/daily-YYYYMMDD/baseline-before-supplement-YYYYMMDD.md`。兼容读取旧 Candidate Ledger 的精确版本 arXiv 身份及公开日，或原 V3 候选表的完整材料链接及原日期；均核对报告原标题/窗口。V3 另按精确 URL 绑定旧日期，允许当前候选纠正材料标题和 Books 判断，但不能改日期；不规范化 URL，也不让同名的新链接或新版本继承豁免，原档案重复 URL 会报错。仅这些原日期不重新归属，其他字段仍正常校验。新增材料仅按补充自然日检查，缺档案、改原日期、替换链接后仍使用窗外旧日期或原表结构不合法均报错。此字段不是用户授权或语义验收的替代品。
+对已获用户授权保留旧日期的增量补查，`**冻结候选日期：** [原报告](同日补查前档案路径)` 显式引用本日 `_sources/daily-YYYYMMDD/` 内确切原件。兼容 `baseline-before-supplement-YYYYMMDD.md`、`supplement-baseline-YYYYMMDD.md` 和带前言的 `SUP_ORIGINAL_README_YYYYMMDD.md`。均核对原标题、窗口和原候选表；旧 Candidate Ledger 按精确 arXiv 版本绑定，V3 按精确 URL 绑定。修整标题不继承到新 URL，也不允许改变冻结日期。
+
+若具名旧候选曾从紧邻的日报快照漏列，但已由原迁移队列和原证核实，可写 `**恢复候选日期：** [原候选队列](../_sources/daily-YYYYMMDD/canonical-owner-candidate-queue-v1.json)；<空格分隔的精确 arXiv v1 ID>`。校验器只接受点名、归属本日报且可迁移的 `retained` 条目；匹配保留的日期，不证明该日期是公告日。两个字段都只兼容旧记录；新增材料仍须通过补查自然日检查，不能用档案链接代替授权或语义验收。
 仅核对旧报告原有结构时，可显式运行 `python3 scripts/validate_research.py --report <旧报告路径> --registry <对应旧来源快照>`。
 工具要求实际快照与报告声明匹配；没有快照就不能核验旧结构，不回填虚构字段或修改报告版本来凑通过。
 旧结构通过不是当前标准验收，也不代表 Evidence、Books 或独立语义复核完成。

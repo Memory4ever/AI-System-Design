@@ -225,8 +225,8 @@ class FrozenV3CandidateDateTests(unittest.TestCase):
     def test_new_url_cannot_inherit_old_date(self):
         self.assertTrue(self.check(self.text.replace("https://example.org/paper", "https://example.org/new-paper")))
 
-    def test_renamed_event_cannot_inherit_old_date(self):
-        self.assertTrue(self.check(self.text.replace("[Example]", "[Another Event]")))
+    def test_corrected_title_preserves_the_date_for_the_same_exact_url(self):
+        self.assertEqual(self.check(self.text.replace("[Example]", "[Corrected title]")), [])
 
     def test_new_url_in_supplement_passes(self):
         text = self.text.replace("https://example.org/paper", "https://example.org/new-paper").replace("| 2025-05-02T08:00:00+08:00 |", "| 2025-05-01 |")

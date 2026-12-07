@@ -1,5 +1,6 @@
 """Small, offline tests for the human-readable V3 report contract."""
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -306,7 +307,8 @@ class ReportV3Tests(unittest.TestCase):
             self.rejects(report(CANDIDATE.replace("深入完成", review), state="进行中"), "§5")
         self.rejects(report(CANDIDATE.replace("仅报告：未改变长期命题", "暂缓：缺少必要材料"), BODY, state="进行中"), "§5")
 
-    def frozen_report_errors(self, current_material=None, current_date=None, archive_extra=""):
+    def frozen_report_errors(self, current_material=None, current_date=None, archive_extra="",
+                             archive_name="baseline-before-supplement-20261016.md", archive_prefix=""):
         material = "[Original title](https://arxiv.org/html/2608.00123v1)"
         old_row = CANDIDATE.replace("[材料](https://example.org/paper)", material).replace(
             "2026-08-24T12:00:00+08:00", "2026-08-25")
@@ -319,17 +321,17 @@ class ReportV3Tests(unittest.TestCase):
             candidate = candidate.replace("2026-08-25", current_date)
         current = original.replace(old_row + archive_extra, candidate).replace(
             "**状态：**", "**补充窗口：** 2026-08-24 ～ 2026-08-24\n"
-            "**冻结候选日期：** [原报告](../_sources/daily-20260825/baseline-before-supplement-20261016.md)\n"
+            f"**冻结候选日期：** [原报告](../_sources/daily-20260825/{archive_name})\n"
             "**状态：**", 1)
         actual_material = current_material or material
         current = current.replace(BODY, "### " + actual_material + "\n\n已核原文的受限机制。")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "papers/2026/08/25/README.md"
-            archive = root / "papers/2026/08/_sources/daily-20260825/baseline-before-supplement-20261016.md"
+            archive = root / "papers/2026/08/_sources/daily-20260825" / archive_name
             archive.parent.mkdir(parents=True)
             path.parent.mkdir(parents=True)
-            archive.write_text(original, encoding="utf-8")
+            archive.write_text(archive_prefix + original, encoding="utf-8")
             return self.errors(current, root=root, path=path)
 
     def test_frozen_v3_candidate_title_can_be_corrected_without_moving_date(self):
@@ -338,6 +340,67 @@ class ReportV3Tests(unittest.TestCase):
 
     def test_frozen_v3_unchanged_candidate_still_passes(self):
         self.assertEqual(self.frozen_report_errors(), [])
+
+    def test_existing_alternate_names_and_wrapped_v3_baseline(self):
+        for name, prefix in (
+            ("supplement-baseline-20261008.md", ""),
+            ("SUP_ORIGINAL_README_20261011.md", "# 原 README 冻结 — 2026-10-11\n\n说明\n\n---\n\n"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.frozen_report_errors(archive_name=name, archive_prefix=prefix), [])
+
+    def test_wrapped_snapshot_still_checks_original_report_date(self):
+        prefix = "# 原 README 冻结 — 2026-10-11\n\n---\n\n# Daily Research — 2026-08-24\n\n"
+        errors = self.frozen_report_errors(archive_name="SUP_ORIGINAL_README_20261011.md", archive_prefix=prefix)
+        self.assertTrue(any("原档案标题与本日报不一致" in error for error in errors), errors)
+
+    def recovered_report_errors(self, paper="2608.00123v1", selected="2608.00123v1",
+                                published="2026-08-20", queue_owner="2026-08-25", duplicate=False):
+        material = f"[材料](https://arxiv.org/html/{paper})"
+        candidate = CANDIDATE.replace("[材料](https://example.org/paper)", material).replace(
+            "2026-08-24T12:00:00+08:00", published)
+        evidence = f"### {material}\n\n真实审阅保留。\n"
+        if duplicate:
+            alias = f"[官方摘要](https://arxiv.org/abs/{paper})"
+            candidate += "\n" + candidate.replace(material, alias)
+            evidence += f"\n### {alias}\n\n同一精确版本的另一入口。\n"
+        current = report(candidate, evidence).replace(
+            "**状态：**", "**窗口说明：** 用户授权保留原日期，只补遗漏。\n"
+            "**补充窗口：** 2026-08-24 ～ 2026-08-24\n"
+            f"**恢复候选日期：** [原候选队列](../_sources/daily-20260825/canonical-owner-candidate-queue-v1.json)；{selected}\n"
+            "**状态：**", 1)
+        identity = "arXiv:2608.00123v1"
+        family = "SF-2026-ARXIV-2608-00123"
+        cells = [family, identity, "paper-v1:2608.00123", "2026-W34", "2026-08-20", "SRC-ARXIV",
+                 "3", "2", "2", "7", "retained"]
+        queue = {"schema": "canonical-owner-candidate-queue-v1", "target_report_date": queue_owner,
+                 "items": [{"primary_identifier": identity, "candidate_cells": cells,
+                            "source_family_id": family, "resolved_owner_report_date": queue_owner,
+                            "transfer_ready": True}]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "papers/2026/08/25/README.md"
+            archive = root / "papers/2026/08/_sources/daily-20260825/canonical-owner-candidate-queue-v1.json"
+            archive.parent.mkdir(parents=True)
+            path.parent.mkdir(parents=True)
+            archive.write_text(json.dumps(queue), encoding="utf-8")
+            return self.errors(current, root=root, path=path)
+
+    def test_recovered_exact_arxiv_retained_row_uses_preserved_queue_date(self):
+        self.assertEqual(self.recovered_report_errors(), [])
+
+    def test_recovered_candidate_cannot_change_to_the_supplement_date(self):
+        errors = self.recovered_report_errors(published="2026-08-24")
+        self.assertTrue(any("冻结候选公开日期不得改变" in error for error in errors), errors)
+
+    def test_recovery_cannot_cover_another_version_or_another_reports_queue(self):
+        for options in ({"paper": "2608.00123v2"}, {"selected": "2608.00123v2"}, {"queue_owner": "2026-08-24"}):
+            with self.subTest(options=options):
+                self.assertTrue(self.recovered_report_errors(**options))
+
+    def test_recovery_cannot_count_same_exact_version_twice(self):
+        errors = self.recovered_report_errors(duplicate=True)
+        self.assertTrue(any("恢复候选精确版本重复" in error for error in errors), errors)
 
     def test_corrected_title_cannot_move_frozen_date_into_supplement_window(self):
         errors = self.frozen_report_errors(

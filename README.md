@@ -80,7 +80,7 @@ Part I 是元层坐标系；Part II～VII 沿 Model → Multimodal/World/Action 
 
 - 路线图：7 Part / 84 章，并建立稳定知识节点 ID，见 [ROADMAP.md](./ROADMAP.md)
 - 书稿：章节内容统一放在 [books/](./books/)
-- 当前草稿：[第1章 为什么学习 AI System](./books/part-01-worldview/01-why-learn-ai-system.md)
+- 顺读入口：[第1章 为什么学习 AI System](./books/part-01-worldview/01-why-learn-ai-system.md)
 - 写作规则：围绕中心问题形成连续论证，见 [docs/WRITING_GUIDE.md](./docs/WRITING_GUIDE.md)
 - 研究结构与一致性校验：`python3 scripts/validate_research.py`。该结果是语义审阅的必要条件，不等于研究结论已经验收。
 

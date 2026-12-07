@@ -1,0 +1,201 @@
+# Books 全书整理进度
+
+## 第二轮：独立语义复核（已完成）
+
+84/84章已按独立上下文实读机制正文，完成必要的概念前置、推导、机制解释和保全修补；不继承首轮作者通过结论。root已复核83处相邻交接及8份导读，完成本轮保全与机械验收，见[最终收据](.books-refine-checkpoints/final-review-20261117.md)。用户追加的Astra高推理第二意见A～I只核具体修订与高风险推导，未扩为全书或全部旧论文重审；Required均已关闭。无未分配或held章节，研究任务仍暂停。
+
+- [x] Ch01：独立全文实读并修复执行/证据分责、反馈因果、生成适用域及首次术语解释；root核实际段落，见[独核收据](.books-refine-checkpoints/review-ch01.md)。上一轮原始全量基线缺失，未据此授全旧轮无损。
+- [x] Ch02：独立全文实读并读回，补RAG的外部证据链和示范/偏好反馈机制，统一Attention可见域与Q/K/V分工，root已核本轮完整差额，见[独核收据](.books-refine-checkpoints/review-ch02.md)。原主题和七来源保留；首轮完整基线缺口未消除。
+- [x] Ch03：独立全文实读，区分能力交付依赖箭头与请求热路径，root核实际图及两侧说明，见[独核收据](.books-refine-checkpoints/review-ch03.md)。除新增解释外本轮前稿逐字保全。
+- [x] Ch04：独立完整正文实读；补列梯度Jacobian链式法则与可复算两层ReLU算例，澄清条件期望符号和梯度训练适用域，root核实际差额，见[独核收据](.books-refine-checkpoints/review-ch04.md)。原数学、证据和来源注保留。
+- [x] Ch05：独立完整机制正文实读；将OOD解释器适配展开为二阶矩、Procrustes与冻结encoder后的decoder refit，root读回实际机制及两侧，见[独核收据](.books-refine-checkpoints/review-ch05.md)。本轮旧证据与来源尾保留。
+- [x] Ch06：独立完整机制正文实读；补表示可读与结构消费的交接、teacher forcing已知前缀与因果mask如何允许训练位置并行，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch06.md)。本轮原文保留。
+- [x] Ch07：独立全文实读；修FLOP/token/loss口径与变量冲突、补前沿估计和schedule机制、纠正MFU与时间的倒数关系及替代分支图，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch07.md)。原证据注与URL保留。
+- [x] Ch08：独立全文实读；统一预测目标的条件性而非世界结构保证、补CoT和连续工作状态的消费入口，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch08.md)。原论文机制与末注保留。
+- [x] Ch09：独立全文实读；把顺序必经暗示改为条件化责任，区分共存维度与演进关系，补batching/KV分页的最小协同机制，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch09.md)。原阶段、来源和有效条件保留。
+- [x] Ch10：独立全文实读；补端侧架构中权重共享、参数再分配与实际设备预算的分责，root核新增段及上下文，见[独核收据](.books-refine-checkpoints/review-ch10.md)。除该新增段外本轮原稿逐字保全。
+- [x] Ch11：独立完整机制正文实读；补BPE编码rank与PPL/logits概念前置，明确BPB分母及字符串路径概率和DP可合并条件，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch11.md)。原研究/来源尾保留。
+- [x] Ch12：独立完整机制正文实读；补分组RVQ残差/码本/索引/重构，限定lookup与局部顺序/Attention位置接口，root读回两实际改动及前后论证，见[独核收据](.books-refine-checkpoints/review-ch12.md)。本轮旧证据与原受限分支保留；首轮完整基线缺口未消除。
+- [x] Ch13：独立完整机制正文实读；补AP/GRAPE/二维配对读出及连续二维位置计算链，纠正DroPE误接和连续即泛化的过强表达，root核实际差额，见[独核收据](.books-refine-checkpoints/review-ch13.md)。原条件、反侧和来源保留。
+- [x] Ch14：独立完整机制正文实读；补softmax路由梯度、固定状态/回归写入与Sinkhorn前置，纠正Gaussian affinity的非对称边界，root读回实际差额并闭合全mask行限定，见[独核收据](.books-refine-checkpoints/review-ch14.md)。原研究/代码/来源尾保留。
+- [x] Ch15：独立全文实读；澄清固定总宽下多头成本、GQA实际消费shape及非同比计算边界，补MLA低秩/位置接口前置，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch15.md)。原有效机制与证据保留。
+- [x] Ch16：独立全文实读；澄清Self-Attention本身的非线性与FFN的逐位置分工，统一SwiGLU中间响应及writer矩阵取向、定义表存储符号，root核完整差额，见[独核收据](.books-refine-checkpoints/review-ch16.md)。原机制、代码运算、来源尾保留。
+- [x] Ch17：独立全文实读；补RMSNorm计算及训练/推理统计、区分梯度裁剪与参数位移，展开指数loss到softmax加权activation更新，root核完整差额及两处限定修补，见[独核收据](.books-refine-checkpoints/review-ch17.md)。旧研究/示例/证据注保留。
+- [x] Ch18：独立完整正文实读；补token选择与消费/EOS与预算截断，修greedy鲁棒可达性向随机采样support的外推，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch18.md)。原代码/条件/证据尾保留。
+- [x] Ch19：独立全文实读；修Query/token半步索引，补逐层前缀不变量、GQA shape、同构容量公式前提及研究术语前置，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch19.md)。旧代码/来源/notes payload保留，新增一条官方来源，不称notes整体字节相同。
+- [x] Ch20：独立完整机制正文实读；补token分布与正确率分责、Top-k概率/logit屏蔽及正质量条件、局部与sequence power不同分母，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch20.md)。原代码/URL/整个来源尾保留。
+- [x] Ch21：独立全文及notes实读；澄清谱基秩与Top-k的变量、子空间router成本记号和基础FFN-MoE总览图的作用域，root核实际完整差额，见[独核收据](.books-refine-checkpoints/review-ch21.md)。原代码/来源/整个证据尾保留。
+- [x] Ch22：两fresh角色连续实读全机制正文，[前段](.books-refine-checkpoints/review-ch22.md)/[后段](.books-refine-checkpoints/review-ch22-b.md)覆盖至真正来源尾前小结；修向量外积约定、TTT前置与路标、寻址/provenance和合并代数/成本限定，root核完整差额并读回最终merge一致性修补。原代码/证据尾保留。
+- [x] Ch25：四fresh连续段[A](.books-refine-checkpoints/review-ch25-a.md)/[B](.books-refine-checkpoints/review-ch25-b.md)/[C](.books-refine-checkpoints/review-ch25-c.md)/[D](.books-refine-checkpoints/review-ch25-d.md)覆盖全部机制正文至Reflection。补误差传播条件、规划消费接口与状态写规则，修query closure适用域、checkpoint可重算、steering训练身份和比较量缺句；root核各次完整差额及最后七处实际改动。原机制、代码、引用和整个来源尾保留，不冒全部旧论文再验证。
+- [x] Ch23：fresh连续[A段](.books-refine-checkpoints/review-ch23-a.md)至[M段](.books-refine-checkpoints/review-ch23-m.md)覆盖全部机制正文至Reflection（当前5073），root核各次实际差额。补表示/量化/对齐/时空与三维读取必要前置，修概率分解、预算/几何/权限作用域及codec指代、CHASD门控对象。最后原字移动及两处限定已读回；全部旧有效机制/反侧/引用和来源尾保留，不冒全部旧论文或首轮缺失原稿重验。
+- [x] Ch28：root连续[A](.books-refine-checkpoints/review-ch28-a.md)/[B](.books-refine-checkpoints/review-ch28-b.md)/[C](.books-refine-checkpoints/review-ch28-c.md)/[D](.books-refine-checkpoints/review-ch28-d.md)实读全部正文1–2499；补KL/prefix分责、条件专家先平滑再归一化及buffer状态，修前后向误差、batch平均与tool-use证据范围，补预算到稳定性路标。实际读回全部差额与接缝，各批改动可还原写前全文，旧证据/机制保留；Astra D/E限定第二意见无新增实质问题，不冒所有旧论文或首轮缺失基线重验。
+- [x] Ch24：[A](.books-refine-checkpoints/review-ch24-a.md)至[L](.books-refine-checkpoints/review-ch24-l.md)连续实读全部机制正文至5385；root核各次真实差额，最后K补串行/流水线延迟及latent/pixel路径成本归属并明确指代，L后段无新增问题而保留原文。训练/采样/缓存/修正/提交主线与旧反侧、来源尾保留；不冒旧论文全面复核或首轮缺失基线重验。
+- [x] Ch26：[A](.books-refine-checkpoints/review-ch26-a.md)至[K](.books-refine-checkpoints/review-ch26-k.md)连续覆盖全部机制正文至3845；root核真实差额及接缝。澄清共存接口、事后receipt、恢复/安全条件、记忆机制、示范消费、重规划与servo及环境outcome/动作提交分工。原机制、证据和整个来源尾保留，不冒所有旧论文再验证。
+- [x] Ch27：[A](.books-refine-checkpoints/review-ch27-a.md)至[E](.books-refine-checkpoints/review-ch27-e.md)覆盖全部机制正文至2133；root核真实差额及接缝。修RL/边际分布限定，展开遗忘验证的条件，区分测试一致性与全输入等价、时序工具限制与模型知识泄漏。原有效机制/来源尾保留，不冒首轮缺失基线重验。
+- [x] Ch29：[独核收据](.books-refine-checkpoints/review-ch29-b.md)覆盖全部机制正文至2181；root核完整差额和双侧。将相对偏好限制准确限定为普通单目标模仿，保留比较监督、蒸馏和辅助目标分支；本轮原内容及来源尾保全。
+- [x] Ch30：[独核收据](.books-refine-checkpoints/review-ch30-a.md)覆盖全部机制正文至1492；修低秩族/固定子空间、zero-init路由梯度、固定正交与动态分组接缝、加性delta/顺序更新及私有选择生命周期；把一行记忆结论展开为可理解的对照机制与边界。完整差额与双侧已读，旧内容/来源尾保全；[Astra F](.books-refine-checkpoints/astra-second-opinion-f.md)实际读回并关闭其接缝问题，不授全章跨模型通过。
+- [x] Ch31：[独核收据](.books-refine-checkpoints/review-ch31-a.md)覆盖全部机制正文至1915；将固定reference KL软惩罚与逐步更新硬界分开，保留原推导/研究分支；root核三处真实差额及接缝，本轮其余字节保全。
+- [x] Ch32：[独核收据](.books-refine-checkpoints/review-ch32.md)覆盖全部机制正文至694；澄清折扣目标/状态人口权重与估计折扣、value依据return而非即时reward范围。root核实际完整差额和上下文，原公式/证据/来源尾保留。
+- [x] Ch34：[独核收据](.books-refine-checkpoints/review-ch34-a.md)覆盖全部机制正文至754；修流程图把一侧梯度门控直接推成optimizer位移硬界的错误。root核完整差额与双侧上下文，其他字节及来源尾保全。
+- [x] Ch33：[独核收据](.books-refine-checkpoints/review-ch33-second-pass-20261117-sem_ch33.md)覆盖全部机制正文至3946；区分终奖广播/因果贡献、GRPO/GSPO的归一化与IS、完整episode求和/关联丢失、训练复习队列/held-out。root核完整差额与双侧；原有效内容和整个来源尾保留。[Astra G](.books-refine-checkpoints/astra-second-opinion-g.md)另发现当前batch统计身份及4B算法/30B数据证据混淆，已据primary修并实际读回关闭，不冒全章跨模型通过。
+- [x] Ch35：[独核收据](.books-refine-checkpoints/review-ch35.md)覆盖全部机制正文至738；补bitwise恢复的逻辑/数值条件、AdamW坐标变换的梯度条件及不可重构状态的保护域。root核三处完整差额与上下文，原内容/来源尾保留；Astra G定点核AdamW无新增问题。
+- [x] Ch36：[独核收据](.books-refine-checkpoints/review-ch36.md)覆盖全部机制正文至2357；修DP/EP重叠轴重复计数、teacher/student条件标题和reference/actor快照身份。root核完整差额与双侧，原来源/机制/来源尾保留。
+- [x] Ch37：[独核收据](.books-refine-checkpoints/review-ch37-a.md)覆盖全部机制正文至369；算子/梯度与归约边界自洽，无必要正文修改，root核收据与全文byte一致。
+- [x] Ch38：[独核收据](.books-refine-checkpoints/review-ch38.md)覆盖全部机制正文至476；修有界异步两份准入/一次更新mismatch与在途窗口的关系，root核完整差额和双侧，原其余机制/来源尾保留。
+- [x] Ch39：[独核收据](.books-refine-checkpoints/review-ch39-a.md)覆盖全部机制正文至431；状态分片算术与临时fullview/CPU buffer生命周期自洽，无必要修改，root核收据与全文byte一致。
+- [x] Ch41：[独核收据](.books-refine-checkpoints/review-ch41.md)覆盖全部机制正文至350；config与生命周期、batch/step、offload和checkpoint/export分责连续，无必要正文修补，root核收据与全文byte一致。
+- [x] Ch40：[独核收据](.books-refine-checkpoints/review-ch40.md)覆盖全部机制正文至396；补CP权重复制/梯度归约域与独立样本DP degree的前置桥，root核完整差额与双侧，原内容/来源尾保留。
+- [x] Ch43：[独核收据](.books-refine-checkpoints/review-ch43.md)覆盖全部机制正文至526；已知输入/首token边界、精确执行与不同近似分支的论证连续，无必要正文修补，全文byte一致。
+- [x] Ch46：[独核收据](.books-refine-checkpoints/review-ch46.md)覆盖全部机制正文至325；work预算、状态提交与不同合批资格/调度量子自洽，无必要修补，全文byte一致。
+- [x] Ch42：[独核收据](.books-refine-checkpoints/review-ch42.md)覆盖全机制正文；修request释放不等共享缓存立刻删除、采样token与已物化KV的半步边界，root核完整差额和双侧，旧来源尾保留。
+- [x] Ch44：[独核收据](.books-refine-checkpoints/review-ch44.md)覆盖全机制正文至365；区分持久会话移走历史Prefill与后续Attention仍读历史KV，root核完整差额和双侧，其余字节保全。
+- [x] Ch45：[独核收据](.books-refine-checkpoints/review-ch45.md)覆盖全机制正文至2183；一处复用充分条件回指完整identity/授权/读取就绪，root核完整差额和双侧，其余字节保全。
+- [x] Ch47：[独核收据](.books-refine-checkpoints/review-ch47.md)覆盖全部原机制正文至269；补prefix共享资格与固定query/head的分段softmax合并推导，root核完整差额和双侧，原298行全部保留。
+- [x] Ch48：[独核收据](.books-refine-checkpoints/review-ch48.md)覆盖全部机制正文至1356；修target-only轨迹重放的数值/RNG基线与精确采样路径的排他表述，root核完整差额及双侧，其余字节/来源尾保全。
+- [x] Ch49：[独核收据](.books-refine-checkpoints/review-ch49.md)覆盖全部机制正文至3835；区分分别归一化Q/K的改造算子与标准softmax Attention，核primary及反例，root核完整差额与双侧，其余字节/来源尾保全。
+- [x] Ch50：[独核收据](.books-refine-checkpoints/review-ch50.md)覆盖全部机制正文；按固定版本源码区分model runner采样与输出后处理，root核完整差额及双侧，原字节/来源尾保留。
+- [x] Ch51：[独核收据](.books-refine-checkpoints/review-ch51.md)覆盖全部机制正文；展开radix分裂/引用保护与驱逐、FSM确定路径跳转和重分词边界，root核完整差额及双侧，原全文保留。
+- [x] Ch52：[独核收据](.books-refine-checkpoints/review-ch52.md)覆盖全部机制正文至483；修固定层切分不等整请求只通信一次，root核完整差额及双侧，其余字节/来源尾保全。
+- [x] Ch53：[独核收据](.books-refine-checkpoints/review-ch53.md)覆盖全部机制正文至228；拓扑/控制器/路由/执行单位分责自洽，无必要修改，root核空差额和实际交接，全文byte一致。
+- [x] Ch54：[独核收据](.books-refine-checkpoints/review-ch54.md)覆盖全部机制正文至1049；补减少active experts须作为新模型配置验质量，root核完整差额及双侧，其余字节/来源尾保全。
+- [x] Ch55：[独核收据](.books-refine-checkpoints/review-ch55.md)覆盖全部原机制正文至646；修容量式的存量/速率与handoff负载，区分声明target验证与原BF16等价，root核完整差额及双侧，旧来源尾保全。
+- [x] Ch56：[独核收据](.books-refine-checkpoints/review-ch56.md)连续实读全部机制正文至1930；预算/ready/提交与跨时间尺度分责自洽，无必要修改，全文byte一致。
+- [x] Ch57：[独核收据](.books-refine-checkpoints/review-ch57.md)覆盖全部机制正文至230；修四类对象与通用控制闭环的计数歧义，root核完整差额及双侧，其余字节保全。
+- [x] Ch58：[独核收据](.books-refine-checkpoints/review-ch58.md)覆盖全部机制正文至145；协调/attempt/租户与组合边界自洽，无必要修改，root核空diff和实际正文，全文byte一致。
+- [x] Ch60：[独核收据](.books-refine-checkpoints/review-ch60.md)覆盖全部机制正文至229；训练执行/准备/准入/恢复及产物交接自洽，无必要修改，root核空diff及实际上下文，全文byte一致。
+- [x] Ch59：[独核收据](.books-refine-checkpoints/review-ch59.md)覆盖全部原机制正文至376；补不可变资产与可追加治理证据、环境发布与实际服务状态的分责，root核完整差额及双侧，原430行全部保留。
+- [x] Ch61：[独核收据](.books-refine-checkpoints/review-ch61.md)连续实读正文至209；服务revision/观测/readiness及退出责任自洽，无必要修补，root核空diff和实际正文，全文byte一致。
+- [x] Ch62：[独核收据](.books-refine-checkpoints/review-ch62.md)连续实读正文至289；按官方机制区分Route附着的parentRefs/allowedRoutes与跨namespace backend的ReferenceGrant，完整差额及双侧已读，其余字节/来源尾保全。
+- [x] Ch63：[独核收据](.books-refine-checkpoints/review-ch63.md)连续实读全部原正文至394；区分gang组级调度原子性与多节点runtime就绪，root核完整差额及双侧，原机制/来源尾保留。
+- [x] Ch64：[独核收据](.books-refine-checkpoints/review-ch64.md)覆盖全部原正文至140；修reclaimable的受回收方向、guarantee/deserved的不可出借/可借用区分，root核完整diff及双侧，旧机制/来源尾保留。
+- [x] Ch65：[独核收据](.books-refine-checkpoints/review-ch65.md)覆盖正文至127；区分基础每周期公平与time-based历史补偿，root核完整差额及双侧，其余字节保全。
+- [x] Ch67：[独核收据](.books-refine-checkpoints/review-ch67.md)覆盖全部原正文至681；展开固定probe/分布几何及padding改变为何破坏漂移归因，primary/完整差额及双侧已核，旧限制与来源尾保全。
+- [x] Ch68：[独核收据](.books-refine-checkpoints/review-ch68.md)覆盖全部原正文至166；补hash与匿名化、耐久ACK与幂等/业务原子性的区别，root核完整差额和双侧，全部原行与来源尾保留。
+- [x] Ch69：[独核收据](.books-refine-checkpoints/review-ch69.md)覆盖全部原正文至412；区分请求实历时、可加共享时间份额与因果边际，root核完整差额及双侧，其余字节保全。
+- [x] Ch70：[独核收据](.books-refine-checkpoints/review-ch70.md)覆盖全部原正文至462；修逐轮成本账本量纲、分开边际归因与分摊政策，完整差额与双侧实际读回，旧机制/来源尾保留。
+- [x] Ch71：[独核收据](.books-refine-checkpoints/review-ch71.md)覆盖全部原正文至182；修本地cache开关不能替上游隔离合同，root核完整差额及双侧，其余字节保全。
+- [x] Ch74：[独核收据](.books-refine-checkpoints/review-ch74.md)连续实读机制正文至437及两侧章节交接；条件/参数、示例/澄清、干预/优化及外部权限分责自洽，无必要修改，全文byte相同。
+- [x] Ch73：[独核收据](.books-refine-checkpoints/review-ch73.md)覆盖全部原机制正文至300；区分丢弃shadow响应与隔离副作用，收紧真实canary准入和证据不足回退；root核完整差额及双侧，原有效机制与来源尾保留。
+- [x] Ch75：[独核收据](.books-refine-checkpoints/review-ch75.md)连续实读原机制正文至1012；展开DCI/工作区/重置机制，修联合概率近似的条件及一处不可读短语；完整差额、双侧与字节保全已核。
+- [x] Ch76：[A](.books-refine-checkpoints/review-ch76-a.md)/[B](.books-refine-checkpoints/review-ch76-b.md)/[C](.books-refine-checkpoints/review-ch76-c.md)连续实读全部机制正文至2660；修前后引用及量化margin等号下平票边界，root核完整差额和双侧，其余字节及整个来源尾保全。
+- [x] Ch72：[A](.books-refine-checkpoints/review-ch72-a.md)至[E](.books-refine-checkpoints/review-ch72-e.md)连续实读全部机制正文至4977；修privacy静态规则前提、sharding保密/线性接口原理、DP量词、加载安全范围及风险必然性，root核全部真实差额与双侧，原代码和来源尾保全。
+- [x] Ch77：[A](.books-refine-checkpoints/review-ch77-a.md)/[B](.books-refine-checkpoints/review-ch77-b.md)连续实读全部机制正文至2336；生命周期、派生状态/事实/控制分责与邻接成立，仅修两处指代，root核完整差额与上下文，其余字节保全。
+- [x] Ch78：[独核收据](.books-refine-checkpoints/review-ch78.md)连续实读全部机制正文至1282；修registry匹配与executor准入、solver可行性与业务提交的分责，完整差额/双侧读回及旧内容保全通过。
+- [x] Ch66：[A](.books-refine-checkpoints/review-ch66-a.md)至[H](.books-refine-checkpoints/review-ch66-h.md)连续实读全部机制正文至7688；补测量/条件分母、HAT与conformal、OPE和采样前置，收紧overlap下界与删失目标。root实际核全部9hunks、接缝与保全，不冒旧论文全量重验。
+- [x] Ch79：[独核收据](.books-refine-checkpoints/review-ch79.md)连续实读全部机制正文至1011；belief/依赖/候选未来/预算/重规划与执行分责自洽，无必要修改，root核空差额与本轮完整字节。
+- [x] Ch80：[独核收据](.books-refine-checkpoints/review-ch80.md)连续实读全部机制正文至620；反馈对象、条件转移与停止预算自洽，无必要修改，root核空差额和完整字节保全。
+- [x] Ch81：[独核收据](.books-refine-checkpoints/review-ch81.md)连续实读全部机制正文至1570；展开logical trace/backport两处泛化集成的具体原理与回滚边界，修搜索指代。root核全部差额/双侧，原有效细节及来源尾保留。
+- [x] Ch82：[独核收据](.books-refine-checkpoints/review-ch82.md)连续实读全部机制正文至1730；分开期望预算、高概率与逐路径硬上界，纠正聚合收益对独立性的过强条件。root核完整差额和双侧、保全及Astra I的可选措辞精确化，无未读正文。
+- [x] Ch83：[独核收据](.books-refine-checkpoints/review-ch83.md)连续实读全部机制正文至456；据官方规范纠正clientInfo SHOULD与server/discover服务端MUST/客户端MAY，并修指代，root核primary、完整差额及双侧；其余字节保全。
+- [x] Ch84：[独核收据](.books-refine-checkpoints/review-ch84.md)连续实读全部机制正文至1343；run/资源/权限/Skill/harness/feedback及全书收束自洽，无必要修改，root核空差额和字节保全。
+- [x] root最终收口：83个相邻章节交接均已实读，8份导读已核；全书92份Markdown、84个Stable ID、502个本地链接及64个fragment通过。修Ch36/72来源尾注两处标题跳级，不改标题文字或锚点；本轮差额保全与working/cached限定diffcheck通过。首轮完整基线缺失的证据限制仍保留。
+- [Astra I](.books-refine-checkpoints/astra-second-opinion-i.md)高推理限定核Ch66/72/81/82具体差额；Required=0，两项Optional已修并独立实际读回。A～I均已退出，不再分配新任务。
+- [Astra H](.books-refine-checkpoints/astra-second-opinion-h.md)高推理限定核Ch48/49/55具体差额、反例与必要primary，无Required；两项可选术语澄清不构成新增改书要求。root已实读收据，不授全章或全书通过。
+- Astra[第二意见B批](.books-refine-checkpoints/astra-second-opinion-b.md)已完成限定差额与上下文核验，UniAR条件分解问题经root修改、Astra实际读回关闭；不扩成全书通过。
+- Astra[第二意见C批](.books-refine-checkpoints/astra-second-opinion-c.md)按用户指定高推理完成梯度、局部/全局概率归一化、条件回归与rollout递推及Ch27入口的限定独立核验；无新增实质问题，root已实读收据，不扩旧论文或全书扫描。
+- Astra[第二意见D批](.books-refine-checkpoints/astra-second-opinion-d.md)/[E批](.books-refine-checkpoints/astra-second-opinion-e.md)已完成Ch28具体新差额及必要接缝的高推理独立核验，未发现新增实质问题；root实读收据，不等于全书通过。
+- 本轮当前基线：`/private/tmp/books-semantic-review-20261117-rNcFM5/books`；上一轮保全独核同时使用仍可取得的原稿/暂存版本，缺口单列。
+- root已完整顺读全书README与七Part导读，核当前章节分工、进入/退出认知和横轴关系；未见须改的导读矛盾，暂不改文件。这只覆盖八份导读，不授其引用的未读章节通过；全部章际交接在相关正文完成后再收束。
+- root另实际读回Ch11–22开篇/章际交接及Ch18收尾、Ch23开篇：token身份→表示/位置→路由/通道→层与因果生成→缓存/采样接口一致，MoE与长上下文是正交扩展而非生成后必经阶段；Ch22→23由历史保留转向信号表示损失。该定点范围未见新增矛盾，不代替各章全文复核。
+
+## 第一轮：作者整理结果
+
+范围：ROADMAP 84章。`[x]`仅表示本轮该章完整检查、必要修改及内容保留/读回核对完成，不表示全书或所有论文重新验证。
+本表由主智能体维护；各章实际问题、修改和检查范围在对应条目后简记。
+
+- [x] Ch01 为什么学习 AI System — 完整正文及Ch02衔接已读；解释发布组合身份的计算链，串联五条问题链路并保留PoC适用范围，收窄“加投入即提质”。原唯一来源、全部代码/图示块及Review notes保留；改动段及前后读回、围栏与限定diff通过。
+- [x] Ch02 AI 历史 — 全文与Ch01/03交接已读；补清RNN时间依赖、Attention训练并行/自回归生成及T²关系来源，区分记忆与泛化、后训练与硬权限。7原始来源/全部图示块/Review notes保留，diff与改动上下文读回通过；非历史全量再考据。
+- [x] Ch03 全局知识树 — 全文与Ch02/04相关交接已读；将双轴术语改为可操作解释，补齐Part III在能力生产路径的位置与阅读顺序/生命周期差别，按学习理念补共存替代分支。原5来源、图示块及Review notes保留，改动上下文/围栏/限定diff通过。
+- [x] Ch04 模型为什么学习 — 770行启动稿全读，基础主线与高阶研究按依赖重排；补梯度标量算例、链式导数缩放、UAT量词、观察可识别性、参数化与局部核/EoS原理。纯重排时305原段/25代码块零丢失；后续仅两原段做抽样/分段仿射精确化，全部72标记/URL/末注保留。新接缝、公式算例、围栏/本地链接/限定diff通过；未新增论文实验断言或重审历史proof。
+- [x] Ch05 神经网络学到了什么 — 独立作者完整读启动正文1～1253并读回全部新接缝；将表示/目标/分布、记忆/容量、机制证据、上下文与干预分责归位，补XOR、shortcut、cross-talk与梯度干扰推导。原400 URL、307标记、代码/公式及末注保留，仅一导语和一标题层级调整；作者链接/锚点/限定diff通过，root核终存SHA与开篇链路。
+- [x] Ch06 Transformer 为什么改变世界 — 全文及Ch05/07相关交接已读；补清可见位置路由、RNN时间依赖、软/硬读取的局部例子及KV复用条件，保留原研究限制。原来源/图示/末注保留，改动上下文读回及限定diff通过。
+- [x] Ch07 Scaling Law — 401行启动稿全文已读；先保住幂律→N/D/算力分配→历史实验主线，将高级解释、数据限制及架构/部署分支归位。补预算代入与边际平衡推导，修样本数/参数量符号歧义；纯移动163原段保留，全部来源/代码/标记/末注保留，接缝读回及限定diff通过。
+- [x] Ch08 大模型能力 — 启动稿1～420机制正文全部已读，纯元数据末注机械保留；将小结之后的工作记忆/涌现预警和系统位置之后的组合机制移回论证，接合被隔开的ICL构造与学习边界。补标签交换、评分阈值、校准频率和状态消费的解释，204原段纯移动零丢失，全部来源/图示/标记/末注保留，接缝读回与限定diff通过。
+- [x] Ch09 AI System 演化 — 261行启动稿全文及Ch08/10交接已读；补阶段非强制时序、第五类替代关系、缓存身份失配例，区分执行器硬权限与prompt、部署回滚与不可逆动作。原来源/全部图示/末注保留，diff及上下文读回通过。
+- [x] Ch10 未来约束 — 268行启动稿全文与Ch09/11交接已读；将无条件路线预测收窄为约束分支，补个人适配入口撤回≠权重影响消除、混合路由与简单固定部署的共存条件。原来源/图示/标记/末注保留，改动上下文与限定diff通过。
+- [x] Ch11 Tokenizer — 启动稿1～528机制正文全部已读，末注机械保留；恢复BPE/Unigram/Byte/协议/shape基础主线，将构词、概率路径、多语言和联合迁移分责归位，先讲pre-tokenizer搜索空间再比较准则。补原始Unigram方法核验与概率例、UTF-8增量状态、归一化信息丢失及跨块merge例；240原段纯移动完整，后续仅一段指代改写。全部原来源/代码/标记/末注及本地链接保留，改动接缝与限定diff通过。
+- [x] Ch12 Embedding — 启动稿1～540机制正文完整实读（截断136～150已补），保留成熟宽度/稀有符号/词法表推导，将初始化、结构字段、连续输入、输出几何及诊断从基础主线抽回各自机制节。补lookup梯度累加与消费者适配边界，267原段纯移动保全，后续一处“冻结目标表”精确化及一标题升层；全部原来源/代码/标记/末注/本地链接保留，新接缝与限定diff通过。
+- [x] Ch13 Position Encoding — 启动稿1～425机制正文完整实读（224～231截断补齐）；恢复绝对→正弦→相对→ALiBi→RoPE基础/算例，再讲mask与扩展。199原段纯重排保全；补排列等变与固定查询例、限定RoPE显式旋转相对律，纠正小结“取消递归就无顺序”的过强表述和移位后的前向指代。所有原来源/代码/标记/末注保留，接缝/本地链接/限定diff通过。
+- [x] Ch14 Self Attention — 启动正文1～878完整实读（截断329～347补齐）；基础QKV→scale→mask→softmax→算例先行，再分责路由/归一/替代读取/执行。461原段纯移动保全；合并同篇QVV重复说明，补缩放方差、空mask行、Value贡献与online softmax推导，定点核FlashAttention原始算法。原URL/代码/标记及末注正文保留，纯来源边界移末注；接缝读回、数值小例、本地路径/限定diff通过。
+- [x] Ch15 Multi-head Attention — 独立作者完整读启动1～420及终稿机制1～472；基础shape/concat/算例与GQA/状态预算先行，表达/压缩/诊断分责归位，补GQA cache与投影参数比例的区别。201原段、52 URL、40标记、19代码块/2绑定及末注原样保留；作者链接锚点/限定diff通过，root核最终SHA和预算推导。
+- [x] Ch16 FFN / MLP — 启动正文1～446完整实读，214原段纯移动保全；基础公式/算例/Gated/算量/GEMM连续，替代函数族、容量/训练、稀疏执行、记忆与编辑按问题归位。补逐位置≠无上下文、reader/writer展开、gate非概率及同预算2/3宽度推导；仅两原导语调整，原URL/标记/代码/末注完整，新接缝/48围栏/本地路径/限定diff通过。
+- [x] Ch17 Transformer Layer — 启动正文1～1081完整实读（788～810补截断），522原段纯重排保全；接通Residual/Norm/shape/梯度基础链，将尺度控制、计算图、状态、历史回读和循环预算分责归位。补Norm数值例、50层导数乘积、参数/执行身份与fixed-point例，收窄“直接信息保留”和“无法区分来源”。所有原URL/代码/标记/末注保留；新段接缝/62围栏/本地路径/限定diff通过。
+- [x] Ch18 Decoder Only — 独立作者完整读启动正文1～484与终稿至526及Ch17/19交接；标准训练/shift/logits/生成闭环先行，encoder-decoder/条件副本/readout后置，分开chunk联合、随机条件、显示编辑及latent工作区。补loss-mask和停止均值/实际退出例；四原连接语义调整，原段/URL/代码/标记/binding/末注保留，作者7路径锚点/限定diff通过，root核终存SHA。
+- [x] Ch19 KV Cache — 启动正文1～325全读；位置身份、Prefill/Decode、复杂度及runtime基础先于压缩/共享分支，DepthGraft回到跨层owner。126原段纯移动保全，补首token选择与cache写入半步差、完整prefix不变量及累计读取算式，明确当前K/V也参与读取。仅一原说明及一伪代码行精确化；原URL/标记/其余代码/末注完整，新接缝/38围栏/路径/限定diff通过。
+- [x] Ch20 Sampling — 启动正文1～881完整实读（412～421、545～554补截断）；458原段纯移动保全，基础采样闭环先行，候选支持、轨迹控制、搜索前沿、selector、分布目标与全局约束分责。补Greedy两步反例、温度概率比、非交换数值例、覆盖×选择与未来接受质量；仅三原导语/指标行精确化，原URL/标记/42围栏代码/末注保留，新接缝/路径/限定diff通过。
+- [x] Ch21 MoE — 独立作者完整读启动机制1～1246、补截断并核97处变更接缝；Router/top-k/账本/均衡/容量/dispatch基础先行，再分路由、专家化、更新和执行。补Top-1均衡梯度、N8容量溢出与通信/算术分账例；607原段仅两语义澄清，原210 URL/179标记/31代码块/末注完整。作者64围栏/3本地路径锚点/数例/限定diff通过，root核终存SHA。
+- [x] Ch22 Long Context — 启动机制1～1663全部实读、截断补齐；837原段纯移动保全，容量/读取、原KV选择、压缩交接、固定状态、可写memory及hybrid分责归位，线性/SSM基础先于分支。补地址碰撞、衰减与仿射scan、delta残差、在线平方目标及摊销式；同频段selector重复说明合并而保兼容/反侧条件。341 URL/263标记/29原代码块/末注完整，新段及接缝读回，58围栏/8本地路径锚点/限定diff通过。
+- [x] Ch23 多模态表示 — 独立作者完整读启动正文1～4550；重排开篇、projector、融合/压缩/对齐、适配和时空几何，补投影、VQ/RVQ/码率/slots及身份原理；定点核源收窄视觉CoT过强归因，改正Ch25交接。1742原URL、1339标记、13代码块、15绑定及末注完整；作者本地链接/锚点/限定diff通过，root核磁盘SHA与7处原行替换清单，跨章最终复核待总收尾。
+- [x] Ch24 多模态生成范式 — 独立作者完整读启动正文1～5052；补AR条件链/teacher forcing、DDPM反向核、CFM积分、masked目标/联合相关与区间map推理，将非AR/几何/联合依赖/训练目标/tree-budget归位。1291原source-family、全部原公式/标题/外链/末注保留，作者接缝/链接锚点/限定diff通过；root核终存SHA与仅两处原导语替换清单，跨章最终复核待总收尾。
+- [x] Ch25 World Models — 独立作者完整读启动正文1～2367及Ch24/26交接；闭环先行，再按动作/动力学/规划/持久状态/运行时/评价展开，补posterior与prior及三项结论式增量的机制。primary核正imagined safety训练约束≠上线hard filter；383正文URL、497标记、28围栏、92原标题锚点/13绑定与末注保留，17条标题/说明/纠错行受控调整，作者接缝/路径/限定diff通过；root已核终存SHA，跨章总复核未完成。
+- [x] Ch26 Embodied / VLA — 独立作者完整读启动正文1～3757、截断补齐及Ch25/27交接；25机制段/6绑定归位，闭环、控制时标/坐标与安全评价基础先行，补观测—计划—控制、chunk误差与异步buffer预算。仅七段语义限定/连接更改，1211 URL/1066标记/25绑定/117原标题/16代码及485535B末注保留；作者接缝/路径/分隔符/限定diff通过，root核终存SHA。
+- [x] Ch27 Data — 独立作者完整读启动机制1～2064、截断补齐及Ch26/28交接；混合/动态选择、合成与递归风险、课程、manifest/lineage、去重/归因/遗忘归位。补期望梯度、筛后分布、序列/Token权重与库存去重算例；仅十标题/连接/限定行受控调整，480 URL/416标记/31代码块/末注保留。作者66围栏/3路径锚点/限定diff通过，root核终存SHA。
+- [x] Ch28 Pretraining — 独立作者完整读启动机制1～2438、截断补齐并读回新段/接缝；NTP数例/PPL、参数更新/对称性与混合精度基础前置，高阶目标和mid-training特例归位。补CE链导、AdamW状态、矩阵方向及有效Token归一例；仅两原连接说明修改，504 URL/452标记/43代码/107原标题/末注完整。作者有限差分/5路径锚点/围栏/限定diff通过，root核终存SHA。
+- [x] Ch29 SFT — 独立作者完整实读启动机制1～2077和Ch28/30交接，CE/分母/mask基础前置，数据检查与评价先行，蒸馏/调度/遗忘/知识编辑归位。补CE导数、hard/soft与FKL/RKL及mu/target/weight框架；仅六标题和一知识树代码块改变，旧机制原段保留。372 source-family/58绑定/515链接和末注全保；作者26接缝/7路径锚点/围栏/限定diff通过，root核终存SHA。
+- [x] Ch30 LoRA — 独立作者完整读启动机制1～1410及Ch29/31交接；公式/4096数例/初始化/objective/反传/显存/QLoRA主线连贯，容量、结构、路由、资产与持续适配分责，尾部机制前移。补零B/冻结主干梯度与全量更新共存解释；362 URL/283标记/27代码/471 inline-code/末注全保，18坐标有限差分2.30e-10、作者新接缝/路径锚点/限定diff通过，root核终存SHA。
+- [x] Ch31 RLHF — 独立作者完整读启动机制1～1843及Ch30/32交接；偏好/BT/数例/KL/credit/算法基础先行，人口、评分器、过程/动态反馈与成本归位，末尾机制前移并去空脚手架。补BT梯度/理想KL分布与数例；1036原段机械保全，13原说明指代受控调整，415 URL/387标记/25代码/全部数学与168106B末注保留。作者184接缝/数例/路径锚点/限定diff通过，root核终存SHA。
+- [x] Ch32 PPO — 启动机制1～652全部实读、截断补齐及Ch31/33交接；322原段纯移动保全，先连采样/梯度/Value与GAE/ratio/clip/KL/loss/循环，再展开目标、优势producer、复用与约束。补score-function、baseline零期望、两步GAE与纠偏例；核原始PPO§3收窄surrogate下界，七原说明/自检行受控精确化。原111 URL/94标记/22代码/末注完整，44围栏、数例、新接缝/限定diff通过，无本地链接。
+- [x] Ch33 GRPO — 独立作者完整实读机制1～3908并补截断、Ch32/34交接；恢复采样/均值方差/优势/数例/clip闭环，散落及Review标题后的机制归回信用、监督、服务与异步主线，修scaffold断句。2022原段纯移动保全，939 URL/740标记/58代码/9内联数学与原Review元数据完整，作者31新接缝/路径/围栏/限定diff通过，root核终存SHA。
+- [x] Ch34 DPO — 独立作者完整实读机制与Ch33/35交接；KL/BT/pair数例/sequence/reference/beta基础先行，数据/目标/噪声/梯度/runtime归位，章末机制前移。补KL恒等式/支持、pair导数、teacher-forcing/缓存与chosen下降反例；七原说明受控改写，131 URL/116标记/15代码/公式/原标题与末注全保。作者数值/2路径/围栏/working及cached diffcheck通过，root核终存SHA。
+- [x] Ch35 Checkpoint — 独立作者完整实读原752行及Ch34/36交接；多模型与环境状态、更新完整性、活context恢复、组合/格式/运行图归位。补Adam下一步状态、16P运行态口径、同总rank重切、保存间隔推导和task-delta；仅两原句精确化，原段/URL/标记/代码/原标题/末注保全。作者新接缝/路径锚点/围栏/限定diff通过，root核终存SHA。
+- [x] Ch36 Distributed Training — 独立作者完整实读原1～2903及Ch35/37交接，DP/数例/不变量前置，local/gossip、恢复/拓扑/CP及末尾机制归位。补平均梯度线性、Token加权、inner/outer SGD及组合峰值解释；34+20处纯移动经段落/全行/字节guard，45代码/21公式/368 URL/363标记及Review payload保留。作者54接缝/8路径锚点/working及cached diffcheck通过，root核终存SHA。
+- [x] Ch37 Tensor Parallel — 启动1～372全读及Ch36/38交接；127原段纯移动保全，先column/row/数例/MLP/Attention/backward，状态/低秩/不规则布局后置，网络分支移出自检后、数值次序归工程验收。补bias/非线性反例、真实数例、梯度与RMS统计/关键路径解释；仅两原说明与一伪代码AllReduce输入精确化。9 URL/13标记/末注及其余15代码全保，32围栏/新接缝/限定diff通过。
+- [x] Ch38 Pipeline Parallel — 启动机制1～462全读及Ch37/39交接；190原段机械保全，GPipe/1F1B/interleave基础连续，切块/重算/异步分责，数例提前并接回被nested材料打断的Diffusion限制。补bubble计数、loss人口、activation lifetime与混合参数梯度例；仅两原位置/notes说明调整。32 URL/33标记/17代码/末注完整，新段/新接缝及34围栏/数例/限定diff通过，无本地链接。
+- [x] Ch39 ZeRO — 启动机制1～411完整实读（60～77补截断），162原段纯移动保全；Stage1/2/3与1B数例先行，低bit/低rank表示与复杂owner/同步域后置。补element-wise更新条件、临时full view寿命、12B状态清单、坐标旋转小例、HSDP双域及Ch38交接。全部原行/32 URL/17标记/19代码/末注保留，新段/接缝及38围栏/算术/限定diff通过，无本地链接。
+- [x] Ch40 Megatron — 独立作者完整读原385行与终稿413行、Ch39/41交接；pipeline邻接batch，SP metadata邻接layout，补64GPU归约/32样本、scale转置与能耗Pareto解释。原FP8去空白全文同、8 URL/17代码/3标记及779绑定/末注完整；作者3路径/数例/接缝/限定diff通过，root核终存SHA。
+- [x] Ch41 DeepSpeed — 原356行全文和Ch40/42实际交接已读；既有结构连贯、不为重排造改动。于相应论证补micro-step/update边界、有效Token分母、外部参数访问生命周期、scale/dtype分责及100ms搬运/40ms覆盖小例。全部旧行/10 URL/3标记/15代码/末注原样保留；新增与双侧读回、30围栏/数例/限定diff通过。
+- [x] Ch42 Inference Lifecycle — 原机制1～391完整实读及Ch41/43交接；143原段纯移动保全，host关键路径、恢复与会话机制归位，收尾后不接新机制。补取消/释放边界、案例日期范围；修同一口径E2E恒等式并给卡顿数例，核2606.28529v1§3–4将原一句闭环结论展开，限制细节保留。原34 URL/21标记/末注及其余11代码保全，一公式及相关说明/标题受控修改；24围栏/新段接缝/无旧anchor引用/限定diff通过。
+- [x] Ch43 Prefill — 独立作者完整读原572行与终稿机制1～526、Ch42/44交接；dense/shape/成本/chunk基础先行，输入/稀疏/永久裁剪分责，末尾union与GUI材料归位。补causal并行、首Token/KV、pair-count、重归一/局部误差界与union例，18原说明/标题精确化；184原段机械保全，15代码/39标记/43 URL/末注完整。作者4新本地链接/围栏/数学/接缝/限定diff通过，root核终存SHA。
+- [x] Ch44 Decode — 原机制1～352全读及Ch43/45交接；130原段纯移动保全，深度/session、停止/结构约束/恢复、端侧测量归位，章末机制前移。补输入KV/下一采样半步、2R/b算量直觉和执行坐标；修伪代码含当前KV、上限非精确轮数，核TruncProof v1§IV-A纠正下界≠可实现补全。17原URL/26标记/末注和其余8代码保留，12原标题/说明/代码行受控精确化，18围栏/新段接缝/无旧anchor引用/限定diff通过。
+- [x] Ch45 KV Cache Runtime — 独立作者原机制1～2107全读，114块/1004原段guard重排计算/容量/身份/修复/选择/压缩/分层/混合状态；补重算行数、RoPE边界与VQ原理，收窄causal与模型语义条件。301 URL/365标记/45原围栏代码/447 inline-code与120953B末注保全，72接缝实读/5路径/围栏/限定diffcheck通过，root核终存SHA。
+- [x] Ch46 Continuous Batching — 原347行全文与Ch45/47交接已读，121原段纯移动保全；batch/预算/数例/抢占基础连续，深度/私有状态、搜索验证、block/多组件分责，章末机制前移。补18槽次vs12推进、Token/KV预算差及旧row结果不能提交给新请求，限定案例日期；仅一前向指代修改，12 URL/11标记/6代码/末注完整，新接缝/12围栏/算术/限定diff通过。
+- [x] Ch47 PagedAttention — 原机制1～261全读（205～222补截断）及Ch46/48交接，109原段纯移动保全；先分页/共享/寻址基础，再分配形状、回收、冷热粒度和算子组合，低秩交接移出自检后。补OS原理复用边界、尾页CoW、逻辑position9及两页→三页峰值→一页回收例；一重复冷热说明按问题/实现分责改写，原10 URL/11标记/9代码/末注保留，1本地链接/18围栏/新接缝/限定diff通过。
+- [x] Ch48 Speculative Decoding — 独立作者完整读原机制正文及120新接缝，正确性/草稿/预算/状态执行/近似分支归位；补接受与残余质量、二词反例、prefix-survival/cost及树状态例，仅五原承接句受控改写。217 URL/180标记/31原代码块/数学与末注完整，676分布数例/3路径/围栏/限定diffcheck通过，root核终存SHA。
+- [x] Ch49 Execution Plan / Quantization — 三个独立受控段累计实读原机制全部及Ch48/50交接，不重复前段有效层；execution基础/GEMM/数值与量化/低秩/稀疏/layout/搜索验证/build-runtime/硬件分责，章末八组机制归位。补低秩维度/Amdahl等推导；2001原段/817 URL/727标记/47代码/旧标题锚点/末注全保，8路径/94围栏/所有新段接缝/working及cached diffcheck通过，root核终存SHA，非全旧paper重审。
+- [x] Ch50 vLLM — 启动机制1～391全读及Ch49/51交接，126原段guard重排基础batch/请求前沿、语义身份/adapter/循环状态、分层/异步/恢复与执行位置；补6→8→10算例、取消释放、分区softmax归一依赖，冻结V1案例日期、收窄batch/分页必需关系。23 URL/8标记/13原代码/末注完整，26围栏/路径/新段接缝/限定diffcheck通过。
+- [x] Ch51 SGLang — 启动机制1～354全读、截断补齐及Ch50/52交接，140原段guard保全；workflow动机前置、adapter与语义约束分责，通用取舍先于版本例。补位置计数非FLOPs、分叉可写页及mask重归一/状态回退机制，限定产品与研究分支。30 URL/20标记/11原代码/末注全保，22围栏/新段接缝/路径/限定diffcheck通过。
+- [x] Ch52 Dynamo — 原机制1～473全读及Ch51/53交接，175原段guard保全；单engine问题先于历史，NIXL/请求/路由/反馈基础先行，执行粒度/恢复及合作表示分支归位。补35vs30ms成本例、60秒扩容滞后与drain原理，限定抽象非release全集。36 URL/28标记/13代码/末注保留，26围栏/新段接缝/路径/限定diffcheck通过。
+- [x] Ch53 KServe LLM Topology — 原机制1～208全文与Ch52/54交接已读，85原段guard重排计数例/候选拓扑及graph主线。核FMplex/M*原始§3～5将base-extension及Walk结论展开；补observed/readiness例并纠正4GPU模型与4副本的容量前提。原7 URL/6标记/5代码/末注保留，10围栏/新段接缝/路径/限定diffcheck通过。
+- [x] Ch54 GPU Memory — 独立作者原机制1～1011完整实读（含中间Review后正文）及Ch53/55交接，43块/527原段guard重排容量/流量/动态页/层级/共享/布局/硬件边界；补等待、发布/回收及物理映射原理。161 URL/168标记/14代码/inline及旧Review保全，4旧锚保留、12路径/围栏/新接缝/限定diffcheck通过，root核终存SHA。
+- [x] Ch55 PD Disaggregation — 原机制1～620全读、截断补齐及Ch54/56交接，255原段多次guard保全；先两池/状态/成本/容量/break-even，后表示/算子/共驻/功率/多轮分支，章末机制归位。补KV bytes推导并核ASAP§3～4展开flag/backpressure及实际A/MoE切分，纠正codec比式量纲；原54 URL/65标记/末注与其余15代码保留，32围栏/接缝/路径/限定diffcheck通过。
+- [x] Ch56 Inference Scheduling — 独立作者原机制1～1847全读，按admission/iteration/routing/compute/MoE/workflow/consumer/capacity/thermal/evidence归位；补slack/KV峰值推导与旧策略条件。228 URL/323标记/27代码/旧锚/末注全保，535行移动接缝及后续再归组实际读回；作者working/cached diffcheck及路径通过，root核终存SHA。
+- [x] Ch57 AI Platform — 独立作者原230行/终256行完整实读及Ch56/58交接；四对象/三平面关联、Adapter Fleet前移与训练注册发布链、HPC/VM执行环境分责。81原段79逐字/2无损拆段、11 URL/3标记/7代码与末注保留；作者3路径/围栏/限定working及cached diffcheck通过，root核终存SHA。
+- [x] Ch58 Kubeflow — 原157行全读及Ch57/59交接，既有主线连贯不强制重排；补抽象v7领取冲突与attempt例、跨组件身份是可核关联而非一个全局ID，接回资产/evaluation owner。全部原文/10 URL/2代码/末注保留，4围栏/本地路径/新增双侧读回/限定diffcheck通过。
+- [x] Ch59 Model Registry — 原机制1～366全读、截断补齐及Ch58/60交接，136原段guard重排身份/存储/证据/发布基础，统计sensor/派生模型/资产风险/物理共享分组，章末机制前移。补权限与使用同对象、两两平均2.5vs1.5反例，收窄merge代数、正文边界不藏notes；11 URL/29标记/9代码/末注完整，18围栏/数例/新段接缝/路径/限定diffcheck通过。
+- [x] Ch60 Training Operator — 原240行全文与Ch59/61交接已读，75原段guard重排基础生命周期/parallel/gang/恢复先于RL与live控制，算法插件回所属边界。补R1→R2恢复与准入/world/推进分账例，修RL图checkpoint提交先于发布以同正文；14 URL/4标记/末注及其余6代码完整，新段接缝/14围栏/路径/限定diffcheck通过。
+- [x] Ch61 KServe — 原226行全文与Ch60/62交接已读，71原段guard保全，将多模型图放在服务发布基础之后；补训练终态vs在线资格、probe覆盖和desired-v2/ready-v1例，收窄controller健康不证明协调已收敛。12 URL/3标记/6代码/末注完整，12围栏/路径/新段接缝/限定diffcheck通过。
+- [x] Ch62 Gateway — 原机制1～279全部实读、截断补齐及Ch61/63交接，131原段guard重排角色边界/授权重试/会话协议/观测/学习路由/跨域，章末provenance归位。补预测vs硬预算与计时口径，修成本异量纲相加和TTFT重复累计，限定200非语义成功。27 URL/35标记/末注与其余3代码保留，10围栏/新段接缝/路径/限定diffcheck通过。
+- [x] Ch63 GPU Scheduler — 原机制1～384全读及Ch62/64交接，169原段guard重排可行性/碎片/gang/公平基础，预测共享、供电/回收与策略边界分组；补DRF数例，收窄稳定性不自动保证等待均值或硬上界。52 URL/37标记/7代码/末注完整，14围栏/新段接缝/限定diffcheck通过。
+- [x] Ch64 Volcano — 原144行全文及Ch63/65交接已读；保持主线，补action与plugin分工、4GPU权益不等于8成员gang可安全拆回、checkpoint/终止/物理释放分账。全部旧文/4 URL/3代码/末注保留，6围栏/新段双侧读回/限定diffcheck通过。
+- [x] Ch65 KAI Scheduler — 原130行全文及Ch64/66交接已读；补层级8GPU权益与借用算例、0.5逻辑份额不保证两个12GiB工作集装入20GiB，明确非默认算法断言。全部旧文/3 URL/1代码/末注保留，2围栏/新段双侧读回/限定diffcheck通过。
+- [x] Ch66 Evaluation — 独立作者实读启动机制1～7362，按对象/环境、人口、Scorer、不确定性、轨迹和发布归位并读回全部一级接缝/纠正段。定点核exact-v1纠正参考辅助上界、closed/open诊断权限，分开交集概率/逻辑职责及Gate Open。90原代码块、1761 URL、1330次source-family/1495标记和原末注保留；作者15路径/无新标题冲突/限定diff通过，root核终存SHA；非旧论文全量重审。
+- [x] Ch67 Monitoring — 原机制1～657全读及Ch66/68交接，281原段guard重排目标/四层指标/聚合/SLO与专用sensor、故障诊断、trajectory与红队，章末机制及内嵌Review归位；补均值/分位数、burn-rate和Hutchinson解释，定点核三篇原始方法展开原一行结论。58旧URL/106标记/11代码与所有旧Review payload保留，22围栏/路径/新段接缝/限定diffcheck通过；非全旧研究重审。
+- [x] Ch68 Logging — 原173行全读及Ch67/69交接，原段guard将模型插桩/模板/分类分支移到可靠事件与查询主线之后；补desired-v2/loaded-v1阶段例及participant-local快照动机，全部旧文/8 URL/5标记/4代码/末注保留。8围栏/新段与移动双侧/路径/限定diffcheck通过。
+- [x] Ch69 Trace — 原机制1～399全读及Ch68/70交接，194原段guard重排异步/时钟/采样基础先于GPU，graph基础前置、修空标题与收尾后机制。补65vs95ms并行例，收窄分摊不等因果、promotion历史不等结论永真；核四原始来源将compiler占位和授权/引用/指纹机制展开。49 URL/61标记/8代码/末注全保，16围栏/路径/全部新段与移动接缝/限定diffcheck通过。
+- [x] Ch70 Cost — 原机制1～451全读及Ch69/71交接，204原段guard重排账本基础/训练生命周期/推理/能耗/持久化/分摊与控制，收尾后机制归位；补单位转换、5万次break-even及goodput/利用率区别，修3代码块中的成本量纲和维度误加。51 URL/60标记/其余7代码/末注保全，20围栏/全部新段接缝/路径/限定diffcheck通过。
+- [x] Ch71 Multi-tenancy — 原197行全读及Ch70/72交接，67原段guard将可信身份前置、cache责任与机制相邻、物理供电域归noisy-neighbor；补16GPU权益例、cache兼容不等访问资格与跨平面交接。全部旧文/6 URL/7标记/3代码/末注完整，6围栏/新段接缝/路径/限定diffcheck通过。
+- [x] Ch72 Security — 三段独立作者累计完整实读全部机制至启动真Review；前两段与尾部3419～4932分别按SHA/行或段multiset guard重排。基础身份/权限、传感、执行、可用性、隐私/删除与治理按依赖归位，补原理及边界。各批URL/1167标记/38代码/公式与原Review保全，全部新增段与移动接缝读回；路径/围栏/限定working及cached diff通过，root核最终SHA。
+- [x] Ch73 Production — 原机制1～295全读及Ch72/74交接，123原段（HTML标记分开归一）guard重排基础Gate/渐进迁移/恢复/诊断与高级控制面，收尾后机制及内嵌Review归位；补组合release身份、核Vanguard§2展开搜索原理及原局限。14 URL/18标记/7代码和全部Review payload保留，14围栏/新段接缝/路径/限定diffcheck通过。
+- [x] Ch74 Prompt — 原机制1～410全读及Ch73/75交接，216原段guard将结构/验证基础前置、ICL/搜索/组合/任务隔离/自动优化分责，收尾后机制归位。补条件概率、候选与反馈隔离、方差分解及预算残差例；定点核InstructionBleed展开共享attention边界。84 URL/67标记/6代码/末注保留，12围栏/全部新段接缝/路径/限定diffcheck通过；恢复时核终存SHA一致。
+- [x] Ch75 Context — 独立作者原机制1～918全读及Ch74/76交接，446原段guard重排工作集/选择/派生/保真/压缩提交/缓存权限/续做评价，后置机制收回正文；补超时修改贯穿例、联合约束/producer与commit解释，仅3脚手架段替换。162 URL/154标记/16代码数学围栏/48旧锚及末注全保，路径/新段接缝/限定diffcheck通过，root核终存SHA。
+- [x] Ch76 RAG — 前序有效层与本轮830～2621全部机制接读，真正Review2661起；归位ingestion/filtered ANN/sufficiency/Agentic control/幻觉与生命周期，基础定义先于案例。711URL/597标记/21代码/数学及Review后缀全保，新段及全部移动接缝actual读回，9路径/既有锚/围栏/限定diff通过，root核最终SHA。
+- [x] Ch77 Memory — 独立作者全读原机制1～2270及Ch76/78交接，45块394行与Read评分/Exact archive归生命周期；补中文偏好贯穿例、typed transition/双时态/CAS及费用与信用解释，纠正持久性不等真值递增。旧URL/标记/代码/标题与Review尾全保，126新接缝/12路径/2fragment/围栏/限定diffcheck通过，root核终存SHA。
+- [x] Ch78 Tool Calling — 原机制1～1270全读，已有重排顺读及Ch77/79交接完成；补typed拒绝/邮件合同/unknown与取消的实际effect语义。旧242URL/246标记/17代码与Review全保；对index原稿的机制段落除三处明确精确化外全保，路径锚点/新段接缝/围栏/限定diff通过，root核终存SHA。
+- [x] Ch79 Planning — 独立作者原机制1～924全读及Ch78/80交接，guard归位目标/状态/表示/分解依赖/预测形式化/搜索预算/重规划终验；补贯穿例及POMDP、并发读写原理并定点核primary。266原URL/199标记/14代码/7公式/全部旧标题与Review保全；新增与移动接缝全读回，围栏/路径/限定diff通过，root核最终SHA。
+- [x] Ch80 Reflection — 原机制1～570全读及Ch79/81交接，478非空行multiset guard重排诊断基础、局部修复、预算与参数/程序适配，收尾后机制归位；补900/100纠错-误改算例、任务差额和独立验收，核SkillJuror展开一行结论。旧URL/标记/代码/Review逐字保留，原泛化标题替换无被引锚点，全部新段/移动接缝、路径围栏及限定diff通过，index未动。
+- [x] Ch81 Workflow — 原1948行全章实读及Ch80/82交接，唯一行覆盖guard将state/replay/retry/approval/recovery前置、章末机制与内嵌Review归位；补配置发布贯穿例、δ转移、effect/attempt身份及补偿边界。192旧URL/237标记/30代码公式与Review payload保全，全部新增与移动接缝实际读回；围栏/路径/限定diff通过，root核最终SHA。
+- [x] Ch82 Multi-agent — 原机制1～1663全读及Ch81/83交接，2287原行唯一覆盖/multiset guard归位基础/拓扑/通信/状态/权限/学习/验证，原小结后机制回正文。补角色/实例/参数三图、任务预算与发布例，定点核三条primary展开原一句机制；351旧URL/347标记/20代码/6公式及Review保全，69移动接缝与新段全读回，路径/围栏/限定diff通过，root核终SHA。
+- [x] Ch83 MCP / Protocol — 原机制1～437全读及Ch82/84交接，189原段guard重排版本基础/兼容实现、结果表示、身份、组合准入与跨协议验证，收尾后机制归位。补3×4适配例、用户/服务权限交集与请求/任务/effect关联；核AgentThread§4将一行IR结论展开。全部旧URL/标记/代码/末注保留，旧空泛标题替换无被引锚点，新段/全部移动接缝/路径/围栏/限定diff通过，index未改。
+- [x] Ch84 Agent Platform — 原机制1～1297全读及Ch83真实收尾，1061非空行multiset guard将定义/三平面/状态、恢复、调度、权限、评估发布、资产/harness演化分层；全部自检/小结后机制归位。补同定义不同run、三平面分责、harness双向接口原理与费用边界；旧URL/标记/代码/Review全保，改名壳锚无被引，新增段/全部移动接缝、路径/围栏/限定diff通过，index未动。
+
+## 第一轮全书收尾
+
+- [x] 83个相邻章节交接与跨Part边界实读复核 — root实际核1→2至56→57；独立只读复核者核57→58至83→84共27对，81/82在最终保存后复核，无新增语义问题。不冒作第二遍全章/旧paper审读。
+- [x] Books 总导读与七Part导读核同实际章节 — 8份完整实读；七Part分工/前后依赖与现有章节一致，总导读补明路线为问题依赖而非必须逐项采用。
+- [x] 内容/公式/引用/证据边界保留检查及全书 Markdown、本地链接、限定diff检查 — 各章实际保全与接缝读回见逐章记录；最终84节点/84唯一ID、92文件标题层级/围栏、492本地路径链接与64fragment均无错误。修Ch54一处标题跳级且slug不变。限定working/cached diffcheck通过，index SHA与启动一致。不宣称全旧来源在线重核或实验复现。
+
+## 第一轮最终状态
+
+- 全部84章及全书收尾完成，无未分配或held章节；各作者及只读复核者已退出。
+- 本轮仅整理Books与必要任务记录，不恢复暂停的Live/Historical研究。大量既有staged修改保留，未stage/commit/push。
+- 验证范围是本轮章节连贯性、必要原理、内容保全、交接及可判定格式一致性；不是所有旧论文结论的重新验证，也不是全书永远完备的保证。

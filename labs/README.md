@@ -20,6 +20,8 @@ Labs 不按 84 章机械拆分，而是沿一条纵向系统主线推进：每�
 
 ## 如何使用
 
+个人执行日期和实验块见 [STUDY_PLAN 统一执行日历](../tasks/STUDY_PLAN.md#16-周执行日历)。复用同一产物给 Tasks 与 Interview，不更改 Lab 00–16 的本地依赖、验收或交接；前置不足时延期相依验证，不重排独立事项。
+
 1. 先阅读 [Lab Contract](LAB_CONTRACT.md)，明确一次实验的证据标准。
 2. 按编号完成 Lab；第一次学习不建议跳过依赖。
 3. 每个机制先完成 CPU correctness baseline，再决定是否进入 GPU、分布式或 Kubernetes 扩展。
